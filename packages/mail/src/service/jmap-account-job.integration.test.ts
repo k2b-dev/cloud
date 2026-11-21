@@ -42,11 +42,16 @@ import {
 const suite = suiteFor("database", "nats", "valkey");
 const at = new Date("2026-11-21T09:00:00Z");
 const password = "fixture-only-password";
-// Statements of whole job turns, BEGIN and COMMIT included. `null` until the first gate measured
-// them (the JMAP_JOB_STATEMENTS line). Expected: a quiet turn reads the checkpoint (1), loads the
-// account (2) and confirms (1); a turn with one new message adds the fence and the account commit;
-// a turn that finds the lease held sends nothing (its own test holds it to 0).
-const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "busy", number | null> = { quiet: null, newMail: null, busy: null };
+// Statements of whole job turns, BEGIN and COMMIT included, measured in the gate.
+// - quiet: the checkpoint (1), the account's access (2) and the confirmation (1); the probe is network only.
+// - newMail: the checkpoint (1), the access (2), the fence claim (5) and the account commit for one
+//   new message. Here the message is an arrival, unlike the commit's own budget, which is measured
+//   without arrivals: the commit's 32 plus the 5 statements of one arrival in the shared ingest
+//   (the All Mail check, the Trash/Junk check, the event's subject and its publication). The IMAP
+//   incremental sync pays the same 5 for each arriving message.
+// - newMail7: the same turn with seven arrivals: 8 + the commit's 140 + 7 x 5.
+// - busy: a turn that finds the lease held sends nothing (its own test holds it to 0 too).
+const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "newMail7" | "busy", number> = { quiet: 4, newMail: 45, newMail7: 183, busy: 0 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 // Fictional seconds of one minute.
@@ -541,14 +546,16 @@ suite("JMAP account job", () => {
     expect(getRequests() - newBefore, "new mail: Email/get once, after the fence").toBe(1);
   }, 30_000);
 
-  test("DATA-13: statements of a quiet turn, a turn with one new message and a busy turn", async () => {
+  test("DATA-13: statements of a quiet turn, turns with one and seven new messages and a busy turn", async () => {
     await initialize();
-    const measured: Record<keyof typeof JOB_STATEMENT_BUDGET, number> = { quiet: 0, newMail: 0, busy: 0 };
+    const measured: Record<keyof typeof JOB_STATEMENT_BUDGET, number> = { quiet: 0, newMail: 0, newMail7: 0, busy: 0 };
     const meter = await meterSql();
     try {
       measured.quiet = (await meter.during(() => turn("delta"))).length;
       change(message("SINGLE", "30"));
       measured.newMail = (await meter.during(() => turn("delta"))).length;
+      for (let index = 0; index < 7; index++) change(message(`SEVEN${index}`, "40"));
+      measured.newMail7 = (await meter.during(() => turn("delta"))).length;
       const holder = await acquireProviderLease({
         resource: source.remoteResourceId,
         waiter: "commands:holder",
@@ -568,10 +575,9 @@ suite("JMAP account job", () => {
     }
     // The line names the measured values for the budget.
     console.info("JMAP_JOB_STATEMENTS", JSON.stringify(measured));
-    for (const key of Object.keys(JOB_STATEMENT_BUDGET) as Array<keyof typeof JOB_STATEMENT_BUDGET>) {
-      const budget = JOB_STATEMENT_BUDGET[key];
-      if (budget !== null) expect(measured[key], `budget: ${key}`).toBe(budget);
-    }
+    expect(measured, "budget: exact statement counts").toEqual(JOB_STATEMENT_BUDGET);
+    // Seven arrivals cost six more than one: each the shared ingest's 18 and its arrival's 5.
+    expect(measured.newMail7 - measured.newMail, "budget: linear in arriving messages only").toBe(6 * 23);
   }, 60_000);
 
   test("busy: a held lease costs no SQL and no request; the turn parks, a release wakes it, a lost wake comes again", async () => {
