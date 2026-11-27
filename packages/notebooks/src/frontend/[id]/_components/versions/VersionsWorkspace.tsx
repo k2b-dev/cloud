@@ -360,8 +360,13 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
           <Bar
             start={
               <>
+                {/* k2b-ui gap: a Bar's texts share a shortage alike, so on the phone a long note title also shortens
+                    "Versionsverlauf" (both end in "…"); a text that keeps its width while the next one shortens is
+                    missing (v2 Bar/Text). The title keeps its full words as a tooltip meanwhile. */}
                 <Text weight="strong">{t().versionHistory}</Text>
-                <Text muted>{props.noteTitle || t().untitled}</Text>
+                <Text muted title={props.noteTitle || t().untitled}>
+                  {props.noteTitle || t().untitled}
+                </Text>
               </>
             }
             end={<Button icon="x" label={t().backToEditor} href={noteUrl()} keep />}
