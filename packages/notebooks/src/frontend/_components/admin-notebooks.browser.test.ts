@@ -406,6 +406,34 @@ for (const width of [1440, 390]) {
   }, 60_000);
 }
 
+// break-ui: the worst installation (12,847 notebooks on 129 pages; 120-sign, unbreakable, one-letter, emoji, Japanese,
+// Arabic and Vietnamese names; a person's name past 45 signs), opened at its longest and its non-Latin notebooks,
+// in English, one notebook, and none
+const samples = [
+  ["worst", "/admin/notebooks?data=worst"],
+  ["worst in English", "/admin/notebooks?data=worst&lang=en"],
+  ["worst, longest open", "/admin/notebooks?data=worst&open=wc0000"],
+  ["worst, Japanese open", "/admin/notebooks?data=worst&open=wc0004"],
+  ["worst, Arabic open", "/admin/notebooks?data=worst&open=wc0005"],
+  ["worst, Vietnamese open", "/admin/notebooks?data=worst&open=wc0007"],
+  ["one", "/admin/notebooks?data=one"],
+  ["one open", "/admin/notebooks?data=one&open=wc0008"],
+  ["none", "/admin/notebooks?empty=1"],
+] as const;
+for (const [sample, path] of samples)
+  for (const width of [390, 1440])
+    test(`break-ui ${sample} at ${width}: the workspace keeps the v2 rules and the page never scrolls sideways`, async () => {
+      const page = await open(path, width);
+      try {
+        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+        expect(layout.problems).toEqual([]);
+        expect(layout.measured.texts).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
 test("390: the worst rows keep two lines in the language's digits", async () => {
   const page = await open("/admin/notebooks?data=worst", 390);
   try {

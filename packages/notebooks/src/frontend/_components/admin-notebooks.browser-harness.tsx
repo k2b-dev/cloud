@@ -31,9 +31,23 @@ const principals: AdminNotebookPrincipal[] = [
   { kind: "group", id: "00000000-0000-4000-b000-000000000001", name: "Lager", avatarHash: null },
   { kind: "group", id: "00000000-0000-4000-b000-000000000002", name: "Buchhaltung", avatarHash: null },
 ];
+/** The worst case's people and groups: a name past 45 signs, one letter, Japanese, Arabic, Vietnamese and a long group. */
+const worstPrincipals: AdminNotebookPrincipal[] = principals.map((principal, index) => {
+  const name = [
+    "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels",
+    "Q",
+    "山田 花子",
+    "عبد الرحمن بن محمد الهاشمي",
+    "Nguyễn Thị Phương Thảo",
+  ][index];
+  if (name) return { ...principal, name };
+  return principal.kind === "group" ? { ...principal, name: "Arbeitsgruppe Qualitätssicherung Wareneingang Standort Nord" } : principal;
+});
+/** Who an invented notebook's access takes in turn: the worst notebooks (`wc…`) take the worst people. */
+const castOf = (shortId: string) => (shortId.startsWith("wc") ? worstPrincipals : principals);
 /** The first who have access, people first, as the server sends them. */
-const accessOf = (index: number, count: number) =>
-  Array.from({ length: Math.min(3, count) }, (_, place) => principals[(index * 3 + place) % principals.length]!).sort(
+const accessOf = (index: number, count: number, cast: AdminNotebookPrincipal[]) =>
+  Array.from({ length: Math.min(3, count) }, (_, place) => cast[(index * 3 + place) % cast.length]!).sort(
     (a, b) => Number(a.kind !== "user") - Number(b.kind !== "user"),
   );
 
@@ -48,7 +62,7 @@ const fixtures = (tuples: readonly Tuple[], prefix: string): Fixture[] =>
     permissionCount,
     noteCount,
     lastActivityAt: lastHours === null ? null : hoursAgo(lastHours),
-    access: accessOf(index, permissionCount),
+    access: accessOf(index, permissionCount, prefix === "8000" ? principals : worstPrincipals),
     // "Ein Eintrag": exactly one change, today
     changesPerDay: name === "Ein Eintrag" ? [...Array(29).fill(0), 1] : changes(index, level, quietFor),
     description: index % 3 === 0 ? "Abläufe, Stationen und Schichten, gepflegt vom Team." : null,
@@ -87,7 +101,7 @@ const rows = fixtures(
 
 /**
  * `?data=worst`: the worst an installation realistically holds, spread over the first rows: a name at the API's limit
- * of 120 signs, an address as a name, one letter, emoji, Japanese and Arabic, five-digit access counts and notes, a
+ * of 120 signs, an address as a name, one letter, emoji, Japanese, Arabic and Vietnamese, the worst people (above), five-digit access counts and notes, a
  * notebook whose activity reaches back to no event and has no icon, and figures in the ten thousands.
  */
 const worstRows = fixtures(
@@ -107,6 +121,7 @@ const worstRows = fixtures(
     ["製品開発ロードマップ 2027 – 第三四半期の計画と課題", "ti ti-map", 4, 230, 3, 0, 50],
     ["دليل الموظفين الجدد", "ti ti-book", 0, 0, 0, 0, 24 * 400],
     ["Alle Mitarbeitenden", "ti ti-users", 12480, 48213, 18000, 0, 0],
+    ["Sổ tay quy trình nhập kho và kiểm tra chất lượng", "ti ti-notebook", 5, 64, 2, 0, 9],
     ["Ein Eintrag", null, 1, 1, 0, 0, 3],
   ],
   "9000",
@@ -139,9 +154,10 @@ const worstSummary = {
 const detailOf = (row: Fixture | undefined, historyVisible = true): AdminNotebookDetail | undefined => {
   if (!row) return undefined;
   const index = Number(row.shortId.slice(2));
-  const people = principals.filter((principal) => principal.kind === "user");
+  const cast = castOf(row.shortId);
+  const people = cast.filter((principal) => principal.kind === "user");
   const access = Array.from({ length: Math.min(row.permissionCount, 6) }, (_, place) => ({
-    principal: principals[(index * 3 + place) % principals.length]!,
+    principal: cast[(index * 3 + place) % cast.length]!,
     permission: place === 0 ? "admin" : place % 2 ? "write" : "read",
   }));
   // a busy notebook has its regular writers; one with a single change (or none known) has one writer or none
