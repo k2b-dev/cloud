@@ -64,8 +64,117 @@ const second = {
   updatedAt: "2026-10-15T09:00:00.000Z",
 };
 
+// break-ui samples (`?data=`), invented: the worst notebook, non-Latin text, one letter everywhere, and no notes
+const LONG_TITLE =
+  "Verfahrensanweisung zur Annahme, Prüfung und Einlagerung temperaturgeführter Gefahrstoffe im Außenlager Halle 7 einschließlich Dokumentation der Chargenrückverfolgung und Freigabe durch die Qualitätssicherung".slice(
+    0,
+    200,
+  );
+const ADDRESS = "https://wiki.northwind-industries-holdings.example.com/logistik/wareneingang/annahme-pruefen/checkliste-kuehlware";
+const bookHtml = (markdown: string[]) =>
+  renderNotebookBook({ markdown: markdown.join("\n\n"), notebookId: "book01", noteId: "note01", locale: "de" }).html;
+const worstTitles = [
+  LONG_TITLE,
+  ADDRESS,
+  "Q",
+  "🚚🚚🚚 Touren KW 47 ✅",
+  "倉庫内のフォークリフト安全講習",
+  "تعليمات السلامة للرافعات الشوكية",
+];
+const nonLatinTitles = ["倉庫管理の手順と安全規則", "دليل المستودع", "Hướng dẫn sử dụng máy quét mã vạch", "仓库安全操作规程"];
+type Sample = Partial<Parameters<typeof BookPage>[0]>;
+const SAMPLES: Record<string, Sample> = {
+  // 1,200 pages, titles at the limit, an unbreakable address, emoji, a name past 45 signs, many tags and comments
+  worst: {
+    notebookName: "Qualitätshandbuch Logistikzentrum Nord – Wareneingang, Lager & Versand (Entwurf) 🚚",
+    navigation: bookNavigationState(
+      [
+        {
+          id: "note01",
+          title: LONG_TITLE,
+          children: Array.from({ length: 1200 }, (_, index) => ({
+            id: `w${String(index).padStart(5, "0")}`,
+            title: index < worstTitles.length ? worstTitles[index]! : `Seite ${index + 1}`,
+          })),
+        },
+      ],
+      "note01",
+    ),
+    tags: Array.from({ length: 40 }, (_, index) => ({ tag: `qualitätssicherung-wareneingang-${index}`, count: 10_000 + index })),
+    html: bookHtml([
+      `# ${LONG_TITLE}`,
+      `Die Checkliste liegt unter ${ADDRESS}?version=2026-11-27&abschnitt=kuehlware-annahme-und-pruefung-vor-einlagerung.`,
+      "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaftsfortbildungsverordnungsentwurf",
+      "🚚🚚🚚 Touren KW 47 ✅ – 倉庫内のフォークリフト安全講習 – تعليمات السلامة للرافعات الشوكية – Hướng dẫn sử dụng máy quét mã vạch",
+      `| ${Array.from({ length: 12 }, (_, index) => `Spalte ${index + 1}`).join(" | ")} |\n| ${Array(12).fill("---").join(" | ")} |\n| ${Array.from({ length: 12 }, () => "Kühlware Halle 7").join(" | ")} |`,
+      `\`\`\`\n${"const annahme = pruefeLieferung(lieferschein, chargennummer, temperaturprotokoll); ".repeat(4)}\n\`\`\``,
+    ]),
+    noteTitle: LONG_TITLE,
+    openComments: 1048,
+    authors: {
+      createdBy: { kind: "user", id: "u-max", displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels", avatarHash: null },
+      lastEditedBy: {
+        kind: "user",
+        id: "u-max",
+        displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels",
+        avatarHash: null,
+      },
+    },
+  },
+  // Japanese, Arabic (right to left), Vietnamese and Chinese in the names, the article and the people
+  "non-latin": {
+    notebookName: "倉庫管理の手順と安全規則",
+    navigation: bookNavigationState(
+      [
+        {
+          id: "note01",
+          title: "دليل المستودع",
+          children: nonLatinTitles.map((title, index) => ({ id: `nl${String(index).padStart(4, "0")}`, title })),
+        },
+      ],
+      "note01",
+    ),
+    tags: [{ tag: "倉庫", count: 3 }],
+    html: bookHtml([
+      "# دليل المستودع",
+      "يتم فحص كل شحنة عند الوصول وتسجيلها في النظام، ويتم إبلاغ الإدارة بأي انحرافات قبل التخزين.",
+      "倉庫に届いた荷物はすべて検品し、システムに登録してから保管します。異常があれば責任者に報告します。",
+      "Mỗi lô hàng được kiểm tra khi đến, ghi nhận vào hệ thống và báo cáo sai lệch cho quản lý.",
+    ]),
+    noteTitle: "دليل المستودع",
+    authors: {
+      createdBy: { kind: "user", id: "u-abd", displayName: "عبد الرحمن بن محمد الهاشمي", avatarHash: null },
+      lastEditedBy: { kind: "user", id: "u-ngu", displayName: "Nguyễn Thị Phương Thảo", avatarHash: null },
+    },
+  },
+  // one letter everywhere, one page
+  short: {
+    notebookName: "Q",
+    navigation: bookNavigationState([{ id: "note01", title: "Q" }], "note01"),
+    tags: [],
+    html: bookHtml(["# Q", "A"]),
+    noteTitle: "Q",
+    authors: {
+      createdBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
+      lastEditedBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
+    },
+  },
+  // a notebook without notes
+  empty: {
+    notebookName: "Leer",
+    selectedNoteId: null,
+    navigation: bookNavigationState([], null),
+    tags: [],
+    currentHref: "/app/notebooks/book01?mode=book",
+    html: null,
+    noteTitle: null,
+    authors: null,
+    updatedAt: null,
+  },
+};
+
 /** The page as the server renders it; the cookies say whether the person hid the sidebar or reads in full width. */
-const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boolean) =>
+const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boolean, sample: Sample = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale: "de",
@@ -95,6 +204,7 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
               // who wrote the note and who changed it last, four minutes before the server's time
               authors: { createdBy: ADA, lastEditedBy: LENA },
               updatedAt: "2026-10-16T17:26:00.000Z",
+              ...sample,
             });
           },
         });
@@ -165,7 +275,7 @@ beforeAll(async () => {
       const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
       return new Response(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"))}</div>` +
+          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
           // what a full page load would lose, and the article the server sent
           `<script>window.bookPageMarker = "first load"; window.serverArticle = document.getElementById("notebook-book-content");</script>` +
           `<script type="module" src="/harness.js"></script></body></html>`,
@@ -339,6 +449,32 @@ for (const width of [1440, 390]) {
     }
   }, 60_000);
 }
+
+const breakUi = [
+  ["worst", "/app/notebooks/book01/notes/note01?mode=book&data=worst"],
+  ["worst for a reader", "/app/notebooks/book01/notes/note01?mode=book&data=worst&reader=1"],
+  ["non-Latin", "/app/notebooks/book01/notes/note01?mode=book&data=non-latin"],
+  ["non-Latin for a reader", "/app/notebooks/book01/notes/note01?mode=book&data=non-latin&reader=1"],
+  ["one letter", "/app/notebooks/book01/notes/note01?mode=book&data=short"],
+  ["no notes", "/app/notebooks/book01?mode=book&data=empty"],
+] as const;
+for (const [sample, path] of breakUi)
+  for (const width of [390, 1440])
+    test(`break-ui ${sample} at ${width}: the head and the pane keep the v2 rules, and nothing scrolls sideways`, async () => {
+      const page = await open(width, path);
+      try {
+        // the head and the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree), and the article stands
+        // in a Canvas, which the measure skips: the reading surface and the page must not scroll sideways instead
+        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' });
+        const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
+        expect([...head.problems, ...pane.problems]).toEqual([]);
+        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(await page.locator(main).evaluate((port) => port.scrollWidth <= port.clientWidth)).toBe(true);
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
 
 test("an address with an anchor opens at its heading, and mounting the islands keeps it there", async () => {
   const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book#heading-ablauf");
