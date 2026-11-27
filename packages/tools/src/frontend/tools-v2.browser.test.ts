@@ -246,6 +246,30 @@ test("a chosen document converts to Markdown, and a refused one says why at the 
   }
 }, 60_000);
 
+test("a dropped photo is not sent, and the place says which documents are converted", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    let sent = 0;
+    await page.route("**/tools/api/documents/markdown", (route) => {
+      sent += 1;
+      return route.fulfill({ status: 500, json: { message: "not expected" } });
+    });
+    await page.goto(`${server.url.href}?screen=document-markdown`);
+    await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
+    await page.evaluate(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(["jpeg"], "photo.jpg", { type: "image/jpeg" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+    });
+    const notice = page.locator('[data-k2-part="Notice"]');
+    await notice.getByText("photo.jpg wurde nicht umgewandelt").waitFor();
+    expect(await notice.textContent()).toContain("Umgewandelt werden nur Dokumente: PDF, Word, RTF, OpenDocument");
+    expect(sent).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("Markdown becomes a PDF in the preview, and a change marks it stale", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
