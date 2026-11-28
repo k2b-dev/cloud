@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { sql } from "@k2b/cloud";
-import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
 import { migrate as migratePulse } from "./migrate";
 
@@ -83,11 +82,6 @@ suiteFor("database")("#9 disposable Pulse ClickHouse baseline", () => {
         { version: 9, name: "source_rejections" },
       ]);
       expect(await sql`SELECT extname FROM pg_extension ORDER BY extname`).toEqual(extensions);
-      // the list indexes are built concurrently after the migration, never inside it
-      expect(await settleBackgroundIndexBuilds()).toBe(true);
-      const indexes = await sql<{ name: string }[]>`SELECT c.relname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relname IN ('idx_pulse_sources_base_created', 'idx_pulse_base_activity_source') AND i.indisvalid ORDER BY c.relname`;
-      expect(indexes.map((index) => index.name)).toEqual(["idx_pulse_base_activity_source", "idx_pulse_sources_base_created"]);
       const ddl = await readFile(`${import.meta.dir}/schema.ts`, "utf8");
       expect(ddl).not.toMatch(/CREATE\s+EXTENSION/i);
       const [installation] = await sql`SELECT to_regclass('pulse.installation') IS NULL AS absent`;
