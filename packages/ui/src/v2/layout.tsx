@@ -504,6 +504,14 @@ export type PaneProps = {
    * line and no box of its own, and it is CSS alone, so the server's first render already stands there.
    */
   center?: boolean;
+  /**
+   * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
+   * full length, with its head's title and its content, and without the page around it or its controls (buttons,
+   * menus, fields, tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light,
+   * also from a dark page. Any print prints it: the app's "Print" only calls `window.print()`, and Ctrl+P or the
+   * browser's menu do the same. One column of a page has it. It changes nothing on screen.
+   */
+  print?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -576,6 +584,20 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
+  // `print`: the column watches the browser's print (pane-print.ts), loaded only for such a column
+  createEffect(() => {
+    const pane = section;
+    if (!props.print || !pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-print").then(({ watchPanePrint }) => {
+      if (!gone) stop = watchPanePrint(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -605,6 +627,7 @@ export const Pane = (props: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,

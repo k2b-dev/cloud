@@ -163,6 +163,7 @@ export {
   type TriggerProps,
 } from "./menu";
 export { menuPanel } from "./menu-panel";
+export { type NavDrop, navDrop } from "./nav-drop";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
