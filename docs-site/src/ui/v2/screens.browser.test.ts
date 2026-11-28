@@ -69,7 +69,9 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       cells: [".k2-cells", "250,166 1125x117"],
       section: [".k2-sec", "250,283 765x181"],
       todo: [".k2-sec .k2-row", "250,335 765x60"],
-      facts: [".k2-facts", "1016,499 359x200"],
+      // the mockup's 200 px and two rows of 32 px more: the kinds of the head ("Kundentyp", "Art") also stand in the
+      // facts, since on the phone they give way to the name (decision of 27.11., #4465)
+      facts: [".k2-facts", "1016,499 359x264"],
       // the rail of the shell beside the app: its logo and the open app (Kunden)
       railLogo: [".ui-v2-rail__logo", "-44,4 32x32"],
       railApp: [".ui-v2-rail__app[data-current]", "-48,92 40x36"],
@@ -78,10 +80,9 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x57"],
       tabs: ['[data-slot="head"] > .k2-tabs-nav', "0,57 390x44"],
       notice: [".k2-notice", "0,101 390x137"],
-      // the key figures stand two by two on the phone (lane C), so the record is shorter by a row of cells
-      cells: [".k2-cells", "0,238 390x236"],
-      section: [".k2-sec", "0,474 390x245"],
-      todo: [".k2-sec .k2-row", "0,526 390x92"],
+      cells: [".k2-cells", "0,238 390x279"],
+      section: [".k2-sec", "0,517 390x245"],
+      todo: [".k2-sec .k2-row", "0,569 390x92"],
     },
   },
   // akte-einlieferungen.html
@@ -124,7 +125,7 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     390: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x56"],
       status: ['[data-k2-part="StatusRow"]', "0,56 390x52"],
-      phoneGroup: [".k2-table-phone-group", "0,108 390x36"],
+      phoneGroup: [".k2-table-phone .k2-bar", "0,108 390x36"],
       phoneRow: [".k2-table-phone .k2-row", "0,144 390x53"],
     },
   },

@@ -38,13 +38,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Row",
     "Table",
     "Facts",
-    "Preview",
     "Notice",
     "Prose",
     "Canvas",
     "Field.Row",
     "Field",
-    "Setting",
     "Disclosure",
     "Toast",
     "Empty",
@@ -100,7 +98,16 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const quote = (text: string | null | undefined, max?: number) => (text && text.trim() ? `"${clip(text, max)}"` : "");
   const part = (element: Element | null) => element?.getAttribute("data-k2-part") ?? "";
   const partOf = (element: Element): Element | null => element.parentElement?.closest("[data-k2-part]") ?? null;
-  const hidden = (element: Element) => options.layout === true && element.getClientRects().length === 0;
+  /** Inside a box of no height that clips what overflows it (a head that gave way): drawn, but nobody can see it. */
+  // A control in a head that gave way (its bar folded to no height under the shell's search) is gone, though it keeps
+  // its own box. Only the head: elsewhere a box of no height that clips is a dialog or a sheet on its way in.
+  const clippedAway = (element: Element) => {
+    const head = element.closest('[data-slot="head"] > .k2-bar');
+    if (!head) return false;
+    const style = getComputedStyle(head);
+    return /hidden|clip/.test(`${style.overflowX} ${style.overflowY}`) && head.getBoundingClientRect().height === 0;
+  };
+  const hidden = (element: Element) => options.layout === true && (element.getClientRects().length === 0 || clippedAway(element));
   const textOf = (element: Element | null | undefined) => clip(element?.textContent ?? "");
   /** Stands directly in the flow of a column, not in a head, a bar or a row. */
   const inFlow = (element: Element) => {
@@ -142,7 +149,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     }
     if (name === "Chip") {
       const kind = element.getAttribute("data-status") ?? element.getAttribute("data-kind");
-      return `(${clip(element.textContent ?? "", 30)}${kind && kind !== "plain" ? ` · ${kind}` : ""})`;
+      return `(${clip(element.textContent ?? "", 30)}${kind && kind !== "plain" ? ` · ${kind}` : ""}${element.hasAttribute("data-quiet") ? " quiet" : ""})`;
     }
     if (name === "Avatar") return `@${element.getAttribute("aria-label") ?? ""}${element.hasAttribute("data-image") ? " picture" : ""}`;
     if (name === "Avatar.Stack") return `@{${element.getAttribute("aria-label") ?? ""}}`;
@@ -151,9 +158,6 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `[${element.querySelector("[data-name]")?.getAttribute("data-name") ?? "mark"}${kind ? ` ${kind}` : ""}${element.hasAttribute("data-image") ? " picture" : ""}]`;
     }
     if (name === "Spark") return `spark ${quote(element.getAttribute("aria-label"))}`;
-    if (name === "Preview")
-      return `Preview ${quote(element.getAttribute("aria-label"))}${element.hasAttribute("data-image") ? " picture" : ""}`;
-    if (name === "Nav.Quota") return `quota ${quote(element.getAttribute("aria-label"))}: ${element.getAttribute("aria-valuetext") ?? ""}`;
     if (name === "Icon") return element.getAttribute("aria-label") ? `icon ${quote(element.getAttribute("aria-label"))}` : "";
     if (name === "Text") {
       const type = element.getAttribute("data-type");
@@ -173,7 +177,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `RecordHead ${quote(element.textContent)}${ids.length ? ` ids: ${ids.join(" · ")}` : ""}`;
     }
     if (name === "Path")
-      return `Path: ${[...element.querySelectorAll(":scope > a, :scope > span, :scope > b, :scope > button")].map((step) => (step.tagName === "BUTTON" ? "…" : clip(step.textContent ?? "", 24))).join(" › ")}`;
+      return `Path: ${[...element.querySelectorAll("a, b")].map((step) => clip(step.textContent ?? "", 24)).join(" › ")}`;
     if (name === "Steps")
       return `Steps ${quote(element.getAttribute("aria-label"))}: ${[...element.querySelectorAll(".k2-step")]
         .map((step) => `${clip(step.querySelector(".k2-step-label")?.textContent ?? "", 20)} ${step.getAttribute("data-state")}`)
@@ -308,9 +312,26 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         if (name === "StatusRow") {
           const lead = element.querySelector(".k2-status-lead")?.textContent;
           const facts = [...element.querySelectorAll(".k2-fact")].map((fact) => clip(fact.textContent ?? "", 30));
+          // chips of the statement, such as an exception: [bad "1 ohne Zugriff"]; with layout only the ones in sight
+          // (a chip that gave way wraps out of its one line)
+          const group = element.querySelector(".k2-status-marks")?.getBoundingClientRect();
+          const inSight = (chip: Element) => {
+            if (!options.layout || !group) return true;
+            const box = chip.getBoundingClientRect();
+            return (
+              box.width > 0 &&
+              box.top >= group.top - 0.5 &&
+              box.bottom <= group.bottom + 0.5 &&
+              box.left >= group.left - 0.5 &&
+              box.right <= group.right + 0.5
+            );
+          };
+          const marks = [...element.querySelectorAll(".k2-status-marks .k2-chip")]
+            .filter(inSight)
+            .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
-          if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${start ? words(start).join(" ") : ""}`;
-          return `StatusRow ${quote(lead)}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
+          if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
+          return `StatusRow ${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
         const endWords = end ? words(end) : [];
@@ -318,8 +339,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Nav": {
         const items = [...element.querySelectorAll("[data-k2-part='Nav.Item']")];
-        const current = items.find((item) => item.getAttribute("aria-current"));
-        return `Nav ${quote(label)}: ${items.length} entries${current ? `, current ${quote(current.querySelector(".k2-ni-name")?.textContent)}` : ""}`;
+        // a tree marks its open place on the tree item around the row
+        const current =
+          items.find((item) => item.getAttribute("aria-current")) ??
+          element.querySelector("[role='treeitem'][aria-current] > [data-k2-part='Nav.Item']");
+        const trees = [...element.querySelectorAll("[data-k2-part='Nav.Tree']")].map((tree) => {
+          const open = tree.querySelectorAll("[role='treeitem'][aria-expanded='true']").length;
+          return `tree ${quote(tree.getAttribute("aria-label"))} (${tree.querySelectorAll("[role='treeitem']").length} shown, ${open} open)`;
+        });
+        return `Nav ${quote(label)}: ${items.length} entries${trees.length ? `, ${trees.join(", ")}` : ""}${current ? `, current ${quote(current.querySelector(".k2-ni-name")?.textContent)}` : ""}`;
       }
       case "Band": {
         const tone = element.getAttribute("data-tone");
@@ -367,8 +395,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
               : "";
         const state = flags(element, ["unread", "current", "selected", "yours", "strong"]);
         const opens = element.tagName === "A" ? " opens link" : element.tagName === "BUTTON" ? " opens" : "";
-        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks, .k2-row-states").flatMap(words);
-        return `Row${leadWord} ${lineTexts.join(" / ")}${meta ? ` (${clip(meta, 20)})` : ""}${time ? ` · ${clip(time, 20)}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${opens}${tail.length ? ` ${tail.join(" ")}` : ""}`;
+        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks").flatMap(words);
+        const level = element.getAttribute("data-level");
+        return `Row${level ? ` L${level}` : ""}${leadWord} ${lineTexts.join(" / ")}${meta ? ` (${clip(meta, 20)})` : ""}${time ? ` · ${clip(time, 20)}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${opens}${tail.length ? ` ${tail.join(" ")}` : ""}`;
       }
       case "Table": {
         const table = element.querySelector("table");
@@ -378,6 +407,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           element.querySelector("thead th[data-select]") ? "select" : "",
           groups ? `${groups} groups` : "",
           element.querySelector("[data-sticky]") ? "sticky" : "",
+          table?.getAttribute("role") === "treegrid"
+            ? `tree, ${element.querySelectorAll("tbody > tr[aria-expanded='true']").length} open`
+            : "",
           nextOf(element)?.classList.contains("k2-table-phone") ? "phone rows" : "",
         ].filter(Boolean);
         const columns = heads.map((th) => {
@@ -422,13 +454,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           : (element as HTMLElement).style?.getPropertyValue?.("--k2-canvas-h");
         return `Canvas ${quote(label)}${height ? ` ${height}` : ""} (free drawing, not measured)`;
       }
-      case "Field":
-      case "Setting": {
+      case "Field": {
         const fieldLabel = kid(element, ".k2-field-label")?.childNodes[0]?.textContent;
         const message = kid(element, ".k2-field-message");
-        const was = kid(element, ".k2-field-was")?.textContent;
         const control = words(element).join(" ");
-        return `${name} ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}${was ? ` (${was})` : ""}`;
+        return `Field ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}`;
       }
       case "Field.Row":
         return "Field.Row";
@@ -567,19 +597,33 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const surface = surfaceOf(button);
     bySurface.set(surface, [...(bySurface.get(surface) ?? []), button]);
   }
-  // While entries are selected the floating main action gives way to the selection's actions on purpose.
+  // On the phone an open detail is a page of its own, and the list's main action does not float over it on purpose.
+  // (its way back shows only then: beside the list on a wide screen the detail is no page, and the check stays)
+  const detailIsPage = [...root.querySelectorAll('.k2-pane[data-detail] > [data-k2-part="Back"]')].some((back) => !hidden(back));
   if (
     options.layout &&
-    !root.querySelector(".k2-bar[data-selecting]") &&
+    !detailIsPage &&
     !bySurface.get(root)!.length &&
     allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
-  for (const [surface, primaries] of bySurface)
-    if (primaries.length > 1)
+  for (const [surface, primaries] of bySurface) {
+    // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
+    const fab = primaries.find((button) => button.classList.contains("k2-fab"));
+    const twin =
+      fab &&
+      primaries.find(
+        (button) => button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
+      );
+    if (twin && primaries.length === 2)
+      problems.push(
+        `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
+      );
+    else if (primaries.length > 1)
       problems.push(
         `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
       );
+  }
   // Cut text a person sees: a control's label that does not fit its control, a line of a three-line row that wraps.
   if (options.layout) {
     for (const control of root.querySelectorAll(".k2-btn, .k2-chip, .k2-tab")) {

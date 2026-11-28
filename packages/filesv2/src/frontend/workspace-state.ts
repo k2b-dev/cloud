@@ -45,8 +45,6 @@ export type WorkspaceSnapshot = {
   editor?: EditorLaunch | null;
   /** Favorites for their page, or the files opened for "Me" in Activity; each authorized for this read. */
   marks?: MarkedEntry[];
-  /** One-time hints the server decided to show to this person. */
-  hints?: { recentMoved?: boolean; selectionPill?: boolean };
   /** Instant this snapshot was built; history dates count "today" and ranges from it on server and client alike. */
   now?: string;
   /** Authorized first Activity page for these filters; without it the view loads its own. */

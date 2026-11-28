@@ -1,5 +1,4 @@
 import { openCommand, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { markHintSeen } from "@k2b/cloud/browser/hints";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
@@ -14,9 +13,9 @@ import {
   Empty,
   Failed,
   FilterBar,
+  HeadSearch,
   Icon,
   Inline,
-  Input,
   List,
   ListOrder,
   Loading,
@@ -68,7 +67,6 @@ import {
   type SearchListState,
   searchOf,
 } from "./folder-query";
-import { RECENT_MOVED_HINT } from "./hints";
 import { formatWhen, type HistoryActions, type HistoryTarget, isCurrent } from "./history-actions";
 import {
   entryHref,
@@ -696,12 +694,6 @@ export default function FilesScreen(props: {
     const launch = snapshot().editor;
     if (launch) void go(filesUrl(launch.base.id, parentPath(launch.entry.path), null, launch.entry.path));
   };
-  // Once, at the sidebar's Activity: Recent now lives there. The server decides; dismissing or using it ends it.
-  const [recentMoved, setRecentMoved] = createSignal(!!props.initial.hints?.recentMoved);
-  const dismissRecentMoved = () => {
-    setRecentMoved(false);
-    markHintSeen(RECENT_MOVED_HINT);
-  };
 
   // ── Words and rows ──────────────────────────────────────────────────────────────────────────────────────────────
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -929,7 +921,6 @@ export default function FilesScreen(props: {
           href: screen() === "activity" ? snapshot().source : activityUrl({ actor: "me" }),
           onNavigate,
           current: screen() === "activity",
-          dot: recentMoved() ? ("ok" as const) : undefined,
         },
         { label: b().favorites, icon: "star", href: viewHref(null, "favorites"), onNavigate, current: screen() === "favorites" },
         {
@@ -1076,9 +1067,7 @@ export default function FilesScreen(props: {
         end={
           <>
             <Show when={screen() === "activity"}>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
                 label={h().searchLabel}
                 placeholder={b().v2SearchShort}
                 value={activityFilters().q ?? ""}
@@ -1095,9 +1084,7 @@ export default function FilesScreen(props: {
             </Show>
 
             <Show when={screen() === "folder" && !snapshot().moved}>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
                 label={b().searchIn(folderName(folder()))}
                 placeholder={b().v2SearchShort}
                 value={address().state.search ?? ""}
@@ -1331,19 +1318,6 @@ export default function FilesScreen(props: {
                 </Show>
               }
             >
-              {/* Once, where Recent used to be: it lives in Activity now. Opening "Me" or hiding it ends it. */}
-              <Show when={recentMoved()}>
-                <Notice
-                  tone="note"
-                  title={b().v2RecentMovedTitle}
-                  actions={[
-                    { label: b().openActivity, href: activityUrl({ actor: "me" }), onNavigate },
-                    { label: b().v2Hide, onClick: dismissRecentMoved },
-                  ]}
-                >
-                  {b().recentMovedText}
-                </Notice>
-              </Show>
               <Show when={cursorNotice()}>
                 <Notice tone="note" actions={[{ label: b().v2Hide, onClick: () => setCursorNotice(false) }]}>
                   {b().cursorReset}
