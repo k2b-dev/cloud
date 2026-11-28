@@ -134,7 +134,16 @@ const applyMappings = (): Record<InfraKind, string | undefined> => {
 
 const resolvedInfra = applyMappings();
 // Each test process uses a Valkey database of its own, so caches never share keys across test databases (#4629).
-if (resolvedInfra.valkey) resolvedInfra.valkey = await isolateValkey(resolvedInfra.valkey, process.env, mappings.valkey.runtime);
+const valkeyLease = resolvedInfra.valkey ? await isolateValkey(resolvedInfra.valkey, process.env, mappings.valkey.runtime) : undefined;
+if (valkeyLease) {
+  resolvedInfra.valkey = valkeyLease.url;
+  try {
+    // A preload hook runs after every test file's hooks, so the database stays leased while any of them uses it.
+    afterAll(() => valkeyLease.release());
+  } catch {
+    // Loaded by a script outside bun test; the lease ends with the script (`beforeExit`) or runs out.
+  }
+}
 
 /** Resolved `CLOUD_TEST_*` targets; `undefined` means the suite must skip. Valkey points at this process's database. */
 export const testInfra: Readonly<Record<InfraKind, string | undefined>> = resolvedInfra;
