@@ -697,4 +697,31 @@ describe(`Spaces task tray in ${browserName}`, () => {
       await page.context().close();
     }
   }, 90_000);
+
+  // A long title gives way in its own words: the checkbox keeps its whole box and the gap of the chip's other parts,
+  // so it never touches the title's first letter.
+  test("keeps the checkbox of a task whole and a gap away from its title", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      const chips = await page.locator(`${TRAY} [data-spaces-tray-item]`).evaluateAll((items) =>
+        items.flatMap((item) => {
+          const box = item.querySelector(".k2b-check__control")?.getBoundingClientRect();
+          const link = item.querySelector("a")?.getBoundingClientRect();
+          if (!box || !link) return [];
+          const field = item.querySelector(".k2b-check-field")!.getBoundingClientRect();
+          return [
+            {
+              id: item.getAttribute("data-spaces-tray-item"),
+              gap: Math.round(link.left - box.right),
+              whole: field.width >= box.width - 0.5,
+            },
+          ];
+        }),
+      );
+      expect(chips.length).toBeGreaterThan(0);
+      expect(chips).toEqual(chips.map((chip) => ({ ...chip, gap: 6, whole: true })));
+      await page.context().close();
+    }
+  }, 60_000);
 });
