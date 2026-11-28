@@ -1,7 +1,6 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { importOnDemand, reloadOnce } from "@k2b/cloud/browser/reload";
-import { clearCommand } from "@k2b/cloud/contracts/commands";
 import type { CloudTheme } from "@k2b/cloud/shared";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import {
@@ -604,9 +603,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     url.searchParams.delete("conversation");
     url.searchParams.delete("mailingList");
     url.searchParams.delete("draft");
-    // New message's dialog and a Command link only start something over the list
-    for (const name of MAIL_COMPOSE_PARAMETERS) url.searchParams.delete(name);
-    clearCommand(url);
+    // New message's dialog and a Command link (its parameters as `clearCommand` of @k2b/cloud/contracts names them;
+    // that module carries Zod, which stays out of this island) only start something over the list
+    for (const name of [...MAIL_COMPOSE_PARAMETERS, "command", "commandInput", "commandReturn"]) url.searchParams.delete(name);
     return JSON.stringify({ list: `${url.pathname}${url.search}`, listMode });
   };
   const sameRouteList = (left: string, right: string) => left === right || routeListKey(left) === routeListKey(right);

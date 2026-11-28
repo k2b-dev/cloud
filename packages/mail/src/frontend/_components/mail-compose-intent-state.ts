@@ -11,6 +11,7 @@ import type { MailDraft, MailDraftSeed, SenderIdentity } from "../../contracts";
 import { readApiError } from "./api-response";
 import { readContact } from "./contact-capabilities";
 import { type MailComposeIntentErrorCode, parseMailtoIntent } from "./mail-compose-intent";
+import { openInMailbox } from "./mail-compose-route";
 import { mailComposeDraftSeedInput } from "./mail-compose-seed";
 import { mailComposerMessages } from "./mail-composer-messages";
 import { readMailSenderPreference, selectComposeSenderIdentity, writeMailSenderPreference } from "./mail-sender-preference";
@@ -36,10 +37,6 @@ export type MailComposeIntentProps = {
   currentUserEmail: string | null;
   currentUserId?: string;
 };
-
-/** Mail opens with `?draft=` in the draft's mailbox, which opens the draft as a window there. */
-export const openInMailbox = (draft: MailDraft) =>
-  window.location.replace(`/app/mail/${encodeURIComponent(draft.mailboxId)}?${new URLSearchParams({ draft: draft.id })}`);
 
 /**
  * "New message" before its window opens, for the v1 page and the v2 dialog alike: the mailbox and sender choice, a

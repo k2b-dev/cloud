@@ -35,6 +35,10 @@ export const mailComposeDialogHref = (mailboxId: string, query: URLSearchParams)
   return `/app/mail/${mailboxId}?${next}`;
 };
 
+/** Mail opens with `?draft=` in the draft's mailbox, which opens the draft as a window there. */
+export const openInMailbox = (draft: { id: string; mailboxId: string }) =>
+  window.location.replace(`/app/mail/${encodeURIComponent(draft.mailboxId)}?${new URLSearchParams({ draft: draft.id })}`);
+
 export const mailtoHandlerTemplate = (origin: string): string => `${origin.replace(/\/+$/, "")}/app/mail/compose?mailto=%s`;
 
 type MailtoRegistrationResult = { kind: "requested" } | { kind: "unsupported" } | { kind: "failed" };
