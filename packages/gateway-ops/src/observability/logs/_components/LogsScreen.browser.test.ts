@@ -147,6 +147,28 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/logging";
 const rowTexts = (tab: Page) => tab.locator('[data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+// A table of more than 40 entries (group heads count) keeps only the rows in view (its window, #4211): read its rows
+// while scrolling its pane from the top to the end, in their order.
+const allRowTexts = async (tab: Page) => {
+  const texts: string[] = [];
+  for (let step = 0; step < 100; step++) {
+    const end = await tab.evaluate((step) => {
+      // the table scrolls itself (`.k2-table-scroll`) where its pane gives it a height, else what holds it scrolls
+      let box: HTMLElement | null = document.querySelector('[data-k2-part="Table"]');
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      const pane = box ?? document.documentElement;
+      pane.scrollTop = (step * pane.clientHeight) / 2;
+      return new Promise<boolean>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done(pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1))),
+      );
+    }, step);
+    const known = texts.length;
+    for (const text of await rowTexts(tab)) if (!texts.includes(text)) texts.push(text);
+    // at the end the window may still bring its last rows a frame later: done once a step there brings none
+    if (end && texts.length === known) return texts;
+  }
+  throw new Error("the table's pane never reached its end");
+};
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -227,7 +249,10 @@ describe("the log list on v2", () => {
       await settled(tab);
       expect(new URL(tab.url()).searchParams.get("page")).toBe("2");
       expect(await tab.getByText("Page 2 of 2").isVisible()).toBe(true);
-      expect((await rowTexts(tab)).filter((text) => text.includes("Abgleich"))).toEqual(before.filter((text) => text.includes("Abgleich")));
+      // grouped by minute, the page's rows and their heads are more than the window holds
+      expect((await allRowTexts(tab)).filter((text) => text.includes("Abgleich"))).toEqual(
+        before.filter((text) => text.includes("Abgleich")),
+      );
       expect(calls).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
