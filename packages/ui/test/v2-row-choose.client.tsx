@@ -1,6 +1,6 @@
 import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
-import { List, Nav, Pane, Row, Workspace } from "../src/v2";
+import { List, Nav, navDrop, Pane, Row, Workspace } from "../src/v2";
 
 // Rows that can be chosen outside a selection (Row select), as Mail's list starts one: each row shows its box under the
 // pointer and with the keyboard's focus, over its symbol, person or dot. The app keeps what is chosen and chooses a
@@ -61,13 +61,13 @@ render(
               items: [
                 { label: "Posteingang", icon: "inbox", href: "#inbox", current: true },
                 // takes every mail
-                { label: "Archiv", icon: "archive", href: "#archiv", drop: { onDrop: (data) => dropped("Archiv", data) } },
+                { label: "Archiv", icon: "archive", href: "#archiv", drop: navDrop({ onDrop: (data) => dropped("Archiv", data) }) },
                 // takes only the mail of Holzwerk Brandt
                 {
                   label: "Lieferanten",
                   icon: "truck",
                   href: "#lieferanten",
-                  drop: { accepts: (data) => data === "brandt", onDrop: (data) => dropped("Lieferanten", data) },
+                  drop: navDrop({ accepts: (data) => data === "brandt", onDrop: (data) => dropped("Lieferanten", data) }),
                 },
               ],
             },

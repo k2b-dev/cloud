@@ -107,9 +107,11 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   const modules = await islandModules(lean);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
-  expect(Object.keys(modules).filter((module) => ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx"].includes(module))).toEqual(
-    [],
-  );
+  expect(
+    Object.keys(modules).filter((module) =>
+      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/nav-drop.ts", "v2/row-drag.ts"].includes(module),
+    ),
+  ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
 }, 60_000);
 
@@ -128,4 +130,14 @@ test("navTree and menuPanel bring the tree and the panel along", async () => {
   );
   expect(modules["v2/nav-tree.tsx"]).toBeGreaterThan(0);
   expect(modules["v2/menu-panel.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+// A place that takes a dragged row comes with `navDrop`, as the tree and the panel do: a `Nav` that takes nothing
+// loads none of it.
+test("navDrop brings the drop of a sidebar place along", async () => {
+  const modules = await islandModules(
+    `import { Menu, Nav, navDrop, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, navDrop, Workspace);\n`,
+  );
+  expect(modules["v2/nav-drop.ts"]).toBeGreaterThan(0);
+  expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);

@@ -25,9 +25,9 @@ import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import type { NavDrop } from "./nav-drop";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
-import { carrying } from "./row-drag";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
@@ -73,11 +73,10 @@ export type NavItem = NavEntryBase &
         /** A deed instead of a page, for what has no address. */
         onClick?: () => void;
         /**
-         * The place takes a row dragged onto it (`Row drag`), such as a mail onto a folder: while a row it `accepts`
-         * (all, when left out) is over it, the entry shows that it takes it, and on release `onDrop` gets the row's
-         * `data`. Dragging is for the pointer; give the same move a keyboard way too (the row's menu, "Verschieben").
+         * The place takes a row dragged onto it (`Row drag`), such as a mail onto a folder: `navDrop({ accepts, onDrop })`,
+         * which brings its code along, so a `Nav` that takes nothing loads none of it.
          */
-        drop?: { accepts?: (data: unknown) => boolean; onDrop: (data: unknown) => void };
+        drop?: NavDrop;
         /**
          * The deeds of this entry, such as "Anheften" and "Ausblenden" of a mailbox: a "…" at its end that shows
          * under the pointer and with the keyboard's focus, always reached by Tab.
@@ -222,17 +221,6 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
   );
 };
 
-// A place that takes a dragged row (`drop`) says so while a row it accepts is over it (`data-drop-over`), and receives
-// the row's data on release; a place that takes nothing ignores every drag.
-const dropOn = (item: NavItem, event: DragEvent & { currentTarget: HTMLElement }) => {
-  const data = carrying()?.data;
-  const takes = !!item.drop && data !== undefined && (item.drop.accepts?.(data) ?? true);
-  event.currentTarget.toggleAttribute("data-drop-over", takes && (event.type === "dragenter" || event.type === "dragover"));
-  if (!takes) return;
-  event.preventDefault();
-  if (event.type === "drop") item.drop?.onDrop(data);
-};
-
 const NavLink = (props: { item: NavItem; level: number }) => (
   <Dynamic
     component={linkOr(props.item.href, "button")}
@@ -240,10 +228,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     href={props.item.href}
     onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
     onClick={() => props.item.onClick?.()}
-    onDragEnter={[dropOn, props.item]}
-    onDragOver={[dropOn, props.item]}
-    onDragLeave={[dropOn, props.item]}
-    onDrop={[dropOn, props.item]}
+    ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
     aria-current={props.item.current ? "page" : undefined}

@@ -317,7 +317,7 @@ content, a list and its detail, one section and the next. A `Row`:
   without Shift up to this one. A selected row is blue, also while it is
   `current`; `yours` and `selected` share that blue tint on purpose.
 - `drag: { data, label }`: the row can be dragged with the mouse onto a
-  `Nav` place with `drop` (a mail onto a folder); it stays quiet in the list
+  `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
   meanwhile. For a chosen row pass the whole selection as `data`. Not on a
   touch screen (a long press opens the row's menu); offer the same move in
   the row's menu ("Verschieben") for the keyboard.
@@ -639,9 +639,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
-  `drop: { accepts?, onDrop }` (the place takes a `Row drag`: while a row it
-  accepts is over it, it shows the blue of a selection with its edge, and
-  `onDrop` gets the row's `data`; a mail onto a folder).
+  `drop: navDrop({ accepts?, onDrop })` (the place takes a `Row drag`: while
+  a row it accepts is over it, it shows the blue of a selection with its
+  edge, and `onDrop` gets the row's `data`; a mail onto a folder; a place
+  that refuses stays as it is. `navDrop` brings its code along, as
+  `navTree` does, so a `Nav` that takes nothing loads none of it).
   An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
   place, its entries one level further in, open while one of them is the
