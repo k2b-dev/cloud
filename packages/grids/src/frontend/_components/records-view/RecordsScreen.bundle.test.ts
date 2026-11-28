@@ -9,22 +9,23 @@ export const GRIDS_ROUTE_EAGER_BROTLI_BUDGET = 809 * 1024;
 
 const entry = resolve(import.meta.dir, "RecordsScreen.island.tsx");
 
-// Red until #4336: the size helper cannot measure an island with the v2 workspace navigation yet (#4332). The budget and
-// the on-demand promises stand; once #4336 is in main this becomes `test` again (`bun test --todo` runs it now).
-test.todo("#4336: the records island loads its barcode drawing, Assistant and preview code on demand and stays within its eager budget", async () => {
+test("the records island loads its barcode drawing and preview code on demand and stays within its eager budget", async () => {
   for (const language of ["en", "de"]) {
     const size = await islandBundleSize([entry], undefined, cloudLanguageBuild(language));
     console.info(`Grids records eager (${language}): ${size.eagerBrotliBytes}/${GRIDS_ROUTE_EAGER_BROTLI_BUDGET} B Brotli`);
     expect(size.eagerBrotliBytes).toBeLessThanOrEqual(GRIDS_ROUTE_EAGER_BROTLI_BUDGET);
-    // The Assistant client and the search preview's block renderer serve one action each (sync 69 found both eager).
-    for (const onDemand of [
-      /\/barcode-rendering\.ts$/,
-      /\/@bwip-js\/generic\//,
-      /\/cloud\/src\/ai\/browser\.ts$/,
-      /\/cloud\/src\/blocks\/BlockTree\.tsx$/,
-    ]) {
-      expect(size.dynamicInputs.some((input) => onDemand.test(input))).toBe(true);
-      expect(size.eagerInputs.filter((input) => onDemand.test(input))).toEqual([]);
+    // The search preview's block renderer serves one action (sync 69 found it eager). The Assistant client is not here at
+    // all: on v2 the query, its only user, is a page of its own.
+    expect(size.eagerInputs.filter((input) => /\/cloud\/src\/ai\/browser\.ts$/.test(input))).toEqual([]);
+    for (const onDemand of [/\/barcode-rendering\.ts$/, /\/@bwip-js\/generic\//, /\/cloud\/src\/blocks\/BlockTree\.tsx$/]) {
+      expect(
+        size.dynamicInputs.some((input) => onDemand.test(input)),
+        `${onDemand} on demand`,
+      ).toBe(true);
+      expect(
+        size.eagerInputs.filter((input) => onDemand.test(input)),
+        `${onDemand} not eager`,
+      ).toEqual([]);
     }
   }
 }, 300_000);
