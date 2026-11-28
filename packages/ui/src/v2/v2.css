@@ -977,8 +977,14 @@
 }
 /* a reader beside a list: its head is 52 px while its title is one line, so its line meets the status row next to it
    (K1). K1 holds for one line only: two lines make the head 65 px, and its line stands 13 px below the status
-   row's. */
-.k2-ui .k2-split > .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
+   row's. Only beside a pane that starts with its status row: beside a pane with a head of its own (a chat beside its
+   info) the detail keeps the head's 56 px, so the two lines meet, and alone it keeps them too, so nothing moves when
+   its context opens. */
+.k2-ui
+  .k2-split:has(> .k2-pane > [data-slot="status"]:first-child)
+  > .k2-pane[data-detail]
+  > [data-slot="head"]
+  > .k2-bar {
   min-height: var(--k2-h-status);
 }
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-text {
@@ -4735,6 +4741,13 @@
   margin-bottom: 0;
   padding: 0 var(--k2-edge);
   box-shadow: inset 0 -1px 0 var(--k2-line);
+}
+/* beside a pane that starts with its status row (a list), the tabs take the status row's 52 px, so their line meets
+   the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px */
+@media (min-width: 768px) {
+  .k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+    height: var(--k2-h-status);
+  }
 }
 .k2-ui .k2-tabs {
   display: flex;

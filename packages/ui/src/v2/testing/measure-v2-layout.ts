@@ -36,6 +36,9 @@
  * - **out:** a control stays inside every bar and pane around it (`frames`); one that sticks out (the actions of a
  *   head squeezed by a long subject) is a finding. A scroller or a layer of its own (a menu, a popover, a dialog)
  *   between them ends the search.
+ * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
+ *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
+ *   is left out.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -97,6 +100,8 @@ export type V2Layout = {
   cut: string[];
   /** Controls that stick out of a bar or pane around them, such as a head's actions squeezed by a long subject. */
   out: string[];
+  /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
+  heads: string[];
   type: string[];
   grip: string[];
   grips: V2GripMeasure[];
@@ -128,6 +133,7 @@ type DomResult = {
   inside: string[];
   cut: string[];
   out: string[];
+  heads: string[];
   type: string[];
   grip: string[];
   grips: { grip: string; dom: number; rect: Rect; line: { x0: number; x1: number } | null }[];
@@ -143,6 +149,7 @@ function measureInPage(options: InPage): DomResult {
     inside: [],
     cut: [],
     out: [],
+    heads: [],
     type: [],
     grip: [],
     grips: [],
@@ -709,6 +716,35 @@ function measureInPage(options: InPage): DomResult {
       if (lines > 1) cut.push(`${name(element)} "${labelOf(element)}" wraps to ${lines} lines; it stays on one line and ends with "…"`);
     }
 
+    // 4e. Heads beside each other: panes that stand side by side from the same top draw their first line (under the
+    // head, or under the status row of a pane without a head) at the same height, so it reads as one line across the
+    // seam (K1). A head that grew for a title of two lines leaves the row on purpose (K1 holds for one line only).
+    const heads: string[] = [];
+    const firstLine = (pane: Element) => {
+      // the head is a bar or a pane's tabs; a pane without a head starts with its status row
+      const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
+      if (!bar || !visible(bar)) return null;
+      const box = bar.getBoundingClientRect();
+      const least = Number.parseFloat(getComputedStyle(bar).minHeight);
+      return least > 0 && box.height > least + 0.5 ? null : box.bottom;
+    };
+    const panes = Array.from(root.querySelectorAll(".k2-pane")).filter(
+      (pane) => visible(pane) && !pane.parentElement?.closest(options.skip),
+    );
+    const paneName = (pane: Element) => `pane "${pane.getAttribute("aria-label") ?? name(pane)}"`;
+    for (const [index, pane] of panes.entries())
+      for (const other of panes.slice(index + 1)) {
+        const a = pane.getBoundingClientRect();
+        const b = other.getBoundingClientRect();
+        if (Math.abs(a.top - b.top) > 0.5 || (a.right > b.left + 0.5 && b.right > a.left + 0.5)) continue;
+        const lineA = firstLine(pane);
+        const lineB = firstLine(other);
+        if (lineA === null || lineB === null || Math.abs(lineA - lineB) <= 0.5) continue;
+        heads.push(
+          `the first lines of ${paneName(pane)} (y ${round(lineA)}) and ${paneName(other)} (y ${round(lineB)}) side by side are ${round(Math.abs(lineA - lineB))} px apart; they meet across the seam`,
+        );
+      }
+
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();
     let texts = 0;
@@ -774,6 +810,7 @@ function measureInPage(options: InPage): DomResult {
       inside,
       cut,
       out: sticksOut,
+      heads,
       type: [...type].map(([key, count]) => `text outside the type roles: ${key}${count > 1 ? ` (${count}×)` : ""}`),
       grip,
       grips,
@@ -927,13 +964,14 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       if (JSON.stringify(now) !== JSON.stringify(then))
         grip.push("the grips moved between the DOM measurement and the screenshots; measure a page that holds still");
     }
-    const problems = [...dom.pseudo, ...dom.edge, ...dom.double, ...dom.inside, ...dom.cut, ...dom.out, ...dom.type, ...grip];
+    const problems = [...dom.pseudo, ...dom.edge, ...dom.double, ...dom.inside, ...dom.cut, ...dom.out, ...dom.heads, ...dom.type, ...grip];
     return {
       edge: dom.edge,
       double: dom.double,
       inside: dom.inside,
       cut: dom.cut,
       out: dom.out,
+      heads: dom.heads,
       type: dom.type,
       grip,
       grips,
