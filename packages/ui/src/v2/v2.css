@@ -2632,7 +2632,10 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  overflow: hidden;
+  /* It cuts what does not fit, but the focus ring of a control in it (3 px, a link's outline 4 px) still paints whole
+     beyond its edges, also above and below a line as high as its tallest control; a clip path is no scroll box, so no
+     focus or jump scrolls it (inline-focus-ring.browser.test). */
+  clip-path: inset(-4px);
 }
 .k2-ui .k2-inline > * {
   flex: none;
