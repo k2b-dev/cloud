@@ -1866,6 +1866,12 @@
 .k2-ui .k2-row[data-lines="1"][data-end] > .k2-row-end {
   margin-block: calc((var(--k2-h-row) - 16px - var(--k2-h-control-small)) / 2 - 1px);
 }
+/* A row of two or three lines keeps its height with an end (the "…" of its menu, a few icon buttons): the end's button
+   stands in its line of 16 or 20 px and reaches 6 px into the lines around it instead of growing the row (52 and
+   72 px). A deed with its words (Row action) keeps the mockup's taller row (60 px for two lines). */
+.k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
+}
 /* Many marks never push the text out of the row (break-ui 25.11.): they take at most half of it. What does not fit
    gives way in a fixed order: a tag is cut to about 12 letters first, then lone symbols (a clip, a lock) leave, then
    the marks at the end; words of a state ("Wartet", "bis Mo") stay whole or leave whole, never stand one letter per
