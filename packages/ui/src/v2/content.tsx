@@ -47,6 +47,11 @@ export type TextProps = {
   /** The muted ink, for a second voice beside the main text. */
   muted?: boolean;
   /**
+   * Words read sign by sign, such as a route, a path or an ID: monospace, in the size of its place (as a `Facts`
+   * value with `mono`).
+   */
+  mono?: boolean;
+  /**
    * A colour of meaning, never decoration. `app` is the app's ink (the page's own accent with `Workspace accent`),
    * readable at 4.5:1 on the surface and on the app's tint: for what belongs to it, such as the hero's state.
    */
@@ -79,6 +84,7 @@ export const Text = (props: TextProps) => (
     data-k2-part="Text"
     data-type={props.type}
     data-tone={props.tone}
+    data-mono={props.mono ? "" : undefined}
   >
     {props.children}
   </Dynamic>
@@ -382,7 +388,7 @@ export type RowProps = {
   states?: JSX.Element;
   /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
   action?: Action;
-  /** At the end: a few icon buttons, such as "Reply" and "More". */
+  /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
   /**
    * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
