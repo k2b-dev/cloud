@@ -6,7 +6,7 @@ import "../../ssr-test-plugin";
 import type { PublicSection, PublicStatus } from "../../../contracts";
 import { cafe, guestStates, saturdayAt, statusAt } from "./guest-page.browser-fixture";
 
-const { GuestPage, GuestUnavailable, linkTarget } = await import("./guest-page");
+const { GuestPage, GuestUnavailable, guestMeasure, linkTarget, venueIconName } = await import("./guest-page");
 const { formatPhone } = await import("../../../phone-format");
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
 
@@ -158,6 +158,74 @@ describe("Venue guest page: content and facts", () => {
   });
 });
 
+describe("Venue guest pages: the venue's measure, colour and mark", () => {
+  /** The Workspace's opening tag: where the page's accent sits. */
+  const workspace = (html: string) => html.match(/<div[^>]*data-k2-part="Workspace"[^>]*>/)?.[0] ?? "";
+
+  test("a page with sections takes the wide card, one without them and the page that reveals nothing the narrow one", () => {
+    expect(guestMeasure(guestStates.open())).toBe("page");
+    expect(guestMeasure(guestStates.nosections())).toBe("task");
+    expect(guestMeasure(null)).toBe("task");
+  });
+
+  test("both pages stand in the venue's colour, worked out on the server", () => {
+    for (const html of [guest(guestStates.open()), feedback(guestStates.open())]) {
+      const head = workspace(html);
+      expect(head).toContain("data-k2-accent");
+      expect(head).toContain("--k2-app:#c2410c");
+      expect(head).toMatch(/--k2-primary-ink:#[0-9a-f]{6}/);
+    }
+  });
+
+  test("a stored colour that is no hex colour leaves the app's colour", () => {
+    for (const accentColor of ["", "orange", "#c2410c80", "#c2410c;color:red"]) {
+      const status = statusAt({ ...cafe, venue: { ...cafe.venue, accentColor } }, saturdayAt("12:00"));
+      for (const html of [guest(status), feedback(status)]) {
+        expect(workspace(html)).not.toContain("data-k2-accent");
+        expect(workspace(html)).not.toContain("--k2-app");
+      }
+    }
+  });
+
+  test("the state takes the venue's ink while open, and stays neutral while closed", () => {
+    const figure = (html: string) => html.match(/<[^>]*data-k2-part="Text"[^>]*>Geöffnet</)?.[0] ?? "";
+    expect(figure(guest(guestStates.open()))).toContain('data-tone="app"');
+    expect(guest(guestStates.closed())).not.toMatch(/data-tone="app"[^>]*>(Geschlossen|Öffnet)/);
+    // a special opening today is said in the venue's colour, a closure in warn
+    expect(guest(guestStates.worst())).toMatch(/data-tone="app"[^>]*>Sonderöffnung 18:00–23:00/);
+    expect(guest(guestStates.exception())).toMatch(/data-tone="warn"[^>]*>Statt 10:00–15:00/);
+  });
+
+  test("the hero takes a tint of the venue's colour only where no banner stands above it", () => {
+    const hero = (html: string) => html.match(/<section[^>]*data-k2-part="Band"[^>]*>/)?.[0] ?? "";
+    expect(hero(guest(guestStates.open()))).not.toContain("data-tone");
+    expect(hero(guest(guestStates.nobrand()))).toContain('data-tone="app"');
+    expect(hero(guest(guestStates.bar()))).toContain('data-tone="app"');
+  });
+
+  test("the head leads with the venue's square mark: its logo, or its icon on its colour", () => {
+    const lead = (html: string) => html.slice(html.indexOf('data-k2-part="Bar"'), html.indexOf('data-k2-part="RecordHead"'));
+    const logo = lead(guest(guestStates.open()));
+    expect(logo).toContain('data-k2-part="Mark"');
+    expect(logo).not.toContain('data-k2-part="Avatar"');
+    expect(logo).toContain("ti-cup");
+    expect(logo).toContain("<img");
+    const sign = lead(guest(guestStates.bar()));
+    expect(sign).toContain('data-k2-part="Mark"');
+    expect(sign).toContain('data-name="glass-full"');
+    expect(sign).not.toContain("<img");
+    expect(lead(feedback(guestStates.open()))).toContain('data-k2-part="Mark"');
+  });
+
+  test("Venue's stored icon classes give the Mark its bare Tabler name", () => {
+    expect(venueIconName("ti ti-cup")).toBe("cup");
+    expect(venueIconName("ti ti-building-carousel")).toBe("building-carousel");
+    expect(venueIconName("ti-glass-full")).toBe("glass-full");
+    expect(venueIconName("ti")).toBe("building-carousel");
+    expect(venueIconName('ti ti-x" onload="alert(1)')).toBe("building-carousel");
+  });
+});
+
 describe("Venue guest page: what a link row names", () => {
   test("a site, with the one path step that names an account; mail and Cloud paths as they are", () => {
     expect(linkTarget("https://instagram.example/campuscafenord")).toBe("instagram.example/campuscafenord");
@@ -180,7 +248,8 @@ describe("Venue feedback page", () => {
   test("the form is the page's one island, and it carries only the venue's id, name and way back", () => {
     const html = feedback(guestStates.open());
     expect(html.match(/<solid-island/g)?.length).toBe(1);
-    const props = html.match(/data-props="([^"]*)"/)?.[1] ?? "";
+    const props = html.match(/data-file="GuestFeedback\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
+    expect(props.length).toBeGreaterThan(0);
     expect(props.length).toBeLessThan(600);
     const words = text(html);
     expect(words).toContain("Wie war dein Besuch?");

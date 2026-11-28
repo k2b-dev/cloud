@@ -20,7 +20,7 @@ export default ssr(async (c) => {
 
   // Like the guest page, the form follows the visitor's Cloud theme.
   return () => (
-    <MinimalLayout c={c} ui="v2">
+    <MinimalLayout c={c} ui="v2" measure="task">
       <GuestFeedbackPage status={status} backUrl={`/app/venue/public/${encodeURIComponent(id)}`} />
     </MinimalLayout>
   );

@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
@@ -11,14 +11,23 @@ import "../../ssr-test-plugin";
 import { app } from "../../../config";
 import type { PublicStatus } from "../../../contracts";
 import { formatPhone } from "../../../phone-format";
-import { type GuestState, guestStates } from "./guest-page.browser-fixture";
+import { cafe, type GuestState, guestStates, saturdayAt, statusAt } from "./guest-page.browser-fixture";
 
-// The two guest pages of a venue on v2, as the server renders them inside `MinimalLayout ui="v2"`: the guest page in
-// every state of the approved mockup (it reads without a script, so the browser gets the server's page alone), and the
-// feedback page, whose form comes alive as its island. Layout rules at 390, 1024, 1440 and 1920 px, the worst case,
-// and the feedback flow with a failed send, a rate limit, a send that arrives and feedback that closed meanwhile.
+// The two guest pages of a venue on v2, as the server renders them inside `MinimalLayout ui="v2"` beside a Core that
+// serves v2.css: the guest page in every state of the approved mockup (it reads without a script, so the browser gets
+// the server's page alone), and the feedback page, whose form comes alive as its island. Layout rules at 390, 1024,
+// 1440 and 1920 px, the measure, the venue's colour and mark, the worst case, and the feedback flow with a failed send,
+// a rate limit, a send that arrives and feedback that closed meanwhile.
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
-const { GuestPage, GuestUnavailable } = await import("./guest-page");
+const { GuestPage, GuestUnavailable, guestMeasure } = await import("./guest-page");
+
+// The layout links Core's v2.css, with the page's measure, only beside a Core that declares it; the registered Core
+// comes from the runtime registry, which this test has not. An application's test has no public way to name that
+// Core yet, so it answers the layout's question where the layout asks it (the module the layout itself imports).
+const watcher = (await import(join(dirname(Bun.resolveSync("@k2b/cloud/ssr", import.meta.dir)), "../_internal/runtime-watcher.ts"))) as {
+  registeredCoreRoutes: () => readonly string[];
+};
+const coreRoutes = spyOn(watcher, "registeredCoreRoutes").mockReturnValue(["/public/global.css", "/public/v2.css"]);
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -37,9 +46,9 @@ const tablet: View = { name: "1024", width: 1024, height: 768, touch: true };
 const desktop: View = { name: "1440", width: 1440, height: 900, touch: false };
 const wide: View = { name: "1920", width: 1920, height: 1080, touch: false };
 
-/** The page's HTML as the server sends it: the layout's frame and footer, the venue app's colours on the body. */
-const serverPage = (content: () => JSX.Element, address: string) => {
-  const page: { appUi?: "v2"; appAccent?: string } = {};
+/** The page's HTML as the server sends it: the layout's frame, measure and footer, the venue app's colours on the body. */
+const serverPage = (content: () => JSX.Element, address: string, measure: "page" | "task") => {
+  const page: { appUi?: "v2"; appAccent?: string; stylesheets?: "v2" } = {};
   const context = {
     get: (key: string) =>
       key === "page"
@@ -64,17 +73,21 @@ const serverPage = (content: () => JSX.Element, address: string) => {
     createComponent(MinimalLayout, {
       c: context,
       ui: "v2",
+      measure,
       get children() {
         return content();
       },
     }),
   );
+  // beside a Core with v2.css the page links that sheet alone
+  expect(page.stylesheets).toBe("v2");
   // the venue app's colour, as the document template puts it on the body of a v2 page
   const accent = app.meta.appearance?.accent;
   const style = [appAccentStyle(accent), appV2InkStyle(accent)].filter(Boolean).join(";");
   return { html, style };
 };
 
+// the measures the two routes give the layout (page.tsx)
 const guestHtml = (status: PublicStatus | null) =>
   serverPage(
     () =>
@@ -82,11 +95,13 @@ const guestHtml = (status: PublicStatus | null) =>
         ? createComponent(GuestPage, { status, feedbackUrl: `/app/venue/public/${status.venue.id}/feedback`, phone: formatPhone })
         : createComponent(GuestUnavailable, {}),
     "/app/venue/public/Cafe01",
+    guestMeasure(status),
   );
 const feedbackHtml = (status: PublicStatus | null) =>
   serverPage(
     () => createComponent(GuestFeedbackPage, { status, backUrl: `/app/venue/public/${status?.venue.id ?? "Gone01"}` }),
     "/app/venue/public/Cafe01/feedback",
+    "task",
   );
 
 let browser: Browser;
@@ -138,19 +153,25 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  coreRoutes.mockRestore();
 });
 
 type Feedback = { status: number } | "abort" | "hold";
 type Opened = { context: BrowserContext; tab: Page; errors: string[]; sends: unknown[]; release: (status: number) => void };
 
-const open = async (view: View, page: { html: string; style: string }, options: { island?: object; answers?: Feedback[] } = {}) => {
+const open = async (
+  view: View,
+  page: { html: string; style: string },
+  options: { island?: object; answers?: Feedback[]; theme?: "light" | "dark" } = {},
+) => {
+  const theme = options.theme ?? "light";
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: theme,
     timezoneId: "Europe/Berlin",
     locale: "de-DE",
   });
@@ -183,9 +204,9 @@ const open = async (view: View, page: { html: string; style: string }, options: 
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
       body:
-        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+        `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
         `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
-        `<body class="k2b-ui" style="${page.style}">${page.html}${script}</body></html>`,
+        `<body class="k2b-ui k2-ui" style="${page.style}">${page.html}${script}</body></html>`,
     });
   });
   await tab.goto(`${origin}/app/venue/public/Cafe01`);
@@ -369,6 +390,172 @@ describe("Venue guest page on v2", () => {
         expect(await tab.getByRole("link", { name: "Standorte öffnen" }).getAttribute("href")).toBe("/app/venue");
         await shoot(tab, `guest-unavailable-${view.name}`);
         expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+});
+
+/** The painted colours of the venue's accent on the open page, as sRGB channels, and the grounds they stand on. */
+const colours = (tab: Page) =>
+  tab.evaluate(() => {
+    // a computed colour (`rgb(…)`, or `color(srgb 0–1 …)` from a color-mix())
+    const channels = (color: string): number[] => {
+      const values = (color.match(/[\d.]+/g) ?? []).map(Number);
+      return color.startsWith("color(srgb") ? values.slice(0, 3).map((value) => value * 255) : values.slice(0, 3);
+    };
+    /** The ground an element is painted on: its own background, else the nearest painted ancestor's. */
+    const ground = (element: Element | null): number[] => {
+      for (let at = element; at; at = at.parentElement) {
+        const background = getComputedStyle(at).backgroundColor;
+        if (background !== "rgba(0, 0, 0, 0)" && background !== "transparent") return channels(background);
+      }
+      return [255, 255, 255];
+    };
+    const workspace = document.querySelector("[data-k2-workspace]")!;
+    const primary = document.querySelector('[data-k2-part="Button"][data-variant="primary"]');
+    const state = document.querySelector('[data-k2-part="Band"] [data-k2-part="Text"][data-tone="app"]');
+    const today = document.querySelector('tr[aria-current] [data-k2-part="RangeBar"] > i');
+    // what the app's own colour paints on this page, outside the Workspace and its accent
+    const probe = (property: "color" | "backgroundColor", value: string) => {
+      const element = document.createElement("i");
+      element.style[property] = value;
+      workspace.parentElement!.append(element);
+      const painted = getComputedStyle(element)[property];
+      element.remove();
+      return painted;
+    };
+    return {
+      accent: workspace.hasAttribute("data-k2-accent"),
+      fill: primary ? getComputedStyle(primary).backgroundColor : "",
+      words: primary ? getComputedStyle(primary).color : "",
+      fillChannels: primary ? channels(getComputedStyle(primary).backgroundColor) : [],
+      wordsChannels: primary ? channels(getComputedStyle(primary).color) : [],
+      state: state ? channels(getComputedStyle(state).color) : [],
+      stateColor: state ? getComputedStyle(state).color : "",
+      stateGround: ground(state),
+      today: today ? getComputedStyle(today).backgroundColor : "",
+      appPrimary: probe("backgroundColor", "var(--k2-primary)"),
+      appText: probe("color", "var(--k2-app-text)"),
+    };
+  });
+
+const luminance = ([r, g, b]: readonly number[]) => {
+  const [lr, lg, lb] = [r!, g!, b!].map((channel) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
+};
+const contrast = (a: readonly number[], b: readonly number[]) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high! + 0.05) / (low! + 0.05);
+};
+
+describe("Venue guest pages: the venue's measure, colour and mark", () => {
+  // the card's width: the whole window on the phone, else the measure (1200 for a page, 560 for one task)
+  const cases = [
+    { name: "the guest page", html: () => guestHtml(guestStates.open()), measure: 1200 },
+    { name: "the guest page without sections", html: () => guestHtml(guestStates.nosections()), measure: 560 },
+    { name: "the page that reveals nothing", html: () => guestHtml(null), measure: 560 },
+    { name: "the feedback page", html: () => feedbackHtml(guestStates.open()), measure: 560 },
+  ];
+  for (const each of cases)
+    test(`${each.name} stands as a centred card of ${each.measure} px at 1440 and spans the phone at 390`, async () => {
+      for (const view of [desktop, phone]) {
+        const { context, tab } = await open(view, each.html());
+        try {
+          const card = await box(tab, "[data-k2-workspace]");
+          expect(Math.round(card.width)).toBe(view.width < 768 ? view.width : each.measure);
+          // centred: the same room on both sides
+          expect(Math.abs(card.left - (view.width - card.right))).toBeLessThanOrEqual(0.5);
+          if (view.width >= 768) expect(card.top).toBe(48);
+          else expect(card.top).toBe(0);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
+  for (const theme of ["light", "dark"] as const)
+    test(`${theme}: "Bewerten", the open state and today's bar take the venue's colour, readable, on a dark and on a yellow colour`, async () => {
+      // the café's warm orange, with and without its banner, and the worst case's pale yellow (#eab308)
+      for (const state of ["open", "nobrand", "worst"] as const) {
+        const { context, tab } = await open(desktop, guestHtml(guestStates[state]()), { theme });
+        try {
+          const look = await colours(tab);
+          expect(look.accent).toBe(true);
+          // the primary's words keep 4.5:1 on its fill; the orange keeps it with white, so it is the fill itself
+          expect(contrast(look.fillChannels, look.wordsChannels)).toBeGreaterThanOrEqual(4.5);
+          if (state !== "worst") expect(look.fillChannels.map(Math.round)).toEqual([194, 65, 12]);
+          expect(look.fill).not.toBe(look.appPrimary);
+          // the state "Geöffnet" in the venue's ink, 4.5:1 on its ground (the surface, or the tint without a banner)
+          expect(contrast(look.state, look.stateGround)).toBeGreaterThanOrEqual(4.5);
+          expect(look.stateColor).not.toBe(look.appText);
+          // today's bar in the same ink, the strongest of the week
+          expect(look.today).toBe(look.stateColor);
+          if (state === "open" && theme === "light") await shoot(tab, "guest-accent-light-1440");
+          if (state === "open" && theme === "dark") await shoot(tab, "guest-open-dark-1440");
+        } finally {
+          await context.close();
+        }
+      }
+    }, 90_000);
+
+  test("a venue whose stored colour is no hex colour keeps the app's colour", async () => {
+    for (const accentColor of ["orange", ""]) {
+      const status = statusAt({ ...cafe, venue: { ...cafe.venue, accentColor } }, saturdayAt("12:00"));
+      for (const html of [guestHtml(status), feedbackHtml(status)]) {
+        const { context, tab, errors } = await open(desktop, html);
+        try {
+          const look = await colours(tab);
+          expect(look.accent).toBe(false);
+          // "Bewerten" (on the feedback page the head has none) and the state in the app's colours, not the venue's
+          if (look.fill) expect(look.fill).toBe(look.appPrimary);
+          if (look.stateColor) expect(look.stateColor).toBe(look.appText);
+          await expectClean(tab, desktop.width);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 60_000);
+
+  test("390 px: the head leads with the venue's square mark, and a long name takes two lines", async () => {
+    for (const [state, lines] of [
+      ["worst", 2],
+      ["open", 1],
+      ["bar", 1],
+    ] as const) {
+      const { context, tab } = await open(phone, guestHtml(guestStates[state]()));
+      try {
+        const head = await tab.evaluate(() => {
+          const name = document.querySelector('[data-k2-part="RecordHead"]')!;
+          const lead = name.previousElementSibling!;
+          const box = lead.getBoundingClientRect();
+          return {
+            lines: Math.round(name.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(name).lineHeight)),
+            bar: Math.round(name.closest('[data-k2-part="Bar"]')!.getBoundingClientRect().height),
+            part: lead.getAttribute("data-k2-part"),
+            width: box.width,
+            height: box.height,
+            radius: Number.parseFloat(getComputedStyle(lead).borderTopLeftRadius),
+            picture: lead.querySelector("img") !== null,
+          };
+        });
+        expect(head.part).toBe("Mark");
+        expect([head.width, head.height]).toEqual([32, 32]);
+        // square with rounded corners, never the round avatar
+        expect(head.radius).toBeLessThan(16);
+        expect(head.lines).toBe(lines);
+        // the head grows from 57 to 73 px for the second line
+        expect(head.bar).toBeGreaterThanOrEqual(lines === 2 ? 72 : 56);
+        expect(head.bar).toBeLessThanOrEqual(lines === 2 ? 73 : 57);
+        // the café's logo stands in its mark; the bar without a logo shows its icon on its colour
+        expect(head.picture).toBe(state === "open");
+        expect(await tab.getByRole("link", { name: "Bewerten" }).isVisible()).toBe(true);
       } finally {
         await context.close();
       }

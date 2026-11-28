@@ -138,6 +138,9 @@ suite("Venue guest pages load their first view in one bounded read", () => {
       // the guest page needs no script of its own: no island in its content
       const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
       expect(main).not.toContain("solid-island");
+      // the page in the venue's colour (Venue's default for a new venue), led by its square mark
+      expect(main).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
+      expect(main).toContain('data-k2-part="Mark"');
       console.info(`guest page: ${statements.length} statements, ${html.length} bytes of HTML`);
     } finally {
       await meter.close();
@@ -155,9 +158,10 @@ suite("Venue guest pages load their first view in one bounded read", () => {
       });
       expect(tables(statements)).toEqual(GUEST_READS);
       expect(html.match(/<solid-island[^>]*data-file="GuestFeedback\.island\.tsx"/g)?.length).toBe(1);
-      const props = html.match(/data-props="([^"]*)" data-file="GuestFeedback\.island\.tsx"/)?.[1] ?? "";
+      const props = html.match(/data-file="GuestFeedback\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
       expect(props.length).toBeGreaterThan(0);
       expect(props.length).toBeLessThan(600);
+      expect(html).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
       console.info(`feedback page: ${statements.length} statements, island props ${props.length} bytes, ${html.length} bytes of HTML`);
     } finally {
       await meter.close();

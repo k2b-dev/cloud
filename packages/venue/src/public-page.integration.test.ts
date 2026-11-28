@@ -203,7 +203,7 @@ suite("Venue public page shows changed hours in advance and follows the theme", 
     ) as PublicStatus;
     expect(status.venue.feedbackEnabled).toBe(false);
     expect(await expectStatus(await send("GET", `/app/venue/public/${venue.id}/feedback`, ""), 200, "form while off")).toContain(
-      "Feedback unavailable",
+      "Feedback is closed right now",
     );
     const refused = await expectStatus(await send("POST", feedback, "", { rating: 4, comment: "Great coffee" }), 400, "send while off");
     expect(refused).toContain("Feedback is disabled for this venue");

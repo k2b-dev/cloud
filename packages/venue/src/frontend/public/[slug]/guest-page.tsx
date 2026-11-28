@@ -58,8 +58,8 @@ const ranges = (windows: readonly PublicWindow[], timeZone: string, locale: stri
     .map((window) => formatClockRange(formatVenueTime(window.startsAt, timeZone, locale), endTime(window.endsAt, timeZone, locale)))
     .join(", ");
 
-/** The hero's three lines: the statement, today's exception, and what comes next. */
-type Hero = { figure: string; beside?: string; why?: { text: string; tone: "warn" | "ok" }; next?: string };
+/** The hero's three lines: the statement (in the venue's ink while open), today's exception, and what comes next. */
+type Hero = { figure: string; open?: boolean; beside?: string; why?: { text: string; tone: "warn" | "app" }; next?: string };
 
 /** "Monday" within the coming week, "Monday, Nov 30" further ahead or with `withDate`. */
 const dayName = (iso: string, today: string, timeZone: string, locale: string, withDate = false) => {
@@ -96,10 +96,10 @@ export const heroOf = (status: PublicStatus, t: VenueMessages, locale: string): 
             text: [t.specialOpening({ window: formatClockRange(exception.startTime, exception.endTime) }), exception.note]
               .filter(Boolean)
               .join(" · "),
-            tone: "ok",
+            tone: "app",
           }
         : status.spontaneousOpen
-          ? { text: t.spontaneousOpen, tone: "ok" }
+          ? { text: t.spontaneousOpen, tone: "app" }
           : undefined;
   // "Monday from 08:00" or "tomorrow from 08:00": the next opening after today
   const from = (window: PublicWindow) =>
@@ -115,7 +115,13 @@ export const heroOf = (status: PublicStatus, t: VenueMessages, locale: string): 
       : now.tomorrow.length > 0
         ? t.guestTomorrow({ windows: ranges(now.tomorrow, zone, locale) })
         : [t.guestTomorrowClosed, now.next ? capital(from(now.next)) : undefined].filter(Boolean).join(" · ");
-    return { figure: t.open, beside: now.until ? t.guestUntil({ time: endTime(now.until, zone, locale) }) : undefined, why, next };
+    return {
+      figure: t.open,
+      open: true,
+      beside: now.until ? t.guestUntil({ time: endTime(now.until, zone, locale) }) : undefined,
+      why,
+      next,
+    };
   }
   if (now.state === "later") {
     // `today` holds the windows still to come: the first one is when the venue opens
@@ -302,8 +308,8 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
           },
           {
             title: props.t.guestScale({ from: from(), to: 24 }),
-            // each window of the day on the one track, a break as the gap between them; a closed day keeps an empty track
-            // k2b-ui gap: G2 (coordinator, after #4227): the bars in the venue's colour, today's strongest; neutral until then
+            // each window of the day on the one track, a break as the gap between them; a closed day keeps an empty track;
+            // the bars take the page's accent, today's the strongest
             cell: (row) => (
               <RangeBar
                 ranges={row.closedToday ? [] : row.windows.map((window) => ({ from: hours(window.startTime), to: hours(window.endTime) }))}
@@ -391,22 +397,29 @@ const StaffedOpenings = (props: { status: PublicStatus; t: VenueMessages; locale
   </Show>
 );
 
+/**
+ * The Tabler name of a venue's icon as `Mark` takes it: Venue stores the classes (`ti ti-cup`), so the name is the
+ * `ti-` class without its prefix; a stored value without one leads with Venue's own sign.
+ */
+export const venueIconName = (icon: string) => icon.match(/(?:^|\s)ti-([a-z0-9-]+)(?:\s|$)/)?.[1] ?? "building-carousel";
+
 /** The venue's sign and name, and its one task. */
 export const Head = (props: { status: PublicStatus; feedbackUrl?: string; t: VenueMessages }) => (
   <Bar
     start={
-      // k2b-ui gap: G7 (W5 after #4227): RecordHead in a visitor head takes the name on two lines on the phone, and a
-      // thing's sign (its icon on its colour, its logo) instead of a person's round avatar; until then initials
-      // on the venue's colour or its logo in the round place, and a long name ends with "…"
+      // a place leads with its square mark: its logo, or its icon on its colour
       <RecordHead
         name={props.status.venue.name}
-        avatar={{ name: props.status.venue.name, color: props.status.venue.accentColor, image: props.status.venue.logoBase64 ?? undefined }}
+        mark={{
+          icon: venueIconName(props.status.venue.icon),
+          color: props.status.venue.accentColor,
+          image: props.status.venue.logoBase64 ?? undefined,
+        }}
       />
     }
     end={
       <Show when={props.feedbackUrl}>
         {(href) => (
-          // k2b-ui gap: G2 (coordinator, after #4227): the primary in the venue's colour with its readable ink
           <Button variant="primary" href={href()} keep>
             {props.t.guestRate}
           </Button>
@@ -416,13 +429,12 @@ export const Head = (props: { status: PublicStatus; feedbackUrl?: string; t: Ven
   />
 );
 
-/** The statement of now, in the main column under the head. */
-const HeroBand = (props: { hero: Hero }) => (
+/** The statement of now, in the main column under the head; without a banner above it, on a tint of the venue's colour. */
+const HeroBand = (props: { hero: Hero; tinted: boolean }) => (
   // k2b-ui gap: G4 hero 30/34 (TI): until then the lead type, the largest v2 offers
-  // k2b-ui gap: G2 (coordinator, after #4227): the state in the venue's ink and, without a banner, a tint of its colour
-  <Band>
+  <Band tone={props.tinted ? "app" : undefined}>
     <Inline>
-      <Text type="lead" weight="strong">
+      <Text type="lead" weight="strong" tone={props.hero.open ? "app" : undefined}>
         {props.hero.figure}
       </Text>
       <Show when={props.hero.beside}>{(beside) => <Text type="lead">{beside()}</Text>}</Show>
@@ -446,7 +458,17 @@ export type GuestPageProps = {
   phone?: PhoneFormat;
 };
 
-/** The guest page of a venue: one `Workspace`, two columns where the sections need room beside the hours. */
+/**
+ * The measure the layout gives the guest page (`MinimalLayout measure`): the wide card of a page while the venue's
+ * sections stand beside its hours, the narrow card of one column without them, and for the page that reveals nothing,
+ * so a wide card never stands with an empty half.
+ */
+export const guestMeasure = (status: PublicStatus | null): "page" | "task" => (status && status.sections.length > 0 ? "page" : "task");
+
+/**
+ * The guest page of a venue: one `Workspace` in the venue's colour (`accent`; a stored value that is no hex colour
+ * leaves the app's), two columns where the sections need room beside the hours.
+ */
 export const GuestPage = (props: GuestPageProps): JSX.Element => {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
@@ -473,8 +495,10 @@ export const GuestPage = (props: GuestPageProps): JSX.Element => {
     </Show>
   );
   return (
-    <Workspace head={<Head status={status()} feedbackUrl={status().venue.feedbackEnabled ? props.feedbackUrl : undefined} t={t()} />}>
-      {/* k2b-ui gap: G1 (coordinator, after #4227): the centred card of at most 1200 px, and 560 px for one task */}
+    <Workspace
+      accent={color()}
+      head={<Head status={status()} feedbackUrl={status().venue.feedbackEnabled ? props.feedbackUrl : undefined} t={t()} />}
+    >
       <Pane label={status().venue.name}>
         {/* the venue's banner across both columns, under the head; without one nothing stands here */}
         <Cover src={status().venue.bannerBase64 ?? undefined} alt="" />
@@ -482,7 +506,7 @@ export const GuestPage = (props: GuestPageProps): JSX.Element => {
           when={status().sections.length > 0}
           fallback={
             <>
-              <HeroBand hero={hero()} />
+              <HeroBand hero={hero()} tinted={!status().venue.bannerBase64} />
               {description()}
               {facts()}
             </>
@@ -490,7 +514,7 @@ export const GuestPage = (props: GuestPageProps): JSX.Element => {
         >
           <Pane.Split>
             <Pane label={t().today}>
-              <HeroBand hero={hero()} />
+              <HeroBand hero={hero()} tinted={!status().venue.bannerBase64} />
               {description()}
               <For each={status().sections}>{(section) => <GuestSection section={section} color={color()} phone={props.phone} />}</For>
             </Pane>
