@@ -56,6 +56,8 @@ server.route("/app/spaces", pages).route("/admin/spaces", adminPages);
 /** The reader whose Spaces the calendar's source stand-in reads; a capability call runs these reads inside Spaces. */
 let reader = "";
 const sourceContext = () => ({ subject: { type: "user" as const, userId: reader }, dateConfig: DATE_CONTEXT });
+/** The source pages the calendar's stand-in read for the page being measured; each one costs one statement. */
+let sourcePages = 0;
 
 const person = async (name: string, admin = false) => {
   const [row] = await sql<{ id: string }[]>`
@@ -195,7 +197,8 @@ const paths = (fixture: Fixture) => ({
  * (1, checking the Space's grants itself), its permission, detail, projections and the people it can assign. The
  * board reads all its columns in one batch: one count, one windowed page read and one hydration of 6, so 8 lists
  * cost what 1 does (before: 8 per column, up to twice that filtered). A filter that leaves a list empty skips its
- * hydration.
+ * hydration. The Cloud calendar's pin leaves out its source pages, one statement each on top of it (#4637; before,
+ * the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the whole period).
  */
 const STATEMENTS = {
   home: 10,
@@ -212,7 +215,7 @@ const STATEMENTS = {
   day: 48,
   "list with item": 57,
   settings: 27,
-  calendar: 19,
+  calendar: 9,
   admin: 16,
 };
 
@@ -233,21 +236,24 @@ const measure = async (fixture: Fixture, admin: string) => {
   const statements: Record<string, number> = {};
   const bytes: Record<string, number> = {};
   const loading: Record<string, number> = {};
+  const pages: Record<string, number> = {};
   const meter = await meterSql();
   try {
     for (const target of targets) {
       let html = "";
+      sourcePages = 0;
       const read = await meter.during(async () => {
         html = await open(target.path, target.cookie);
       });
       statements[target.name] = read.length;
+      pages[target.name] = sourcePages;
       bytes[target.name] = islandBytes(html);
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
     }
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading };
+  return { statements, bytes, loading, pages };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -275,15 +281,28 @@ suite("every Spaces page's first view (integration)", () => {
           calendars: CalendarListDataSchema.parse(await listSourceCalendars({}, sourceContext())).items,
         },
       ]),
-      spyOn(calendarView, "loadCalendarEvents").mockImplementation(async (_c, input) => ({
-        items: CalendarEventsDataSchema.parse(
-          await readSourceEvents(
-            { calendarIds: input.calendars.map((entry) => entry.calendarId), from: input.from, to: input.to },
-            sourceContext(),
-          ),
-        ).items.map((item) => ({ ...item, appId: "spaces" })),
-        sources: [{ appId: "spaces", state: "ok", error: null }],
-      })),
+      // Like Core, it follows the source's 100-item pages to the end of the period.
+      spyOn(calendarView, "loadCalendarEvents").mockImplementation(async (_c, input) => {
+        const items = [];
+        let cursor: string | undefined;
+        do {
+          sourcePages++;
+          const page = CalendarEventsDataSchema.parse(
+            await readSourceEvents(
+              {
+                calendarIds: input.calendars.map((entry) => entry.calendarId),
+                from: input.from,
+                to: input.to,
+                ...(cursor ? { cursor } : {}),
+              },
+              sourceContext(),
+            ),
+          );
+          items.push(...page.items.map((item) => ({ ...item, appId: "spaces" })));
+          cursor = page.next ?? undefined;
+        } while (cursor);
+        return { items, sources: [{ appId: "spaces", state: "ok" as const, error: null }] };
+      }),
     );
     admin = await person("Cloud Admin", true);
     adminCookie = `session_token=${await createTestSession(admin)}`;
@@ -301,8 +320,12 @@ suite("every Spaces page's first view (integration)", () => {
       const fixture = await seed(scale);
       const result = await measure(fixture, adminCookie);
       results[scale.name] = result;
+      // The Cloud calendar pays one statement per source page: the usual week fits one, the worst week takes several.
+      const calendarPages = result.pages.calendar ?? 0;
+      if (scale === USUAL) expect(calendarPages).toBe(1);
+      else expect(calendarPages).toBeGreaterThan(1);
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
-      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 48 : 47 });
+      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 48 : 47, calendar: STATEMENTS.calendar + calendarPages });
       // The props the browser parses before it hydrates; the worst month carries 680 entries of one Space.
       expect(Math.max(...Object.values(result.bytes))).toBeLessThan(scale === USUAL ? 100_000 : 800_000);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);

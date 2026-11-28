@@ -3065,6 +3065,56 @@ const calendarAssignmentMatch = (assignedTo: AssignedToFilter | undefined, subje
 };
 
 /**
+ * Open series expand with their overrides inside the range, and a completed replacement keeps its original slot
+ * empty; every other row stays as it is. A strict read fails on a series it cannot expand completely.
+ */
+const expandCalendarRows = (
+  items: CalendarItem[],
+  completedSlots: ReadonlyMap<string, string[]>,
+  range: { from: string; to: string; dateConfig?: DateContext; strict: boolean },
+): CalendarItem[] => {
+  const recurringEvents = items
+    .map(calendarRowToRecurringEvent)
+    .filter((event): event is RecurringEvent & { calendarItem: CalendarItem } => !!event);
+  for (const event of recurringEvents) {
+    if (!event.recurrence) continue;
+    event.recurrence = { ...event.recurrence, exdate: [...(event.recurrence.exdate ?? []), ...(completedSlots.get(event.id) ?? [])] };
+  }
+  const overrides = items
+    .map(calendarRowToRecurringOverride)
+    .filter((event): event is RecurringOverride & { calendarItem: CalendarItem } => !!event);
+  const recurringSourceIds = new Set(recurringEvents.map((event) => event.id));
+  const recurringOverrideIds = new Set(overrides.map((event) => event.id));
+  const regularItems = items.filter((item) => !recurringSourceIds.has(item.id) && !recurringOverrideIds.has(item.id));
+  const overridesBySeries = new Map<string, Array<RecurringOverride & { calendarItem: CalendarItem }>>();
+  for (const override of overrides) {
+    const siblings = overridesBySeries.get(override.recurringEventId) ?? [];
+    siblings.push(override);
+    overridesBySeries.set(override.recurringEventId, siblings);
+  }
+  const expanded = recurringEvents.flatMap((event) => {
+    try {
+      return expandRecurringEvents({
+        events: [event],
+        overrides: overridesBySeries.get(event.id) ?? [],
+        rangeStart: range.from,
+        rangeEnd: range.to,
+        dateConfig: range.dateConfig,
+        ...(range.strict ? { generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS, requireComplete: true } : {}),
+      }).map((occurrence) => expandedToCalendarItem(occurrence as ExpandedRecurringEvent & { calendarItem?: CalendarItem }));
+    } catch (error) {
+      if (range.strict) throw error;
+      log.warn("Skipping invalid recurring calendar series", {
+        itemId: event.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
+  });
+  return [...regularItems, ...expanded];
+};
+
+/**
  * List calendar items across all spaces reachable by the actor.
  * Resource-bound service accounts pass `boundSpaceId` to stay scoped to their bound space.
  */
@@ -3076,8 +3126,6 @@ export const listCalendar = async (
     /** Capability callers fail explicitly instead of returning an incomplete calendar. */
     sourceLimit?: number;
     sourceRootIds?: string[];
-    /** Cloud calendar source: intersect the caller selection inside the permission-aware query. */
-    sourceSpaceIds?: string[];
   },
 ): Promise<CalendarItem[]> => {
   const { from, to } = params;
@@ -3085,11 +3133,7 @@ export const listCalendar = async (
   const principalMatch = buildSpacePrincipalCondition(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
-  const requestedSpaceMatch = params.spaceId
-    ? sql`s.id = ${params.spaceId}::uuid`
-    : params.sourceSpaceIds
-      ? sql`s.id = ANY(${toPgUuidArray(params.sourceSpaceIds)}::uuid[])`
-      : sql`true`;
+  const requestedSpaceMatch = params.spaceId ? sql`s.id = ${params.spaceId}::uuid` : sql`true`;
   const typeMatch = calendarTypeMatch(params.type);
   const priorityMatch = calendarPriorityMatch(params.priorities);
   const columnMatch = calendarColumnMatch(params.columnIds);
@@ -3170,15 +3214,14 @@ export const listCalendar = async (
   const items = rows.map((row) =>
     mapCalendarRow(row, tagsByItemId.get(row.id) ?? [], assigneesByItemId.get(row.id) ?? [], blockerCountsByItemId.get(row.id) ?? 0),
   );
-  const recurringEvents = items
-    .map(calendarRowToRecurringEvent)
-    .filter((event): event is RecurringEvent & { calendarItem: CalendarItem } => !!event);
-  if (recurringEvents.length > 0) {
+  const seriesIds = items.filter((item) => calendarRowToRecurringEvent(item)).map((item) => item.id);
+  const completedSlots = new Map<string, string[]>();
+  if (seriesIds.length > 0) {
     // Completed replacements are absent from the open calendar rows but must still suppress their original slot.
     const completed = await sql<{ recurring_event_id: string; recurrence_id: Date }[]>`
       SELECT child.recurring_event_id, child.recurrence_id
       FROM spaces.items child JOIN spaces.items parent ON parent.id = child.recurring_event_id
-      WHERE child.recurring_event_id = ANY(${toPgUuidArray(recurringEvents.map((event) => event.id))}::uuid[])
+      WHERE child.recurring_event_id = ANY(${toPgUuidArray(seriesIds)}::uuid[])
         AND child.completed_at IS NOT NULL AND child.recurrence_id IS NOT NULL
         AND child.recurrence_id < ${to}::timestamptz
         AND child.recurrence_id + (parent.ends_at - parent.starts_at) > ${from}::timestamptz
@@ -3187,54 +3230,219 @@ export const listCalendar = async (
     if (params.sourceLimit !== undefined && completed.length > params.sourceLimit) {
       throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");
     }
-    for (const event of recurringEvents) {
-      if (!event.recurrence) continue;
-      event.recurrence = {
-        ...event.recurrence,
-        exdate: [
-          ...(event.recurrence.exdate ?? []),
-          ...completed.filter((child) => child.recurring_event_id === event.id).map((child) => child.recurrence_id.toISOString()),
-        ],
-      };
-    }
+    for (const child of completed)
+      completedSlots.set(child.recurring_event_id, [
+        ...(completedSlots.get(child.recurring_event_id) ?? []),
+        child.recurrence_id.toISOString(),
+      ]);
   }
-  const overrides = items
-    .map(calendarRowToRecurringOverride)
-    .filter((event): event is RecurringOverride & { calendarItem: CalendarItem } => !!event);
-  const recurringSourceIds = new Set(recurringEvents.map((event) => event.id));
-  const recurringOverrideIds = new Set(overrides.map((event) => event.id));
-  const regularItems = items.filter((item) => !recurringSourceIds.has(item.id) && !recurringOverrideIds.has(item.id));
-  const overridesBySeries = new Map<string, Array<RecurringOverride & { calendarItem: CalendarItem }>>();
-  for (const override of overrides) {
-    const siblings = overridesBySeries.get(override.recurringEventId) ?? [];
-    siblings.push(override);
-    overridesBySeries.set(override.recurringEventId, siblings);
-  }
-  const expanded = recurringEvents.flatMap((event) => {
-    try {
-      return expandRecurringEvents({
-        events: [event],
-        overrides: overridesBySeries.get(event.id) ?? [],
-        rangeStart: from,
-        rangeEnd: to,
-        dateConfig: params.dateConfig,
-        ...(params.sourceLimit === undefined ? {} : { generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS, requireComplete: true }),
-      }).map((occurrence) => expandedToCalendarItem(occurrence as ExpandedRecurringEvent & { calendarItem?: CalendarItem }));
-    } catch (error) {
-      if (params.sourceLimit !== undefined) throw error;
-      log.warn("Skipping invalid recurring calendar series", {
-        itemId: event.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return [];
-    }
-  });
 
-  return [...regularItems, ...expanded].sort((a, b) => {
+  return expandCalendarRows(items, completedSlots, {
+    from,
+    to,
+    dateConfig: params.dateConfig,
+    strict: params.sourceLimit !== undefined,
+  }).sort((a, b) => {
     const aTime = calendarSortTime(a, params.dateConfig);
     const bTime = calendarSortTime(b, params.dateConfig);
     return aTime - bTime;
   });
+};
+
+type DbCalendarSourceRow = Omit<DbCalendarItem, "column_id" | "space_name" | "space_color" | "description" | "url" | "priority"> & {
+  part: "single" | "series";
+  at: Date | null;
+  updated_at: Date;
+  completed_slots: Date[] | null;
+  /** A single item that names a series carries that series' rule. */
+  root_rule: string | null;
+};
+
+/**
+ * One page of the Cloud calendar source in one statement, read on the visible period. Single items continue after
+ * the page cursor in `(at, short ID)` order, at most `limit + 1` of them; open series come with their overrides in
+ * the period and the slots that completed replacements leave empty, so each page expands them again. Every ID is
+ * the public short ID. The series rows are bounded by the complete-read guard and fail with
+ * `CalendarReadLimitError` above it, never with a cut series.
+ */
+export const readCalendarSourcePage = async (params: {
+  subject: AccessSubject;
+  boundSpaceId?: string | null;
+  dateConfig: DateContext;
+  /** Public Space short IDs the caller selected; unknown and unreadable ones read nothing. */
+  spaceIds: string[];
+  from: string;
+  to: string;
+  after?: { at: number; id: string };
+  limit: number;
+}): Promise<{
+  singles: Array<{ item: CalendarItem; at: number; updatedAt: Date; rule: string | null }>;
+  more: boolean;
+  series: Array<{ item: CalendarItem; updatedAt: Date; rule: string | null }>;
+}> => {
+  const empty = { singles: [], more: false, series: [] };
+  if (params.spaceIds.length === 0 || !(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return empty;
+  const { from, to } = params;
+  const timeZone = params.dateConfig.timeZone ?? "UTC";
+  const principalMatch = buildSpacePrincipalCondition(params.subject);
+  const bindingMatch =
+    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
+  // The position a single item sorts by: an all-day event's day and a date deadline start at local midnight.
+  // Milliseconds, as the cursor carries them.
+  const at = sql`date_trunc('milliseconds', CASE
+    WHEN c.starts_at IS NOT NULL AND c.ends_at IS NOT NULL THEN
+      CASE WHEN c.all_day THEN date_trunc('day', c.starts_at AT TIME ZONE ${timeZone}) AT TIME ZONE ${timeZone} ELSE c.starts_at END
+    ELSE COALESCE(c.deadline_date::timestamp AT TIME ZONE ${timeZone}, c.deadline)
+  END)`;
+  const resume = params.after ? { at: new Date(params.after.at).toISOString(), id: params.after.id } : null;
+  const afterMatch = resume
+    ? sql`(k.at > ${resume.at}::timestamptz OR (k.at = ${resume.at}::timestamptz AND c.short_id COLLATE "C" > ${resume.id} COLLATE "C"))`
+    : sql`true`;
+  // `at` never lies after an item's own start or due time, so a later page reads only from its cursor on: events
+  // that start there, tasks due there. A date deadline's day lies within a day of `at` in every time zone.
+  const remaining = new Date(Math.max(Date.parse(from), params.after?.at ?? Number.NEGATIVE_INFINITY)).toISOString();
+  const firstDay = new Date(Date.parse(remaining) - 86_400_000).toISOString().slice(0, 10);
+  const lastDay = new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10);
+  const candidateColumns = sql`i.id, i.short_id, s.short_id AS space_short_id, i.title, i.location, i.starts_at, i.ends_at,
+    i.all_day, i.deadline, i.deadline_date, i.updated_at, i.recurrence_rrule, i.recurring_event_id, i.recurrence_id`;
+  // Events that began before the period and run into it, while the cursor has not passed them.
+  const running =
+    !resume || Date.parse(resume.at) < Date.parse(from)
+      ? sql`UNION ALL
+        SELECT ${candidateColumns} FROM running r JOIN spaces.items i ON i.id = r.id JOIN accessible_spaces s ON s.id = i.space_id`
+      : sql``;
+  // Each set below is cheap in any plan: the period's tasks and the events running into it are read once on the
+  // global due-date and time-range indexes (MATERIALIZED, never once per Space), the events starting in the period
+  // per Space on idx_items_calendar.
+  const rows = await sql<DbCalendarSourceRow[]>`
+    WITH accessible_spaces AS (
+      SELECT DISTINCT s.id, s.short_id
+      FROM spaces.spaces s
+      JOIN spaces.space_access sa ON s.id = sa.space_id
+      JOIN auth.access a ON sa.access_id = a.id
+      WHERE a.permission <> 'none'
+        AND ${principalMatch}
+        AND ${bindingMatch}
+        AND s.short_id = ANY(${toPgTextArray(params.spaceIds)}::text[])
+    ),
+    running AS MATERIALIZED (
+      SELECT i.id FROM spaces.items i
+      WHERE i.completed_at IS NULL AND i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL
+        AND tstzrange(i.starts_at, i.ends_at, '[]') && tstzrange(${from}::timestamptz, ${from}::timestamptz, '[]')
+        AND i.starts_at < ${from}::timestamptz AND i.ends_at > ${from}::timestamptz
+        AND i.starts_at >= ${resume?.at ?? "-infinity"}::timestamptz
+    ),
+    due AS MATERIALIZED (
+      SELECT i.id, i.space_id FROM spaces.items i
+      WHERE i.completed_at IS NULL AND (i.starts_at IS NULL OR i.ends_at IS NULL)
+        AND (
+          (i.deadline_date IS NULL AND i.deadline IS NOT NULL AND i.deadline >= ${remaining}::timestamptz AND i.deadline < ${to}::timestamptz)
+          OR (i.deadline_date IS NOT NULL AND i.deadline_date BETWEEN ${firstDay}::date AND ${lastDay}::date)
+        )
+    ),
+    candidates AS (
+      SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
+      WHERE i.completed_at IS NULL
+        AND i.starts_at >= ${remaining}::timestamptz AND i.starts_at < ${to}::timestamptz AND i.ends_at > ${from}::timestamptz
+      ${running}
+      UNION ALL
+      SELECT ${candidateColumns} FROM due d JOIN spaces.items i ON i.id = d.id JOIN accessible_spaces s ON s.id = d.space_id
+    ),
+    singles AS (
+      SELECT c.short_id AS id, c.space_short_id AS space_id, c.title, c.location, c.starts_at, c.ends_at, c.all_day, c.deadline,
+             c.deadline_date::text AS deadline_date, c.recurring_event_id AS root_internal_id, c.recurrence_id, c.updated_at, k.at
+      FROM candidates c
+      CROSS JOIN LATERAL (SELECT ${at} AS at) k
+      -- An event that is a series or a replacement in one is read with the series below.
+      WHERE (
+          (
+            c.starts_at IS NOT NULL AND c.ends_at IS NOT NULL AND c.recurrence_rrule IS NULL
+            AND (c.recurring_event_id IS NULL OR c.recurrence_id IS NULL)
+          )
+          OR ((c.starts_at IS NULL OR c.ends_at IS NULL) AND k.at >= ${from}::timestamptz AND k.at < ${to}::timestamptz)
+        )
+        AND ${afterMatch}
+      ORDER BY k.at, c.short_id COLLATE "C"
+      LIMIT ${params.limit + 1}
+    ),
+    roots AS (
+      SELECT i.id AS internal_id, i.short_id AS id, s.short_id AS space_id, i.title, i.location, i.starts_at, i.ends_at, i.all_day,
+             i.deadline, i.deadline_date::text AS deadline_date, i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.updated_at
+      FROM spaces.items i
+      JOIN accessible_spaces s ON s.id = i.space_id
+      WHERE i.completed_at IS NULL AND i.recurrence_rrule IS NOT NULL AND i.recurring_event_id IS NULL
+        AND i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL
+      LIMIT ${MAX_OCCURRENCE_LOOKUP_STEPS + 1}
+    ),
+    series AS (
+      SELECT r.id, r.space_id, r.title, r.location, r.starts_at, r.ends_at, r.all_day, r.deadline, r.deadline_date,
+             r.recurrence_rrule, r.recurrence_dtstart, r.recurrence_exdate, NULL::text AS recurring_event_id,
+             NULL::timestamptz AS recurrence_id, r.updated_at,
+             ARRAY(
+               SELECT child.recurrence_id FROM spaces.items child
+               WHERE child.recurring_event_id = r.internal_id AND child.recurrence_id IS NOT NULL
+                 AND child.completed_at IS NOT NULL
+                 AND child.recurrence_id < ${to}::timestamptz
+                 AND child.recurrence_id + (r.ends_at - r.starts_at) > ${from}::timestamptz
+             ) AS completed_slots
+      FROM roots r
+      UNION ALL
+      SELECT o.short_id, r.space_id, o.title, o.location, o.starts_at, o.ends_at, o.all_day, o.deadline,
+             o.deadline_date::text, NULL, NULL, NULL, r.id, o.recurrence_id, r.updated_at, NULL
+      FROM roots r
+      JOIN spaces.items o ON o.recurring_event_id = r.internal_id
+      WHERE o.recurrence_id IS NOT NULL AND o.completed_at IS NULL AND o.starts_at IS NOT NULL AND o.ends_at IS NOT NULL
+        AND (
+          (o.starts_at < ${to}::timestamptz AND o.ends_at > ${from}::timestamptz)
+          OR (o.recurrence_id < ${to}::timestamptz AND o.recurrence_id + (r.ends_at - r.starts_at) > ${from}::timestamptz)
+        )
+    )
+    SELECT 'single' AS part, x.id, x.space_id, x.title, x.location, x.starts_at, x.ends_at, x.all_day, x.deadline, x.deadline_date,
+           NULL AS recurrence_rrule, NULL::timestamptz AS recurrence_dtstart, NULL::timestamptz[] AS recurrence_exdate,
+           root.short_id AS recurring_event_id, x.recurrence_id, x.updated_at, x.at, NULL::timestamptz[] AS completed_slots,
+           root.recurrence_rrule AS root_rule
+    FROM singles x
+    LEFT JOIN spaces.items root ON root.id = x.root_internal_id
+    UNION ALL
+    (SELECT 'series', id, space_id, title, location, starts_at, ends_at, all_day, deadline, deadline_date, recurrence_rrule,
+            recurrence_dtstart, recurrence_exdate, recurring_event_id, recurrence_id, updated_at, NULL, completed_slots, NULL
+     FROM series LIMIT ${MAX_OCCURRENCE_LOOKUP_STEPS + 1})
+  `;
+  // The source projects none of a row's other fields: no column, Space name, description, tags or assignees.
+  const toItem = (row: DbCalendarSourceRow) =>
+    mapCalendarRow({ ...row, column_id: "", space_name: "", space_color: "", description: null, url: null, priority: null }, [], [], 0);
+  const singleRows = rows.filter((row) => row.part === "single");
+  const seriesRows = rows.filter((row) => row.part === "series");
+  if (seriesRows.length > MAX_OCCURRENCE_LOOKUP_STEPS) {
+    throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");
+  }
+  const completedSlots = new Map<string, string[]>();
+  const roots = new Map<string, DbCalendarSourceRow>();
+  for (const row of seriesRows) {
+    if (!row.recurrence_rrule) continue;
+    roots.set(row.id, row);
+    if (row.completed_slots?.length)
+      completedSlots.set(
+        row.id,
+        row.completed_slots.map((slot) => slot.toISOString()),
+      );
+  }
+  // Every expanded occurrence and override names its open root, which this statement read.
+  const series = expandCalendarRows(seriesRows.map(toItem), completedSlots, { from, to, dateConfig: params.dateConfig, strict: true }).map(
+    (item) => {
+      const root = item.recurringEventId ? roots.get(item.recurringEventId) : undefined;
+      if (!root) throw new Error("A calendar series row came without its root");
+      return { item, updatedAt: root.updated_at, rule: root.recurrence_rrule };
+    },
+  );
+  return {
+    singles: singleRows.slice(0, params.limit).map((row) => {
+      if (!row.at) throw new Error("A single calendar row came without its position");
+      return { item: toItem(row), at: row.at.getTime(), updatedAt: row.updated_at, rule: row.root_rule };
+    }),
+    more: singleRows.length > params.limit,
+    series,
+  };
 };
 
 /** Agenda source pages keep a series and its overrides together; exhausted old series yield an empty continuable page. */
