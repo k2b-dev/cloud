@@ -253,3 +253,119 @@ for (const [width, height] of [
       await close();
     }
   }, 60_000);
+
+/** On a phone a message's menu opens on a held finger: Playwright taps only as a whole, so the pointer is held here. */
+const holdMessage = async (page: Page, text: string) => {
+  const bubble = page.locator(".k2b-message-row", { hasText: text }).locator(".k2b-message-row__text");
+  await bubble.scrollIntoViewIfNeeded();
+  await settled(page);
+  const box = (await bubble.boundingBox())!;
+  const point = { x: box.x + 8, y: box.y + box.height / 2 };
+  await page.evaluate(async (point) => {
+    const target = document.elementFromPoint(point.x, point.y)!;
+    const init: PointerEventInit = {
+      pointerType: "touch",
+      isPrimary: true,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+      clientX: point.x,
+      clientY: point.y,
+    };
+    target.dispatchEvent(new PointerEvent("pointerdown", init));
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    target.dispatchEvent(new PointerEvent("pointerup", init));
+  }, point);
+};
+
+// The dialogs as a person sees them, at both widths, each held to v2's layout rules: editing a message, the chat's
+// details, the question before leaving, and the toast when a dialog's chunk does not load.
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`the edit, details and leave dialogs and the failed load keep v2's rules at ${width} px`, async () => {
+    const chat = harness.addChat({
+      members: [tobias, lena],
+      name: `Werkstatt ${width}`,
+      count: 2,
+      end: harness.now(),
+      permission: "write",
+    });
+    harness.receive(chat, viewer, "The delivery comes on Thursday.");
+    const { page, errors, close } = await load(`/app/chat/c/${chat}`, width, height);
+    try {
+      const rules = async (root: string) => {
+        const layout = await measureV2Layout(page, { root });
+        expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      };
+      // edit a message
+      if (width < 768) {
+        await holdMessage(page, "The delivery comes");
+        await page.getByRole("menuitem", { name: "Edit message", exact: true }).click();
+      } else await messageMenu(page, "The delivery comes", "Edit message");
+      const edit = page.getByRole("dialog", { name: "Edit message" });
+      await edit.waitFor();
+      await settled(page);
+      await rules('[data-k2-part="Dialog"]');
+      await shoot(page, `25-dialog-edit-light-${width}`);
+      await page.keyboard.press("Escape");
+      await edit.waitFor({ state: "hidden" });
+      // the chat's details and leaving it, from the info's "…"
+      await page.goto(new URL(`/app/chat/c/${chat}?panel=info`, harness.url).href);
+      await settled(page);
+      await page.evaluate(
+        ({ props }) => {
+          document.getElementById("root")!.replaceChildren();
+          return window.mountChat(props, "en", "v2");
+        },
+        { props: propsFor(`/app/chat/c/${chat}?panel=info`) },
+      );
+      await settled(page);
+      await infoMenu(page, "Edit details");
+      const details = page.getByRole("dialog", { name: "Chat details" });
+      await details.waitFor();
+      await settled(page);
+      await rules('[data-k2-part="Dialog"]');
+      await shoot(page, `26-dialog-details-light-${width}`);
+      await page.keyboard.press("Escape");
+      await details.waitFor({ state: "hidden" });
+      await infoMenu(page, "Leave chat");
+      const leave = page.getByRole("alertdialog", { name: "Leave this chat?" });
+      await leave.waitFor();
+      await settled(page);
+      await rules('[role="alertdialog"]');
+      await shoot(page, `27-confirm-leave-light-${width}`);
+      await leave.getByRole("button", { name: "Cancel", exact: true }).click();
+      await leave.waitFor({ state: "hidden" });
+      // a dialog whose chunk does not load: a toast with a title says so, and nothing opens. A fresh page, since this
+      // one already holds the chunk; the scripts after its first view do not load.
+      await page.goto(new URL(`/app/chat/c/${chat}?panel=info`, harness.url).href);
+      await settled(page);
+      await page.evaluate(
+        ({ props }) => {
+          document.getElementById("root")!.replaceChildren();
+          return window.mountChat(props, "en", "v2");
+        },
+        { props: propsFor(`/app/chat/c/${chat}?panel=info`) },
+      );
+      await settled(page);
+      await page.route("**/*.js", (route) => route.abort());
+      await infoMenu(page, "Edit details");
+      await page.getByText("Not opened", { exact: true }).waitFor();
+      await page.getByText("This window could not be loaded. Try again.", { exact: true }).waitFor();
+      expect(await page.getByRole("dialog", { name: "Chat details" }).count()).toBe(0);
+      await settled(page);
+      await shoot(page, `28-toast-dialog-failed-light-${width}`);
+      expect(
+        errors.filter(
+          (error) =>
+            !/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+              error,
+            ),
+        ),
+      ).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 90_000);
