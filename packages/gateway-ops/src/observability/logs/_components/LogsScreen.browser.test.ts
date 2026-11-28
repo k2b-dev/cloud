@@ -153,16 +153,19 @@ const allRowTexts = async (tab: Page) => {
   const texts: string[] = [];
   for (let step = 0; step < 100; step++) {
     const end = await tab.evaluate((step) => {
-      let box = document.querySelector('[data-k2-part="Table"]')?.parentElement ?? null;
-      while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+      // the table scrolls itself (`.k2-table-scroll`) where its pane gives it a height, else what holds it scrolls
+      let box: HTMLElement | null = document.querySelector('[data-k2-part="Table"]');
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
       const pane = box ?? document.documentElement;
       pane.scrollTop = (step * pane.clientHeight) / 2;
       return new Promise<boolean>((done) =>
         requestAnimationFrame(() => requestAnimationFrame(() => done(pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1))),
       );
     }, step);
+    const known = texts.length;
     for (const text of await rowTexts(tab)) if (!texts.includes(text)) texts.push(text);
-    if (end) return texts;
+    // at the end the window may still bring its last rows a frame later: done once a step there brings none
+    if (end && texts.length === known) return texts;
   }
   throw new Error("the table's pane never reached its end");
 };
