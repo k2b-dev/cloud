@@ -30,6 +30,7 @@ export const overviewSpaces: SidebarSpace[] = [
 
 export const overviewWork: OverviewWork = {
   view: "mine",
+  nextOffset: null,
   counts: { mine: 3, today: 4, upcoming: 4 },
   items: [
     task({ shortId: "Item01", title: "Clear out shelf B", deadline: "2026-10-16", deadlineAllDay: true }),
@@ -141,7 +142,8 @@ export const overviewWorstSpaces: SidebarSpace[] = [
 
 export const overviewWorstWork: OverviewWork = {
   view: "mine",
-  counts: { mine: 98_765, today: 5, upcoming: 1_234_567 },
+  nextOffset: null,
+  counts: { mine: 98_765, today: 2_468, upcoming: 1_234_567 },
   day: {
     at: "2026-10-15T07:00:00.000Z",
     agenda: [
@@ -223,13 +225,13 @@ export const overviewWorstActivity = [
 ];
 
 /**
- * The work the server answers for one view, as `loadOverviewWork` builds it: For me lists the assigned tasks, Today
- * the entries of today (the agenda), Upcoming the open tasks that do not start today. The usual counts match the rows;
- * the worst case keeps counts far above one page.
+ * The first page the server answers for one view, as `loadOverviewWork` builds it: For me lists the assigned tasks,
+ * Today the entries of today (the agenda first), Upcoming the open tasks that neither start today nor are past. The
+ * usual counts match the rows; the worst case keeps counts far above one page, so another page follows.
  */
 export const overviewWorkFor = (view: OverviewWork["view"], worst = false): OverviewWork => {
   const work = worst ? overviewWorstWork : overviewWork;
   // None of the worst-case tasks starts today, so all of them are upcoming as well.
   const items = view === "today" ? (work.day?.agenda ?? []) : view === "upcoming" && !worst ? upcomingItems : work.items;
-  return { ...work, view, items };
+  return { ...work, view, items, nextOffset: work.counts[view] > items.length ? items.length : null };
 };

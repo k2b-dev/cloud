@@ -32,6 +32,7 @@ const snapshot = (view: OverviewView, items: OverviewWork["items"], mine = items
   view,
   counts: { mine, today: 0, upcoming: 3 },
   items,
+  nextOffset: null,
 });
 
 type Call = { method: string; path: string; search: string; body: unknown; signal?: AbortSignal | null };

@@ -13,7 +13,7 @@ test.skipIf(isServer)("a New task that fails says why and offers Try again, whic
       createComponent(SpacesOverview, {
         spaces: [],
         initialView: "mine",
-        initialWork: { view: "mine", counts: { mine: 0, today: 0, upcoming: 0 }, items: [] },
+        initialWork: { view: "mine", counts: { mine: 0, today: 0, upcoming: 0 }, items: [], nextOffset: null },
         initialPinnedSpaceIds: [],
         recentSpaceIds: [],
         unlistedSpaceCount: 0,

@@ -147,6 +147,70 @@ testFor("database")("the day finds the next entry behind five earlier ones, only
   }
 });
 
+// A tab's count is the number of rows its list holds once every page is loaded: For me counts the open tasks it lists
+// (no events, nothing in a done column), Upcoming holds nothing that is past, and Today pages through all of the day.
+testFor("database")("every view counts exactly the rows it pages through", async () => {
+  const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview pages fixture') RETURNING id`;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Paged overview fixture') RETURNING id`;
+  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+    VALUES (${user!.id}::uuid, 'read') RETURNING id`;
+  try {
+    const [open, done] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, is_done)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Open', false), (${newShortId()}, ${space!.id}::uuid, 'Done', true) RETURNING id`;
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const at = (hours: number) => new Date(today.getTime() + hours * 3_600_000).toISOString();
+    const assigned = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
+      VALUES
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Mine fixture', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${done!.id}::uuid, 'Mine in done column fixture', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Assigned event fixture', ${at(20)}::timestamptz, ${at(21)}::timestamptz)
+      RETURNING id`;
+    for (const row of assigned) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${row.id}::uuid, ${user!.id}::uuid)`;
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, starts_at, ends_at)
+      VALUES
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Overdue fixture', ${at(-60)}::timestamptz, NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Ended event fixture', NULL, ${at(-70)}::timestamptz, ${at(-69)}::timestamptz),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future task fixture', ${at(72)}::timestamptz, NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future event fixture', NULL, ${at(50)}::timestamptz, ${at(51)}::timestamptz)`;
+    // More entries today than one page holds, all at the same minute: the order still pages without gaps or repeats.
+    for (let index = 0; index < 34; index++)
+      await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
+        VALUES (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, ${`Today fixture ${index}`}, ${at(9)}::timestamptz, ${at(10)}::timestamptz)`;
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const paged = async (view: "mine" | "today" | "upcoming") => {
+      const first = await loadOverviewWork({ ...params, view, day: { now: new Date(at(12)) } });
+      const rows = [...first.items];
+      let offset = first.nextOffset;
+      for (let guard = 0; typeof offset === "number" && guard < 10; guard++) {
+        const page = await loadOverviewWork({ ...params, view, offset });
+        expect(page.day).toBeUndefined();
+        rows.push(...page.items);
+        offset = page.nextOffset;
+      }
+      expect(offset).toBeNull();
+      expect(new Set(rows.map((row) => row.shortId)).size).toBe(rows.length);
+      return { count: first.counts[view], titles: rows.map((row) => row.title), firstPage: first.items.length };
+    };
+    const mine = await paged("mine");
+    expect(mine).toEqual({ count: 1, titles: ["Mine fixture"], firstPage: 1 });
+    const day = await paged("today");
+    expect(day.count).toBe(35);
+    expect(day.titles).toHaveLength(35);
+    expect(day.firstPage).toBeLessThan(35);
+    const upcoming = await paged("upcoming");
+    expect(upcoming.count).toBe(upcoming.titles.length);
+    expect(upcoming.titles.sort()).toEqual(["Future event fixture", "Future task fixture", "Mine fixture"]);
+  } finally {
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
+  }
+});
+
 // Each overview view costs a known number of statements: the PWA loads "My work" on every page and never shows the
 // day's agenda, so only a caller that asks for the day pays for its reads.
 testFor("database")("each overview view reads a pinned number of statements", async () => {
@@ -175,7 +239,21 @@ testFor("database")("each overview view reads a pinned number of statements", as
     // the next entry, and today's agenda where the view does not read it already. A page that resolved the ids
     // already passes them and saves the first statement.
     // The trend of done tasks rides the counts statement, so the day costs what it did before it carried a trend.
-    expect(cost).toEqual({ mine: 4, "mine with day": 6, today: 4, "today with day": 5, upcoming: 4, "upcoming with day": 6 });
+    // Today's page holds the agenda's first entries, so the day reads no list of its own there. A later page of a view
+    // reads what its first page reads without the day: its counts say whether another page follows.
+    for (const view of ["mine", "today", "upcoming"] as const)
+      cost[`${view} later page`] = (await meter.during(() => loadOverviewWork({ ...params, view, offset: 1 }))).length;
+    expect(cost).toEqual({
+      mine: 4,
+      "mine with day": 6,
+      "mine later page": 4,
+      today: 4,
+      "today with day": 5,
+      "today later page": 4,
+      upcoming: 4,
+      "upcoming with day": 6,
+      "upcoming later page": 4,
+    });
     // A Space's pulse is that one aggregate statement, limited to the Space and checking its grants itself.
     expect((await meter.during(() => loadSpacePulse({ ...params, spaceId: space!.id }))).length).toBe(1);
     // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for

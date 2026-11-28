@@ -760,6 +760,7 @@ const app = new Hono<AuthContext>()
           .enum(["true", "false"])
           .default("false")
           .describe("`true` also returns what counts today: the agenda, the next entry and the overdue count"),
+        offset: z.coerce.number().int().min(0).optional().describe("The `nextOffset` of the previous page; a later page carries no day"),
       }),
     ),
     async (c) => {
@@ -776,6 +777,7 @@ const app = new Hono<AuthContext>()
             userId: user.data.id,
             view: query.view,
             dateConfig: getDateConfig(c),
+            offset: query.offset,
             ...(query.day === "true" ? { day: { now: new Date() } } : {}),
           }),
         ),

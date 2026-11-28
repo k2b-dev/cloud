@@ -22,6 +22,7 @@ const activity = () => document.querySelector('[data-k2-part="Pane"][data-side]'
 const snapshot = (view: OverviewView): OverviewWork => ({
   view,
   counts: { mine: 1, today: 1, upcoming: 1 },
+  nextOffset: null,
   items: [
     {
       shortId: "Item01",

@@ -61,6 +61,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
           unlistedSpaceCount: 0,
           initialWork: {
             view: extra.initialView ?? "mine",
+            nextOffset: null,
             items: [
               {
                 shortId: "Item01",

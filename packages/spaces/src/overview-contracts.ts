@@ -18,6 +18,12 @@ const OverviewWorkItemSchema = z.object({
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,
   items: z.array(OverviewWorkItemSchema),
+  nextOffset: z
+    .number()
+    .int()
+    .min(0)
+    .nullable()
+    .describe("Pass it as `offset` for the view's next page; null when the items hold every row the view's count counts"),
   /** What counts today, for the first row and the agenda of the web overview; only when the caller asks for the day. */
   day: z
     .object({

@@ -909,6 +909,21 @@ const overdueMatch = (dateConfig?: DateContext) =>
   sql`((i.starts_at IS NULL OR i.ends_at IS NULL) AND COALESCE(${deadlineDaySql(deadlineTimeZone(dateConfig))} < ${deadlineWindow(dateConfig).todayKey}::date, false))`;
 
 /**
+ * Upcoming in SQL: what does not start today and is not past, neither a task whose due day has passed nor an event
+ * that ended before today. Completion is owned by the status filter. The count and the list read the same condition.
+ */
+const upcomingMatch = (dateConfig?: DateContext) => {
+  const { todayStart, tomorrowStart } = deadlineWindow(dateConfig);
+  return sql`((i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
+    AND NOT ${overdueMatch(dateConfig)} AND NOT COALESCE(i.ends_at < ${todayStart}::timestamptz, false))`;
+};
+
+/** For me in SQL: an open task (no time span, in no done column) assigned to the reader. The count and the list read it. */
+const assignedOpenTaskMatch = (userId: string) =>
+  sql`(i.completed_at IS NULL AND c.is_done = false AND (i.starts_at IS NULL OR i.ends_at IS NULL)
+    AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
+
+/**
  * Dashboard widget query: today's events and the next deadlines, across
  * every space the user can reach (direct user grant, group grant,
  * authenticated_only, or fully public). One SQL roundtrip.
@@ -947,6 +962,10 @@ export const dashboardSnapshot = async (params: {
   view?: "today" | "upcoming" | "counts";
   /** Also read the first entry of today that starts after this moment, however many entries came before it. */
   nextAfter?: Date;
+  /** How many of today's entries to read; the dashboard widget shows the first five. */
+  eventLimit?: number;
+  /** Skip this many rows of the lists read, for the next page of one view. */
+  offset?: number;
   /**
    * The Spaces the user reaches, when the request resolved them already. Omitted, a read across Spaces resolves them
    * here, and a read of one Space checks that Space's grants in its own statement.
@@ -1019,10 +1038,7 @@ export const dashboardSnapshot = async (params: {
   >`
     SELECT
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false)::int AS open_count,
-      COUNT(*) FILTER (
-        WHERE i.completed_at IS NULL AND c.is_done = false
-          AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)
-      )::int AS assigned_count,
+      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.userId)})::int AS assigned_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)}
           AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)
@@ -1034,10 +1050,7 @@ export const dashboardSnapshot = async (params: {
           OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
         )
       )::int AS today_count,
-      COUNT(*) FILTER (
-        WHERE i.completed_at IS NULL AND c.is_done = false
-          AND (i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
-      )::int AS upcoming_count,
+      COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${upcomingMatch(params.dateConfig)})::int AS upcoming_count,
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)})::int AS overdue_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND c.is_done = false AND ${isTask}
@@ -1085,8 +1098,8 @@ export const dashboardSnapshot = async (params: {
         OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
       )
       AND ${reach}
-    ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC
-    LIMIT 5
+    ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC, i.id ASC
+    LIMIT ${params.eventLimit ?? 5} OFFSET ${params.offset ?? 0}
   `;
 
   // The next entry of today: a list of today's first entries may end before it, so it has its own read.
@@ -1120,10 +1133,10 @@ export const dashboardSnapshot = async (params: {
     WHERE i.completed_at IS NULL
       ${spaceFilter}
       AND c.is_done = false
-      AND (i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
+      AND ${upcomingMatch(params.dateConfig)}
       AND ${reach}
-    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST, i.created_at ASC
-    LIMIT ${params.todoLimit}
+    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST, i.created_at ASC, i.id ASC
+    LIMIT ${params.todoLimit} OFFSET ${params.offset ?? 0}
   `;
 
   const map = (r: DbWidget): DashboardItem => ({
@@ -3291,12 +3304,15 @@ export type TaskItem = {
 };
 
 /**
- * List tasks assigned to a specific user (across all spaces they have access to)
+ * List the open tasks assigned to a specific user (across all spaces they have access to): the rows the overview's
+ * For me count counts.
  */
 export const listMyTasks = async (params: {
   userId: string;
   minPriority?: Priority;
   limit?: number;
+  /** Skip this many tasks, for the next page. */
+  offset?: number;
   dateConfig?: DateContext;
   /** The Spaces the user reaches, when the request resolved them already; omitted, they are resolved here. */
   spaceIds?: ReachableSpaceIds;
@@ -3332,14 +3348,10 @@ export const listMyTasks = async (params: {
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
            i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority
     FROM spaces.items i
+    JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id = ANY(${reachable}::uuid[])
-      AND i.completed_at IS NULL
-      AND (i.starts_at IS NULL OR i.ends_at IS NULL)
-      AND EXISTS (
-        SELECT 1 FROM spaces.item_assignees ia
-        WHERE ia.item_id = i.id AND ia.user_id = ${userId}
-      )
+      AND ${assignedOpenTaskMatch(userId)}
       ${priorityCondition}
     ORDER BY
       CASE i.priority
@@ -3350,8 +3362,9 @@ export const listMyTasks = async (params: {
         ELSE 5
       END,
       ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST,
-      i.created_at DESC
-    LIMIT ${limit}
+      i.created_at DESC,
+      i.id ASC
+    LIMIT ${limit} OFFSET ${params.offset ?? 0}
   `;
 
   return rows.map((r) => ({

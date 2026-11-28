@@ -168,7 +168,12 @@ const pageSpy = spyOn(pwaSpace, "loadPwaGroupPage").mockImplementation(async ({ 
     : null,
 );
 const taskSpy = spyOn(pwaTask, "loadPwaTask").mockImplementation(async ({ taskShortId }) => (taskShortId === task.shortId ? task : null));
-const loadSpy = spyOn(overview, "loadOverviewWork").mockImplementation(async ({ view }) => ({ view, counts, items: work[view] }));
+const loadSpy = spyOn(overview, "loadOverviewWork").mockImplementation(async ({ view }) => ({
+  view,
+  counts,
+  items: work[view],
+  nextOffset: null,
+}));
 const reachSpy = spyOn(reach, "listReachableSpaceIds").mockResolvedValue(reach.reachableSpaces([]).ids);
 const tokenSpy = spyOn(session, "getToken").mockReturnValue(null);
 const sessionSpy = spyOn(session, "authenticateRequest").mockResolvedValue(null);

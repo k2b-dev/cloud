@@ -96,6 +96,43 @@ describe("the Spaces home on v2", () => {
       }
     }, 60_000);
 
+  // A count above one page is not a dead end: "Load more" adds the next page below the rows, and the bar leaves once the
+  // server says no page follows. Every row stays once.
+  test("worst case: Load more adds the view's next page until the list holds every row", async () => {
+    const offsets: string[] = [];
+    const { context, tab, errors } = await screen.open(wide, "/app/spaces?view=today", {
+      pages: ["/app/spaces"],
+      now: OVERVIEW_NOW,
+      state: "worst",
+      api: (url) => {
+        if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+        if (url.pathname !== "/api/spaces/overview/work") return undefined;
+        offsets.push(url.searchParams.get("offset") ?? "");
+        const first = overviewWorkFor("today", true);
+        return {
+          ...first,
+          day: undefined,
+          items: first.items.map((item) => ({ ...item, shortId: `${item.shortId}b`, title: `Later ${item.title}` })),
+          nextOffset: null,
+        };
+      },
+    });
+    try {
+      const workPane = tab.locator('[data-k2-part="Pane"]:not([data-side])');
+      const rows = workPane.locator('[data-k2-part="List"] [data-k2-part="Row"]');
+      const firstCount = overviewWorkFor("today", true).items.length;
+      expect(await rows.count()).toBe(firstCount);
+      await workPane.getByRole("button", { name: "Load more" }).click();
+      await tab.getByText("Later Ü", { exact: true }).waitFor();
+      expect(await rows.count()).toBe(firstCount * 2);
+      expect(offsets).toEqual([String(firstCount)]);
+      expect(await workPane.getByRole("button", { name: "Load more" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a Space's menu pins it to the top, and Undo takes it back", async () => {
     const { context, tab, errors } = await open(wide);
     try {

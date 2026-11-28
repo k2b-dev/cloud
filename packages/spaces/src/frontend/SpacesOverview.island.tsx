@@ -27,7 +27,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { formatDeadline } from "@/presentation/deadline";
+import { formatEntryTime } from "@/presentation/deadline";
 import { spaceCommandMessages } from "../commands";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
@@ -87,17 +87,37 @@ export default function SpacesOverview(props: Props) {
   const toast = useToast();
   const [view, setView] = createSignal<OverviewView>(props.initialView);
   const [initialActivityError, setInitialActivityError] = createSignal(props.initialActivityError);
-  const work = queries.create<OverviewView, OverviewWork>({
+  // A view's first page carries the counts and the day; "Load more" adds the next page of rows until the list holds
+  // every row its count counts. A refresh reloads the pages shown.
+  const work = queries.createInfinite<OverviewView, OverviewWork, number>({
     source: view,
-    initial: { source: props.initialView, data: props.initialWork },
-    load: async (next, { abortSignal }) => {
-      const response = await apiClient.overview.work.$get({ query: { view: next, day: "true" } }, { init: { signal: abortSignal } });
+    initial: { source: props.initialView, pages: [props.initialWork] },
+    loadPage: async (next, { cursor, abortSignal }) => {
+      const query = cursor === undefined ? { view: next, day: "true" as const } : { view: next, offset: String(cursor) };
+      const response = await apiClient.overview.work.$get({ query }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readResponseError(response, t().workLoadFailed));
       return response.json();
     },
+    getNextCursor: (page) => page.nextOffset,
   });
-  const activeWork = () => (work.data()?.view === view() ? work.data() : undefined);
-  const counts = () => work.data()?.counts ?? props.initialWork.counts;
+  const firstPage = () => work.pages()[0];
+  const activeWork = () => {
+    const first = firstPage();
+    return first?.view === view() ? { ...first, items: work.pages().flatMap((page) => page.items) } : undefined;
+  };
+  const counts = () => firstPage()?.counts ?? props.initialWork.counts;
+  // A failed later page keeps the loaded rows and says so where "Load more" stood, as the activity does.
+  const [failedWorkPage, setFailedWorkPage] = createSignal<Error | null>(null);
+  const loadMoreWork = async () => {
+    const before = work.error();
+    await work.loadMore();
+    const after = work.error();
+    setFailedWorkPage(after !== before ? after : null);
+  };
+  const workPageError = () => {
+    const failed = work.error();
+    return failed && failed === failedWorkPage() ? failed.message : null;
+  };
   const nav = useSpacesNav({
     spaces: props.spaces,
     pinnedSpaceIds: props.initialPinnedSpaceIds,
@@ -179,12 +199,6 @@ export default function SpacesOverview(props: Props) {
   const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
   const priorityLabel = (priority: NonNullable<WorkItem["priority"]>) =>
     ({ urgent: t().urgent, high: t().high, medium: t().medium, low: t().low })[priority];
-  const when = (item: WorkItem) =>
-    item.startsAt
-      ? `${dates.formatDateRelative(item.startsAt, props.dateConfig)}, ${dates.formatTime(item.startsAt, props.dateConfig)}`
-      : item.deadline
-        ? formatDeadline(item.deadline, props.dateConfig)
-        : undefined;
 
   const activityDescription = (entry: ActivityItem, slot?: string) => {
     const text = t();
@@ -233,7 +247,7 @@ export default function SpacesOverview(props: Props) {
           minutes / 60,
         );
   /** What counts today comes with every view from the server, so the first row and the agenda stand from the first paint. */
-  const day = () => work.data()?.day ?? props.initialWork.day;
+  const day = () => firstPage()?.day ?? props.initialWork.day;
   const agenda = () => day()?.agenda ?? [];
   /** Each thing once per screen: what the list below already shows leaves the agenda. */
   const agendaOnly = () =>
@@ -383,7 +397,7 @@ export default function SpacesOverview(props: Props) {
                         // The item's kind on the colour of its Space.
                         mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
                         lines={[item.title, item.spaceName]}
-                        time={when(item)}
+                        time={formatEntryTime(item, props.dateConfig)}
                         end={
                           item.priority ? (
                             item.priority === "urgent" || item.priority === "high" ? (
@@ -398,6 +412,16 @@ export default function SpacesOverview(props: Props) {
                     )}
                   </For>
                 </List>
+                <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
+                <Show when={work.hasMore() && !workPageError()}>
+                  <Bar
+                    end={
+                      <Button busy={work.loadingMore()} onClick={() => void loadMoreWork()}>
+                        {t().loadMore}
+                      </Button>
+                    }
+                  />
+                </Show>
               </Show>
             )}
           </Show>
