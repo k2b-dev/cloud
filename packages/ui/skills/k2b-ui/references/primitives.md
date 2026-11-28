@@ -539,6 +539,18 @@ name wraps in a small table and ends with "…" in one with column widths.
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
+- `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
+  The draft holds the form's values against what is stored: `value()`,
+  `set(key, value)` from each control, `changes()` (fields that differ; a
+  field changed back is no change), `discard()` and `saved(stored, sent)`
+  (a field changed while the save ran keeps its change). `UnsavedBar draft
+  onSave`, last in the form's `Pane`, shows "1 Änderung · Verwerfen ·
+  Speichern" floating at the bottom of the pane (across it on the phone)
+  only while something changed; it covers no last row and moves nothing.
+  `onSave(value)` stores and resolves with what is stored now, or nothing;
+  a save that throws keeps the bar with the reason and "Erneut versuchen".
+  Escape discards (it asks first when more than one change would go), and
+  leaving the page with changes asks first. No footer save `Bar` beside it.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).

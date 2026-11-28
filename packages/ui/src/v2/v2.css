@@ -6047,6 +6047,62 @@
   display: flex;
 }
 
+/* UnsavedBar: the unsaved changes of a settings form (look rule 12), "1 Änderung · Verwerfen · Speichern" in the
+   inverse look of a toast. It stands last in its pane's column, sticks 22 px above the column's bottom in the middle
+   and, with less content than the column holds, sits at its bottom (auto margin). Being in the column, it keeps the
+   room of its own height at the end: scrolled to the end, the last row stands above it, and nothing moves when it
+   comes. On a narrow pane it spans the pane, 12 px from its edges and above the safe area. */
+.k2-ui .k2-scroll > .k2-unsaved {
+  position: sticky;
+  bottom: 22px;
+  z-index: 3;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  margin: auto 0 22px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  background: var(--k2-n950);
+  color: var(--k2-surface);
+  border-radius: 12px;
+  box-shadow: var(--k2-float);
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-unsaved-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* its buttons in the small control height, as in the mockup: the bar stays one slim line */
+.k2-ui .k2-unsaved > .k2-btn {
+  flex: none;
+  height: var(--k2-h-control-small);
+}
+/* Verwerfen on the inverse surface: its edge and its text in the bar's colours */
+.k2-ui .k2-unsaved > .k2-btn[data-variant="ghost"] {
+  border-color: color-mix(in srgb, var(--k2-surface) 24%, transparent);
+  color: var(--k2-surface);
+}
+.k2-ui .k2-unsaved > .k2-btn[data-variant="ghost"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--k2-surface) 12%, transparent);
+}
+/* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
+.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+@container k2-pane (max-width: 599px) {
+  .k2-ui .k2-scroll > .k2-unsaved {
+    align-self: stretch;
+    max-width: none;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    margin: auto 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
    nothing that is already shown moves when another comes */
 /* The region is a popover in the top layer (core's popover="manual"), so its inset, margin and box are set here in
