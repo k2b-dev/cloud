@@ -5,7 +5,7 @@ import { For, Show } from "solid-js";
 import { ssr } from "../../../../config";
 import type { MailAddress } from "../../../../contracts";
 import { drafts, mailboxes } from "../../../../service";
-import { requireMailboxPermission } from "../../../../service/access";
+import { requireMailboxAccess } from "../../../../service/access";
 import { loadSendReviewContent } from "../../../../service/capability-review-readers";
 import { mailConversationUiMessages } from "../../../_components/mail-conversation-ui-messages";
 import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "../../../MailDraftReviewV2";
@@ -16,7 +16,7 @@ import { pageReadStatus, resolveSsrMailboxId, resolveSsrMailboxResourceId } from
 const addressList = (addresses: MailAddress[]): string =>
   addresses.map((address) => (address.name ? `${address.name} <${address.address}>` : address.address)).join(", ");
 
-/** The draft as its readers see it: members who may read but not write land here instead of in the composer. */
+/** The draft as its readers see it, and a review whose version is gone; on v2 a writer is led into the editor. */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = mailPageMessages.resolve([locale]);
@@ -72,6 +72,11 @@ export default ssr<AuthContext>(async (c) => {
   if (sendContent && !sendContent.ok) return ssr.error(c, sendContent.error.status);
   const content = sendContent?.ok ? sendContent.data : null;
   if (content && content.contentHash !== sendHash) return changed();
+  // On v2 someone who may write gets the draft's editor, also from a review link whose version is still current: the
+  // composer's own address opens the draft's window over the mailbox, a reply in its conversation, and keeps a draft
+  // with an open approval in its page. This page stays for readers and for a review whose version is gone.
+  if (v2 && (await requireMailboxAccess(context, mailboxId, "write")).ok)
+    return c.redirect(`/app/mail/${encodeURIComponent(mailboxShortId)}/compose/${encodeURIComponent(c.req.param("draftId") ?? "")}`, 302);
   const shown = content?.draft ?? draft;
   const subject = draft.subject || ui.noSubject;
   const recipients = [
@@ -82,8 +87,8 @@ export default ssr<AuthContext>(async (c) => {
     { label: "Cc", value: addressList(shown.cc) },
     { label: "Bcc", value: addressList(shown.bcc) },
   ].filter((row) => row.value);
-  // Without a version under review the page is the readers' way to a draft; it says so only to someone who cannot write.
-  const readOnly = v2 && revision === undefined && !(await requireMailboxPermission(context, mailboxId, "write")).ok;
+  // On v2 only readers come this far: without a version under review the page says that they may only read.
+  const readOnly = v2 && revision === undefined;
   if (v2)
     return () => (
       <Layout c={c} printHint={t.printHint} ui="v2" title={[{ title: mailbox.data.name, href: mailboxPlace.href }, { title: subject }]}>

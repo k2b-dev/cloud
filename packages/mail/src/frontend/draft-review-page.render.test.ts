@@ -73,8 +73,8 @@ beforeEach(() => {
     spyOn(publicResources, "resolveMailboxPublicId").mockResolvedValue(draftId),
     spyOn(mailboxes, "getMailbox").mockResolvedValue(ok({ id: mailboxId, name: "Kontakt" } as never)),
     spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)),
-    spyOn(access, "requireMailboxPermission").mockImplementation(async () =>
-      canWrite ? ok(undefined as never) : fail(err.forbidden("Read only")),
+    spyOn(access, "requireMailboxAccess").mockImplementation(async () =>
+      canWrite ? ok({ scope: "mailbox", permission: "write" } as never) : fail(err.forbidden("Read only")),
     ),
   );
 });
@@ -106,10 +106,28 @@ test("a reader without write access sees the draft with the line that it is read
   expect(await selectHtml(html, '[data-k2-part="Facts"]')).not.toHaveLength(0);
 });
 
-test("a writer opening the draft without a review sees no read-only line", async () => {
+// A writer gets the editor: the composer's address, which opens the draft's window over the mailbox (or its
+// conversation), also from a review link whose version is still current.
+test("a writer opening the draft is led into its editor, also from a review link whose version is current", async () => {
   canWrite = true;
-  const html = await (await request()).text();
-  expect(html).not.toContain("Du kannst diesen Entwurf lesen");
+  for (const query of ["", "?revision=3"]) {
+    const response = await request(query);
+    expect({ query, status: response.status }).toEqual({ query, status: 302 });
+    expect(response.headers.get("location")).toBe("/app/mail/Box001/compose/Drf001");
+  }
+});
+
+test("a writer following a review whose version is gone keeps the 409 page, whose link leads on to the editor", async () => {
+  canWrite = true;
+  const response = await request("?revision=2");
+  expect(response.status).toBe(409);
+  // the link is this page without the version, which leads a writer into the editor (above)
+  expect(await response.text()).toContain('href="/app/mail/Box001/drafts/Drf001"');
+});
+
+test("outside the pilot a writer keeps the v1 page", async () => {
+  canWrite = true;
+  expect((await request("", [])).status).toBe(200);
 });
 
 test("the version under review names itself", async () => {
