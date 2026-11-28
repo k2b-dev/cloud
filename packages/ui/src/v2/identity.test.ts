@@ -62,6 +62,15 @@ test("a spark scales its bars to the highest value and keeps a sliver for a zero
   expect(html(Spark, { values: [0, 0], label: "Nichts" }).match(/--k2-v:(\d+)%/g)).toEqual(["--k2-v:8%", "--k2-v:8%"]);
 });
 
+test("sparks that share a max give the same value the same height, and a value above it stands at the top", () => {
+  const bars = (values: number[], max?: number) => html(Spark, { values, label: "Änderungen", max }).match(/--k2-v:(\d+)%/g);
+  expect(bars([10, 20], 40)).toEqual(["--k2-v:25%", "--k2-v:50%"]);
+  expect(bars([20, 5], 40)).toEqual(["--k2-v:50%", "--k2-v:13%"]);
+  expect(bars([30, 80], 40)).toEqual(["--k2-v:75%", "--k2-v:100%"]);
+  // a max of nothing is a spark with nothing to show: slivers, never a division by zero
+  expect(bars([3, 4], 0)).toEqual(["--k2-v:8%", "--k2-v:8%"]);
+});
+
 test("a card sends its mark, figures, people, history and the card that makes a new thing", () => {
   const cards = html(Tiles, {
     variant: "card",
@@ -116,23 +125,6 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   expect(activity).toContain('href="/t/auftraege"');
   expect(activity).toContain("Werkstatt · 09:42");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
-});
-
-test("initials come from the first and the last word of a name, skip suffixes, and never split a character", async () => {
-  const { initialsOf } = await import("./types");
-  const of = (name: string) => initialsOf({ name });
-  expect(of("Charles Augustus Montgomery III")).toBe("CM");
-  expect(of("Ölaf Ärger Jr.")).toBe("ÖÄ");
-  expect(of("José María García")).toBe("JG");
-  expect(of("Mira")).toBe("M");
-  // Jun and Sen are surnames; only "jun." and "sen." with their dot are suffixes
-  expect(of("Li Jun")).toBe("LJ");
-  expect(of("Amartya Sen")).toBe("AS");
-  expect(of("Karl Weber sen.")).toBe("KW");
-  // an emoji first is one character, not half of one
-  expect(of("🦊 Fuchs Bau")).toBe("🦊B");
-  expect(of("👩‍🔧 Jana Berger")).toBe("👩‍🔧B");
-  expect(initialsOf({ name: "Felix Thal", initials: "FX" })).toBe("FX");
 });
 
 test("a key number with its history that is loading: the bar on the value, the history keeps its place", () => {

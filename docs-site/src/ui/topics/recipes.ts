@@ -1,8 +1,8 @@
 import { createComponent, type JSX } from "solid-js";
 import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions";
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
+import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
-import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
 import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
 import * as formDetail from "../../../../packages/ui/skills/k2b-ui/recipes/form-detail";
@@ -15,9 +15,10 @@ import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/publi
 import * as record from "../../../../packages/ui/skills/k2b-ui/recipes/record";
 import * as recordGroups from "../../../../packages/ui/skills/k2b-ui/recipes/record-groups";
 import * as settings from "../../../../packages/ui/skills/k2b-ui/recipes/settings";
-import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/settings-page";
+import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
+import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 /**
  * One state a recipe offers beside its default screen, such as `empty`, `loading` or `failed`.
@@ -49,8 +50,8 @@ const RECIPE_LOCALE = "de";
 export const recipes = {
   actions,
   content,
+  conversations,
   dialogs,
-  files,
   "filtered-table": filteredTable,
   form,
   "form-detail": formDetail,
@@ -62,10 +63,11 @@ export const recipes = {
   overview,
   record,
   "record-groups": recordGroups,
-  "settings-page": settingsPage,
   settings,
+  start,
   states,
   table,
+  tree,
 } satisfies Record<string, RecipeModule>;
 
 export type RecipeName = keyof typeof recipes;

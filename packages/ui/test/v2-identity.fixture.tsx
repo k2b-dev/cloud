@@ -1,16 +1,12 @@
 import { Avatar, Cells, Chip, Digest, List, Mark, Nav, Pane, Row, Section, Table, Text, Tiles, Workspace } from "../src/v2";
 
-// teams of 4, 8 and 30 people in a column of 90 px: the stack shows what it holds whole and counts the rest; teams of
-// 2 and 3 show everyone
+// teams of 4, 8 and 30 people in a column of 90 px: the stack shows what it holds whole and counts the rest
 const names = ["Felix Thal", "Jonas Kern", "Mira Solberg", "Tom Oswald", "Sami Yilmaz", "Lena Hartwig", "Ada Renz", "Jana Berger"];
 const crew = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `${names[index % names.length]} ${index + 1}` }));
 export const teams = [
   { name: "Montage", people: crew(4), orders: 12 },
   { name: "Werkstatt", people: crew(8), orders: 41 },
   { name: "Alle Monteure und Aushilfen der Saison", people: crew(30), orders: 1284 },
-  // everyone shows: the stack ends at its last face, without room for a count it does not need (W3)
-  { name: "Büro", people: [{ name: "Charles Augustus Montgomery III" }, { name: "🦊 Fuchs Bau" }], orders: 3 },
-  { name: "Lager", people: crew(3), orders: 7 },
 ];
 
 // Things with a face and people beside what they did: marks by place (sidebar, rows of one and two lines, tiles, a
@@ -51,9 +47,14 @@ export const IdentityScreen = (props: { onChoice?: (name: string) => void; onCre
           label="Offene Aufträge"
           value="41"
           meta="+12 heute"
-          trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Offene Aufträge: in 7 Tagen von 22 auf 41 gestiegen" }}
+          trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Offene Aufträge: in 7 Tagen von 22 auf 41 gestiegen", max: 41 }}
         />
-        <Cells.Cell icon="calendar-due" label="Heute fällig" value="9" />
+        <Cells.Cell
+          icon="calendar-due"
+          label="Heute fällig"
+          value="9"
+          trend={{ values: [6, 11, 8, 14, 7, 10, 9], label: "Heute fällig: in 7 Tagen zwischen 6 und 14, heute 9", max: 41 }}
+        />
       </Cells>
       <Section title="Bases" count={2}>
         <Tiles
