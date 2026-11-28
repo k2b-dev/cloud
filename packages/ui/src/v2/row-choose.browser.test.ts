@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-row-choose.client";
 import { measureV2Layout } from "./testing";
@@ -67,7 +67,8 @@ test("outside a selection a row shows its lead; under the pointer its box stands
       [false, true],
       [false, true],
     ]);
-    await page.locator('[aria-label="Nachrichten"] > .k2-row').nth(2).hover();
+    await hoverInPlace(page.locator('[aria-label="Nachrichten"] > .k2-row').nth(2));
+    await settled(page);
     const hovered = await rows(page);
     expect(hovered.map((row) => [row.box, row.own])).toEqual([
       [false, true],
@@ -86,10 +87,12 @@ test("the keyboard's focus on a row shows its box; Space chooses the row, and th
   await withPage(async (page) => {
     await page.locator('[aria-label="Nachrichten"] > .k2-row').first().locator(".k2-row-open").focus();
     await page.keyboard.press("Tab");
+    await settled(page);
     // the box of the first row comes next in the Tab order and shows while it holds the focus
     expect((await rows(page))[0]?.box).toBe(true);
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press(" ");
+    await settled(page);
     expect(await page.evaluate(() => window.__k2Picked?.())).toEqual(["brandt"]);
     expect((await rows(page)).every((row) => row.box && row.own !== true)).toBe(true);
     // Space on the row does not open it
@@ -141,11 +144,13 @@ test("a row dragged with the mouse onto a folder that takes it lands there, and 
     const row = page.locator('[aria-label="Nachrichten"] > .k2-row').nth(1);
     const folder = (name: string) => page.locator('[data-k2-part="Nav.Item"]', { hasText: name });
     const carry = async (name: string) => {
+      await settled(page);
       const from = (await row.boundingBox())!;
       const to = (await folder(name).boundingBox())!;
       await page.mouse.move(from.x + 60, from.y + from.height / 2);
       await page.mouse.down();
       await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 10 });
+      // settled: the place's sign while the row is still carried (the pointer is down) is the subject
       const over = await folder(name).evaluate((element) => ({
         over: element.hasAttribute("data-drop-over"),
         tint: getComputedStyle(element).boxShadow !== "none",
