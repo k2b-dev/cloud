@@ -174,7 +174,8 @@ const loadSpy = spyOn(overview, "loadOverviewWork").mockImplementation(async ({ 
   items: work[view],
   nextOffset: null,
 }));
-const reachSpy = spyOn(reach, "listReachableSpaceIds").mockResolvedValue(reach.reachableSpaces([]).ids);
+// The page reads the reachable ids through the real `listReachableSpaceIds`; only its statement stands in here.
+const reachSpy = spyOn(reach, "readReachableSpaceIds").mockResolvedValue([]);
 const tokenSpy = spyOn(session, "getToken").mockReturnValue(null);
 const sessionSpy = spyOn(session, "authenticateRequest").mockResolvedValue(null);
 const spies = [
