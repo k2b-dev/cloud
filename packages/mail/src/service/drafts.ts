@@ -1918,8 +1918,9 @@ export const moveDraft = async (params: {
     Number(row.revision) === params.expectedRevision + 1;
   const [before] = await sql<{ mailbox_id: string; sender_identity_id: string; revision: string | number }[]>`
     SELECT mailbox_id, sender_identity_id, revision FROM mail.drafts WHERE id = ${params.draftId}::uuid AND origin = 'user'`;
+  if (!before || (before.mailbox_id !== params.mailboxId && !moved(before))) return fail(err.notFound("Draft"));
   // A repeat after a lost response finds the draft moved already; the lease check below reads the source mailbox.
-  if (!before || !moved(before)) {
+  if (!moved(before)) {
     const lease = await requireDraftLeaseAvailable(params);
     if (!lease.ok) return lease;
   }

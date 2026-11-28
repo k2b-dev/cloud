@@ -3529,9 +3529,12 @@ const mailOperationsApi = new Hono<MailApiContext>()
       const context = requestContext(c);
       const mailboxId = internalMailboxId(c);
       const notFound = () => respondDrafts(c, fail(err.notFound("Mail resource")));
-      // A mailbox the caller cannot read answers like one that does not exist.
+      // Mailbox-wide write in both mailboxes comes before any draft ID is resolved: it sees every draft, so no
+      // answer below can tell a hidden draft from an unknown one. A target without it answers like one that does not exist.
+      const source = await mailboxAccess.requireMailboxPermission(context, mailboxId, "write");
+      if (!source.ok) return respondDrafts(c, source);
       const targetMailboxId = await publicResources.resolvePublicId("mailboxes", body.targetMailboxId);
-      if (!targetMailboxId || !(await mailboxAccess.requireMailboxAccess(context, targetMailboxId, "read")).ok) return notFound();
+      if (!targetMailboxId || !(await mailboxAccess.requireMailboxPermission(context, targetMailboxId, "write")).ok) return notFound();
       const senderIdentityId = await publicResources.resolveMailboxPublicId(
         "senderIdentities",
         targetMailboxId,

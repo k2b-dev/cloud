@@ -16,6 +16,8 @@ import { normalizeEmailAddress, normalizeEmailDomain } from "./address-normaliza
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
 import { assessMailSecurityEvidence } from "./security-evidence";
 
+type SqlClient = typeof sql;
+
 type DbPolicy = {
   id: string;
   disposition: MailSecurityPolicy["disposition"];
@@ -103,7 +105,7 @@ const requirePlatformAdmin = async (context: MailRequestContext): Promise<Result
   (await isCurrentPlatformAdmin(context)) ? ok() : fail(err.forbidden("Cloud administration access is required"));
 
 const loadConfiguration = async (
-  db: typeof sql = sql,
+  db: SqlClient = sql,
 ): Promise<{
   policies: MailSecurityPolicy[];
   protectedIdentities: MailProtectedIdentity[];
@@ -137,7 +139,7 @@ const loadConfiguration = async (
  * Outgoing means Cloud itself produced the message, not that the From header claims a local identity.
  * A sender identity in From is attacker controlled, so it must never suppress the phishing assessment.
  */
-const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[], db: typeof sql = sql): Promise<Set<string>> => {
+const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[], db: SqlClient = sql): Promise<Set<string>> => {
   const rows = await db<{ id: string }[]>`
     SELECT message.id
     FROM mail.message_contents message
@@ -164,7 +166,7 @@ const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[], d
 export const assessMessages = async (
   mailboxId: string,
   messageIds: string[],
-  db: typeof sql = sql,
+  db: SqlClient = sql,
 ): Promise<Result<Map<string, MailSecurityAssessment>>> => {
   if (messageIds.length === 0) return ok(new Map());
   const [messages, configuration, outgoingIds] = await Promise.all([
