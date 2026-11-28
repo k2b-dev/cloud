@@ -1,4 +1,4 @@
-import type { MenuItem } from "./menu";
+import type { MenuEntry, MenuItem } from "./menu";
 
 /**
  * The fold of a bar's end: the buttons of the end that do not fit beside the whole start move into a menu "…" at the
@@ -31,9 +31,15 @@ type Watched = {
   hosts: Set<HTMLElement>;
 };
 
+/**
+ * The entries of a menu made from an `Action` with `items` (`data-k2-submenu`): it folds like a button and is then a
+ * submenu entry of the "…", with these entries.
+ */
+export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
+
 /** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
 export const foldable =
-  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), .k2-btn[data-k2-submenu]:not([data-variant="primary"], [data-floats], [data-closes], [popover]), :is(button, a).k2-chip:not([popover])';
 /**
  * The people a head shows (an `Avatar` or its stack that is no button and no link): they give way with the buttons, in
  * their place in the end, but have no deed, so the "…" lists nothing for them.
@@ -43,7 +49,7 @@ const givesWay = ":is(.k2-av, .k2-avs):not(button, a)";
  * What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
  * of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
  */
-const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
+const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-k2-submenu])';
 
 /**
  * The parts of an element as laid out in its row: a wrapper of `display: contents` (an island) is looked through; the
@@ -81,6 +87,9 @@ const entryOf = (control: HTMLElement): MenuItem => {
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null ? undefined : pressed === "true",
   };
+  // an action with further choices is a submenu with them
+  const items = submenus.get(control)?.();
+  if (items) return { label: entry.label, icon: entry.icon, disabled: entry.disabled, items };
   // a link stays a link: a click with Ctrl or the middle button opens its page beside, a plain one goes as it goes
   return href !== null ? { ...entry, href, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };

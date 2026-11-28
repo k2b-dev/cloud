@@ -14,6 +14,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
+import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { custom, Icon } from "./marks";
 import { useOverlayMessages } from "./overlay-messages";
@@ -136,7 +137,11 @@ export type MenuProps = TriggerProps & {
  * Shift+F10 binding named in the thing's `aria-keyshortcuts`, and the hint of the thing (`aria-description`). That is
  * why no app gets it: `PointerMenu` is used where those three stand.
  */
-type MenuRootProps = MenuProps & { pointerOnly?: boolean };
+type MenuRootProps = MenuProps & {
+  pointerOnly?: boolean;
+  /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
+  folds?: boolean;
+};
 
 /**
  * Lines between groups: before the first dangerous entry after others, and around a section; no line at the start,
@@ -443,6 +448,11 @@ const MenuRoot = (props: MenuRootProps) => {
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
+  // the entries of an action's menu are known with its button, before a bar around it measures (its `onMount` runs
+  // before this one's)
+  onCleanup(() => {
+    if (trigger) submenus.delete(trigger);
+  });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
@@ -460,6 +470,7 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
         class="k2-btn"
@@ -468,6 +479,7 @@ const MenuRoot = (props: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-k2-submenu={props.folds ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -573,6 +585,9 @@ const MenuContext = (props: MenuContextProps) => {
 /** A menu behind a button, or with `Menu.Context` on a thing itself. */
 const PublicMenu: (props: MenuProps) => JSX.Element = (props) => <MenuRoot {...props} />;
 export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
+
+/** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
+export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

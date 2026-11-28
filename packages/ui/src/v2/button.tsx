@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Face, Icon } from "./marks";
+import { ActionMenu } from "./menu";
 import type { Action, OnNavigate, Person } from "./types";
 
 type ButtonBase = {
@@ -162,6 +163,32 @@ export const Button = (props: ButtonProps) => {
 
 /** An action as data turned into a button of the given weight; without an icon it always shows its label. */
 export const ActionButton = (props: {
+  action: Action;
+  variant?: ButtonProps["variant"];
+  iconOnly?: boolean;
+  titled?: boolean;
+  about?: string;
+}) => (
+  <Show when={props.action.items} fallback={<PlainActionButton {...props} />}>
+    {(items) => (
+      // further choices: the action opens them as its menu, with its words or, in a tight place, its symbol
+      <Show
+        when={props.iconOnly && props.action.icon}
+        fallback={
+          <ActionMenu variant={props.variant} icon={props.action.icon} disabled={props.action.disabled} items={items()}>
+            {props.action.label}
+          </ActionMenu>
+        }
+      >
+        {(icon) => (
+          <ActionMenu variant={props.variant} icon={icon()} label={props.action.label} disabled={props.action.disabled} items={items()} />
+        )}
+      </Show>
+    )}
+  </Show>
+);
+
+const PlainActionButton = (props: {
   action: Action;
   variant?: ButtonProps["variant"];
   iconOnly?: boolean;
