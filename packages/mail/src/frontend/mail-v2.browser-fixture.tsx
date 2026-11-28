@@ -396,7 +396,8 @@ const composeIntent = (state: string | null): MailComposeIntentProps | undefined
           { id: "Box005", name: "Archiv 2024", description: null, canManage: true },
         ],
         initialMailboxId: { choose: "Box001", nosender: "Box003", failed: "Box005" }[state],
-        autoStart: false,
+        // as the mailbox page asks: the draft starts by itself
+        autoStart: true,
         mailto: state === "choose" ? "mailto:petra.lindqvist@example.org?subject=Termin%20K%C3%BCche" : null,
         returnHref: null,
         contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
