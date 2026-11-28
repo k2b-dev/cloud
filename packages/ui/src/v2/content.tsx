@@ -465,9 +465,9 @@ export const Row = (props: RowProps) => {
       // in a selection the box takes the person's place, so the row's text starts where the other rows' text does
       data-avatar={props.avatar && !props.select ? "" : undefined}
       data-mark={props.mark && !props.avatar && !props.select ? "" : undefined}
-      // its lead holds something (a box, a person, a mark, a symbol or the unread dot): the stylesheet asks this, never
-      // a `:has()` of the lead's children, which WebKit would check again for every element a page inserts
-      data-lead={props.select || props.avatar || props.mark || props.icon || props.unread ? "" : undefined}
+      // its lead holds something (a box, a person, a mark, a symbol, the unread dot or a badge): the stylesheet asks this,
+      // never a `:has()` of the lead's children, which WebKit would check again for every element a page inserts
+      data-lead={props.select || props.avatar || props.mark || props.icon || props.unread || props.badge ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}
