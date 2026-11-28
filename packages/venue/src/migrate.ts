@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { backfillShortIds, finalizeShortIds, type ShortIdTable, shortIdsFinalized } from "./lib/short-id";
 
 export const migrate = async (): Promise<void> => {
@@ -29,6 +30,8 @@ export const migrate = async (): Promise<void> => {
   await sql`ALTER TABLE venue.venues ADD COLUMN IF NOT EXISTS short_id TEXT`.simple();
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_venue_venues_short_id ON venue.venues(short_id)`.simple();
   await sql`CREATE INDEX IF NOT EXISTS idx_venue_venues_slug ON venue.venues(slug)`.simple();
+  // The venue list pages newest first. One row per venue, so the build is short; it locks only when the index is missing.
+  await createIndexes(sql, "venue.venues", [{ name: "idx_venue_venues_created", definition: "(created_at DESC, id)" }]);
   // Calendar links are personal (venue.user_ical_tokens); the venue-wide token had no route and only leaked to readers.
   await sql`ALTER TABLE venue.venues DROP COLUMN IF EXISTS ical_token`.simple();
   console.log("  ✓ venue.venues table");
@@ -195,6 +198,25 @@ export const migrate = async (): Promise<void> => {
   await sql`ALTER TABLE venue.public_sections ADD COLUMN IF NOT EXISTS short_id TEXT`.simple();
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_venue_public_sections_short_id ON venue.public_sections(short_id)`.simple();
   await sql`CREATE INDEX IF NOT EXISTS idx_venue_public_sections_venue_position ON venue.public_sections(venue_id, position, created_at)`.simple();
+  // Menu image deletions that commit with the change dropping the image. No foreign key: a Venue's deletion
+  // enqueues its whole image prefix and must outlive the Venue.
+  await sql`
+    CREATE TABLE IF NOT EXISTS venue.menu_image_cleanup (
+      seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+      venue_short_id TEXT NOT NULL,
+      object_key TEXT NOT NULL,
+      prefix BOOLEAN NOT NULL DEFAULT false,
+      attempts INT NOT NULL DEFAULT 0,
+      next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      claimed_until TIMESTAMPTZ,
+      last_error TEXT
+    )
+  `.simple();
+  await createIndexes(sql, "venue.menu_image_cleanup", [
+    { name: "idx_venue_menu_image_cleanup_busy", definition: "(venue_short_id) WHERE claimed_until IS NOT NULL OR attempts > 0" },
+  ]);
+  console.log("  ✓ venue.menu_image_cleanup table");
   // Decode historical object strings inside Postgres to retain numeric precision.
   await sql`
     DO $$

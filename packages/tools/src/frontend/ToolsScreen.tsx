@@ -1,11 +1,23 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, Bar, Nav, type NavGroup, Path, Text, Workspace } from "@k2b/ui/v2";
+import { type Action, Bar, Nav, type NavGroup, Pane, Path, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, type JSX, onCleanup } from "solid-js";
 import { createToolSearch, toolSearchMessages } from "./tool-search";
-import { categoryOrder, resolveRegistry, type ToolId } from "./tools/registry";
+import { categoryOrder, resolveRegistry, type ToolCategory, type ToolId } from "./tools/registry";
 import { toolsWorkspaceMessages } from "./tools-messages";
+
+/**
+ * The data colour of each category: a tool carries the sign of its category in the catalog, so the five areas read
+ * apart at a glance. Colours from the shared data palette, none of them a state colour.
+ */
+export const categoryColor: Record<ToolCategory, string> = {
+  images: "#0e7490",
+  documents: "#1d4ed8",
+  text: "#7c3aed",
+  security: "#be123c",
+  network: "#0f766e",
+};
 
 /** v2 names Tabler icons without the `ti ti-` classes the registry keeps for v1 surfaces (search, commands). */
 export const toolIcon = (icon: string) => icon.replace(/^ti ti-/, "");
@@ -62,11 +74,8 @@ export default function ToolsScreen(props: {
         head={
           <Bar
             start={
-              open() ? (
-                <Path label={t().appName} items={[{ label: t().appName, href: "/tools" }, { label: open()!.name }]} />
-              ) : (
-                <Text type="body">{t().appName}</Text>
-              )
+              // the overview is named by the sidebar's current entry; a tool says where it stands
+              open() ? <Path label={t().appName} items={[{ label: t().appName, href: "/tools" }, { label: open()!.name }]} /> : undefined
             }
             end={props.end}
           />
@@ -78,3 +87,46 @@ export default function ToolsScreen(props: {
     </>
   );
 }
+
+/**
+ * A tool page as one block from the top: the result and what goes in stand one under the other in one pane, and the
+ * page ends after them. No column of options beside a result that stays short, so no white half beside or below it.
+ * A generator (password, UUID, colour) leads with its result as the page's hero, its options follow; a converter (hash,
+ * encoding) and a long text lead with what goes in, its result follows. The phone keeps the same order.
+ *
+ * Each part brings its own `Section`s: what goes in keeps the reading measure (`measure`), so a field never runs over
+ * 1500 px, and so does the result, so a value and its copy stay together; the password keeps the whole width as the
+ * figure of the page.
+ *
+ * k2b-ui gap: waits #4360 (`Section.Columns`): in a wide window the result and the options could stand side by side
+ * in this one block, each ending with its content. When #4360 lands, the two parts go into `<Section.Columns>` in
+ * this order, so the phone keeps the result first.
+ */
+export const ToolPane = (props: {
+  /** What stands first: the result (a password, a colour) or what goes in (a text to hash, the options of a long text). */
+  lead: "result" | "input";
+  /** The name of the page's scroll position. */
+  scrollKey: string;
+  /** The name of the pane. */
+  label: string;
+  /** Kinds of the tool as tabs, such as symmetric and asymmetric encryption. */
+  head?: JSX.Element;
+  /** What goes in, as `Section`s with `measure`. */
+  input: JSX.Element;
+  /** The result, as `Section`s. */
+  result: JSX.Element;
+}) => (
+  <Pane label={props.label} head={props.head} scrollKey={props.scrollKey}>
+    {props.lead === "result" ? (
+      <>
+        {props.result}
+        {props.input}
+      </>
+    ) : (
+      <>
+        {props.input}
+        {props.result}
+      </>
+    )}
+  </Pane>
+);

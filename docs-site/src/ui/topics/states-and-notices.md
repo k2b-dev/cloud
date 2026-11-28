@@ -25,6 +25,7 @@ Every state keeps these rules:
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
 - One sentence and one way out.
+- A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
 
 ### Failed
 
@@ -60,7 +61,7 @@ Data that failed to load once, with "Erneut versuchen" in the language of the pa
 
 ### Notice
 
-A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why. A person's note and an AI summary keep their line breaks; a long one shows its first 8 (note) or 4 (summary) lines and "Mehr anzeigen" over the end of the last one, so nothing moves when the page comes alive.
+A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why.
 
 <Props of="Notice" />
 

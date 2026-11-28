@@ -1,8 +1,8 @@
 import { crypto, i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Band, Empty, Facts, Field, Input, Pane, Section } from "@k2b/ui/v2";
-import { createEffect, createSignal, Show } from "solid-js";
-import ToolsScreen from "../ToolsScreen";
+import { Facts, Field, Input, Section } from "@k2b/ui/v2";
+import { createEffect, createSignal } from "solid-js";
+import ToolsScreen, { ToolPane } from "../ToolsScreen";
 import { toolsWorkspaceMessages } from "../tools-messages";
 
 export const hashMessages = i18n.define({
@@ -41,23 +41,35 @@ export default function HashGenerator() {
   });
   return (
     <ToolsScreen tool="hash">
-      <Pane label={w().result} scrollKey="tools-hash">
-        <Band label={w().input}>
-          <Field label={t().inputLabel} hint={t().inputDescription}>
-            <Input multiline placeholder={t().inputPlaceholder} value={input()} onInput={setInput} />
-          </Field>
-        </Band>
-        <Section icon="hash" title={w().result}>
-          <Show when={input()} fallback={<Empty icon="hash" text={w().nothingYet} />}>
+      <ToolPane
+        lead="input"
+        scrollKey="tools-hash"
+        label={w().result}
+        input={
+          <Section icon="cursor-text" title={w().input} measure>
+            <Field label={t().inputLabel} hint={t().inputDescription}>
+              <Input multiline placeholder={t().inputPlaceholder} value={input()} onInput={setInput} />
+            </Field>
+          </Section>
+        }
+        result={
+          <Section icon="hash" title={w().result} summary={input() ? undefined : w().nothingYet} measure>
+            {/* before any text, one quiet line where the result will stand */}
             <Facts
               items={[
-                { label: "SHA-256", value: sha256() || "…", mono: true, copy: sha256() || undefined },
-                { label: "FNV-1a", value: fnv1a(), hint: t().notCryptographic, mono: true, copy: fnv1a() },
+                { label: "SHA-256", value: input() ? sha256() || "…" : "–", mono: true, copy: (input() && sha256()) || undefined },
+                {
+                  label: "FNV-1a",
+                  value: input() ? fnv1a() : "–",
+                  hint: t().notCryptographic,
+                  mono: true,
+                  copy: input() ? fnv1a() : undefined,
+                },
               ]}
             />
-          </Show>
-        </Section>
-      </Pane>
+          </Section>
+        }
+      />
     </ToolsScreen>
   );
 }

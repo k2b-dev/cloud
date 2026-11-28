@@ -43,7 +43,7 @@ The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `l
 ### Search field
 
 - One text is enough: a name, a number.
-- `Input type="search"` in the head `Bar`; declare it as the query's `search`, so it lives in the address as well.
+- `Input type="search"` in the head `Bar`; declare it as the query's `search`, so it lives in the address as well. Give it `name="q"` and `send={{ action, params, onSearch }}`: without JavaScript the field is a GET form and Enter loads the page with `q` and the rest of the address (`params`: the query's state without its search); where JavaScript runs, `onSearch` searches in place. Never wrap it in a `<form>` of your own, which breaks the head's rules, and never put it inside another `<form>`: forms do not nest, the browser drops the inner one. `describeV2` reports both.
 - No statements, no views.
 
 ## Parts
@@ -68,7 +68,7 @@ The sort and the grouping in words, in `StatusRow filters`.
 
 ### Lookup
 
-Values that load while the person types, in a filter (the bar opens it) or in a form.
+Values that load while the person types, in a filter (the bar opens it) or in a form. An item may show its face (a person's avatar or a thing's mark) before its name, and an item that cannot be chosen stays in the list, dimmed, with the reason as its line (`unavailable`).
 
 <Props of="Lookup" />
 
