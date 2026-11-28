@@ -57,17 +57,19 @@ With `accent` the page speaks in a colour from data instead of the app's, such a
 
 A column that scrolls, with no padding: a head, a status that stays, a `width` inside a split, and `detail`, `back` (on a wide screen too with `wideBack`) and `side`.
 
+A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) are one block: the head's `Bar` stands the toolbar between its start and its end, with no line between them, one line under the block, and the two rows close together. Where the pane is 1200 px or wider, they stand in one row: the path, then the filters and how the list shows, then the head's actions; the Tab key follows that order. A head of actions only (a `Bar` without `start`) always shares the toolbar's row. Any other status, such as the state of an open entry, keeps its own row under the head. So give the head of a list's pane to the pane (`Pane head`), not to the workspace, when the pane has a `status`. The head's search is `HeadSearch` in the head's `end`, with a `label`: it stands as its symbol, named by its label, and opens over its neighbours when pressed or with "/". Its words keep it open in the row, and Escape leaves it with its words. Its code comes with it, so a page whose heads have no search loads none of it. A row keeps its height when it carries a deed: on one line the time stands at the end and the deed after it; on the phone the deed takes the row under the text.
+
 <Props of="Pane" />
 
 ### Bar
 
-A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing.
+A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay; people shown in the end (an `Avatar` that is no button) give way with the buttons, unlisted. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing. In a workspace's head the tabs go first, whole tab by whole tab into "Mehr", and the title last, so a Space's name keeps its words beside its views.
 
 <Props of="Bar" />
 
 ### Nav
 
-The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot.
+The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. A `search` stands under the app's name, across the column. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
 
 <Props of="Nav NavGroup NavItem" />
 

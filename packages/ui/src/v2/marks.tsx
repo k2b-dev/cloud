@@ -77,6 +77,8 @@ const createPicture = (src: () => string | undefined) => {
 };
 
 const faceColor = (color: string | undefined): JSX.CSSProperties | undefined => (color === undefined ? undefined : { "--k2-c": color });
+/** A person hue with its dark step, the hue 45 % towards white. */
+const personFace = (hue: string): JSX.CSSProperties => ({ "--k2-c": hue, "--k2-c-dark": `color-mix(in srgb, ${hue} 55%, #ffffff)` });
 
 // A face, and in a stack its place from 1 on, which the stylesheet reads to let the later ones give way (a sibling
 // count such as :nth-of-type cannot see through an island's wrapper). A button with a person uses the face alone, so
@@ -96,7 +98,9 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       aria-hidden={props.decorative ? "true" : undefined}
       // Every person has a colour: given, or the fixed one of their name, the same as everywhere in Cloud. A face reads
       // only the colour itself, none of the inks a mark derives from it; one that is no colour leaves it neutral.
-      style={faceColor(props.color === undefined ? personColor(props.name) : safeColor(props.color))}
+      // a person's own hue also brings its dark step, for soft initials on the dark surface: the step of
+      // `PERSON_COLORS_DARK`, mixed here so a v2 island carries the palette only once (person-color.test.ts pins both)
+      style={props.color === undefined ? personFace(personColor(props.name)) : faceColor(safeColor(props.color))}
     >
       {initialsOf(props)}
       <picture.Picture />
@@ -153,7 +157,7 @@ const AvatarStack = (props: AvatarStackProps) => {
 export const Avatar = /* @__PURE__ */ Object.assign((props: AvatarProps) => <Face {...props} />, { Stack: AvatarStack });
 
 export type MarkProps = {
-  /** A Tabler icon for the kind of thing, such as `table`, `folder-filled` or `tool`. */
+  /** A Tabler icon for the kind of thing, such as `table`, `folder` or `tool`. */
   icon: string;
   /**
    * The data colour of the thing: a base, a storage, a mailbox, or the colour of its type (a table, a form, a PDF).
@@ -177,12 +181,21 @@ export type MarkProps = {
  * size: 20 px in the sidebar and in a sentence, 24 px leading a row of one line, 32 px leading a row of two or three
  * lines, 36 px on a tile.
  */
-export const Mark = (props: MarkProps) => {
+export const Mark = (props: MarkProps) => <MarkFace {...props} />;
+
+/**
+ * The mark that leads a record's head (`RecordHead mark`): it says its place in its own markup, so the stylesheet
+ * sizes it without looking at what follows it.
+ */
+export const RecordMark = (props: Omit<MarkProps, "label">) => <MarkFace {...props} record />;
+
+const MarkFace = (props: MarkProps & { record?: boolean }) => {
   const picture = createPicture(() => props.image);
   return (
     <span
       class="k2-mk"
       data-k2-part="Mark"
+      data-record={props.record ? "" : undefined}
       data-image={props.image ? (picture.state() ?? "") : undefined}
       role="img"
       aria-label={props.label}

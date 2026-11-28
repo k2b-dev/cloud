@@ -302,9 +302,10 @@ brings its own head, so the shell's row of the way up stays hidden above it.
 
 On a signed-in phone the search of a v2 page's head sits in the phone bar, as
 in the approved Mail mockup: the bar's search button, named “Search”, opens the
-head's search field (`Input type="search"`), which opens over the head and
-brings the phone's keyboard; Escape folds it away with its words and returns
-the focus to the button, however the field got it. The Tab key reaches the
+head's search field (`HeadSearch`), which opens over the head and brings the
+phone's keyboard; Escape leaves it with its words and returns the focus to the
+button, however the field got it. Empty, the field folds away; its words keep
+it open over the head. The Tab key reaches the
 field only through that button. The head keeps its room for its views. The global
 search then leads the app menu (the ⠿ sheet) as its first entry, “Search
 everywhere”. Without such a field, or while an open detail hides the head, the
@@ -333,19 +334,25 @@ focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
 Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
-weights 400, 500, and 600 next to its stylesheets. The first frame therefore
-uses the final font, and text does not re-wrap and move the page when the font
-arrives. Other faces load when the page first uses them and appear with
-`font-display: swap`: bold (700), italic, IBM Plex Mono, and scripts outside
-Latin. Keep them out of lines whose wrapping decides where the rest of a page
-sits, especially on a vertically centered page.
+weights 400, 500, and 600 next to its stylesheets, and Core serves every face
+with `font-display: optional`. A face that is ready for the first frame is the
+one the page shows. A face that arrives later never replaces the fallback on a
+page already shown, so text does not re-wrap and no button changes its width.
+The next full page load finds the face in the browser cache. A page that swaps
+its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
+keeps the document, so a face that missed the first frame stays in the fallback
+there until the next full load. Other faces load when a page first uses them:
+bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+Latin. On a first visit they can stay in the fallback font until the next full
+load. The `@k2b/ui` preset itself keeps `font-display: swap` for
+applications outside Cloud that do not preload its faces.
 
 The Tabler icon font loads when a page uses icons, after its stylesheet is read. The template does not preload the full icon font. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.
 
 An application preloads the font files of the `@k2b/ui` release that its
 `@k2b/cloud` version depends on, and Core serves the files of its own release.
 When a font update changes the files between those two releases, the preloads
-return 404, and the page shows the fallback font until Plex loads. Update
+return 404, and a first visit shows the fallback font. Update
 `@k2b/cloud` to Core's release to preload the right files again.
 
 Do not reproduce Cloud chrome inside application content.
@@ -631,7 +638,7 @@ The Core sign-in, password, and consent pages use the same class.
 Authenticated users change the theme or language from the profile menu and
 can open `/me` for the remaining profile settings. While the installation runs
 the Cloud app (the `pwa` application), the menu also shows **App**, which
-leads to `/me/app`, where people pair and remove devices. From 768 px the
+leads to `/me/security`, where people pair and remove devices. From 768 px the
 menu starts with **Hide sidebar** or **Show sidebar** and its shortcut. A
 section without a heading follows with **Privacy screen** and its shortcut
 (computers with a mouse or touchpad only) and the **Shared workstation**

@@ -23,10 +23,11 @@ import { ActionButton } from "./button";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
+import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -579,6 +580,12 @@ export const Path = (props: PathProps) => {
       const step = chevron + 2 * (Number.parseFloat(getComputedStyle(nav).columnGap) || 0);
       const room = nav.clientWidth + 0.5;
       const sum = (widths: number[]) => widths.reduce((total, each) => total + each, 0);
+      // the whole path, every place unfolded: where its room comes from its own width (a pane's head block, whose
+      // grid gives the start the width of what it holds), it asks for this, so a path that folded unfolds again
+      nav.style.setProperty(
+        "--k2-path-whole",
+        `${Math.ceil(sum(places.map((place) => place.scrollWidth)) + current.scrollWidth + places.length * step)}px`,
+      );
       const next: PathFold =
         sum(least) + page + places.length * step <= room
           ? 0
@@ -763,6 +770,7 @@ const holdsContent = (resolved: ChildrenReturn) =>
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
 export const StatusRow = (props: StatusRowProps) => {
+  useStatusToolbar();
   const t = useUiMessages();
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
@@ -1141,11 +1149,15 @@ export type RecordId = {
 };
 
 export type RecordHeadProps = {
-  /**
-   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; on the phone it
-   * takes a second line before it is cut.
-   */
+  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
+  /**
+   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
+   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
+   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
+   * keeps one line. From 768 px the name keeps one line either way.
+   */
+  wrap?: boolean;
   /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
@@ -1175,9 +1187,13 @@ export type RecordHeadProps = {
 /** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
 export const RecordHead = (props: RecordHeadProps) => (
   <>
+    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+    <Show when={props.wrap}>
+      <span class="k2-record-strut" aria-hidden="true" />
+    </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <Show when={props.mark}>{(mark) => <Mark {...mark()} />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead">
+    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
       {props.name}
     </h1>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
