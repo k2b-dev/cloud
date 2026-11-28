@@ -5,6 +5,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
+import { projectActivityItems } from "./activity-public";
 import type { MailRequestContext } from "./auth";
 import { readDraftDocument } from "./draft-documents";
 import { acquireDraftLease } from "./draft-leases";
@@ -186,6 +187,16 @@ suite("Mail draft move between mailboxes", () => {
       { mailbox_id: source, action: "draft.discarded", metadata: { revision: 2, reason: "moved", movedToMailboxId: target } },
       { mailbox_id: target, action: "draft.created", metadata: { revision: 2, moved: "in", movedFromMailboxId: source } },
     ]);
+    // The public feed keeps the markers and drops the other mailbox's internal ID; no name is stored at all.
+    const projected = await projectActivityItems(
+      events.map((row) => ({ conversationId: null, targetType: "draft", targetId: draftId, metadata: row.metadata })),
+    );
+    expect(projected.map((item) => item.metadata)).toEqual([
+      { revision: 2, reason: "moved", movedToMailboxId: null },
+      { revision: 2, moved: "in", movedFromMailboxId: null },
+    ]);
+    expect(JSON.stringify(projected)).not.toContain("Move target");
+    expect(JSON.stringify(projected)).not.toContain("Move source");
     const exports = await sql<{ mailbox_id: string }[]>`SELECT mailbox_id FROM mail.draft_provider_snapshots
       WHERE draft_id = ${draftId}::uuid AND direction = 'export' AND state = 'prepared'`;
     expect(exports.map((snapshot) => snapshot.mailbox_id)).toEqual([target]);
