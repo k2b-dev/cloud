@@ -243,6 +243,8 @@ describe("a Space on v2", () => {
       const back = tab.locator('[data-k2-part="Back"] a');
       await back.waitFor();
       expect(await back.getAttribute("href")).toBe("/app/spaces/Space1?view=list");
+      // The head's close × is the second way back; on the phone it leaves the head (`closes`).
+      expect(await tab.getByRole("link", { name: "Close item details" }).isVisible()).toBe(false);
       await back.click();
       await tab.waitForFunction(() => !location.search.includes("item="));
       await tab.getByText("Clear out shelf B", { exact: true }).waitFor();

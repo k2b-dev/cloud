@@ -120,7 +120,14 @@ const focusDetailTitle = () => {
 export default function ItemDetailPane(props: Props) {
   const t = useSpaceMessages();
   const closeButton = () => (
-    <Button variant="ghost" icon="x" label={t.closeItemDetails} href={props.route.baseHref()} onNavigate={() => props.route.close()} />
+    <Button
+      variant="ghost"
+      icon="x"
+      closes
+      label={t.closeItemDetails}
+      href={props.route.baseHref()}
+      onNavigate={() => props.route.close()}
+    />
   );
   // The title takes the focus when the detail had it, or nothing had it, and the shown item changes: a step with J or
   // K from inside the detail, or an open on the phone, where the row that had the focus gives way to the detail. It
