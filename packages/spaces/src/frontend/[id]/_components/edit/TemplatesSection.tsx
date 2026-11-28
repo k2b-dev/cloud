@@ -567,6 +567,7 @@ export function TemplatesSection(props: {
     const list = () => props.templates.filter((template) => template.kind === kind);
     return (
       <Section
+        id={kind === "task" ? "templates" : undefined}
         title={kind === "task" ? t.taskTemplates : t.eventTemplates}
         summary={kind === "task" ? t.taskTemplatesDescription : t.eventTemplatesDescription}
         count={list().length}

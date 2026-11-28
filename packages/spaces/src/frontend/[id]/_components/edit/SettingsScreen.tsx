@@ -4,7 +4,7 @@ import { listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { Bar, confirm, Notice, Pane, Path, Tabs, useToast, Workspace } from "@k2b/ui/v2";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
 import type { SpaceSettingsContext } from "@/settings-context";
@@ -15,25 +15,11 @@ import { ApiKeysSection, PermissionsSection } from "./AccessSection";
 import { CalendarSection, DangerZone, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
+import { type SettingsSection, type SettingsTab, settingsPlaceOf, visibleSections, visibleTabs } from "./settings-tabs";
 import { TagsSection } from "./TagsSection";
 import { TemplatesSection } from "./TemplatesSection";
 import { readErrorMessage } from "./utils";
 import { WormholesSection } from "./WormholesSection";
-
-export const SETTINGS_TABS = [
-  "general",
-  "tags",
-  "statuses",
-  "templates",
-  "defaults",
-  "calendar",
-  "wormholes",
-  "github",
-  "access",
-  "api-keys",
-  "danger",
-] as const;
-export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export type SettingsScreenProps = {
   sidebar: SpacesSidebarData;
@@ -44,24 +30,12 @@ export type SettingsScreenProps = {
   dateConfig?: DateContext;
 };
 
-/** Which tabs a person sees: writers shape the Space, everyone sets their own defaults, admins manage the rest. */
-export const visibleTabs = (permission: SpaceSettingsContext["permission"]): SettingsTab[] => {
-  const canWrite = permission === "write" || permission === "admin";
-  const isAdmin = permission === "admin";
-  return SETTINGS_TABS.filter((tab) =>
-    tab === "defaults" || tab === "calendar"
-      ? true
-      : tab === "general" || tab === "tags" || tab === "statuses" || tab === "templates"
-        ? canWrite
-        : isAdmin,
-  );
-};
-
 /**
- * The settings of a Space on v2, a page of its own: its areas as tabs (the address keeps the open one), each area
- * saving on its own. Leaving an area with unsaved changes asks first, also by Back and forward. A change of the Space
- * elsewhere refreshes the settings in place; while the person has unsaved changes, it says so and offers the reload
- * instead, so nothing replaces what they are typing.
+ * The settings of a Space on v2, a page of its own: four tabs beside the page's name in its one head row (the address
+ * keeps the open one), each with its areas as sections that save on their own. Leaving a tab with unsaved changes in
+ * any of its sections asks first, also by Back and forward. A change of the Space elsewhere refreshes the settings in
+ * place; while the person has unsaved changes, it says so and offers the reload instead, so nothing replaces what they
+ * are typing.
  */
 export default function SettingsScreen(props: SettingsScreenProps) {
   const m = useSpaceMessages();
@@ -84,7 +58,18 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     await settings.refresh();
   };
   const [tab, setTab] = createSignal<SettingsTab>(props.tab);
-  const [dirty, setDirty] = createSignal(false);
+  // Each section says whether it holds unsaved changes; a tab holds some while any of its sections does, so one
+  // section that ends its draft never clears another's.
+  const [drafts, setDrafts] = createSignal<ReadonlySet<SettingsSection>>(new Set());
+  const draftIn = (section: SettingsSection) => (unsaved: boolean) =>
+    setDrafts((before) => {
+      if (before.has(section) === unsaved) return before;
+      const next = new Set(before);
+      if (unsaved) next.add(section);
+      else next.delete(section);
+      return next;
+    });
+  const dirty = () => drafts().size > 0;
   const toast = useToast();
   /** The Space changed elsewhere while the person had unsaved changes; saving or discarding them clears it. */
   const [changedElsewhere, setChangedElsewhere] = createSignal(false);
@@ -92,36 +77,14 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     if (!dirty()) setChangedElsewhere(false);
   });
   const discardQuestion = () => confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
-  const tabs = () => visibleTabs(current().permission);
+  const permission = () => current().permission;
+  const tabs = () => visibleTabs(permission());
   const tabHref = (id: SettingsTab) => `${spaceHref}/settings${id === tabs()[0] ? "" : `?tab=${id}`}`;
   const label = (id: SettingsTab) =>
-    ({
-      general: m.settingsGeneral,
-      tags: m.tags,
-      statuses: m.statuses,
-      templates: m.templates,
-      defaults: m.defaults,
-      calendar: m.calendar,
-      wormholes: m.wormholes,
-      github: "GitHub",
-      access: m.access,
-      "api-keys": m.apiKeys,
-      danger: m.dangerZone,
-    })[id];
-  const icon = (id: SettingsTab) =>
-    ({
-      general: "id",
-      tags: "tags",
-      statuses: "columns-3",
-      templates: "template",
-      defaults: "layout-sidebar",
-      calendar: "calendar-share",
-      wormholes: "arrow-bounce",
-      github: "brand-github",
-      access: "shield",
-      "api-keys": "key",
-      danger: "alert-triangle",
-    })[id];
+    ({ general: m.settingsGeneral, workflow: m.settingsWorkflow, integrations: m.settingsIntegrations, access: m.access })[id];
+  const icon = (id: SettingsTab) => ({ general: "id", workflow: "columns-3", integrations: "plug-connected", access: "shield" })[id];
+  /** The tab an address names, and the section an address from before the four tabs named (`?tab=tags`). */
+  const placeOf = (url: URL) => settingsPlaceOf(url.searchParams.get("tab")) ?? { tab: tabs()[0] ?? "workflow" };
   /** One question at a time: a second Back or tab click while it is open asks nothing more (null). */
   let asking = false;
   const askDiscard = async (): Promise<boolean | null> => {
@@ -133,22 +96,22 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       asking = false;
     }
   };
-  /** Another area opens in place; unsaved changes are discarded only after the person agrees. */
+  /** Another tab opens in place; unsaved changes are discarded only after the person agrees. */
   const open = async (id: SettingsTab) => {
     if (id === tab()) return;
     if (dirty() && (await askDiscard()) !== true) return;
-    setDirty(false);
+    setDrafts(new Set<SettingsSection>());
     setTab(id);
     navigate(tabHref(id), { scroll: "preserve" });
   };
   onMount(() =>
     onCleanup(
       listenPopState(async ({ url }) => {
-        const next = SETTINGS_TABS.find((entry) => entry === url.searchParams.get("tab")) ?? tabs()[0];
-        if (!next || next === tab()) return;
-        // Back and forward leave an area as a tab does: unsaved changes go only after the person agrees, and
-        // otherwise the address returns to the area that stays open.
-        if (dirty()) {
+        const next = placeOf(url);
+        if (next.tab === tab() && !next.section) return;
+        // Back and forward leave a tab as a tab click does: unsaved changes go only after the person agrees, and
+        // otherwise the address returns to the tab that stays open.
+        if (next.tab !== tab() && dirty()) {
           const agreed = await askDiscard();
           if (agreed === null) return;
           if (!agreed) {
@@ -156,10 +119,15 @@ export default function SettingsScreen(props: SettingsScreenProps) {
             return;
           }
         }
-        setDirty(false);
-        // A further Back while the question was open moved the address on: the area it names now opens.
-        const now = SETTINGS_TABS.find((entry) => entry === new URL(window.location.href).searchParams.get("tab")) ?? tabs()[0];
-        setTab(now ?? next);
+        if (next.tab !== tab()) setDrafts(new Set<SettingsSection>());
+        // A further Back while the question was open moved the address on: the tab it names now opens.
+        const now = placeOf(new URL(window.location.href));
+        setTab(now.tab);
+        // An address from before the four tabs takes the new one and shows its section.
+        if (now.section) {
+          navigate(`${tabHref(now.tab)}#${now.section}`, { replace: true, scroll: "preserve" });
+          document.getElementById(now.section)?.scrollIntoView({ block: "start" });
+        }
       }),
     ),
   );
@@ -198,80 +166,71 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     });
   });
   const space = () => current().space;
-  const isAdmin = () => current().permission === "admin";
+  /** Each area as the section it is, in the order its tab lists them. */
+  const sections: Record<SettingsSection, () => JSX.Element> = {
+    identity: () => <GeneralSection space={space()} onDirtyChange={draftIn("identity")} />,
+    statuses: () => (
+      <StatusesSection
+        spaceId={space().id}
+        columns={space().columns}
+        virtualColumns={space().virtualColumns}
+        onSettingsChange={refresh}
+        onDirtyChange={draftIn("statuses")}
+      />
+    ),
+    tags: () => <TagsSection spaceId={space().id} tags={space().tags} onSettingsChange={refresh} onDirtyChange={draftIn("tags")} />,
+    templates: () => (
+      <TemplatesSection
+        spaceId={space().id}
+        templates={space().templates}
+        tags={space().tags}
+        dateConfig={props.dateConfig}
+        onSettingsChange={refresh}
+        onDirtyChange={draftIn("templates")}
+      />
+    ),
+    defaults: () => <DefaultsSection spaceId={space().id} initialSettings={current().settings} />,
+    calendar: () => (
+      <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} isAdmin={permission() === "admin"} />
+    ),
+    wormholes: () => <WormholesSection spaceId={space().id} initialWormholes={current().wormholes} onDirtyChange={draftIn("wormholes")} />,
+    github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
+    "api-keys": () => <ApiKeysSection spaceId={space().id} apiKeys={current().apiKeys} />,
+    access: () => <PermissionsSection spaceId={space().id} spaceName={space().name} accessEntries={current().accessEntries} />,
+    danger: () => <DangerZone spaceId={space().id} spaceName={space().name} />,
+  };
 
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
-      head={<Bar start={<Path label={m.spaceSettings} items={[{ label: space().name, href: spaceHref }, { label: m.spaceSettings }]} />} />}
+      // One head row: the page's name with the way back to the Space, and the tabs beside it.
+      head={
+        <Bar
+          start={
+            <>
+              <Path label={m.spaceSettings} items={[{ label: space().name, href: spaceHref }, { label: m.spaceSettings }]} />
+              <Tabs
+                label={m.spaceSettings}
+                items={tabs().map((id) => ({
+                  label: label(id),
+                  icon: icon(id),
+                  href: tabHref(id),
+                  current: id === tab(),
+                  onNavigate: () => void open(id),
+                }))}
+              />
+            </>
+          }
+        />
+      }
     >
-      <Pane
-        label={m.spaceSettings}
-        scrollKey={`spaces-settings-${space().id}`}
-        head={
-          <Tabs
-            label={m.spaceSettings}
-            items={tabs().map((id) => ({
-              label: label(id),
-              icon: icon(id),
-              href: tabHref(id),
-              current: id === tab(),
-              onNavigate: () => void open(id),
-            }))}
-          />
-        }
-      >
+      <Pane label={label(tab())} scrollKey={`spaces-settings-${space().id}`}>
         <Show when={changedElsewhere()}>
           <Notice tone="warn" primary={{ label: m.reload, icon: "refresh", onClick: () => window.location.reload() }}>
             {m.settingsChangedElsewhere}
           </Notice>
         </Show>
-        <Show when={tab() === "general"}>
-          <GeneralSection space={space()} onDirtyChange={setDirty} />
-        </Show>
-        <Show when={tab() === "tags"}>
-          <TagsSection spaceId={space().id} tags={space().tags} onSettingsChange={refresh} onDirtyChange={setDirty} />
-        </Show>
-        <Show when={tab() === "statuses"}>
-          <StatusesSection
-            spaceId={space().id}
-            columns={space().columns}
-            virtualColumns={space().virtualColumns}
-            onSettingsChange={refresh}
-            onDirtyChange={setDirty}
-          />
-        </Show>
-        <Show when={tab() === "templates"}>
-          <TemplatesSection
-            spaceId={space().id}
-            templates={space().templates}
-            tags={space().tags}
-            dateConfig={props.dateConfig}
-            onSettingsChange={refresh}
-            onDirtyChange={setDirty}
-          />
-        </Show>
-        <Show when={tab() === "defaults"}>
-          <DefaultsSection spaceId={space().id} initialSettings={current().settings} />
-        </Show>
-        <Show when={tab() === "calendar"}>
-          <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} isAdmin={isAdmin()} />
-        </Show>
-        <Show when={tab() === "wormholes" && isAdmin()}>
-          <WormholesSection spaceId={space().id} initialWormholes={current().wormholes} onDirtyChange={setDirty} />
-        </Show>
-        <Show when={tab() === "github" && isAdmin()}>
-          <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />
-        </Show>
-        <Show when={tab() === "access" && isAdmin()}>
-          <PermissionsSection spaceId={space().id} spaceName={space().name} accessEntries={current().accessEntries} />
-        </Show>
-        <Show when={tab() === "api-keys" && isAdmin()}>
-          <ApiKeysSection spaceId={space().id} apiKeys={current().apiKeys} />
-        </Show>
-        <Show when={tab() === "danger" && isAdmin()}>
-          <DangerZone spaceId={space().id} spaceName={space().name} />
-        </Show>
+        <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
       </Pane>
     </Workspace>
   );

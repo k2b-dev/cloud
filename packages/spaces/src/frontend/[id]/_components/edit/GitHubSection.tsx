@@ -63,7 +63,7 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
 
   return (
     <>
-      <Section title={m.githubPreviews} summary={m.githubPreviewsDescription}>
+      <Section id="github" title={m.githubPreviews} summary={m.githubPreviewsDescription}>
         <Facts
           items={[
             {

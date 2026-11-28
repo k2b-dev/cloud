@@ -220,6 +220,7 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
   const editable = () => editingId() === null && !destinationsQuery.loading() && destinations().length > 0;
   return (
     <Section
+      id="wormholes"
       title={m.destinations}
       summary={m.destinationsDescription}
       count={wormholes().length}

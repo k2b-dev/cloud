@@ -87,7 +87,9 @@ const type = (input: HTMLInputElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
-const notice = (dom: DomTestHarness) => dom.root.querySelector('[data-k2-part="Notice"]');
+// The notice that the Space changed elsewhere; the Danger zone at the end of General is a notice of its own.
+const notice = (dom: DomTestHarness) => dom.root.querySelector('[data-k2-part="Notice"][data-tone="warn"]');
+const currentTab = (dom: DomTestHarness) => dom.root.querySelector('[data-k2-part="Tabs"] [aria-current="page"]')?.textContent?.trim();
 
 describe("Spaces settings while the Space changes elsewhere", () => {
   if (isServer) {
@@ -123,7 +125,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     dom.cleanup();
   });
 
-  const mount = async (tab: "general" | "calendar" | "github" = "general") => {
+  const mount = async (tab: "general" | "workflow" | "integrations" | "access" = "general") => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: SettingsScreen } = await import("../src/frontend/[id]/_components/edit/SettingsScreen");
     dispose = render(
@@ -171,7 +173,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
 
   test("without a draft, the calendar area follows a new iCal address made elsewhere", async () => {
     server.icalToken = "tokenbefore";
-    const socket = await mount("calendar");
+    const socket = await mount("integrations");
     expect(dom.root.textContent).toContain("/api/spaces/calendar/ical/tokenbefore.ics");
     // Another admin makes a new address: the old one is dead, so the page must not keep showing it.
     server.icalToken = "tokenafter";
@@ -183,13 +185,76 @@ describe("Spaces settings while the Space changes elsewhere", () => {
 
   // A Section draws its own end line; a Bar as its last part would draw a second line 8 px above it. The buttons of a
   // section's form stand in a Bar after the section, so each edge has one line.
-  for (const tab of ["general", "github"] as const)
+  for (const tab of ["general", "integrations"] as const)
     test(`the ${tab} area ends no section with a bar`, async () => {
       await mount(tab);
       expect(dom.root.querySelectorAll('[data-k2-part="Section"]').length).toBeGreaterThan(0);
       expect(dom.root.querySelectorAll(".k2-sec > .k2-bar:last-child, .k2-sec-body > .k2-bar:last-child").length).toBe(0);
       expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(1);
     });
+
+  test("four tabs stand beside the page's name in its one head row; each tab shows its areas as sections", async () => {
+    await mount();
+    const head = dom.root.querySelector('[data-slot="head"]');
+    expect(head?.querySelector('[data-k2-part="Path"]')?.textContent).toContain("Space settings");
+    const tabs = [...(head?.querySelectorAll('[data-k2-part="Tabs"] a') ?? [])].map((tab) => tab.textContent?.trim());
+    expect(tabs).toEqual(["General", "Workflow", "Integrations", "Access"]);
+    // No second head: the pane carries no bar of its own above the sections.
+    expect(dom.root.querySelectorAll('[data-k2-part="Tabs"]').length).toBe(1);
+    expect(dom.root.querySelector('[data-k2-part="Pane"] > [data-slot="head"]')).toBeNull();
+    const sections = () =>
+      [...dom.root.querySelectorAll('[data-k2-part="Pane"] [data-k2-part="Section"][id]')].map((section) => section.id);
+    // General: name, description and colour, the Danger zone at its end.
+    expect(sections()).toEqual(["identity", "danger"]);
+    for (const [label, expected] of [
+      ["Workflow", ["statuses", "tags", "templates", "defaults"]],
+      ["Integrations", ["calendar", "wormholes", "github", "api-keys"]],
+      ["Access", ["access"]],
+    ] as const) {
+      [...dom.root.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Tabs"] a')]
+        .find((tab) => tab.textContent?.trim() === label)!
+        .click();
+      await settle();
+      expect(currentTab(dom)).toBe(label);
+      expect(sections()).toEqual([...expected]);
+    }
+  });
+
+  test("a tab click with unsaved changes asks first; Cancel keeps the draft, Discard opens the tab", async () => {
+    await mount();
+    type(nameField(dom)!, "My draft");
+    await settle();
+    const question = () =>
+      [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((dialog) =>
+        dialog.textContent?.includes("Discard changes?"),
+      );
+    const workflow = () =>
+      [...dom.root.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Tabs"] a')].find((tab) => tab.textContent?.trim() === "Workflow")!;
+    workflow().click();
+    await settle();
+    expect(question()).not.toBeUndefined();
+    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Cancel")!.click();
+    await settle();
+    expect(currentTab(dom)).toBe("General");
+    expect(nameField(dom)?.value).toBe("My draft");
+    expect(dom.window.location.search).toBe("");
+    workflow().click();
+    await settle();
+    [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard")!.click();
+    await settle();
+    expect(currentTab(dom)).toBe("Workflow");
+    expect(dom.window.location.search).toBe("?tab=workflow");
+    // Back on General the saved name stands again, and leaving asks nothing more.
+    [...dom.root.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Tabs"] a')]
+      .find((tab) => tab.textContent?.trim() === "General")!
+      .click();
+    await settle();
+    expect(nameField(dom)?.value).toBe("Planning");
+    workflow().click();
+    await settle();
+    expect(question()).toBeUndefined();
+    expect(currentTab(dom)).toBe("Workflow");
+  });
 
   test("with unsaved changes, a change elsewhere keeps them, says the Space changed, and offers the reload", async () => {
     const socket = await mount();
@@ -242,6 +307,9 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard")!.click();
     await settle();
     expect(nameField(dom)).toBeNull();
-    expect(dom.window.location.search).toBe("?tab=tags");
+    // An address from before the four tabs opens the tab that holds its area now, at that area.
+    expect(dom.window.location.search).toBe("?tab=workflow");
+    expect(dom.window.location.hash).toBe("#tags");
+    expect(currentTab(dom)).toBe("Workflow");
   });
 });

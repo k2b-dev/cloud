@@ -74,7 +74,7 @@ Jeder Eintrag zeigt Cloud-Ressourcen und externe Seiten im Abschnitt **Verknüpf
 
 Ein Link auf ein GitHub-Issue oder einen Pull Request zeigt `Repository#Nummer`, den Titel und ob er offen, geschlossen oder gemergt ist. Andere Links zeigen das Symbol und den Host der Seite oder die Bezeichnung, die du vergeben hast. Vorschauen sind schreibgeschützt. Sie aktualisieren sich wenige Minuten nach einer Änderung auf GitHub. Spaces schreibt nie nach GitHub.
 
-Öffentliche Repositories brauchen keine Einrichtung. Für private Repositories kann eine Person mit Zugriff **Verwalten** unter **Space-Einstellungen → GitHub** ein GitHub-Token hinterlegen. Ohne Token erscheinen private Links als einfache Links. Verknüpfe eine Aufgabe mit ihrem Issue, statt das Issue in der Beschreibung zu wiederholen.
+Öffentliche Repositories brauchen keine Einrichtung. Für private Repositories kann eine Person mit Zugriff **Verwalten** unter **Space-Einstellungen → Integrationen → GitHub** ein GitHub-Token hinterlegen. Ohne Token erscheinen private Links als einfache Links. Verknüpfe eine Aufgabe mit ihrem Issue, statt das Issue in der Beschreibung zu wiederholen.
 
 Ein Eintrag kann dauerhafte Verweise auf Ressourcen enthalten, die anderen Cloud-Apps gehören. Mail nutzt dasselbe Modell, um eine ganze Unterhaltung mit einer bestehenden Aufgabe oder einem Termin zu verknüpfen. Mail kann aus den Details der Unterhaltung auch einen verknüpften Eintrag erstellen. Importierte Kalendereinladungen fügen denselben Verweis auf die Unterhaltung automatisch hinzu.
 

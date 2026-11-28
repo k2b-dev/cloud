@@ -80,7 +80,7 @@ export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirt
   };
   return (
     <>
-      <Section title={m.identity} summary={m.identityDescription}>
+      <Section id="identity" title={m.identity} summary={m.identityDescription}>
         {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
           change says what it was until it is saved. */}
         <Setting
@@ -166,7 +166,7 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
   };
   return (
     <>
-      <Section title={m.thisSpace} summary={m.localSettingsDescription}>
+      <Section id="defaults" title={m.thisSpace} summary={m.localSettingsDescription}>
         <Field label={m.defaultView} name="default-view" hint={m.defaultViewDescription}>
           <Select
             value={view()}
@@ -253,6 +253,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
   return (
     <>
       <Section
+        id="calendar"
         title={m.calendarFeed}
         summary={m.calendarFeedDescription}
         actions={
@@ -299,14 +300,17 @@ export function DangerZone(props: { spaceId: string; spaceName: string }) {
     if (await confirm({ title: m.deleteSpace, description: m.deleteSpaceConfirm({ name: props.spaceName }), confirm: m.deleteSpace }))
       void remove.mutate();
   };
+  // The end of the General tab: its own section, so an address can lead to it (`#danger`).
   return (
-    <Notice
-      tone="bad"
-      icon="alert-triangle"
-      title={m.deleteSpace}
-      actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
-    >
-      {m.deleteSpaceDescription}
-    </Notice>
+    <Section id="danger" title={m.dangerZone}>
+      <Notice
+        tone="bad"
+        icon="alert-triangle"
+        title={m.deleteSpace}
+        actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
+      >
+        {m.deleteSpaceDescription}
+      </Notice>
+    </Section>
   );
 }

@@ -345,6 +345,34 @@ suite("every Spaces page's first view (integration)", () => {
     expect({ status: opened.status, location: opened.headers.get("location") }).toEqual({ status: 200, location: null });
   });
 
+  // The settings had a tab per area before the four tabs; a bookmark of one opens its tab at that area.
+  test("an old settings address leads to the tab that holds its area, at the area, which opens", async () => {
+    const fixture = await seed(USUAL);
+    const request = (path: string) =>
+      server.request(`${origin}${path}`, { headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() } });
+    const settings = `/app/spaces/${fixture.main}/settings`;
+    for (const [old, tab] of [
+      ["statuses", "workflow"],
+      ["tags", "workflow"],
+      ["templates", "workflow"],
+      ["defaults", "workflow"],
+      ["calendar", "integrations"],
+      ["wormholes", "integrations"],
+      ["github", "integrations"],
+      ["api-keys", "integrations"],
+      ["danger", "general"],
+    ] as const) {
+      const response = await request(`${settings}?tab=${old}`);
+      expect({ status: response.status, location: response.headers.get("location") }).toEqual({
+        status: 302,
+        location: `${settings}?tab=${tab}#${old}`,
+      });
+      const opened = await request(`${settings}?tab=${tab}`);
+      expect(opened.status).toBe(200);
+      expect(await opened.text()).toContain(`id="${old}"`);
+    }
+  });
+
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.
   test("the migrations apply again cleanly and keep the administration's name index", async () => {
     await migrate();

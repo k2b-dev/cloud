@@ -184,7 +184,7 @@ export function StatusesSection(props: {
   return (
     <>
       {/* Above the list: the rows a switch adds or removes never move the switch itself. */}
-      <Section title={m.automaticColumns} summary={m.automaticColumnsDescription}>
+      <Section id="statuses" title={m.automaticColumns} summary={m.automaticColumnsDescription}>
         <For each={["blocked", "overdue"] as const}>
           {(kind) => (
             <Row

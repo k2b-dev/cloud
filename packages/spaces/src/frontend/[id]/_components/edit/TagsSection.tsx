@@ -86,6 +86,7 @@ export function TagsSection(props: {
   };
   return (
     <Section
+      id="tags"
       title={m.vocabulary}
       summary={m.vocabularyDescription}
       count={props.tags.length}

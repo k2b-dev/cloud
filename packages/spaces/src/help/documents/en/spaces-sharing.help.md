@@ -16,15 +16,14 @@ Give each person and group only the access they need in this Space.
 2. Choose **Space settings**.
 :::
 
-The settings open in a dialog. Closing it returns you to the current view.
+The settings open as a page of their own. The Space's name in the page header returns you to the Space.
 
-The categories sort the settings by owner and effect:
+Four tabs sort the settings by what they change:
 
-- **Space** contains the shared name and details, tags, and workflow statuses.
-- **Personal** contains your browser defaults. They apply immediately and only for you.
-- **Connections** contains the calendar feed, the wormholes, and the GitHub token for link previews. Only people with **Manage** access change wormholes and the token.
-- **Sharing** contains access and API keys. It is for people with **Manage** access.
-- **Lifecycle** contains permanent deletion.
+- **General** contains the shared name, description, and color. At its end, **Danger zone** deletes the Space permanently.
+- **Workflow** contains the statuses, tags, and templates, and your own defaults for this Space. Your defaults apply immediately and only for you.
+- **Integrations** contains the calendar feed, the wormholes, the GitHub token for link previews, and API keys. Only people with **Manage** access change wormholes, the token, and API keys.
+- **Access** shows who has which access level. It is for people with **Manage** access.
 
 When a form has a footer, review its count of changes and choose **Save changes**. Actions on a list, such as adding a status or revoking a key, save immediately after you confirm them. Access changes apply when you choose **Save** in **Edit access**.
 
@@ -40,7 +39,7 @@ Everyone with access of their own, direct, through a group, or as a signed-in pe
 
 ## Give an integration or agent access {icon="key"}
 
-Add its agent under **Sharing → Access**. The entry shows the account name and kind. With **Manage** access and an `admin` token scope, it can manage access through the API. A read-only token cannot change sharing.
+Add its agent under **Space settings → Access**. The entry shows the account name and kind. With **Manage** access and an `admin` token scope, it can manage access through the API. A read-only token cannot change sharing.
 
 To hand management over, give the new account **Manage** access first. Then lower or remove your own entry. An agent can remain as the only manager. You cannot remove the last manager; add another manager before trying again. Resource API keys do not count as managers and stay confined to their own Space.
 
@@ -50,7 +49,7 @@ Code of a mailbox or of another object runs as its service account. The service 
 
 :::steps
 1. Ask the person who writes the Code for its handle, for example `code-7k2q9m4xwt`.
-2. Open **Space settings → Sharing → Access** and choose **Edit access**.
+2. Open **Space settings → Access** and choose **Edit access**.
 3. Under **Service accounts**, choose **Add service account** and paste the handle.
 4. Choose **View** or **Edit**.
 5. Choose **Save**.
