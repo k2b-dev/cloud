@@ -33,8 +33,9 @@ describe("records on v2", () => {
   test("one column per visible field in order, amounts and dates intact, each row opens its record", () => {
     const html = renderTable();
     expect(heads(html)).toEqual(fields.map((each) => each.name));
-    expect(html).toContain("12400,00 EUR");
-    expect(html).toContain("2026-11-14");
+    // in the reader's language (#4374): German grouping and the currency's sign, the date as Germans write it
+    expect(html).toMatch(/12\.400,00\s€/);
+    expect(html).toContain("14.11.2026");
     expect(html).toContain("2026-12-01");
     expect(html).toContain('href="/app/grids/base/table/table?record=record-0"');
     // amounts stand at the end of their column
@@ -61,7 +62,7 @@ describe("records on v2", () => {
       config: { __lookupTarget: { fieldId: "target", name: "Due", type: "date", config: {} } },
     });
     const html = renderTable({ fields: [lookup], items: [{ ...records[0]!, data: { lookup: "2026-11-14" } }] });
-    expect(html).toContain("2026-11-14");
+    expect(html).toContain("14.11.2026");
   });
 
   test("the open record is tinted, the sort shows in its head, and a selection adds the box column", () => {

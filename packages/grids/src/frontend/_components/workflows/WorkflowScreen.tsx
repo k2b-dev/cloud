@@ -657,6 +657,7 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
               busy={runMut.loading()}
               disabled={!workflow.enabled}
               onClick={() => void runWorkflow()}
+              floats
             >
               {t().runWorkflow}
             </Button>

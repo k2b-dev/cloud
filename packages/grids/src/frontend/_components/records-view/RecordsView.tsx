@@ -9,7 +9,7 @@ import {
   Canvas,
   Empty,
   FilterBar,
-  Input,
+  HeadSearch,
   Menu,
   type MenuEntry,
   type MenuItem,
@@ -928,6 +928,8 @@ export default function RecordsView(props: Props) {
           : []),
       ],
     },
+    // where the search looks lives here, so the head's search folds to its symbol and leaves the tabs their room
+    ...(searchableFields().length > 0 ? searchScope() : []),
   ];
 
   /** The deeds of edit mode: the table's or the view's settings, fields and columns. */
@@ -1021,15 +1023,7 @@ export default function RecordsView(props: Props) {
       end={
         <>
           <Show when={searchableFields().length > 0}>
-            <Input
-              type="search"
-              icon="search"
-              label={words().search}
-              placeholder={words().search}
-              value={search().q}
-              onKeyDown={searchKey}
-              end={<Menu icon="adjustments-horizontal" label={words().searchIn} items={searchScope()} />}
-            />
+            <HeadSearch label={words().search} placeholder={words().search} value={search().q} onKeyDown={searchKey} />
           </Show>
           <Menu label={words().more} items={moreMenu()} />
           <Show when={canUseEditMode() && adminMode()}>
@@ -1043,7 +1037,7 @@ export default function RecordsView(props: Props) {
             </Menu>
           </Show>
           <Show when={!props.trashMode && create.direct()}>
-            <Button variant="primary" icon="plus" busy={create.creating()} onClick={() => void create.addRecord()}>
+            <Button variant="primary" icon="plus" busy={create.creating()} onClick={() => void create.addRecord()} floats>
               {words().newRecord}
             </Button>
           </Show>

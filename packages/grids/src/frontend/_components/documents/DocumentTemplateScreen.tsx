@@ -220,7 +220,7 @@ export default function DocumentTemplateScreen(props: DocumentTemplateScreenProp
               />
               <Menu items={more()} />
               <Show when={props.canWriteTemplate}>
-                <Button variant="primary" icon="file-plus" onClick={() => generate()}>
+                <Button variant="primary" icon="file-plus" onClick={() => generate()} floats>
                   {t().generateDocument}
                 </Button>
               </Show>
