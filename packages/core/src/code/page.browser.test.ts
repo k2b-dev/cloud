@@ -10,6 +10,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { meterType } from "../../../../scripts/fixtures/type-meter";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { CODE_NEWSLETTER_DEMO_SOURCE } from "./page.newsletter-demo";
 import { codePageFixture } from "./page.test-fixture";
@@ -56,6 +57,12 @@ const state = {
   label: { kind: "person", name: "Lea Muster" } as CodePageLabel,
   /** The card's facts the provenance route answers with, unless a queued reply says otherwise. */
   facts: null as CodePageProvenance | null,
+  /**
+   * The Plex faces as a Cloud page preloads them: Core's fonts.css shows a face only if it is there for the first
+   * frame (`font-display: optional`), so the server answers fonts.css once the faces are served. Else a late face stays
+   * out of the server's page, and WebKit draws the island's first render with it (#4612).
+   */
+  plex: plexPreloads("/public/fonts/"),
   reads: [] as Record<string, unknown>[],
   readReplies: [] as Reply[],
   reports: [] as Record<string, unknown>[],
@@ -105,7 +112,7 @@ const documentFor = (tree: CodePageTree, path: string) => {
   const form = JSON.stringify(tree).includes('"kind":"Form"');
   return (
     `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-    `<title>${tree.title} · Cloud</title><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css">` +
+    `<title>${tree.title} · Cloud</title>${state.plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css">` +
     `<style>${css}</style><style>body{margin:0}.code-test-shell{position:fixed;inset:0;display:flex;flex-direction:column;padding:8px;background:var(--k2b-surface-canvas)}@media (max-width:47.999rem){.code-test-shell{padding:0}}</style>` +
     `</head><body class="k2b-ui">${body}` +
     `<script type="application/json" id="props">${json({ tree, codeId, csrf, locale, timeZone: "UTC" })}</script>` +
@@ -178,7 +185,12 @@ if (!location.search.includes("hold")) window.mount();`;
     port: 0,
     async fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname.startsWith("/public/")) return new Response(Bun.file(join(root, url.pathname)));
+      if (url.pathname === "/public/fonts.css") await state.plex.ready;
+      if (url.pathname.startsWith("/public/")) {
+        const file = new Response(Bun.file(join(root, url.pathname)));
+        state.plex.served(url.pathname);
+        return file;
+      }
       if (url.pathname === "/client.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       // The card's routes, as hosting answers them for the viewer the test chose.
       if (url.pathname === "/api/code/pages/provenance" || url.pathname === "/api/code/pages/report") {
@@ -376,6 +388,7 @@ const reset = () => {
   state.locale = "en";
   state.label = { kind: "person", name: "Lea Muster" };
   state.facts = null;
+  state.plex = plexPreloads("/public/fonts/");
   state.reads = [];
   state.readReplies = [];
   state.reports = [];

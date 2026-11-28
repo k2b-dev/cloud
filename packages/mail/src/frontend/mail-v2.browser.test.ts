@@ -479,13 +479,34 @@ describe("Mail on the v2 pilot", () => {
 
   // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
-  test("`?compose` opens New message's dialog over the mailbox; Cancel closes it and the URL drops its parameters", async () => {
-    const page = await open(`${MAIL_V2_PATH}?compose=choose`);
+  test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
+    // the draft's API answers before the page asks for it
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    const api = await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    try {
+      await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
+      // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
+      expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+      expect(api.calls).toContain("POST /draft-seeds/materialize");
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // What keeps the draft from opening is the one thing that shows: a mailbox without a verified sender says so.
+  test("`?compose` over a mailbox without a verified sender says so in a dialog; Cancel leaves the mailbox as it was", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=nosender`);
     try {
       const dialog = page.getByRole("dialog", { name: "Neue Nachricht" });
       await dialog.waitFor();
-      expect(await dialog.getByRole("combobox").count()).toBe(2);
-      expect(await row(page, "Holzwerk Brandt").count()).toBe(1);
+      expect(await dialog.getByRole("combobox").count()).toBe(0);
+      expect(await dialog.textContent()).toContain("Aus diesem Postfach kann noch nicht gesendet werden");
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(new URL(page.url()).search).toBe("");
