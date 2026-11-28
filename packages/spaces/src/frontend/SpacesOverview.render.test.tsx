@@ -202,12 +202,14 @@ describe("Spaces overview", () => {
     const html = render(null, "en", {
       day: { at: "2026-08-20T12:00:00.000Z", overdue: 2 },
       items: [
-        item("Late01", "Sign the venue contract", { deadline: "2026-08-17", deadlineAllDay: true }, "urgent"),
+        // The server's order is not the order of time: each group reads in time order, an entry without a date last.
         item("Late02", "Send the guest list", { deadline: "2026-08-19T08:00:00.000Z" }),
+        item("Late01", "Sign the venue contract", { deadline: "2026-08-17", deadlineAllDay: true }, "urgent"),
         item("Today1", "Weekly planning", { startsAt: "2026-08-20T07:30:00.000Z", endsAt: "2026-08-20T08:00:00.000Z" }),
         item("Today2", "Order name badges", { deadline: "2026-08-20T15:00:00.000Z" }, "medium"),
         item("Week01", "Book rooms for the offsite", { deadline: "2026-08-22", deadlineAllDay: true }, "high"),
         item("Later1", "Prepare the yearly report", { deadline: "2026-09-14", deadlineAllDay: true }),
+        item("NoDay1", "Sort the archive", {}),
       ],
     });
     const sections = [...html.matchAll(/<section[^>]*data-k2-part="Section"[^>]*aria-label="([^"]+)"[^>]*>(.*?)<\/section>/gs)];
@@ -218,9 +220,9 @@ describe("Spaces overview", () => {
       ["Sign the venue contract", "Send the guest list"],
       ["Weekly planning", "Order name badges"],
       ["Book rooms for the offsite"],
-      ["Prepare the yearly report"],
+      ["Prepare the yearly report", "Sort the archive"],
     ]);
-    expect(groups.map(([, , body]) => body?.match(/class="k2-sh-count">([^<]+)</)?.[1])).toEqual(["2", "2", "1", "1"]);
+    expect(groups.map(([, , body]) => body?.match(/class="k2-sh-count">([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
     // Today's rows carry their time of day; urgency shows only for High and Urgent.
     expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
     expect(textOf(html)).toContain("Urgent");

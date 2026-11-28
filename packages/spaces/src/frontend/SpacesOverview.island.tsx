@@ -261,12 +261,12 @@ export default function SpacesOverview(props: Props) {
       const key = dayOf(item);
       return !key ? "later" : key < todayKey ? "overdue" : key === todayKey ? "today" : key < weekEnd ? "week" : "later";
     };
-    // Today is a time line: its entries in the order of their time; the other groups keep the server's order.
-    const moment = (item: WorkItem) => Date.parse(item.startsAt ?? item.deadline ?? "") || 0;
+    // Each group reads in the order of time (Today is a time line); an entry without a date stands last.
+    const moment = (item: WorkItem) => Date.parse(item.startsAt ?? item.deadline ?? "") || Number.POSITIVE_INFINITY;
     return order
       .map((id) => {
         const rows = items.filter((item) => of(item) === id);
-        return { id, rows: id === "today" ? [...rows].sort((a, b) => moment(a) - moment(b)) : rows };
+        return { id, rows: [...rows].sort((a, b) => (moment(a) === moment(b) ? 0 : moment(a) < moment(b) ? -1 : 1)) };
       })
       .filter((group) => group.rows.length > 0);
   };
