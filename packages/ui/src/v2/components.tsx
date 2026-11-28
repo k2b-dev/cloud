@@ -1,4 +1,5 @@
 import {
+  batch,
   type ChildrenReturn,
   createComputed,
   createEffect,
@@ -413,6 +414,8 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * tab is a link or a button the Tab key reaches; a tab with `menu` is the button of a menu of further views and
  * stands at the end. A tab is never cut: one that has no room hides whole and is an entry of that menu (without a
  * menu tab a tab "More" opens them), opened from there as its tab opens it, and the menu tab itself always stays whole.
+ * The open tab stays on the line: where it would hide, it stands right after the tabs before it that leave it room;
+ * only where not even it has room beside the menu tab does the menu tab stand for it, marked as open.
  * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
  * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
  * after the page loads).
@@ -422,17 +425,23 @@ export const Tabs = (props: TabsProps) => {
   const locale = useLocale();
   const plain = createMemo(() => props.items.filter((tab) => !tab.menu));
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
-  // How many plain tabs have room, from the start; the rest wrap below the line of the tabs, where nothing shows.
-  // Measured in the browser; the server sends every tab, and the stylesheet already hides what wraps.
+  // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
+  // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
+  // after the tabs before it that still leave it room (`kept`). Measured in the browser; the server sends every tab,
+  // and the stylesheet already hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
+  const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
   // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
   // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
-  const place = (next: number) => {
+  const place = (next: number, keep = -1) => {
     const held = document.activeElement;
     const fromMore = held !== null && nav?.querySelector(":scope > .k2-tab[data-k2-more]")?.contains(held) === true;
-    setFit(next);
+    batch(() => {
+      setFit(next);
+      setKept(keep);
+    });
     if (!row || !nav || !held) return;
     if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
       [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
@@ -441,22 +450,36 @@ export const Tabs = (props: TabsProps) => {
   onMount(() => {
     if (!row) return;
     const measure = () => {
-      const tabs = [...(row?.children ?? [])].filter((child): child is HTMLElement => child instanceof HTMLElement);
-      const first = tabs[0]?.offsetTop ?? 0;
-      const index = tabs.findIndex((tab) => tab.offsetTop > first + 1);
+      if (!row) return;
+      const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
+      const room = row.getBoundingClientRect().width + 0.5;
+      // the room of the first `count` tabs with the gaps between them
+      const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
+      let count = 0;
+      while (count < tabs.length && span(count + 1) <= room) count += 1;
+      if (count === tabs.length) {
+        place(Number.POSITIVE_INFINITY);
+        return;
+      }
       // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
       // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
-      const more = row?.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
-      if (index >= 0 && more && row) {
-        const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-        const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-        const need = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) + gap * (tabs.length - 1);
-        if (need <= row.getBoundingClientRect().width + navGap + more.getBoundingClientRect().width) {
-          place(Number.POSITIVE_INFINITY);
-          return;
-        }
+      const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+      const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
+      if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) {
+        place(Number.POSITIVE_INFINITY);
+        return;
       }
-      place(index < 0 ? Number.POSITIVE_INFINITY : index);
+      // the open tab that would hide stays, after as many tabs before it as leave it room
+      const open = plain().findIndex((tab) => tab.current);
+      if (open >= count && widths[open] !== undefined && widths[open] <= room) {
+        let before = count;
+        while (before > 0 && span(before) + gap + widths[open] > room) before -= 1;
+        place(before, open);
+        return;
+      }
+      place(count);
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -487,7 +510,7 @@ export const Tabs = (props: TabsProps) => {
       parts.disconnect();
     });
   });
-  const hidden = () => plain().slice(fit());
+  const hidden = () => plain().filter((_, index) => index >= fit() && index !== kept());
   const more = () => hidden().map((tab) => asEntry(tab, locale()));
   return (
     <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
@@ -502,7 +525,8 @@ export const Tabs = (props: TabsProps) => {
               onNavigate={tab().href !== undefined ? tab().onNavigate : undefined}
               onClick={() => tab().onClick?.()}
               aria-current={tab().current ? "page" : undefined}
-              data-overflow={index >= fit() ? "" : undefined}
+              data-overflow={index >= fit() && index !== kept() ? "" : undefined}
+              data-kept={index === kept() ? "" : undefined}
             >
               <TabFace tab={tab()} />
             </Dynamic>
