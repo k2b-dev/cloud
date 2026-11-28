@@ -46,4 +46,3 @@ export const AgentScreenFixture = (props: { keys?: KeysState; active?: boolean }
     />
   </LocaleProvider>
 );
-

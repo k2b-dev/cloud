@@ -37,19 +37,19 @@ export const loadReminders = async (
       : null;
   const rows =
     reminders?.items.map((entry) => ({
-    id: entry.id,
-    name: entry.displayName || entry.uid || null,
-    image:
-      entry.userId && entry.avatarHash
-        ? `/api/accounts/users/${encodeURIComponent(entry.userId)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}`
-        : undefined,
-    status: entry.status,
-    target: dates.formatDateTime(entry.targetExpiryAt, { locale, timeZone }),
-    days: entry.thresholdDays,
-    attempts: entry.attemptCount,
-    lastAttempt: entry.lastAttemptAt ? dates.formatDateTime(entry.lastAttemptAt, { locale, timeZone }) : null,
-    error: entry.lastError,
-  })) ?? null;
+      id: entry.id,
+      name: entry.displayName || entry.uid || null,
+      image:
+        entry.userId && entry.avatarHash
+          ? `/api/accounts/users/${encodeURIComponent(entry.userId)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}`
+          : undefined,
+      status: entry.status,
+      target: dates.formatDateTime(entry.targetExpiryAt, { locale, timeZone }),
+      days: entry.thresholdDays,
+      attempts: entry.attemptCount,
+      lastAttempt: entry.lastAttemptAt ? dates.formatDateTime(entry.lastAttemptAt, { locale, timeZone }) : null,
+      error: entry.lastError,
+    })) ?? null;
 
   return {
     props: {

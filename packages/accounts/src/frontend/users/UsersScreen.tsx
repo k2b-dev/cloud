@@ -355,7 +355,8 @@ export default function UsersScreen(props: UsersScreenProps) {
                   }
                 }}
               />
-              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">                {t().newUser}
+              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
+                {t().newUser}
               </Button>
             </>
           }

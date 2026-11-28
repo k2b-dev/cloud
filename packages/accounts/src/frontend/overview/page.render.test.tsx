@@ -92,13 +92,7 @@ const render = async (user: User, address = "/app/accounts", freeIpa = true) => 
     async ({ scope }) => ({ items: [], page: 1, perPage: 1, total: scope?.mode === "all" ? 23 : 3, hasNext: false }) as never,
   );
   const settings = spyOn(services.coreSettings, "get").mockResolvedValue(freeIpa);
-  const spies = [
-    stubRailSnapshot(),
-    dashboard,
-    activity,
-    settings,
-    groups,
-  ];
+  const spies = [stubRailSnapshot(), dashboard, activity, settings, groups];
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
@@ -160,7 +154,7 @@ test("an administrator sees their account, the groups and the administration, li
   expect(html).not.toContain('data-k2-part="Loading"');
   // the island gets only what the view shows: its serialized props, as the page sends them
   const props = html.match(/data-props="([^"]*)"[^>]*data-file="OverviewScreen\.island\.tsx"/)?.[1] ?? "";
-  console.info(`overview island props (admin): ${props.length} characters in the page, ${props.replaceAll("&quot;", "\"").length} decoded`);
+  console.info(`overview island props (admin): ${props.length} characters in the page, ${props.replaceAll("&quot;", '"').length} decoded`);
   expect(props.length).toBeGreaterThan(0);
   expect(props.length).toBeLessThan(16_000);
   console.info(`overview v2 DOM elements (admin): ${html.match(/<[a-z][a-z0-9-]*/gi)?.length}`);

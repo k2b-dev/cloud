@@ -107,7 +107,11 @@ export default ssr<AuthContext>(async (c) => {
       value ? { label, value } : { label, value: empty, missing: true };
     const expiryLabel = subject.profile === "guest" && !ipa ? t.guestExpires : t.accountExpires;
     const expiry: UserFact = subject.accountExpires
-      ? { label: expiryLabel, value: `${dates.formatDate(subject.accountExpires, { locale })}${expired ? t.expiredSuffix : ""}`, overdue: expired }
+      ? {
+          label: expiryLabel,
+          value: `${dates.formatDate(subject.accountExpires, { locale })}${expired ? t.expiredSuffix : ""}`,
+          overdue: expired,
+        }
       : { label: expiryLabel, value: t.never, missing: true };
     const address = ipa ? formatAddress(ipa.address) : null;
     const date = (value: string) => dates.formatDate(value, { locale });
@@ -166,7 +170,8 @@ export default ssr<AuthContext>(async (c) => {
         appApproval.config().catch(() => null),
         coreSettings.get<string>("app.name"),
       ]);
-      const blocked = (user.accountExpires ? new Date(user.accountExpires) < now : false) || !(await categoryPolicy)[accountCategory(user)].enabled;
+      const blocked =
+        (user.accountExpires ? new Date(user.accountExpires) < now : false) || !(await categoryPolicy)[accountCategory(user)].enabled;
       return {
         tab,
         signInDevices:

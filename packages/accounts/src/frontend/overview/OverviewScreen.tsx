@@ -138,85 +138,85 @@ export default function OverviewScreen(props: OverviewScreenProps) {
     >
       <Pane label={t().dashboard} scrollKey="accounts-dashboard">
         {/* k2b-ui gap: on the phone `Cells` stand one under the other; the approved mockup shows them two by two. */}
-              <Cells>
-                <Cells.Cell
-                  icon={kind.request.icon}
-                  color={kind.request.color}
-                  label={t().requests}
-                  value={
-                    admin().openRequests > 0 ? (
-                      <Chip status="warn">{o().waiting({ count: admin().openRequests, text: number(admin().openRequests) })}</Chip>
-                    ) : (
-                      <Chip status="ok">{o().noneWaiting}</Chip>
-                    )
-                  }
-                  meta={admin().openRequests > 0 ? t().pendingReview : t().nonePending}
-                  href="/app/accounts/requests"
-                />
-                <Cells.Cell
-                  icon={kind.expiry.icon}
-                  color={kind.expiry.color}
-                  label={t().expiring30d}
-                  value={expiring() > 0 ? <Chip status="warn">{o().accounts({ count: expiring(), text: number(expiring()) })}</Chip> : 0}
-                  meta={
-                    expiring() > 0
-                      ? o().expiringSplit({
-                          freeIpa: number(admin().expiring.freeIpa),
-                          local: number(admin().expiring.local),
-                          guests: number(admin().expiring.guests),
-                        })
-                      : t().noneSoon
-                  }
-                />
-                <Show
-                  when={sync()}
-                  fallback={
-                    <Show when={reminders()}>
-                      {(run) => (
-                        <Cells.Cell
-                          icon={kind.reminder.icon}
-                          color={kind.reminder.color}
-                          label={t().reminders}
-                          value={
-                            run().failed > 0 ? (
-                              <Chip status="bad">{o().errors({ count: run().failed })}</Chip>
-                            ) : (
-                              <Chip status="ok">{o().noErrors}</Chip>
-                            )
-                          }
-                          meta={o().runsOk({ ok: run().runs - run().failed, runs: run().runs })}
-                        />
-                      )}
-                    </Show>
-                  }
-                >
-                  {(run) => (
-                    <Cells.Cell
-                      icon={kind.sync.icon}
-                      color={kind.sync.color}
-                      label="FreeIPA"
-                      value={
-                        admin().lastSync === null ? (
-                          <Chip status="warn">{t().noSyncYet}</Chip>
-                        ) : run().failed > 0 ? (
-                          <Chip status="warn">{o().errors({ count: run().failed })}</Chip>
-                        ) : (
-                          <Chip status="ok">{o().synced}</Chip>
-                        )
-                      }
-                      meta={[admin().lastSync, o().runsOk({ ok: run().runs - run().failed, runs: run().runs })].filter(Boolean).join(" · ")}
-                    />
-                  )}
-                </Show>
-                <Cells.Cell
-                  icon={kind.account.icon}
-                  color={kind.account.color}
-                  label={t().accountTotalLabel}
-                  value={number(admin().accounts.total)}
-                  meta={o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) })}
-                  href="/app/accounts/users"
-                />
-              </Cells>
+        <Cells>
+          <Cells.Cell
+            icon={kind.request.icon}
+            color={kind.request.color}
+            label={t().requests}
+            value={
+              admin().openRequests > 0 ? (
+                <Chip status="warn">{o().waiting({ count: admin().openRequests, text: number(admin().openRequests) })}</Chip>
+              ) : (
+                <Chip status="ok">{o().noneWaiting}</Chip>
+              )
+            }
+            meta={admin().openRequests > 0 ? t().pendingReview : t().nonePending}
+            href="/app/accounts/requests"
+          />
+          <Cells.Cell
+            icon={kind.expiry.icon}
+            color={kind.expiry.color}
+            label={t().expiring30d}
+            value={expiring() > 0 ? <Chip status="warn">{o().accounts({ count: expiring(), text: number(expiring()) })}</Chip> : 0}
+            meta={
+              expiring() > 0
+                ? o().expiringSplit({
+                    freeIpa: number(admin().expiring.freeIpa),
+                    local: number(admin().expiring.local),
+                    guests: number(admin().expiring.guests),
+                  })
+                : t().noneSoon
+            }
+          />
+          <Show
+            when={sync()}
+            fallback={
+              <Show when={reminders()}>
+                {(run) => (
+                  <Cells.Cell
+                    icon={kind.reminder.icon}
+                    color={kind.reminder.color}
+                    label={t().reminders}
+                    value={
+                      run().failed > 0 ? (
+                        <Chip status="bad">{o().errors({ count: run().failed })}</Chip>
+                      ) : (
+                        <Chip status="ok">{o().noErrors}</Chip>
+                      )
+                    }
+                    meta={o().runsOk({ ok: run().runs - run().failed, runs: run().runs })}
+                  />
+                )}
+              </Show>
+            }
+          >
+            {(run) => (
+              <Cells.Cell
+                icon={kind.sync.icon}
+                color={kind.sync.color}
+                label="FreeIPA"
+                value={
+                  admin().lastSync === null ? (
+                    <Chip status="warn">{t().noSyncYet}</Chip>
+                  ) : run().failed > 0 ? (
+                    <Chip status="warn">{o().errors({ count: run().failed })}</Chip>
+                  ) : (
+                    <Chip status="ok">{o().synced}</Chip>
+                  )
+                }
+                meta={[admin().lastSync, o().runsOk({ ok: run().runs - run().failed, runs: run().runs })].filter(Boolean).join(" · ")}
+              />
+            )}
+          </Show>
+          <Cells.Cell
+            icon={kind.account.icon}
+            color={kind.account.color}
+            label={t().accountTotalLabel}
+            value={number(admin().accounts.total)}
+            meta={o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) })}
+            href="/app/accounts/users"
+          />
+        </Cells>
         <Pane.Split>
           <Pane label={t().dashboard}>
             <Section title={o().yourAccount}>
@@ -250,83 +250,77 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                 </For>
               </Show>
             </Section>
-                <Section
-                  title={t().runHealth}
-                  count={admin().health.length}
-                  actions={[
-                    { label: t().operations, icon: "tool", href: "/admin/signin/operations" },
-                    { label: t().settings, icon: "settings", href: "/admin/signin" },
-                  ]}
-                >
-                  <For each={admin().health}>
-                    {(row) => {
-                      const ok = row.runs - row.failed;
-                      return (
-                        <Row
-                          strong
-                          mark={runKind[row.run]}
-                          lines={[runLabel(row.run), o().runsOk({ ok, runs: row.runs })]}
-                          marks={
-                            row.failed > 0 ? (
-                              <Chip status="bad" icon="alert-triangle">
-                                {o().failedRuns({ count: row.failed })}
-                              </Chip>
-                            ) : (
-                              <Chip status="ok" icon="circle-check">
-                                {o().noErrors}
-                              </Chip>
-                            )
-                          }
-                        />
-                      );
-                    }}
-                  </For>
-                </Section>
+            <Section
+              title={t().runHealth}
+              count={admin().health.length}
+              actions={[
+                { label: t().operations, icon: "tool", href: "/admin/signin/operations" },
+                { label: t().settings, icon: "settings", href: "/admin/signin" },
+              ]}
+            >
+              <For each={admin().health}>
+                {(row) => {
+                  const ok = row.runs - row.failed;
+                  return (
+                    <Row
+                      strong
+                      mark={runKind[row.run]}
+                      lines={[runLabel(row.run), o().runsOk({ ok, runs: row.runs })]}
+                      marks={
+                        row.failed > 0 ? (
+                          <Chip status="bad" icon="alert-triangle">
+                            {o().failedRuns({ count: row.failed })}
+                          </Chip>
+                        ) : (
+                          <Chip status="ok" icon="circle-check">
+                            {o().noErrors}
+                          </Chip>
+                        )
+                      }
+                    />
+                  );
+                }}
+              </For>
+            </Section>
           </Pane>
-              <Pane side label={o().activity} width={{ min: 300, default: 380 }}>
-                <Section title={o().activity} more={{ label: o().allActivity, href: "/app/accounts/activity", forward: true }}>
-                  <Show when={admin().activity} fallback={<Text muted>{o().activityFailed}</Text>}>
-                    {(rows) => (
-                      <Show when={rows().length > 0} fallback={<Text muted>{t().noAuditEvents}</Text>}>
-                        <Digest
-                          label={o().activity}
-                          activity={rows().map((row) => ({
-                            // a change without a person is the system's, as in the audit log
-                            person: row.actor.userId
-                              ? { name: row.actor.label }
-                              : { name: row.actor.label, initials: "S", color: "#475569" },
-                            text: (
-                              <>
-                                <Text weight="strong">{row.actor.label}</Text> {row.action.label}
-                                <Show when={row.target.label !== "–"}>
-                                  {" · "}
-                                  <Mark {...targetMark(row.target.type)} />
-                                  {row.target.href ? (
-                                    <Text weight="strong" href={row.target.href}>
-                                      {row.target.label}
-                                    </Text>
-                                  ) : (
-                                    <Text weight="strong">{row.target.label}</Text>
-                                  )}
-                                </Show>
-                                <Show when={row.outcome !== "allowed"}>
-                                  {" "}
-                                  {row.outcome === "denied" ? (
-                                    <Chip status="warn">{t().denied}</Chip>
-                                  ) : (
-                                    <Chip status="bad">{t().failed}</Chip>
-                                  )}
-                                </Show>
-                              </>
-                            ),
-                            time: `${row.day}, ${row.time}`,
-                          }))}
-                        />
-                      </Show>
-                    )}
+          <Pane side label={o().activity} width={{ min: 300, default: 380 }}>
+            <Section title={o().activity} more={{ label: o().allActivity, href: "/app/accounts/activity", forward: true }}>
+              <Show when={admin().activity} fallback={<Text muted>{o().activityFailed}</Text>}>
+                {(rows) => (
+                  <Show when={rows().length > 0} fallback={<Text muted>{t().noAuditEvents}</Text>}>
+                    <Digest
+                      label={o().activity}
+                      activity={rows().map((row) => ({
+                        // a change without a person is the system's, as in the audit log
+                        person: row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" },
+                        text: (
+                          <>
+                            <Text weight="strong">{row.actor.label}</Text> {row.action.label}
+                            <Show when={row.target.label !== "–"}>
+                              {" · "}
+                              <Mark {...targetMark(row.target.type)} />
+                              {row.target.href ? (
+                                <Text weight="strong" href={row.target.href}>
+                                  {row.target.label}
+                                </Text>
+                              ) : (
+                                <Text weight="strong">{row.target.label}</Text>
+                              )}
+                            </Show>
+                            <Show when={row.outcome !== "allowed"}>
+                              {" "}
+                              {row.outcome === "denied" ? <Chip status="warn">{t().denied}</Chip> : <Chip status="bad">{t().failed}</Chip>}
+                            </Show>
+                          </>
+                        ),
+                        time: `${row.day}, ${row.time}`,
+                      }))}
+                    />
                   </Show>
-                </Section>
-              </Pane>
+                )}
+              </Show>
+            </Section>
+          </Pane>
         </Pane.Split>
       </Pane>
     </Workspace>

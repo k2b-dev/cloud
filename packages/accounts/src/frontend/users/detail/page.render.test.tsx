@@ -216,7 +216,17 @@ const measure = (html: string) => ({
   loaders: (html.match(/data-k2-part="Loading"|animate-spin|aria-busy="true"/g) ?? []).length,
   // the record island's serialized props, the bytes the browser receives for it
   islandBytes: [...html.matchAll(/data-props="([^"]*)"[^>]*data-file="(?:User|Agent|Resource)Screen\.island\.tsx"/g)]
-    .map((match) => new TextEncoder().encode(match[1]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&#39;", "'")).length)
+    .map(
+      (match) =>
+        new TextEncoder().encode(
+          match[1]!
+            .replaceAll("&quot;", '"')
+            .replaceAll("&amp;", "&")
+            .replaceAll("&lt;", "<")
+            .replaceAll("&gt;", ">")
+            .replaceAll("&#39;", "'"),
+        ).length,
+    )
     .reduce((sum, size) => sum + size, 0),
 });
 const record = `/app/accounts/users/${person.id}`;

@@ -38,17 +38,17 @@ const kind = (statement: string) =>
           ? "audit count"
           : statement.includes("audit.events")
             ? "audit page"
-          : statement.includes("notifications.batches")
-            ? "batches page"
-            : statement.includes("account_lifecycle_reminders") || statement.startsWith("SELECT r.id, r.user_id, r.uid AS reminder_uid")
-              ? statement.includes("COUNT(*)") || statement.includes("count(*)")
-                ? "reminders count"
-                : "reminders page"
-              : statement.includes("deleted_accounts") || statement.startsWith("SELECT id, deleted_user_id, uid, mail")
+            : statement.includes("notifications.batches")
+              ? "batches page"
+              : statement.includes("account_lifecycle_reminders") || statement.startsWith("SELECT r.id, r.user_id, r.uid AS reminder_uid")
                 ? statement.includes("COUNT(*)") || statement.includes("count(*)")
-                  ? "deleted count"
-                  : "deleted page"
-                : statement;
+                  ? "reminders count"
+                  : "reminders page"
+                : statement.includes("deleted_accounts") || statement.startsWith("SELECT id, deleted_user_id, uid, mail")
+                  ? statement.includes("COUNT(*)") || statement.includes("count(*)")
+                    ? "deleted count"
+                    : "deleted page"
+                  : statement;
 
 /** The plan of a query as one text, for the index it reads. */
 const plan = async (query: string) =>

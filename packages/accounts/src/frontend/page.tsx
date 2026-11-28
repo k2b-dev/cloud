@@ -68,29 +68,29 @@ export default ssr<AuthContext>(async (c) => {
       href: buildGroupDetailUrl(group.id, listState, { defaultScope: defaultGroupScope }),
     }));
   const admin: OverviewAdmin = {
-          accounts: {
-            total: summary.ipaAccountsTotal + summary.localAccountsTotal,
-            freeIpa: summary.ipaAccountsTotal,
-            local: summary.localAccountsTotal,
-          },
-          openRequests: summary.openRequests,
-          expiring: { freeIpa: summary.ipaExpiring30d, local: summary.localUserExpiring30d, guests: summary.localGuestExpiring30d },
-          lastSync: summary.lastSync ? dates.formatDateTimeRelative(summary.lastSync.createdAt, { locale, timeZone, base: now }) : null,
-          health: [
-            ...(freeIpaEnabled
-              ? [
-                  { run: "ipaSync" as const, runs: summary.recentSyncRuns, failed: summary.recentSyncRunsWithFailures },
-                  { run: "ipaDemotion" as const, runs: summary.recentDemotionRuns, failed: summary.recentDemotionRunsWithFailures },
-                ]
-              : []),
-            { run: "reminders" as const, runs: summary.recentReminderRuns, failed: summary.recentReminderRunsWithFailures },
-          ],
-          window: summary.runHealthWindow,
-          // worded as the audit log words them; an actor recorded by ID alone keeps its fallback name (no extra read)
-          activity: activity
-            ? auditRows(activity, { t, locale, timeZone, names: [], now, today: auditWords.today, yesterday: auditWords.yesterday })
-            : null,
-          logs: freeIpaEnabled ? LOG_LINKS : LOG_LINKS.filter((link) => !link.href.includes("auth:ipa:")),
+    accounts: {
+      total: summary.ipaAccountsTotal + summary.localAccountsTotal,
+      freeIpa: summary.ipaAccountsTotal,
+      local: summary.localAccountsTotal,
+    },
+    openRequests: summary.openRequests,
+    expiring: { freeIpa: summary.ipaExpiring30d, local: summary.localUserExpiring30d, guests: summary.localGuestExpiring30d },
+    lastSync: summary.lastSync ? dates.formatDateTimeRelative(summary.lastSync.createdAt, { locale, timeZone, base: now }) : null,
+    health: [
+      ...(freeIpaEnabled
+        ? [
+            { run: "ipaSync" as const, runs: summary.recentSyncRuns, failed: summary.recentSyncRunsWithFailures },
+            { run: "ipaDemotion" as const, runs: summary.recentDemotionRuns, failed: summary.recentDemotionRunsWithFailures },
+          ]
+        : []),
+      { run: "reminders" as const, runs: summary.recentReminderRuns, failed: summary.recentReminderRunsWithFailures },
+    ],
+    window: summary.runHealthWindow,
+    // worded as the audit log words them; an actor recorded by ID alone keeps its fallback name (no extra read)
+    activity: activity
+      ? auditRows(activity, { t, locale, timeZone, names: [], now, today: auditWords.today, yesterday: auditWords.yesterday })
+      : null,
+    logs: freeIpaEnabled ? LOG_LINKS : LOG_LINKS.filter((link) => !link.href.includes("auth:ipa:")),
   };
 
   return () => (

@@ -133,7 +133,13 @@ suite("the account record's statement budget on its real route (integration)", (
  * first asks whether the id is a person, and its directory access, which v1 showed elsewhere, adds three), the API key
  * kind 7; both in three rounds (person and badge, the account, its areas).
  */
-const HEAD = ["a person by id", "nav: open requests badge", "session: the signed-in person", "settings: account categories", "shell: screen preferences"];
+const HEAD = [
+  "a person by id",
+  "nav: open requests badge",
+  "session: the signed-in person",
+  "settings: account categories",
+  "shell: screen preferences",
+];
 const sorted = (list: string[]) => [...list].sort();
 const EXPECTED: Record<string, string[]> = {
   // 9: the direct groups' first page with their number, the Linux identity, the newest activity, one setting

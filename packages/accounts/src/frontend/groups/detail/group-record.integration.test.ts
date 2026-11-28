@@ -123,8 +123,9 @@ suite("a group record's statements per tab (integration)", () => {
       };
       const wanted = admin && summary ? [adminId, memberIds[0]!] : [];
       const missing = [...new Set(wanted)].filter((id) => !onPage[tab].includes(id));
-      const count = (filter: { memberOfGroupId?: string; parentGroupId?: string }, groupKinds: ("user" | "group" | "service_account")[]) => () =>
-        service.entity.list({ actor, pagination: { page: 1, perPage: 1 }, recursive: false, ...filter, kinds: groupKinds });
+      const count =
+        (filter: { memberOfGroupId?: string; parentGroupId?: string }, groupKinds: ("user" | "group" | "service_account")[]) => () =>
+          service.entity.list({ actor, pagination: { page: 1, perPage: 1 }, recursive: false, ...filter, kinds: groupKinds });
       const both = (purpose: string, run: () => Promise<unknown>, v1 = true): Read => ({ purpose, v1, v2: true, run });
       const v1Only = (purpose: string, run: () => Promise<unknown>): Read => ({ purpose, v1: true, v2: false, run });
       const v2Only = (purpose: string, run: () => Promise<unknown>): Read => ({ purpose, v1: false, v2: true, run });
@@ -143,7 +144,11 @@ suite("a group record's statements per tab (integration)", () => {
           : tab === "managers"
             ? [both("managers page", () => service.entity.list({ actor, pagination: page, managerOfGroupId: teamId, kinds }))]
             : tab === "member-of"
-              ? [both("parent groups page", () => service.entity.list({ actor, pagination: page, parentGroupId: teamId, kinds: ["group" as const] }))]
+              ? [
+                  both("parent groups page", () =>
+                    service.entity.list({ actor, pagination: page, parentGroupId: teamId, kinds: ["group" as const] }),
+                  ),
+                ]
               : []),
         // v1 loaded the whole direct member or manager list on its tab; v2 pages and counts in the database instead
         ...(tab === "members" ? [v1Only("direct members (all)", () => service.group.member.list({ id: teamId, recursive: false }))] : []),
@@ -165,7 +170,11 @@ suite("a group record's statements per tab (integration)", () => {
             ]
           : []),
         ...(tab === "relations"
-          ? [both("relations", () => service.group.relations({ actor, focus: teamId, depth: 2, managers: false, view: "graph", expand: [] }))]
+          ? [
+              both("relations", () =>
+                service.group.relations({ actor, focus: teamId, depth: 2, managers: false, view: "graph", expand: [] }),
+              ),
+            ]
           : []),
         ...(admin && summary
           ? [
@@ -177,7 +186,12 @@ suite("a group record's statements per tab (integration)", () => {
         ...(missing.length
           ? [
               v2Only("names of the activity", () =>
-                service.entity.list({ actor, pagination: { page: 1, perPage: missing.length }, userIds: missing, kinds: ["user" as const] }),
+                service.entity.list({
+                  actor,
+                  pagination: { page: 1, perPage: missing.length },
+                  userIds: missing,
+                  kinds: ["user" as const],
+                }),
               ),
             ]
           : []),
@@ -278,7 +292,9 @@ suite("a group record's statements per tab (integration)", () => {
     const lines = (rows: { "QUERY PLAN": string }[]) => rows.map((row) => row["QUERY PLAN"]).join("\n");
     await sql`ANALYZE auth.user_groups_v2`;
     const other = crypto.randomUUID();
-    const membersPlan = lines(await sql<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT user_id FROM auth.user_groups_v2 WHERE group_id = ${other}::uuid`);
+    const membersPlan = lines(
+      await sql<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT user_id FROM auth.user_groups_v2 WHERE group_id = ${other}::uuid`,
+    );
     const managersPlan = lines(
       await sql<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT user_id FROM auth.group_manager_users_v2 WHERE group_id = ${bigId}::uuid`,
     );
@@ -327,7 +343,11 @@ suite("a group record's statements per tab (integration)", () => {
         try {
           // the statements that load the whole list's rows (the group itself, which every page reads, is not one)
           const statements = await meter.during(() => accountsAppService.group.member.list({ id: bigId, recursive: false }));
-          return statements.filter((text) => !text.startsWith("SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner") && !text.includes("WHERE id = $1 ::uuid"));
+          return statements.filter(
+            (text) =>
+              !text.startsWith("SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner") &&
+              !text.includes("WHERE id = $1 ::uuid"),
+          );
         } finally {
           await meter.close();
         }
@@ -348,7 +368,10 @@ suite("a group record's statements per tab (integration)", () => {
           for (const text of new Set(wholeList)) expect({ tab, text, ran: statements.includes(text) }).toEqual({ tab, text, ran: false });
           if (tab === "members") expect(html).toContain("Page 1 of 50");
           // as many statements as for three members: the small group's count without the activity, which has no events here
-          expect({ tab, own: statements.filter((text) => !sharedPurpose(text)).length }).toEqual({ tab, own: tab === "member-of" ? 11 : 12 });
+          expect({ tab, own: statements.filter((text) => !sharedPurpose(text)).length }).toEqual({
+            tab,
+            own: tab === "member-of" ? 11 : 12,
+          });
         } finally {
           await meter.close();
         }

@@ -84,7 +84,11 @@ export const groupDetailMessages = i18n.define({
       addChosen: ({ count }) => (count > 1 ? `${count} hinzufügen` : "Hinzufügen"),
       addedSome: ({ count }) => i18n.plural(count, "de", { one: "1 hinzugefügt.", other: `${count} hinzugefügt.` }),
       alreadyIn: ({ role, names }) =>
-        role === "members" ? `Schon Mitglied: ${names}.` : role === "managers" ? `Schon verantwortlich: ${names}.` : `Schon darin: ${names}.`,
+        role === "members"
+          ? `Schon Mitglied: ${names}.`
+          : role === "managers"
+            ? `Schon verantwortlich: ${names}.`
+            : `Schon darin: ${names}.`,
       refusedFor: ({ name, reason }) => `${name}: ${reason}`,
       done: "Fertig",
       added: "Hinzugefügt",

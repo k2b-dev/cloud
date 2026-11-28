@@ -302,7 +302,11 @@ const fullOf = (name: FixtureName): Full =>
  * The record as the server sends it for one address: the head on every tab and the open tab's data only, one page of
  * `GROUPS_PAGE` memberships on the groups tab.
  */
-export const fixtureRecord = (name: FixtureName, tab: UserTab = "overview", options: { recursive?: boolean; page?: number } = {}): UserRecordView => {
+export const fixtureRecord = (
+  name: FixtureName,
+  tab: UserTab = "overview",
+  options: { recursive?: boolean; page?: number } = {},
+): UserRecordView => {
   const full = fullOf(name);
   const head = {
     user: full.user,

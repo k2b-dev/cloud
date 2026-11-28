@@ -116,7 +116,11 @@ export default function UserScreen(props: Props) {
   /** The way to the next and the earlier pages of memberships, as links: each page loads on the server. */
   const pagerOf = (data: { page: number; pages: number }) =>
     data.page < data.pages
-      ? { label: r().nextPage({ page: data.page + 1, pages: data.pages }), href: href("groups", props.recursive, data.page + 1), forward: true }
+      ? {
+          label: r().nextPage({ page: data.page + 1, pages: data.pages }),
+          href: href("groups", props.recursive, data.page + 1),
+          forward: true,
+        }
       : data.page > 1
         ? { label: r().firstPage, href: href("groups", props.recursive) }
         : undefined;
@@ -377,117 +381,117 @@ export default function UserScreen(props: Props) {
   const overview = () => (
     <Show when={overviewData()}>
       {(data) => (
-    <>
-      <Show when={record().expired && record().expires}>
-        {(date) => <Notice tone="warn">{r().expiredNotice({ date: date() })}</Notice>}
-      </Show>
-      <Cells>
-        {/* the state of the account as colour, sign and word, with its last sign-in and its end */}
-        <Cells.Cell
-          icon={user().profile === "guest" ? "user" : "user-check"}
-          color={area.access}
-          label={user().profile === "user" ? t().fullAccount : t().guestAccount}
-          value={
-            <Chip status={record().status === "active" ? "ok" : record().status === "invited" ? "warn" : "bad"}>
-              {record().status === "active" ? r().statusActive : record().status === "invited" ? r().statusInvited : r().statusExpired}
-            </Chip>
-          }
-          meta={[
-            record().lastSignIn ? r().lastSignIn({ date: record().lastSignIn ?? "" }) : r().neverSignedIn,
-            record().expires && !record().expired ? r().expiresOn({ date: record().expires ?? "" }) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
-        <Cells.Cell
-          icon="users-group"
-          color={area.groups}
-          label={t().groups}
-          value={r().directCount({ count: data().directCount })}
-          meta={r().directMeta}
-          href={href("groups")}
-        />
-        {/* the newest change, its person and its time: what happened to the account lately */}
-        <Cells.Cell
-          icon="activity"
-          color={area.access}
-          label={r().lastChange}
-          value={data().activity?.[0]?.action ?? "–"}
-          meta={data().activity?.[0] ? `${data().activity?.[0]?.actor} · ${data().activity?.[0]?.when}` : r().noActivity}
-          href={can().auditOnUserHref}
-        />
-      </Cells>
-      <Pane.Split>
-        <Pane label={r().overview}>
-          <Section
-            icon="users-group"
-            color={area.groups}
-            title={r().directGroupsTitle}
-            count={n(data().directCount)}
-            actions={[addAction()]}
-            more={data().directCount > OVERVIEW_GROUPS ? { label: r().allMemberships, href: href("groups"), forward: true } : undefined}
-          >
-            <Show when={data().directCount > 0} fallback={noGroups()}>
-              <For each={data().directGroups}>{(group) => groupRow(group, false)}</For>
-            </Show>
-          </Section>
-          <Show when={data().linux}>{(linux) => <LinuxIdentitySection initial={linux()} />}</Show>
-        </Pane>
-        <Pane side label={r().details} width={{ min: 280, default: 360 }}>
-          {/* what was done to the account lately, as sentences with the person who did it */}
-          <Section
-            icon="activity"
-            color={area.access}
-            title={r().activity}
-            more={data().activity?.length ? { label: r().allActivity, href: can().auditOnUserHref, forward: true } : undefined}
-          >
-            <Show when={data().activity} fallback={<Text muted>{r().activityFailed}</Text>}>
-              {(entries) => (
-                <Show when={entries().length > 0} fallback={<Text muted>{r().noActivity}</Text>}>
-                  <Digest
-                    label={r().activity}
-                    activity={entries().map((entry) => ({
-                      person: { name: entry.actor, image: entry.actorImage },
-                      text: (
-                        <>
-                          <Text weight="strong">{entry.actor}</Text> {entry.action}
-                        </>
-                      ),
-                      time: entry.when,
-                    }))}
-                  />
-                </Show>
-              )}
-            </Show>
-          </Section>
-          <Section icon="id" color={area.access} title={t().account}>
-            <Facts
-              items={data().facts.map((fact) => ({
-                label: fact.label,
-                value: fact.overdue ? (
-                  <Text tone="bad" weight="medium">
-                    {fact.value}
-                  </Text>
-                ) : fact.missing ? (
-                  <Text muted>{fact.value}</Text>
-                ) : (
-                  fact.value
-                ),
-                mono: fact.mono,
-                copy: fact.copy ? fact.value : undefined,
-              }))}
-            />
-          </Section>
-          <Show when={data().sshFingerprints.length > 0}>
-            <Section icon="key" color={area.keys} title={r().sshKeys} count={n(data().sshFingerprints.length)}>
-              <Facts
-                items={data().sshFingerprints.map((value, index) => ({ label: String(index + 1), value, mono: true, copy: value }))}
-              />
-            </Section>
+        <>
+          <Show when={record().expired && record().expires}>
+            {(date) => <Notice tone="warn">{r().expiredNotice({ date: date() })}</Notice>}
           </Show>
-        </Pane>
-      </Pane.Split>
-    </>
+          <Cells>
+            {/* the state of the account as colour, sign and word, with its last sign-in and its end */}
+            <Cells.Cell
+              icon={user().profile === "guest" ? "user" : "user-check"}
+              color={area.access}
+              label={user().profile === "user" ? t().fullAccount : t().guestAccount}
+              value={
+                <Chip status={record().status === "active" ? "ok" : record().status === "invited" ? "warn" : "bad"}>
+                  {record().status === "active" ? r().statusActive : record().status === "invited" ? r().statusInvited : r().statusExpired}
+                </Chip>
+              }
+              meta={[
+                record().lastSignIn ? r().lastSignIn({ date: record().lastSignIn ?? "" }) : r().neverSignedIn,
+                record().expires && !record().expired ? r().expiresOn({ date: record().expires ?? "" }) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            <Cells.Cell
+              icon="users-group"
+              color={area.groups}
+              label={t().groups}
+              value={r().directCount({ count: data().directCount })}
+              meta={r().directMeta}
+              href={href("groups")}
+            />
+            {/* the newest change, its person and its time: what happened to the account lately */}
+            <Cells.Cell
+              icon="activity"
+              color={area.access}
+              label={r().lastChange}
+              value={data().activity?.[0]?.action ?? "–"}
+              meta={data().activity?.[0] ? `${data().activity?.[0]?.actor} · ${data().activity?.[0]?.when}` : r().noActivity}
+              href={can().auditOnUserHref}
+            />
+          </Cells>
+          <Pane.Split>
+            <Pane label={r().overview}>
+              <Section
+                icon="users-group"
+                color={area.groups}
+                title={r().directGroupsTitle}
+                count={n(data().directCount)}
+                actions={[addAction()]}
+                more={data().directCount > OVERVIEW_GROUPS ? { label: r().allMemberships, href: href("groups"), forward: true } : undefined}
+              >
+                <Show when={data().directCount > 0} fallback={noGroups()}>
+                  <For each={data().directGroups}>{(group) => groupRow(group, false)}</For>
+                </Show>
+              </Section>
+              <Show when={data().linux}>{(linux) => <LinuxIdentitySection initial={linux()} />}</Show>
+            </Pane>
+            <Pane side label={r().details} width={{ min: 280, default: 360 }}>
+              {/* what was done to the account lately, as sentences with the person who did it */}
+              <Section
+                icon="activity"
+                color={area.access}
+                title={r().activity}
+                more={data().activity?.length ? { label: r().allActivity, href: can().auditOnUserHref, forward: true } : undefined}
+              >
+                <Show when={data().activity} fallback={<Text muted>{r().activityFailed}</Text>}>
+                  {(entries) => (
+                    <Show when={entries().length > 0} fallback={<Text muted>{r().noActivity}</Text>}>
+                      <Digest
+                        label={r().activity}
+                        activity={entries().map((entry) => ({
+                          person: { name: entry.actor, image: entry.actorImage },
+                          text: (
+                            <>
+                              <Text weight="strong">{entry.actor}</Text> {entry.action}
+                            </>
+                          ),
+                          time: entry.when,
+                        }))}
+                      />
+                    </Show>
+                  )}
+                </Show>
+              </Section>
+              <Section icon="id" color={area.access} title={t().account}>
+                <Facts
+                  items={data().facts.map((fact) => ({
+                    label: fact.label,
+                    value: fact.overdue ? (
+                      <Text tone="bad" weight="medium">
+                        {fact.value}
+                      </Text>
+                    ) : fact.missing ? (
+                      <Text muted>{fact.value}</Text>
+                    ) : (
+                      fact.value
+                    ),
+                    mono: fact.mono,
+                    copy: fact.copy ? fact.value : undefined,
+                  }))}
+                />
+              </Section>
+              <Show when={data().sshFingerprints.length > 0}>
+                <Section icon="key" color={area.keys} title={r().sshKeys} count={n(data().sshFingerprints.length)}>
+                  <Facts
+                    items={data().sshFingerprints.map((value, index) => ({ label: String(index + 1), value, mono: true, copy: value }))}
+                  />
+                </Section>
+              </Show>
+            </Pane>
+          </Pane.Split>
+        </>
       )}
     </Show>
   );
@@ -495,43 +499,41 @@ export default function UserScreen(props: Props) {
   const groups = () => (
     <Show when={groupsData()}>
       {(data) => (
-    <>
-      <Section
-        icon="users-group"
-        color={area.groups}
-        title={r().memberOf}
-        count={n(data().total)}
-        summary={
-          props.recursive
-            ? t().membershipsIncludingInherited({ count: data().total })
-            : t().directMemberships({ count: data().total })
-        }
-        actions={[
-          props.recursive
-            ? { label: t().directOnly, icon: "git-branch", href: href("groups") }
-            : { label: r().includeInherited, icon: "git-branch", href: href("groups", true) },
-          addAction(),
-        ]}
-        more={pagerOf(data())}
-      >
-        <Show when={data().memberships.length > 0} fallback={noGroups()}>
-          {/* k2b-ui gap: virtualized list (lane MW); until then the server sends one page of GROUPS_PAGE rows. */}
-          <For each={data().memberships}>{(group) => groupRow(group, true)}</For>
-        </Show>
-      </Section>
-      <Show when={data().managed.length > 0}>
-        <Section
-          icon="shield"
-          color={area.groups}
-          title={t().manages}
-          count={n(data().managedTotal)}
-          summary={t().manageableGroups({ count: data().managedTotal })}
-        >
-          {/* at most one page of managed groups; the count says how many there are */}
-          <For each={data().managed}>{(group) => groupRow(group, false)}</For>
-        </Section>
-      </Show>
-    </>
+        <>
+          <Section
+            icon="users-group"
+            color={area.groups}
+            title={r().memberOf}
+            count={n(data().total)}
+            summary={
+              props.recursive ? t().membershipsIncludingInherited({ count: data().total }) : t().directMemberships({ count: data().total })
+            }
+            actions={[
+              props.recursive
+                ? { label: t().directOnly, icon: "git-branch", href: href("groups") }
+                : { label: r().includeInherited, icon: "git-branch", href: href("groups", true) },
+              addAction(),
+            ]}
+            more={pagerOf(data())}
+          >
+            <Show when={data().memberships.length > 0} fallback={noGroups()}>
+              {/* k2b-ui gap: virtualized list (lane MW); until then the server sends one page of GROUPS_PAGE rows. */}
+              <For each={data().memberships}>{(group) => groupRow(group, true)}</For>
+            </Show>
+          </Section>
+          <Show when={data().managed.length > 0}>
+            <Section
+              icon="shield"
+              color={area.groups}
+              title={t().manages}
+              count={n(data().managedTotal)}
+              summary={t().manageableGroups({ count: data().managedTotal })}
+            >
+              {/* at most one page of managed groups; the count says how many there are */}
+              <For each={data().managed}>{(group) => groupRow(group, false)}</For>
+            </Section>
+          </Show>
+        </>
       )}
     </Show>
   );
@@ -553,118 +555,118 @@ export default function UserScreen(props: Props) {
   const devices = () => (
     <Show when={devicesData()}>
       {(data) => (
-    <>
-      <Section
-        icon="login"
-        color={area.devices}
-        title={t().cloudLogin}
-        count={data().signInDevices?.length}
-        summary={t().cloudLoginDescription}
-        actions={
-          data().signInPairHref ? [{ label: t().pairAppDevice, icon: "device-mobile", href: data().signInPairHref ?? "" }] : undefined
-        }
-      >
-        <Switch>
-          <Match when={data().signInDevices === null}>
-            <Failed text={t().devicesUnavailable} onRetry={() => void showChanges()} />
-          </Match>
-          <Match when={data().signInDevices?.length === 0}>
-            <Empty icon="device-mobile" text={t().noPairedDevices} />
-          </Match>
-          <Match when={data().signInDevices}>
-            {(list) => (
-              <For each={list()}>
-                {(device) => (
-                  <Row
-                    mark={{ icon: "device-mobile", color: area.devices }}
-                    lines={[
-                      device.name,
-                      [r().pairedOn({ date: device.paired }), device.assisted ? t().pairedWithAdmin : null].filter(Boolean).join(" · "),
-                    ]}
-                    time={device.lastUsed ? r().usedOn({ date: device.lastUsed }) : t().notUsedYet}
-                    end={
-                      <Button
-                        variant="ghost"
-                        icon="device-mobile-off"
-                        label={t().revokeDeviceLabel({ name: device.name })}
-                        busy={busy() === `device:${device.id}`}
-                        onClick={() =>
-                          void changed(
-                            `device:${device.id}`,
-                            {
-                              title: r().revokeDeviceQuestion({ name: device.name }),
-                              description: r().revokeDeviceConsequence,
-                              confirm: t().revokeDevice,
-                              cancel: t().cancel,
-                            },
-                            () => revokeSignInDevice(user().id, device.id, t()),
-                          )
+        <>
+          <Section
+            icon="login"
+            color={area.devices}
+            title={t().cloudLogin}
+            count={data().signInDevices?.length}
+            summary={t().cloudLoginDescription}
+            actions={
+              data().signInPairHref ? [{ label: t().pairAppDevice, icon: "device-mobile", href: data().signInPairHref ?? "" }] : undefined
+            }
+          >
+            <Switch>
+              <Match when={data().signInDevices === null}>
+                <Failed text={t().devicesUnavailable} onRetry={() => void showChanges()} />
+              </Match>
+              <Match when={data().signInDevices?.length === 0}>
+                <Empty icon="device-mobile" text={t().noPairedDevices} />
+              </Match>
+              <Match when={data().signInDevices}>
+                {(list) => (
+                  <For each={list()}>
+                    {(device) => (
+                      <Row
+                        mark={{ icon: "device-mobile", color: area.devices }}
+                        lines={[
+                          device.name,
+                          [r().pairedOn({ date: device.paired }), device.assisted ? t().pairedWithAdmin : null].filter(Boolean).join(" · "),
+                        ]}
+                        time={device.lastUsed ? r().usedOn({ date: device.lastUsed }) : t().notUsedYet}
+                        end={
+                          <Button
+                            variant="ghost"
+                            icon="device-mobile-off"
+                            label={t().revokeDeviceLabel({ name: device.name })}
+                            busy={busy() === `device:${device.id}`}
+                            onClick={() =>
+                              void changed(
+                                `device:${device.id}`,
+                                {
+                                  title: r().revokeDeviceQuestion({ name: device.name }),
+                                  description: r().revokeDeviceConsequence,
+                                  confirm: t().revokeDevice,
+                                  cancel: t().cancel,
+                                },
+                                () => revokeSignInDevice(user().id, device.id, t()),
+                              )
+                            }
+                          />
                         }
                       />
-                    }
-                  />
+                    )}
+                  </For>
                 )}
-              </For>
-            )}
-          </Match>
-        </Switch>
-      </Section>
-      <Section
-        icon="apps"
-        color={area.devices}
-        title={t().cloudApp}
-        count={data().appDevices?.length}
-        summary={t().cloudAppDescription({ cloud: data().cloud })}
-        actions={[{ label: t().cloudAppPair, icon: "qrcode", onClick: pairing.start, disabled: record().cloudApp.blocked }]}
-      >
-        <Show when={record().cloudApp.blocked}>
-          <Notice tone="warn" icon="lock">
-            {t().cloudAppBlocked({ name: record().cloudApp.name })}
-          </Notice>
-        </Show>
-        <Switch>
-          <Match when={data().appDevices === null}>
-            <Failed text={t().appDevicesUnavailable} onRetry={() => void showChanges()} />
-          </Match>
-          <Match when={data().appDevices?.length === 0}>
-            <Empty icon="device-mobile" text={t().cloudAppEmpty} />
-          </Match>
-          <Match when={data().appDevices}>
-            {(list) => (
-              <For each={list()}>
-                {(device) => (
-                  <Row
-                    mark={{ icon: device.platform === "other" ? "device-tablet" : "device-mobile", color: area.devices }}
-                    lines={[device.name, [platformName(device.platform), r().pairedOn({ date: device.paired })].join(" · ")]}
-                    time={r().usedOn({ date: device.lastUsed })}
-                    end={
-                      <Button
-                        variant="ghost"
-                        icon="device-mobile-off"
-                        label={t().removeAppDeviceLabel({ name: device.name })}
-                        busy={busy() === `app:${device.id}`}
-                        onClick={() =>
-                          void changed(
-                            `app:${device.id}`,
-                            {
-                              title: r().removeAppDeviceQuestion({ name: device.name }),
-                              description: r().removeAppDeviceConsequence,
-                              confirm: t().removeAppDevice,
-                              cancel: t().cancel,
-                            },
-                            () => removeAppDevice(user().id, device.id, t()),
-                          )
+              </Match>
+            </Switch>
+          </Section>
+          <Section
+            icon="apps"
+            color={area.devices}
+            title={t().cloudApp}
+            count={data().appDevices?.length}
+            summary={t().cloudAppDescription({ cloud: data().cloud })}
+            actions={[{ label: t().cloudAppPair, icon: "qrcode", onClick: pairing.start, disabled: record().cloudApp.blocked }]}
+          >
+            <Show when={record().cloudApp.blocked}>
+              <Notice tone="warn" icon="lock">
+                {t().cloudAppBlocked({ name: record().cloudApp.name })}
+              </Notice>
+            </Show>
+            <Switch>
+              <Match when={data().appDevices === null}>
+                <Failed text={t().appDevicesUnavailable} onRetry={() => void showChanges()} />
+              </Match>
+              <Match when={data().appDevices?.length === 0}>
+                <Empty icon="device-mobile" text={t().cloudAppEmpty} />
+              </Match>
+              <Match when={data().appDevices}>
+                {(list) => (
+                  <For each={list()}>
+                    {(device) => (
+                      <Row
+                        mark={{ icon: device.platform === "other" ? "device-tablet" : "device-mobile", color: area.devices }}
+                        lines={[device.name, [platformName(device.platform), r().pairedOn({ date: device.paired })].join(" · ")]}
+                        time={r().usedOn({ date: device.lastUsed })}
+                        end={
+                          <Button
+                            variant="ghost"
+                            icon="device-mobile-off"
+                            label={t().removeAppDeviceLabel({ name: device.name })}
+                            busy={busy() === `app:${device.id}`}
+                            onClick={() =>
+                              void changed(
+                                `app:${device.id}`,
+                                {
+                                  title: r().removeAppDeviceQuestion({ name: device.name }),
+                                  description: r().removeAppDeviceConsequence,
+                                  confirm: t().removeAppDevice,
+                                  cancel: t().cancel,
+                                },
+                                () => removeAppDevice(user().id, device.id, t()),
+                              )
+                            }
+                          />
                         }
                       />
-                    }
-                  />
+                    )}
+                  </For>
                 )}
-              </For>
-            )}
-          </Match>
-        </Switch>
-      </Section>
-    </>
+              </Match>
+            </Switch>
+          </Section>
+        </>
       )}
     </Show>
   );

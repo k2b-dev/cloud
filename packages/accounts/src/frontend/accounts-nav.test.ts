@@ -21,8 +21,7 @@ describe("Accounts navigation", () => {
   });
 
   test("the phone's app menu shows the overview and the administration to administrators only", () => {
-    const ids = (isAdmin: boolean) =>
-      accountsNavigationItems(t, { active: "groups", pendingRequests: 2, isAdmin }).map((item) => item.id);
+    const ids = (isAdmin: boolean) => accountsNavigationItems(t, { active: "groups", pendingRequests: 2, isAdmin }).map((item) => item.id);
     expect(ids(true)).toEqual([OVERVIEW, "/app/accounts/groups", "admin"]);
     expect(ids(false)).toEqual(["/app/accounts/groups"]);
   });

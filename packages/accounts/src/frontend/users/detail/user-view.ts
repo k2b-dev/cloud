@@ -28,11 +28,7 @@ export const userTabFrom = (tab: string | undefined, recursive: boolean): UserTa
  * A user's page: the list it was opened from (`list`, so back and the breadcrumb return to the same filtered list),
  * the tab, and whether the memberships include inherited groups. The overview is the default and stays out of it.
  */
-export const userRecordHref = (
-  id: string,
-  list: string,
-  open: { tab?: UserTab; recursive?: boolean; page?: number } = {},
-): string => {
+export const userRecordHref = (id: string, list: string, open: { tab?: UserTab; recursive?: boolean; page?: number } = {}): string => {
   const params = new URLSearchParams();
   if (list) params.set("list", list);
   if (open.tab && open.tab !== "overview") params.set("tab", open.tab);
