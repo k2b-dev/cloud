@@ -5,7 +5,6 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
-  Band,
   Bar,
   Button,
   Cells,
@@ -22,7 +21,6 @@ import {
   Section,
   Tabs,
   Text,
-  Tiles,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
@@ -380,20 +378,22 @@ export default function SpacesOverview(props: Props) {
               />
             </Cells>
           </Show>
+          {/* Today's entries in the page's one row form (symbol, title, "time · Space"), full width like the work under
+              them, each once: what the list below already shows leaves the agenda. */}
           <Show when={view() === "mine" && agendaOnly().length > 0}>
-            <Band label={t().agenda}>
-              {/* k2b-ui gap: on the phone Tiles stand one per row; the rules want two compact tiles side by side. */}
-              <Tiles
-                label={t().agenda}
-                items={agendaOnly().map((item) => ({
-                  icon: item.startsAt ? "calendar-event" : "checkbox",
-                  color: item.spaceColor ?? undefined,
-                  title: item.title,
-                  meta: `${agendaTime(item)} · ${item.spaceName}`,
-                  href: `/app/spaces/${item.spaceShortId}?item=${item.shortId}`,
-                }))}
-              />
-            </Band>
+            <Section title={t().agenda} count={number(agendaOnly().length)}>
+              <List label={t().agenda}>
+                <For each={agendaOnly()}>
+                  {(item) => (
+                    <Row
+                      mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
+                      lines={[item.title, `${agendaTime(item)} · ${item.spaceName}`]}
+                      href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
+                    />
+                  )}
+                </For>
+              </List>
+            </Section>
           </Show>
           <Show
             when={activeWork()}

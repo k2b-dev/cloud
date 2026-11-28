@@ -184,6 +184,44 @@ describe("Spaces overview", () => {
     expect(html).not.toContain('data-k2-part="StatusRow"');
   });
 
+  test("today's entries stand as full-width rows above the work, each once, in the server's order", () => {
+    const entry = (shortId: string, title: string, startsAt: string, endsAt: string | null) => ({
+      shortId,
+      spaceShortId: "Space1",
+      spaceName: "Launch",
+      spaceColor: "#3b82f6",
+      title,
+      priority: null,
+      startsAt,
+      endsAt,
+      deadline: null,
+      deadlineAllDay: false,
+      canWrite: true,
+    });
+    const agenda = [
+      entry("Event1", "Stand-up at the ramp", "2026-08-20T07:15:00.000Z", "2026-08-20T07:30:00.000Z"),
+      // The list below already holds this one: the agenda leaves it out.
+      { ...entry("Item01", "Ship overview", "2026-08-20T08:00:00.000Z", null), startsAt: null, deadline: "2026-08-21T08:00:00.000Z" },
+      entry("Event2", "Review with purchasing", "2026-08-20T09:00:00.000Z", "2026-08-20T10:00:00.000Z"),
+    ];
+    const html = render(null, "en", { day: { at: "2026-08-20T06:00:00.000Z", agenda, next: null, overdue: 0, done: Array(14).fill(0) } });
+    const text = textOf(html);
+    // Rows of the page's one row form, no boxed tiles beside full-width rows.
+    expect(html).not.toContain('data-k2-part="Tiles"');
+    expect(html).not.toContain('data-k2-part="Band"');
+    const section = html.match(/<section[^>]*aria-label="Today in your Spaces"[^>]*>(.*?)<\/section>/s)?.[1] ?? "";
+    expect(section).toContain('data-k2-part="List"');
+    expect(section.match(/data-k2-part="Row"/g)).toHaveLength(2);
+    // symbol, title, "time · Space"
+    expect(textOf(section)).toContain("Stand-up at the ramp09:15–09:30 · Launch");
+    expect(textOf(section)).toContain("Review with purchasing11:00–12:00 · Launch");
+    expect(section.indexOf("Stand-up at the ramp")).toBeLessThan(section.indexOf("Review with purchasing"));
+    expect(section).not.toContain("Ship overview");
+    // Each thing once on the screen: the task stays in the list, the events stand only in the agenda.
+    expect(text.split("Stand-up at the ramp")).toHaveLength(2);
+    expect(html.indexOf("Today in your Spaces")).toBeLessThan(html.indexOf("Ship overview"));
+  });
+
   test("reads what counts today from the server in every view: overdue and the next entry", () => {
     const next = {
       shortId: "Event9",
