@@ -334,19 +334,25 @@ focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
 Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
-weights 400, 500, and 600 next to its stylesheets. The first frame therefore
-uses the final font, and text does not re-wrap and move the page when the font
-arrives. Other faces load when the page first uses them and appear with
-`font-display: swap`: bold (700), italic, IBM Plex Mono, and scripts outside
-Latin. Keep them out of lines whose wrapping decides where the rest of a page
-sits, especially on a vertically centered page.
+weights 400, 500, and 600 next to its stylesheets, and Core serves every face
+with `font-display: optional`. A face that is ready for the first frame is the
+one the page shows. A face that arrives later never replaces the fallback on a
+page already shown, so text does not re-wrap and no button changes its width.
+The next full page load finds the face in the browser cache. A page that swaps
+its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
+keeps the document, so a face that missed the first frame stays in the fallback
+there until the next full load. Other faces load when a page first uses them:
+bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+Latin. On a first visit they can stay in the fallback font until the next full
+load. The `@k2b/ui` preset itself keeps `font-display: swap` for
+applications outside Cloud that do not preload its faces.
 
 The Tabler icon font loads when a page uses icons, after its stylesheet is read. The template does not preload the full icon font. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.
 
 An application preloads the font files of the `@k2b/ui` release that its
 `@k2b/cloud` version depends on, and Core serves the files of its own release.
 When a font update changes the files between those two releases, the preloads
-return 404, and the page shows the fallback font until Plex loads. Update
+return 404, and a first visit shows the fallback font. Update
 `@k2b/cloud` to Core's release to preload the right files again.
 
 Do not reproduce Cloud chrome inside application content.
@@ -565,6 +571,26 @@ state. Beside a Core from before `v2.css` the page keeps that Core's
 ```tsx
 <MinimalLayout c={c} ui="v2">
   <VenueProgramme />
+</MinimalLayout>
+```
+
+By default the content spans the window. Set `measure` to stand it in one
+centered card instead: `measure="page"` for a page such as a programme, at
+most 1200 px wide, and `measure="task"` for one task such as a feedback form,
+at most 560 px wide. From 768 px the card stands on the page's canvas, 48 px
+below the top of the window, and ends with its content; the `Workspace` is the
+card, with its thin edge and rounded corners, so no second box surrounds it.
+The card's edge closes its content, so the last line in each column gives way.
+The window's own background is the canvas too, so pulling past the end of
+the page shows no strip of another color.
+Below 768 px the content keeps the full width and the normal text edge, as
+without a measure. The measure is a rule of Core's `v2.css` on the server's
+markup, so nothing moves while the page loads. Beside a Core from before
+`v2.css` the content spans the window.
+
+```tsx
+<MinimalLayout c={c} ui="v2" measure="task">
+  <FeedbackForm />
 </MinimalLayout>
 ```
 
