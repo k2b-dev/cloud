@@ -13,14 +13,18 @@ const ui = resolve(import.meta.dir, "../../../../ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.GRIDS_PUBLIC_SHOTS;
 
-const buildHarness = async (): Promise<string> => {
+/** The harness as the page loads it: an ES module and its chunks by address, split as an app's islands ship. */
+const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, string> }> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "public.browser-harness.tsx")],
     target: "browser",
-    format: "iife",
+    // as islands ship: an ES module whose on-demand parts are chunks of their own (an IIFE bundle left a
+    // lazily-read Cloud contract unset when Grids read it through the barrel)
+    format: "esm",
+    splitting: true,
     conditions: ["browser"],
     plugins: [
       {
@@ -40,7 +44,11 @@ const buildHarness = async (): Promise<string> => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "Grids public harness build failed");
-  return build.outputs[0]!.text();
+  const scripts = new Map<string, string>();
+  for (const output of build.outputs) scripts.set(`/${output.path.replace(/^\.\//, "")}`, await output.text());
+  const entry = [...scripts.keys()].find((path) => path.includes("public.browser-harness"));
+  if (!entry) throw new Error("the Grids public harness has no entry");
+  return { entry, scripts };
 };
 
 const buildCss = async (entry: string): Promise<string> => {
@@ -52,7 +60,7 @@ const buildCss = async (entry: string): Promise<string> => {
 
 let browser: Browser;
 let css: string;
-let harness: string;
+let harness: Awaited<ReturnType<typeof buildHarness>>;
 let icons: { css: string; font: string };
 // the real type of Cloud (IBM Plex) instead of the system fallback, so the pictures count as evidence
 let plex: { css: string; dir: string };
@@ -89,7 +97,7 @@ const page = () =>
   `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui"><div id="root"></div><script type="module" src="${harness.entry}"></script></body></html>`;
 
 const open = async (view: View, address: string) => {
   const context = await browser.newContext({
@@ -106,7 +114,8 @@ const open = async (view: View, address: string) => {
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/share/")) return route.fulfill({ contentType: "text/html; charset=utf-8", body: page() });
-    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    const script = harness.scripts.get(url.pathname);
+    if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex.css });
