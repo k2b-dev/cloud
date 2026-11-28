@@ -20,7 +20,7 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { z } from "zod";
 import AccountsNav from "../AccountsNav";
@@ -303,17 +303,16 @@ export default function UsersScreen(props: UsersScreenProps) {
       ? t().accountsOf({ count: number(shown), total: number(total()) })
       : t().accountsCount({ count: number(total()) });
   };
-  /** The first row says what matters today: who signed in, then what needs a hand as chips that open their view. */
+  /** The first row says what matters today: who signed in, then what needs a hand (each one a view in the tabs). */
   const today = () => (props.summary ? t().signedInToday({ count: props.summary.signedInToday }) : counted());
   const todo = () => {
     const summary = props.summary;
     if (!summary) return [];
-    const viewHref = (view: UserView) => href(USER_VIEWS[view](query()));
     return [
-      { count: summary.invited, status: "warn" as const, label: t().invitedCount, href: viewHref("invited") },
-      { count: summary.expired, status: "bad" as const, label: t().expiredCount, href: viewHref("expired") },
-      { count: summary.withoutPasskey, status: "warn" as const, label: t().withoutPasskeyCount, href: viewHref("no-passkey") },
-      { count: summary.sharedAddresses, status: "warn" as const, label: t().sharedAddressesCount, href: viewHref("duplicates") },
+      { count: summary.invited, label: t().invitedCount },
+      { count: summary.expired, label: t().expiredCount },
+      { count: summary.withoutPasskey, label: t().withoutPasskeyCount },
+      { count: summary.sharedAddresses, label: t().sharedAddressesCount },
     ].filter((item) => item.count > 0);
   };
 
@@ -393,24 +392,15 @@ export default function UsersScreen(props: UsersScreenProps) {
               lead={entries() ? today() : t().loadFailed}
               loading={refreshing()}
               facts={[
+                // what needs a hand first, as one quiet line after the day; each one is a view in the head's tabs
+                ...todo().map((item) => ({ after: item.label({ count: item.count }) })),
                 ...(props.summary && entries() ? [{ after: counted() }] : []),
                 ...(several() > 0 ? [{ after: t().inSeveralGroups({ count: several() }) }] : []),
                 ...(shared() > 0 ? [{ after: t().sharedOnPage({ count: shared() }) }] : []),
                 // grouping arranges the rows of one page; with more pages, say so
                 ...(grouped() && pages() > 1 ? [{ after: t().groupedOnPage }] : []),
               ]}
-              filters={
-                <>
-                  <For each={todo()}>
-                    {(item) => (
-                      <Chip status={item.status} href={item.href}>
-                        {item.label({ count: item.count })}
-                      </Chip>
-                    )}
-                  </For>
-                  <ListOrder query={query()} state={state()} onChange={change} />
-                </>
-              }
+              filters={<ListOrder query={query()} state={state()} onChange={change} />}
             />
           </>
         }

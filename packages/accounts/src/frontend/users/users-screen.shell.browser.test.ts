@@ -199,12 +199,12 @@ describe("the account list inside the Cloud shell", () => {
         }
       }, 60_000);
 
-  test("the chips of the first row open the views that need a hand", async () => {
+  test("the first row names what needs a hand, and the head's tabs open each one's view", async () => {
     const page = await open("/app/accounts/users", 1440);
     try {
       const summary = fixtureSummary(FIXTURE_ACCOUNTS);
-      const chip = page.locator("[data-status-row] a", { hasText: `${summary.invited} eingeladen` });
-      expect(await chip.getAttribute("href")).toBe("/app/accounts/users?view=invited&status=invited");
+      expect(await page.locator("[data-status-row]").first().textContent()).toContain(`${summary.invited} eingeladen`);
+      expect(await page.locator('[data-k2-part="Tabs"] a[href="/app/accounts/users?view=invited&status=invited"]').count()).toBe(1);
       // dates count from the sample's day, the same on every day the test runs
       expect(await page.locator("[data-k2-part=Table] tbody tr", { hasText: "Ada Renz" }).textContent()).toContain("vor 11 Tagen");
     } finally {
