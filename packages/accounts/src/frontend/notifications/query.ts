@@ -7,7 +7,7 @@
  */
 import type { NotificationBatch, NotificationBatchRecipientStatus } from "@k2b/cloud/services";
 import { defineListQuery, field, type ListQueryIssue, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { ACTIVITY_PATH, BATCH_PATH, kindField, legacyListHref } from "../activity/kind";
+import { ACTIVITY_PATH, BATCH_PATH, KIND_PARAM, legacyListHref, withKind } from "../activity/kind";
 import { type AccountsMessages, accountsMessages } from "../messages";
 
 export const NOTIFICATIONS_PAGE_PATH = ACTIVITY_PATH;
@@ -54,7 +54,6 @@ export const batchesQuery = (locale: string) => {
   return defineListQuery({
     key: "accounts.notifications",
     fields: {
-      kind: kindField(locale),
       status: field.choice({
         label: t.status,
         common: true,
@@ -63,7 +62,7 @@ export const batchesQuery = (locale: string) => {
       }),
     },
     sort: { fixed: { field: "created", direction: "desc", label: t.created } },
-    pageParams: ["page", "new"],
+    pageParams: ["page", "new", KIND_PARAM],
   });
 };
 
@@ -111,7 +110,7 @@ export const parseListAddress = <S extends { view?: string }>(
 
 /** The batch list's address, with its page and the form for a new batch open or not. */
 export const batchesHref = (query: BatchesQuery, state: BatchesState, extra: { page?: number; creating?: boolean } = {}): string => {
-  const params = query.serialize(state);
+  const params = withKind("notifications", query.serialize(state));
   if (extra.page && extra.page > 1) params.set("page", String(extra.page));
   if (extra.creating) params.set("new", "1");
   const text = params.toString();

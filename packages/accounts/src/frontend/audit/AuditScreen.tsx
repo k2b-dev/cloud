@@ -3,16 +3,16 @@ import {
   Bar,
   Button,
   Chip,
-  Digest,
   Empty,
   Failed,
   FilterBar,
-  Inline,
-  Input,
+  HeadSearch,
+  List,
   Mark,
   Notice,
   Pane,
   Popover,
+  Row,
   Section,
   Text,
   Workspace,
@@ -20,7 +20,8 @@ import {
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
-import { kindHref } from "../activity/kind";
+import ActivityTabs from "../activity/ActivityTabs";
+import { withKind } from "../activity/kind";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
@@ -46,8 +47,10 @@ export type AuditScreenProps = {
 };
 
 /**
- * The audit log on v2, the kind "Protokoll" of the activity page: the time range and the other filters as statements, the search in the head, one row per event.
- * Every change shows the log again from the server, which filters it; automatic app entries stay hidden until shown.
+ * The audit log on v2, the kind "Protokoll" of the activity page: the kinds as the head's tabs, the search as the
+ * head's symbol, the time range and the other filters as statements under them, one line per event, read as a
+ * sentence. Every change shows the log again from the server, which filters it; automatic app entries stay hidden
+ * until shown.
  */
 export default function AuditScreen(props: AuditScreenProps) {
   const locale = useLocale();
@@ -70,8 +73,6 @@ export default function AuditScreen(props: AuditScreenProps) {
 
   /** The bar wrote the address; a new filter starts at page 1, and the server shows the log for it. */
   const change = (next: AuditState) => {
-    // another kind is another list: it opens with its own filters, none of these
-    if (next.filters.kind !== "audit") return void openPage(kindHref(next.filters.kind), { replace: true });
     setState(next);
     const params = new URLSearchParams(location.search);
     if (params.has("page")) {
@@ -91,7 +92,7 @@ export default function AuditScreen(props: AuditScreenProps) {
     const next = query().set(state(), "actor", userId);
     return next ? href(next) : undefined;
   };
-  /** The address of the log narrowed to one more filter, for the chips that say what needs a look. */
+  /** The address of the log narrowed to one more filter, for the chip that says what needs a look. */
   const narrowed = (key: "outcome", value: "failed") => {
     const next = query().set(state(), key, value);
     return next ? href(next) : undefined;
@@ -135,18 +136,19 @@ export default function AuditScreen(props: AuditScreenProps) {
       </Show>
     </>
   );
-  // the days stand in the filter bar ("Zeitraum letzte 30 Tage"); the head says how many and what needs a look
-  const lead = () => (props.rows ? words().events({ count: number(props.total) }) : words().loadFailed);
+  const results = () => (props.rows ? words().events({ count: number(props.total) }) : words().loadFailed);
 
   return (
     <Workspace
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
-      // k2b-ui gap: head rows (lane DP). The statement and its chips stand in the head, the filters below: two rows.
       head={
         <Bar
-          start={
-            <Inline>
-              <Text weight="strong">{lead()}</Text>
+          start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />}
+          end={
+            <>
+              {/* What needs a look narrows the log in one press; automatic app entries say that they are hidden.
+                  k2b-ui gap: FilterBar has no end of its own, so these stand at the head's end, not at the end of the
+                  filter row as in the mockup. */}
               <Chip status="bad" href={narrowed("outcome", "failed")} pressed={state().filters.outcome === "failed"}>
                 {words().failedOnes}
               </Chip>
@@ -157,25 +159,27 @@ export default function AuditScreen(props: AuditScreenProps) {
                   </Chip>
                 </Popover>
               </Show>
-            </Inline>
-          }
-          end={
-            <Input
-              type="search"
-              icon="search"
-              label={t().searchAudit}
-              placeholder={words().searchShort}
-              value={state().search ?? ""}
-              onKeyDown={(event) => {
-                if (event.isComposing) return;
-                const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Enter") search(input.value);
-                if (event.key === "Escape" && input.value) {
-                  input.value = "";
-                  search("");
-                }
-              }}
-            />
+              <HeadSearch
+                name="q"
+                label={t().searchAudit}
+                placeholder={t().searchAudit}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: AUDIT_PAGE_PATH,
+                  params: withKind("audit", query().serialize({ ...state(), search: undefined })),
+                  onSearch: search,
+                }}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (event.key === "Escape" && input.value) {
+                    input.value = "";
+                    search("");
+                  }
+                }}
+              />
+            </>
           }
         />
       }
@@ -189,7 +193,6 @@ export default function AuditScreen(props: AuditScreenProps) {
             state={state()}
             onChange={change}
             icons={{
-              kind: "activity",
               days: "calendar",
               outcome: "circle-check",
               action: "bolt",
@@ -201,7 +204,7 @@ export default function AuditScreen(props: AuditScreenProps) {
               automatic: "robot",
             }}
             names={props.names}
-            results={lead()}
+            results={results()}
           />
         }
       >
@@ -231,16 +234,25 @@ export default function AuditScreen(props: AuditScreenProps) {
             <For each={days()}>
               {(group) => (
                 <Section title={group.day} count={number(group.rows.length)}>
-                  <Digest
-                    label={group.day}
-                    activity={group.rows.map((row) => ({
-                      person: row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" },
-                      text: sentence(row),
-                      // why it was refused or failed, else the action's code for whoever searches the log by it
-                      place: row.reason ?? row.action.code,
-                      time: row.time,
-                    }))}
-                  />
+                  {/* one line per event: who, what, to whom, the reason or code quiet after it, the time at the end */}
+                  <List label={group.day}>
+                    <For each={group.rows}>
+                      {(row) => (
+                        <Row
+                          lines={[
+                            <>
+                              {sentence(row)}{" "}
+                              {/* why it was refused or failed, else the action's code for whoever searches the log by it; it
+                                  follows the sentence, so on the phone it wraps with it instead of taking a column */}
+                              <Text type="meta">{row.reason ?? row.action.code}</Text>
+                            </>,
+                          ]}
+                          avatar={row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" }}
+                          time={row.time}
+                        />
+                      )}
+                    </For>
+                  </List>
                 </Section>
               )}
             </For>

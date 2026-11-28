@@ -3,7 +3,7 @@
  * reads and the browser writes the address only through it. The lifecycle service filters on the server.
  */
 import { defineListQuery, field, type ListQueryIssue, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { ACTIVITY_PATH, kindField, legacyListHref } from "../activity/kind";
+import { ACTIVITY_PATH, KIND_PARAM, legacyListHref, withKind } from "../activity/kind";
 import { accountsMessages } from "../messages";
 import { deletedMessages } from "./messages";
 
@@ -45,7 +45,6 @@ export const deletedQuery = (locale: string) => {
   return defineListQuery({
     key: "accounts.deleted",
     fields: {
-      kind: kindField(locale),
       reason: field.choice({
         label: t.reason,
         common: true,
@@ -55,7 +54,7 @@ export const deletedQuery = (locale: string) => {
     },
     search: { label: words.searchLabel },
     sort: { fixed: { field: "deleted", direction: "desc", label: words.newestFirst } },
-    pageParams: ["page", "entry"],
+    pageParams: ["page", "entry", KIND_PARAM],
   });
 };
 
@@ -87,7 +86,7 @@ export const parseDeletedAddress = (query: DeletedQuery, params: URLSearchParams
 
 /** The address of a state, its page and the open entry. */
 export const deletedHref = (query: DeletedQuery, state: DeletedState, page = 1, entry?: string): string => {
-  const params = query.serialize(state);
+  const params = withKind("deleted", query.serialize(state));
   if (page > 1) params.set("page", String(page));
   if (entry) params.set("entry", entry);
   const text = params.toString();

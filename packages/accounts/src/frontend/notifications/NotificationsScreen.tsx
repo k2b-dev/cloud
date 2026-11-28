@@ -1,22 +1,8 @@
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  type Column,
-  Failed,
-  FilterBar,
-  Inline,
-  Mark,
-  Notice,
-  Pane,
-  Progress,
-  Table,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Bar, Button, type Column, Failed, FilterBar, Inline, Mark, Notice, Pane, Progress, Table, Text, Workspace } from "@k2b/ui/v2";
+import { createMemo, createSignal, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
+import ActivityTabs from "../activity/ActivityTabs";
 import { BATCH_PATH, kindHref } from "../activity/kind";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
@@ -66,7 +52,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   const t = useAccountsMessages();
   const words = useNotificationMessages();
   const list = useListMessages();
-  const { showChanges, openPage } = usePageSwap();
+  const { showChanges } = usePageSwap();
   const query = createMemo(() => batchesQuery(locale()));
   const [state, setState] = createSignal<BatchesState>(props.state);
   const [ignored, setIgnored] = createSignal(props.ignored);
@@ -78,8 +64,6 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
 
   /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
   const change = (next: BatchesState) => {
-    // another kind is another list: it opens with its own filters, none of these
-    if (next.filters.kind !== "notifications") return void openPage(kindHref(next.filters.kind), { replace: true });
     setState(next);
     const params = new URLSearchParams(location.search);
     if (params.has("page")) {
@@ -89,25 +73,6 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
     void showChanges();
   };
   const newHref = () => href({ page: 1, creating: true });
-  /**
-   * What needs a look: batches that run, and batches with errors, each a chip that filters to them. The numbers count
-   * when every batch stands on this page; with more pages the chips filter without a number.
-   */
-  const attention = () => {
-    const rows = props.pages === 1 ? (props.rows ?? []) : null;
-    const count = (statuses: readonly BatchStatus[]) => rows?.filter((row) => statuses.includes(row.status)).length;
-    const base = query().reset();
-    const chip = (value: BatchStatus, status: "warn" | "bad", statuses: readonly BatchStatus[], label: string) => {
-      const n = count(statuses);
-      const next = query().set({ ...base, filters: { ...base.filters, kind: "notifications" } }, "status", value);
-      if (n === 0 || !next) return [];
-      return [{ value, status, label: n === undefined ? label : `${number(n)} ${label}`, href: batchesHref(query(), next) }];
-    };
-    return [
-      ...chip("running", "warn", ["running", "ready"], words().runningNow),
-      ...chip("completed_with_errors", "bad", ["completed_with_errors", "failed"], words().withErrorsNow),
-    ];
-  };
 
   return (
     <Workspace
@@ -115,21 +80,9 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       detail={props.creating ? 400 : undefined}
       head={
         <Bar
-          // k2b-ui gap: head rows (lane DP). The statement and its chips stand in the head, the filters below: two rows.
-          start={
-            <Inline>
-              <Text weight="strong">{props.rows ? words().batches({ count: number(props.total) }) : words().loadFailed}</Text>
-              <For each={attention()}>
-                {(chip) => (
-                  <Chip status={chip.status} href={chip.href} pressed={state().filters.status === chip.value}>
-                    {chip.label}
-                  </Chip>
-                )}
-              </For>
-            </Inline>
-          }
-          // while the form is open, it stands for the deed; on the phone it is the page and keeps its own buttons
+          start={<ActivityTabs kind="notifications" count={props.rows ? props.total : undefined} />}
           end={
+            // while the form is open, it stands for the deed; on the phone it is the page and keeps its own buttons
             props.creating ? undefined : (
               <Button variant="primary" floats icon="plus" href={newHref()}>
                 {t().newNotification}
@@ -149,7 +102,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               query={query()}
               state={state()}
               onChange={change}
-              icons={{ kind: "activity", status: "circle-check" }}
+              icons={{ status: "circle-check" }}
               results={words().batches({ count: number(props.total) })}
             />
           }

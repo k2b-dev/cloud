@@ -17,7 +17,7 @@ import {
   type LookupLoadResult,
   type PeriodValue,
 } from "@k2b/ui/v2/list-query";
-import { ACTIVITY_PATH, kindField, legacyListHref } from "../activity/kind";
+import { ACTIVITY_PATH, KIND_PARAM, legacyListHref, unknownKind, withKind } from "../activity/kind";
 import { accountsMessages } from "../messages";
 import { actionLabel, actionOptions } from "./audit-labels";
 import { auditMessages } from "./messages";
@@ -61,7 +61,6 @@ export const auditQuery = (locale: string, lookups?: AuditLookups) => {
   return defineListQuery({
     key: "accounts.audit",
     fields: {
-      kind: kindField(locale),
       days: field.timeRange({
         label: t.timeRange,
         common: true,
@@ -120,7 +119,7 @@ export const auditQuery = (locale: string, lookups?: AuditLookups) => {
     },
     search: { label: t.searchAudit },
     sort: { fixed: { field: "time", direction: "desc", label: words.newestFirst } },
-    pageParams: ["page"],
+    pageParams: ["page", KIND_PARAM],
   });
 };
 
@@ -137,6 +136,9 @@ export const parseAuditAddress = (query: AuditQuery, input: URLSearchParams): Au
   if (params.get("automatic") === "1") params.set("automatic", "yes");
   const parsed = query.parse(params);
   const issues: ListQueryIssue[] = [...parsed.issues];
+  // an unknown kind opens the audit log, the default kind; the notice names what did not apply
+  const kind = unknownKind(params);
+  if (kind !== undefined) issues.push({ code: "invalid", param: KIND_PARAM, value: kind });
   let state = parsed.state;
   if (state.search && state.search.length > AUDIT_TEXT_MAX) {
     issues.push({ code: "invalid", param: "q", value: state.search });
@@ -182,7 +184,7 @@ export const auditFilterOf = (state: AuditState, automatic: boolean): AuditListF
 
 /** The address of a state, with its page. */
 export const auditHref = (query: AuditQuery, state: AuditState, extra: { page?: number } = {}): string => {
-  const params = query.serialize(state);
+  const params = withKind("audit", query.serialize(state));
   if (extra.page && extra.page > 1) params.set("page", String(extra.page));
   const text = params.toString();
   return text ? `${AUDIT_PAGE_PATH}?${text}` : AUDIT_PAGE_PATH;

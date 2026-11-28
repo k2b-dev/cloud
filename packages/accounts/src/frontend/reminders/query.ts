@@ -5,7 +5,7 @@
  * names the activity kind.
  */
 import { defineListQuery, field, type ListQueryIssue, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { ACTIVITY_PATH, kindField, legacyListHref } from "../activity/kind";
+import { ACTIVITY_PATH, KIND_PARAM, legacyListHref, withKind } from "../activity/kind";
 import { accountsMessages } from "../messages";
 import { reminderMessages } from "./messages";
 
@@ -26,7 +26,6 @@ export const remindersQuery = (locale: string) => {
   return defineListQuery({
     key: "accounts.reminders",
     fields: {
-      kind: kindField(locale),
       status: field.choice({
         label: t.status,
         common: true,
@@ -40,7 +39,7 @@ export const remindersQuery = (locale: string) => {
     },
     search: { label: words.searchLabel },
     sort: { fixed: { field: "created", direction: "desc", label: words.newestFirst } },
-    pageParams: ["page"],
+    pageParams: ["page", KIND_PARAM],
   });
 };
 
@@ -72,7 +71,7 @@ export const parseRemindersAddress = (
 
 /** The address of a state, plus its page. */
 export const remindersHref = (query: RemindersQuery, state: RemindersState, page = 1): string => {
-  const params = query.serialize(state);
+  const params = withKind("reminders", query.serialize(state));
   if (page > 1) params.set("page", String(page));
   const text = params.toString();
   return text ? `${REMINDERS_PATH}?${text}` : REMINDERS_PATH;
