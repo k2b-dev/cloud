@@ -119,12 +119,15 @@ suite("Mail draft move through the API", () => {
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "DRAFT_MOVE_NOT_ALLOWED", reason: "same_mailbox" });
 
-    const moved = await request(path, {
-      method: "POST",
-      body: { targetMailboxId: ids.target, targetSenderIdentityId: ids.targetSender, expectedRevision: 1 },
-    });
-    expect(moved.status).toBe(200);
-    expect(await moved.json()).toMatchObject({ id: ids.draft, mailboxId: ids.target, senderIdentityId: ids.targetSender, revision: 2 });
+    // The same request twice, as after a lost response: the repeat finds the draft in the target and answers the same.
+    for (const attempt of [1, 2]) {
+      const moved = await request(path, {
+        method: "POST",
+        body: { targetMailboxId: ids.target, targetSenderIdentityId: ids.targetSender, expectedRevision: 1 },
+      });
+      expect({ attempt, status: moved.status }).toEqual({ attempt, status: 200 });
+      expect(await moved.json()).toMatchObject({ id: ids.draft, mailboxId: ids.target, senderIdentityId: ids.targetSender, revision: 2 });
+    }
     const opened = await request(`/mailboxes/${ids.target}/drafts/${ids.draft}`, { method: "GET" });
     expect(opened.status).toBe(200);
   });

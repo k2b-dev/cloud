@@ -1047,6 +1047,9 @@ const resolveConversationParam = resolveMailboxResourceParam("conversations", "c
 const resolveMessageParam = resolveMailboxResourceParam("messages", "messageId", "Message");
 const resolveReceivedAttachmentParam = resolveMailboxResourceParam("attachments", "attachmentId", "Attachment");
 const resolveDraftParam = resolveMailboxResourceParam("drafts", "draftId", "Draft");
+// A move's repeat finds the draft in its target already, so the move route resolves the draft itself.
+const resolveNestedDraftParam = async (c: Context<MailApiContext>, next: Next) =>
+  c.req.path.endsWith("/move") ? next() : resolveDraftParam(c, next);
 const resolveDraftAttachmentParam = resolveMailboxResourceParam("draftAttachments", "attachmentId", "Attachment");
 const resolveSenderIdentityParam = resolveMailboxResourceParam("senderIdentities", "senderIdentityId", "Sender identity");
 // `default/setup` is a fixed route below the same prefix; `default` is never a sender identity ID.
@@ -1082,7 +1085,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
   .use("/mailboxes/:mailboxId/messages/:messageId/attachments/:attachmentId", resolveReceivedAttachmentParam)
   .use("/mailboxes/:mailboxId/messages/:messageId/attachments/:attachmentId/*", resolveReceivedAttachmentParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId", resolveDraftParam)
-  .use("/mailboxes/:mailboxId/drafts/:draftId/*", resolveDraftParam)
+  .use("/mailboxes/:mailboxId/drafts/:draftId/*", resolveNestedDraftParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId/attachments/:attachmentId", resolveDraftAttachmentParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId/attachments/:attachmentId/*", resolveDraftAttachmentParam)
   .use("/mailboxes/:mailboxId/sender-identities/:senderIdentityId", resolveSenderIdentityParam)
@@ -3523,17 +3526,29 @@ const mailOperationsApi = new Hono<MailApiContext>()
     ),
     async (c) => {
       const body = c.req.valid("json");
-      const params = internalParams(c, c.req.valid("param") as { mailboxId: string; draftId: string });
+      const context = requestContext(c);
+      const mailboxId = internalMailboxId(c);
+      const notFound = () => respondDrafts(c, fail(err.notFound("Mail resource")));
+      // A mailbox the caller cannot read answers like one that does not exist.
       const targetMailboxId = await publicResources.resolvePublicId("mailboxes", body.targetMailboxId);
-      const senderIdentityId = targetMailboxId
-        ? await publicResources.resolveMailboxPublicId("senderIdentities", targetMailboxId, body.targetSenderIdentityId)
-        : null;
-      if (!targetMailboxId || !senderIdentityId) return respondDrafts(c, fail(err.notFound("Mail resource")));
+      if (!targetMailboxId || !(await mailboxAccess.requireMailboxAccess(context, targetMailboxId, "read")).ok) return notFound();
+      const senderIdentityId = await publicResources.resolveMailboxPublicId(
+        "senderIdentities",
+        targetMailboxId,
+        body.targetSenderIdentityId,
+      );
+      // The draft is in the source mailbox, or in the target already when this repeats a move whose answer was lost.
+      const { draftId: draftShortId } = c.req.valid("param") as { mailboxId: string; draftId: string };
+      const draftId =
+        (await publicResources.resolveMailboxPublicId("drafts", mailboxId, draftShortId)) ??
+        (await publicResources.resolveMailboxPublicId("drafts", targetMailboxId, draftShortId));
+      if (!senderIdentityId || !draftId) return notFound();
       return respondDrafts(
         c,
         drafts.moveDraft({
-          context: requestContext(c),
-          ...params,
+          context,
+          mailboxId,
+          draftId,
           targetMailboxId,
           senderIdentityId,
           expectedRevision: body.expectedRevision,

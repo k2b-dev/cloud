@@ -1016,7 +1016,9 @@ has mailbox-wide write. `GET /api/mail/sender-identities` returns them in one
 read: each sender with its `mailboxId`, `mailboxName` and `status`, ordered by
 mailbox name, then the default sender, then label. Unverified senders are
 listed with their status; disabled senders are not. The list covers at most
-200 mailboxes.
+200 mailboxes with write access. Mailboxes where the person can write only to
+assigned conversations count toward that limit, but their senders are not
+listed.
 
 Picking a sender of another mailbox moves the draft there:
 `POST /api/mail/mailboxes/:mailboxId/drafts/:draftId/move` with
@@ -1050,8 +1052,9 @@ stays the same, and its revision goes up by one.
   the moved draft.
 
 Public links to the draft's attachments that were made in the source mailbox
-stop working after the move. Recovery copies keep the source mailbox's sender
-and can no longer be restored.
+stop working after the move. The draft's recovery copies stay behind: the move
+deletes them, so the target mailbox never sees text that was removed in the
+source mailbox.
 
 ### Draft capability rejections
 

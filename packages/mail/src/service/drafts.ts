@@ -90,7 +90,7 @@ import {
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { stripMailSubjectPrefixes } from "./message-threading";
 import type { AttachmentDownload } from "./messages";
-import { attachmentsBlocked, sourceMessageLinksDisabled } from "./security";
+import { assessMessages, attachmentsBlocked, sourceMessageLinksDisabled } from "./security";
 
 const InternalIdSchema = z.string().uuid();
 /**
@@ -640,8 +640,10 @@ const storeRecoveryCopy = async (params: {
   `;
   if (stored && params.includeAttachments)
     await params.db`
-      INSERT INTO mail.draft_recovery_attachments (recovery_copy_id, blob_id, filename, content_type, byte_length, content_hash, position)
-      SELECT ${stored.id}::uuid, blob_id, filename, content_type, byte_length, content_hash, position
+      INSERT INTO mail.draft_recovery_attachments (
+        recovery_copy_id, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
+      )
+      SELECT ${stored.id}::uuid, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
       FROM mail.draft_attachments WHERE draft_id = ${params.draftId}::uuid AND removed_at IS NULL
     `;
 };
@@ -1957,12 +1959,15 @@ export const moveDraft = async (params: {
         if (!row) return fail(err.notFound("Draft"));
       }
       // The target mailbox's people must not receive what a policy keeps closed in the source mailbox.
-      const sources = await tx<{ id: string }[]>`SELECT DISTINCT copied_source_message_id AS id FROM mail.draft_attachments
-        WHERE draft_id = ${row.id}::uuid AND removed_at IS NULL AND copied_source_message_id IS NOT NULL`;
-      for (const source of sources) {
-        const disabled = await sourceMessageLinksDisabled(source.id);
-        if (!disabled.ok && disabled.error.status !== 404) return disabled;
-        if (disabled.ok && disabled.data) return attachmentsBlocked();
+      // One assessment per source mailbox, in this transaction; a purged source message has nothing left to close.
+      const sources = await tx<{ id: string; mailbox_id: string }[]>`SELECT DISTINCT message.id, message.mailbox_id
+        FROM mail.draft_attachments attachment JOIN mail.message_contents message ON message.id = attachment.copied_source_message_id
+        WHERE attachment.draft_id = ${row.id}::uuid AND attachment.removed_at IS NULL`;
+      for (const mailboxId of new Set(sources.map((source) => source.mailbox_id))) {
+        const ids = sources.filter((source) => source.mailbox_id === mailboxId).map((source) => source.id);
+        const assessed = await assessMessages(mailboxId, ids, tx);
+        if (!assessed.ok) return assessed;
+        if ([...assessed.data.values()].some((assessment) => assessment.linksDisabled)) return attachmentsBlocked();
       }
       const identity = await validateIdentity({ mailboxId: params.targetMailboxId, senderIdentityId: params.senderIdentityId, db: tx });
       if (!identity.ok) return identity;
@@ -2044,6 +2049,8 @@ export const moveDraft = async (params: {
         targetId: row.id,
         metadata: { revision, moved: "in", movedFromMailboxId: params.mailboxId },
       });
+      // Recovery copies hold the source mailbox's text, which its people may have removed on purpose; they stay behind.
+      await tx`DELETE FROM mail.draft_recovery_copies WHERE draft_id = ${row.id}::uuid`;
       // An agent's idempotent retry in the source mailbox must create a new draft there, not find this one.
       await tx`DELETE FROM mail.draft_suggestion_requests WHERE draft_id = ${row.id}::uuid`;
       await recordDraftDocumentRevision({ db: tx, context: params.context, mailboxId: params.targetMailboxId, draftId: row.id });
@@ -2649,9 +2656,10 @@ export const restoreDraftRecoveryCopy = async (params: {
                 byte_length: string | number;
                 content_hash: string;
                 position: number;
+                copied_source_message_id: string | null;
               }[]
             >`
-                SELECT blob_id, filename, content_type, byte_length, content_hash, position
+                SELECT blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
                 FROM mail.draft_recovery_attachments
                 WHERE recovery_copy_id = ${copy.id}::uuid
                 ORDER BY position
@@ -2670,7 +2678,7 @@ export const restoreDraftRecoveryCopy = async (params: {
               "draftAttachment",
               (db, shortId) => db`
                 INSERT INTO mail.draft_attachments (
-                  short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position
+                  short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
                 ) VALUES (
                   ${shortId},
                   ${draftId}::uuid,
@@ -2679,7 +2687,8 @@ export const restoreDraftRecoveryCopy = async (params: {
                   ${attachment.content_type},
                   ${Number(attachment.byte_length)},
                   ${attachment.content_hash},
-                  ${firstPosition + attachment.position}
+                  ${firstPosition + attachment.position},
+                  ${attachment.copied_source_message_id}::uuid
                 )
               `,
             );

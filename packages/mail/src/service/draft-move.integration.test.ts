@@ -9,7 +9,7 @@ import { projectActivityItems } from "./activity-public";
 import type { MailRequestContext } from "./auth";
 import { readDraftDocument } from "./draft-documents";
 import { acquireDraftLease } from "./draft-leases";
-import { getDraft, moveDraft } from "./drafts";
+import { getDraft, listDraftRecoveryCopies, moveDraft, restoreDraftRecoveryCopy, updateDraft } from "./drafts";
 import { createMailbox } from "./mailboxes";
 import { createPolicy, deletePolicy } from "./security";
 import { listWritableSenderIdentities } from "./sender-identities";
@@ -283,6 +283,78 @@ suite("Mail draft move between mailboxes", () => {
     });
   });
 
+  test("the source mailbox's recovery copies stay behind, so the target never reads text removed in the source", async () => {
+    const draftId = await draft();
+    // A stale edit stores the submitted text as a recovery copy.
+    expect(
+      await updateDraft({
+        context: owner,
+        mailboxId: source,
+        draftId,
+        expectedRevision: 2,
+        input: { senderIdentityId: sourceSender.id, subject: "Moving subject", body: "Text removed on purpose" },
+      }),
+    ).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(value(await listDraftRecoveryCopies({ context: owner, mailboxId: source, draftId }))).toHaveLength(1);
+    value(await move(draftId));
+    expect(value(await listDraftRecoveryCopies({ context: owner, mailboxId: target, draftId }))).toEqual([]);
+  });
+
+  test("a file restored from a recovery copy keeps its source message, so a policy on that source still refuses the move", async () => {
+    const domain = `restored-move-${suffix}.example`;
+    const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+      (short_id, mailbox_id, message_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+      VALUES (${newShortId()}, ${source}::uuid, ${`<restored-${suffix}@example.test>`}, 'Restored', now(), 1,
+        ${new Bun.CryptoHasher("sha256").update(newShortId()).digest("hex")}, 'complete')
+      RETURNING id`;
+    await sql`INSERT INTO mail.message_addresses (message_id, role, position, display_name, email, normalized_email)
+      VALUES (${message!.id}::uuid, 'from', 0, 'Sender', ${`sender@${domain}`}, ${`sender@${domain}`})`;
+    const draftId = await draft();
+    await attach(draftId, message!.id);
+    const lease = value(await acquireDraftLease({ context: owner, mailboxId: source, draftId }));
+    const copies = () => listDraftRecoveryCopies({ context: owner, mailboxId: source, draftId }).then(value);
+    const restore = async (recoveryCopyId: string) => {
+      const current = value(await getDraft(owner, source, draftId));
+      return value(
+        await restoreDraftRecoveryCopy({
+          context: owner,
+          mailboxId: source,
+          draftId,
+          recoveryCopyId,
+          expectedRevision: current.revision,
+          leaseToken: lease.token,
+        }),
+      );
+    };
+    // A stale edit stores copy one. Restoring it keeps the current files, with their source, in copy two.
+    await updateDraft({
+      context: owner,
+      mailboxId: source,
+      draftId,
+      expectedRevision: 2,
+      input: { senderIdentityId: sourceSender.id, subject: "Moving subject", body: "Older text" },
+    });
+    await restore((await copies())[0]!.id);
+    const [withFiles] = await sql<{ id: string }[]>`SELECT id FROM mail.draft_recovery_copies
+      WHERE draft_id = ${draftId}::uuid AND has_attachment_snapshot AND restored_at IS NULL`;
+    if (!withFiles) throw new Error("Restoring did not keep the files in a recovery copy");
+    // The file goes, then comes back from copy two.
+    await sql`UPDATE mail.draft_attachments SET removed_at = now() WHERE draft_id = ${draftId}::uuid AND removed_at IS NULL`;
+    await restore(withFiles.id);
+    const [restored] = await sql<{ source: string | null }[]>`SELECT copied_source_message_id AS source FROM mail.draft_attachments
+      WHERE draft_id = ${draftId}::uuid AND removed_at IS NULL`;
+    expect(restored?.source).toBe(message!.id);
+    const policy = value(
+      await createPolicy({ context: admin, input: { disposition: "deny", target: "sender_domain", value: domain, enabled: true } }),
+    );
+    try {
+      const current = value(await getDraft(owner, source, draftId));
+      expect(await move(draftId, current.revision)).toMatchObject({ ok: false, error: { code: "ATTACHMENTS_BLOCKED" } });
+    } finally {
+      value(await deletePolicy(admin, policy.id));
+    }
+  });
+
   test("a shared draft moves with a new document generation that names the target's sender", async () => {
     const draftId = await draft({ mode: "shared" });
     const opened = value(await readDraftDocument({ context: owner, mailboxId: source, draftId }));
@@ -294,15 +366,22 @@ suite("Mail draft move between mailboxes", () => {
     expect((await readDraftDocument({ context: owner, mailboxId: source, draftId })).ok).toBe(false);
   });
 
-  test("a move costs a fixed number of statements", async () => {
-    const draftId = await draft();
+  test("a move costs a fixed number of statements, and a copied attachment one source assessment more", async () => {
+    const plain = await draft();
+    const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+      (short_id, mailbox_id, message_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+      VALUES (${newShortId()}, ${source}::uuid, ${`<metered-${suffix}@example.test>`}, 'Metered', now(), 1,
+        ${new Bun.CryptoHasher("sha256").update(newShortId()).digest("hex")}, 'complete')
+      RETURNING id`;
+    const copied = await draft();
+    await attach(copied, message!.id);
     const meter = await meterSql();
     try {
-      const statements = await meter.during(async () => {
-        value(await move(draftId));
-      });
+      const count = async (draftId: string) => (await meter.during(async () => void value(await move(draftId)))).length;
       // Mailbox-wide write is checked for the lease and for both mailboxes; the last five wake the provider export.
-      expect(statements).toHaveLength(42);
+      expect(await count(plain)).toBe(43);
+      // One assessment per source mailbox, whatever the number of copied files: message, policy and outgoing reads.
+      expect(await count(copied)).toBe(48);
     } finally {
       await meter.close();
     }
