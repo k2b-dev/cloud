@@ -755,20 +755,13 @@ test("a tab that hides hands its focus to the menu tab, and a menu tab that goes
   });
 });
 
-// Review of #4210: the last place is the only one in "Mehr"; picked from there by keyboard it becomes the open tab,
-// which keeps its room, so "Mehr" goes while it holds the focus. The focus moves to the last tab, never to the page.
-test("a place picked from a 'Mehr' that then goes hands the focus to the last tab", async () => {
+// Review of #4210, with #4621's tabs: the last place is the only one in "Mehr"; picked from there by keyboard it
+// becomes the open tab and stands on the line whole, after the tabs before it that leave it room. The tabs it passes
+// join "Mehr", or "Mehr" goes when nothing hides any more; either way the focus stays in the tabs, never on the page.
+test("a place picked from 'Mehr' stands on the line, and the focus stays in the tabs", async () => {
   await withPage(async (page) => {
     const areas = page.getByRole("navigation", { name: "Bereiche" });
     const hidden = () => areas.locator(".k2-tab[data-overflow]").allTextContents();
-    // a window in which only the last place hides, and the four before it leave the open tab its least room of 96 px
-    const fitsOpen = () =>
-      page.evaluate(() => {
-        const row = document.querySelector('nav[aria-label="Bereiche"] .k2-tabs')!;
-        const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-        const before = [...row.children].slice(0, 4).reduce((sum, tab) => sum + tab.getBoundingClientRect().width + gap, 0);
-        return row.clientWidth - before >= 96;
-      });
     // the widest window in which a place hides (by halving: at 1440 all show, at 390 some hide)
     const hides = async (width: number) => {
       await page.setViewportSize({ width, height: 900 });
@@ -783,7 +776,6 @@ test("a place picked from a 'Mehr' that then goes hands the focus to the last ta
     }
     await hides(narrow);
     expect((await hidden()).map((text) => text.trim())).toEqual(["Reklamationen, Retouren und Garantie"]);
-    expect(await fitsOpen()).toBe(true);
     await areas.getByRole("button", { name: /Mehr/ }).focus();
     await page.keyboard.press("Enter");
     await page.locator(menu).waitFor();
@@ -792,12 +784,19 @@ test("a place picked from a 'Mehr' that then goes hands the focus to the last ta
     await closed(page, menu);
     await settled(page);
     expect(await deeds(page)).toContain("area:reklamationen, retouren und garantie");
-    expect(await areas.getByRole("button", { name: /Mehr/ }).count()).toBe(0);
-    const held = await page.evaluate(() => ({
-      body: document.activeElement === document.body,
-      text: document.activeElement?.textContent?.replace(/\s+/g, "") ?? "",
-    }));
-    expect(held).toEqual({ body: false, text: "Reklamationen,RetourenundGarantie" });
+    const held = await page.evaluate(() => {
+      const nav = document.querySelector('nav[aria-label="Bereiche"]')!;
+      const open = nav.querySelector<HTMLElement>('.k2-tabs > .k2-tab[aria-current="page"]');
+      const row = nav.querySelector(".k2-tabs")!.getBoundingClientRect();
+      const box = open?.getBoundingClientRect();
+      return {
+        open: open?.textContent?.replace(/\s+/g, ""),
+        onLine: !!box && !open?.hasAttribute("data-overflow") && box.top >= row.top - 0.5 && box.right <= row.right + 0.5,
+        whole: !!open && open.scrollWidth <= open.clientWidth + 0.5,
+        focusInTabs: nav.contains(document.activeElement),
+      };
+    });
+    expect(held).toEqual({ open: "Reklamationen,RetourenundGarantie", onLine: true, whole: true, focusInTabs: true });
   });
 });
 

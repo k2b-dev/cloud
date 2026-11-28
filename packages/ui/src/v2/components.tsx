@@ -386,7 +386,7 @@ const TabFace = (props: { tab: Tab }) => {
   return (
     <>
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
-      <span class="k2-tab-label">{props.tab.label}</span>
+      {props.tab.label}
       <Show when={props.tab.count !== undefined}>
         <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
       </Show>

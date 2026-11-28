@@ -165,7 +165,7 @@ test("on the phone a crowded head keeps the open tab whole; its kept deeds wait 
     async (page) => {
       const tab = page.locator(".k2-tab", { hasText: "Alle" });
       const label = await tab.evaluate((element) => {
-        const words = element.querySelector(".k2-tab-label") ?? element;
+        const words = element;
         const box = words.getBoundingClientRect();
         const row = element.closest(".k2-tabs")!.getBoundingClientRect();
         return { width: Math.round(box.width), whole: words.scrollWidth <= words.clientWidth + 0.5, inside: box.right <= row.right + 0.5 };
