@@ -13,6 +13,7 @@ import {
   Digest,
   Empty,
   Failed,
+  HeadSearch,
   List,
   Loading,
   Mark,
@@ -193,7 +194,13 @@ export default function SpacesOverview(props: Props) {
           retry: composeTask,
         });
       });
-  const openSearch = () => openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" } });
+  // The head's search hands its words to the search of Spaces, which finds Spaces, tasks and events; the field folds
+  // back to its symbol. As a head search it gives way on the phone, where the shell's bar opens it.
+  const [searchWords, setSearchWords] = createSignal("");
+  const openSearch = (query: string) => {
+    openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, ...(query ? { query } : {}) });
+    setSearchWords("");
+  };
 
   const viewLabel = (id: OverviewView) => (id === "mine" ? t().forMe : id === "today" ? t().today : t().upcomingView);
   const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
@@ -320,8 +327,16 @@ export default function SpacesOverview(props: Props) {
           }
           end={
             <>
-              {/* On the phone the shell's bar holds the one search, so this one gives way there. */}
-              <Button variant="ghost" icon="search" label={t().searchTitle} onClick={() => void openSearch()} />
+              <HeadSearch
+                label={t().searchTitle}
+                value={searchWords()}
+                onInput={setSearchWords}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return;
+                  event.preventDefault();
+                  openSearch(searchWords().trim());
+                }}
+              />
               <Button variant="primary" icon="plus" floats onClick={() => void composeTask()}>
                 {t().newTask}
               </Button>
@@ -411,17 +426,21 @@ export default function SpacesOverview(props: Props) {
                       />
                     )}
                   </For>
+                  {/* The list's last row: how much of the count it shows, and the next page. As a row it ends the list
+                      without a line, also where the activity stands under it. */}
+                  <Show when={work.hasMore() && !workPageError()}>
+                    <Row
+                      lines={[t().shownOf({ shown: number(current().items.length), total: number(counts()[view()]) })]}
+                      action={{
+                        label: t().loadMore,
+                        icon: "chevron-down",
+                        disabled: work.loadingMore(),
+                        onClick: () => void loadMoreWork(),
+                      }}
+                    />
+                  </Show>
                 </List>
                 <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
-                <Show when={work.hasMore() && !workPageError()}>
-                  <Bar
-                    end={
-                      <Button busy={work.loadingMore()} onClick={() => void loadMoreWork()}>
-                        {t().loadMore}
-                      </Button>
-                    }
-                  />
-                </Show>
               </Show>
             )}
           </Show>

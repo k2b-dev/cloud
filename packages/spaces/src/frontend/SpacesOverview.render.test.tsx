@@ -162,10 +162,11 @@ describe("Spaces overview", () => {
     const html = render();
     // The section's title says what it is; a sentence under it that names no deed is left out.
     expect(textOf(html)).not.toContain("Recent changes across your Spaces.");
-    // On the phone the shell's bar holds the one search; the head's search gives way there.
-    const search = html.match(/<button[^>]*aria-label="Search Spaces"[^>]*>/)?.[0];
-    expect(search).toBeDefined();
-    expect(search).not.toContain("data-keep");
+    // On the phone the shell's bar holds the one search: the head's search is a head search field, which gives way
+    // there and which the bar opens; a button would stay beside the bar's own search.
+    expect(html).not.toMatch(/<button[^>]*aria-label="Search Spaces"/);
+    expect(html).toMatch(/<input[^>]*type="search"[^>]*>/);
+    expect(html.match(/<input[^>]*type="search"[^>]*>/)?.[0]).toContain("Search Spaces");
   });
 
   test("the hero is the work done in 14 days with its real trend, and a good day stays neutral", () => {

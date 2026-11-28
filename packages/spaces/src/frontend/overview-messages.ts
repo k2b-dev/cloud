@@ -62,6 +62,7 @@ export const overviewMessages = i18n.define({
       workView: "Spaces work view",
       overdue: "overdue",
       inTime: ({ duration }: { duration: string }) => `in ${duration}`,
+      shownOf: ({ shown, total }: { shown: string; total: string }) => `${shown} of ${total} shown`,
       doneLabel: "Done in 14 days",
       doneTrend: ({ total, today }: { total: string; today: string }) =>
         `Tasks you finished per day over 14 days: ${total} in all, ${today} today`,
@@ -165,6 +166,7 @@ export const overviewMessages = i18n.define({
       workView: "Ansicht für meine Arbeit",
       overdue: "überfällig",
       inTime: ({ duration }) => `in ${duration}`,
+      shownOf: ({ shown, total }) => `${shown} von ${total} angezeigt`,
       doneLabel: "Erledigt in 14 Tagen",
       doneTrend: ({ total, today }) => `Von dir erledigte Aufgaben je Tag in 14 Tagen: ${total} insgesamt, ${today} heute`,
       nextLabel: "Als Nächstes heute",

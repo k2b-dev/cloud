@@ -24,8 +24,8 @@ export const formatDeadline = (deadline: string, dateConfig?: DateContext): stri
 };
 
 /**
- * When an entry runs, for a row: an entry with a start shows its time span (with the day first unless it is today, and
- * the end's day when it ends on another one); a task without a start shows its deadline.
+ * When an entry runs, for a row: an entry that starts today shows its time span ("08:00–09:30"), one on another day
+ * its day and start ("Tue, Oct 21, 08:00"), whose end the item itself shows; a task without a start shows its deadline.
  */
 export const formatEntryTime = (
   entry: { startsAt: string | null; endsAt: string | null; deadline: string | null },
@@ -33,13 +33,10 @@ export const formatEntryTime = (
 ): string | undefined => {
   if (!entry.startsAt) return entry.deadline ? formatDeadline(entry.deadline, dateConfig) : undefined;
   const context: DateContext = { weekStartsOn: 1, ...dateConfig };
-  const startDay = dates.formatDateKey(entry.startsAt, context);
-  const start =
-    startDay === dates.formatDateKey(dates.today(context), context)
-      ? dates.formatTime(entry.startsAt, context)
-      : formatDeadline(entry.startsAt, context);
-  if (!entry.endsAt) return start;
-  return dates.formatDateKey(entry.endsAt, context) === startDay
+  const today = dates.formatDateKey(dates.today(context), context);
+  if (dates.formatDateKey(entry.startsAt, context) !== today) return formatDeadline(entry.startsAt, context);
+  const start = dates.formatTime(entry.startsAt, context);
+  return entry.endsAt && dates.formatDateKey(entry.endsAt, context) === today
     ? `${start}–${dates.formatTime(entry.endsAt, context)}`
-    : `${start} – ${formatDeadline(entry.endsAt, context)}`;
+    : start;
 };

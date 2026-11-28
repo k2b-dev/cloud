@@ -34,13 +34,14 @@ test("the current year is the application's year", () => {
   expect(formatDeadline("2026-01-01", { locale: "en", timeZone: "America/Los_Angeles" })).toContain("2026");
 });
 
-// An entry with a start says when it runs: today its time span alone, another day with the day first. A start is not a
-// past moment, so it never reads as a relative date ("08:00, 08:00").
+// An entry with a start says when it runs: today its time span, another day its day and start. A start is not a past
+// moment, so it never reads as a relative date ("08:00, 08:00"); a row stays short enough for the phone.
 test.each([
   ["today", "2025-10-24T08:00:00Z", "2025-10-24T09:30:00Z", "08:00–09:30"],
   ["today without an end", "2025-10-24T08:00:00Z", null, "08:00"],
-  ["another day", "2025-10-21T08:00:00Z", "2025-10-21T09:00:00Z", "Tue, Oct 21, 08:00–09:00"],
-  ["over several days", "2025-10-27T22:00:00Z", "2025-10-28T02:00:00Z", "Mon, Oct 27, 22:00 – Tue, Oct 28, 02:00"],
+  ["today into tomorrow", "2025-10-24T22:00:00Z", "2025-10-25T02:00:00Z", "22:00"],
+  ["another day", "2025-10-21T08:00:00Z", "2025-10-21T09:00:00Z", "Tue, Oct 21, 08:00"],
+  ["over several days", "2025-10-27T22:00:00Z", "2025-10-28T02:00:00Z", "Mon, Oct 27, 22:00"],
 ])("formats the time of an entry %s", (_case, startsAt, endsAt, label) => {
   expect(formatEntryTime({ startsAt, endsAt, deadline: null }, { locale: "en", timeZone: "UTC" })).toBe(label);
 });
