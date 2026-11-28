@@ -213,8 +213,9 @@ export const migrate = async (): Promise<void> => {
       last_error TEXT
     )
   `.simple();
-  await sql`CREATE INDEX IF NOT EXISTS idx_venue_menu_image_cleanup_busy ON venue.menu_image_cleanup (venue_short_id)
-    WHERE claimed_until IS NOT NULL OR attempts > 0`.simple();
+  await createIndexes(sql, "venue.menu_image_cleanup", [
+    { name: "idx_venue_menu_image_cleanup_busy", definition: "(venue_short_id) WHERE claimed_until IS NOT NULL OR attempts > 0" },
+  ]);
   console.log("  ✓ venue.menu_image_cleanup table");
   // Decode historical object strings inside Postgres to retain numeric precision.
   await sql`
