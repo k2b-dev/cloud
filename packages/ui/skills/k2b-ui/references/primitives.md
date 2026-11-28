@@ -32,8 +32,10 @@ The working surface of an app: one per screen.
   end, so the head lets it go on the phone (one primary per page).
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
-- `accent`: the page's own colour from data (`#rrggbb` or `#rgb`), such as
-  the colour a place chose for its visitor page. It replaces the app's
+- `accent={pageAccent(color)}`: the page's own colour from data (`#rrggbb`
+  or `#rgb`), such as the colour a place chose for its visitor page;
+  `pageAccent` is a part of its own, so a page without an accent loads none
+  of its contrast work. It replaces the app's
   colour inside: the primary action, the open row's tint, `Text` and `Band`
   `tone="app"`, and `RangeBar`s without `stops` (quiet tone, the open row's
   bar in the ink). The tones are computed where the colour arrives, on the
@@ -728,10 +730,18 @@ name wraps in a small table and ends with "…" in one with column widths.
   filter (the bar opens it) or in a form. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
-- `RecordHead`: `name`, `avatar`, `kinds`, `ids: { label?, value, icon?,
-  copy? }[]`. Put it in the head `Bar start`. When the head has no room, the
-  ids give way first (always on the phone), then the name is cut with "…";
-  the head's actions keep their place.
+- `RecordHead`: `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
+  icon?, copy? }[]`, `wrap`. Put it in the head `Bar start`. A person leads
+  with `avatar` (round); a place or thing with `mark` (a `Mark` without
+  `label`: its symbol on its colour, or its picture such as a logo, square
+  with rounded corners), never both. When the head has no room, the ids give
+  way first (always on the phone), then the name is cut with "…"; the
+  head's actions keep their place. On the phone the head is one row of
+  57 px, and kinds without room beside the name leave it. With `wrap` (a
+  page whose name is its whole identity, such as a place's visitor page) a
+  name too long for one line takes a second line on the phone before it is
+  cut; the head grows from 57 to 73 px, so a rename from one line to two
+  moves the content below by 16 px.
 
 ## Overlays: Dialog, Menu, Popover, Toast
 

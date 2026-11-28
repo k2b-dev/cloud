@@ -168,9 +168,7 @@ export default function ChatFrameV2(props: ChatFrameV2Props): JSX.Element {
                 // and beside the chat on a wide screen.
                 <Pane
                   detail={!props.info()}
-                  // Beside its info the chat keeps a reading width of its own; where list, chat and info do not fit
-                  // with the sidebar, the sidebar becomes a drawer.
-                  width={props.info() ? { min: 440, default: 560 } : undefined}
+                  // The chat takes the room its info leaves; its history keeps its own reading width inside.
                   label={detail().label}
                   back={detail().back}
                   wideBack={detail().wideBack}
@@ -214,13 +212,15 @@ export default function ChatFrameV2(props: ChatFrameV2Props): JSX.Element {
           </Show>
           <Show when={props.detail() ? props.info() : null}>
             {(info) => (
-              // The info is the detail while it is open: beside the chat on a wide screen, the page on the phone, with its
-              // way back to the chat.
+              // The info is the detail while it is open, the page on the phone with its way back to the chat. On a wide
+              // screen it is the chat's context column (`side`): beside the chat where the split holds the chat (counted
+              // at 400 px) and the info at its default, so from a split of 800 px; under it where it does not, such as
+              // at 1024 px beside the sidebar.
               <Pane
                 detail
                 side
                 label={v2().infoPane}
-                width={{ min: 360, default: 520 }}
+                width={{ min: 360, default: 400 }}
                 back={info().back}
                 head={
                   <Bar
