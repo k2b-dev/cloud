@@ -1,4 +1,4 @@
-import { ResourceApiKeySection } from "@k2b/cloud/access/ui";
+import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { navigateTo } from "@k2b/ssr/nav";
 import { text } from "@k2b/stdlib";
@@ -27,6 +27,7 @@ import {
   StatusRow,
   Table,
   Text,
+  Ticks,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
@@ -50,7 +51,7 @@ import BaseFrame, { baseHref } from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { EditSourceDialog, NewSourceDialog } from "./SourceDialogs";
 import { SourcesHero } from "./SourcesHero";
-import { FetchLogDrawing, FetchTicksDrawing, SourceHourDrawing } from "./sources-drawings";
+import { FetchLogDrawing, SourceHourDrawing } from "./sources-drawings";
 
 export type SourcesScreenProps = PulseWorkspaceProps & {
   /** `?q=`: the words the source list is filtered by. */
@@ -453,13 +454,13 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                       title: words().fetchesColumn,
                       width: { min: 130, default: 140 },
                       drop: true,
-                      // k2b-ui gap: Ticks (#4353); becomes <Ticks slots={source.fetches} label={…} /> once it is on main.
                       // Push sources record no fetches and leave the cell empty.
                       cell: (source: PulseSource) =>
                         source.fetches ? (
-                          <Canvas label={words().fetchesOf({ name: source.name })}>
-                            <FetchTicksDrawing slots={source.fetches} label={fetchesLabel(source.fetches)} />
-                          </Canvas>
+                          <Ticks
+                            slots={source.fetches}
+                            label={`${words().fetchesOf({ name: source.name })}. ${fetchesLabel(source.fetches)}`}
+                          />
                         ) : (
                           ""
                         ),
@@ -637,8 +638,8 @@ function SourceDetail(props: {
   toggle: () => void;
   scrape: () => void;
   remove: () => void;
-  createKey: Parameters<typeof ResourceApiKeySection>[0]["createKey"];
-  revokeKey: Parameters<typeof ResourceApiKeySection>[0]["revokeKey"];
+  createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"];
+  revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"];
   copy: (text: string) => void;
 }) {
   const t = usePulseMessages();
@@ -744,12 +745,12 @@ function SourceDetail(props: {
   // the keys the connect dialog creates or revokes count in the settings fact at once
   const [keys, setKeys] = createSignal(props.apiKeys);
   createEffect(on(() => props.apiKeys, setKeys, { defer: true }));
-  const createKey: Parameters<typeof ResourceApiKeySection>[0]["createKey"] = async (input) => {
+  const createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"] = async (input) => {
     const created = await props.createKey(input);
     setKeys((current) => [created.credential, ...current]);
     return created;
   };
-  const revokeKey: Parameters<typeof ResourceApiKeySection>[0]["revokeKey"] = async (credentialId) => {
+  const revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"] = async (credentialId) => {
     await props.revokeKey(credentialId);
     setKeys((current) => current.filter((key) => key.id !== credentialId));
   };
@@ -924,7 +925,7 @@ function SourceDetail(props: {
           </Button>
         }
       >
-        <ResourceApiKeySection
+        <ResourceApiKeys
           title={words().connectStepKey}
           description={`${t().apiKeysDescription} ${t().bearerTokenHint}`}
           initialKeys={props.apiKeys}

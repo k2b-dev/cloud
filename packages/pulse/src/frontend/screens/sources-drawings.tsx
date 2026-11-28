@@ -3,8 +3,8 @@ import type { FetchMinute, FetchSlot } from "../../contracts";
 
 /**
  * The drawings of the sources page, with the exact values of identity study B (Pulse B): the screen places each one
- * in a `Canvas`, the one place where an app draws. They stand in until @k2b/ui has its hero band and Ticks; then the
- * screen swaps the Canvas for the primitive and these go.
+ * in a `Canvas`, the one place where an app draws. They stand in until @k2b/ui has its hero band (#4360); the list's
+ * fetches already use its `Ticks`.
  */
 
 /** Pulse's colour and its softer and darker steps, as the study mixes them. */
@@ -21,24 +21,6 @@ const bar = (x: number, y: number, width: number, height: number, radius: number
 /** Slots of one kind drawn as one path each: three elements a drawing, however many slots it has. */
 const SlotPaths = (props: { d: (slot: FetchSlot) => string; fill: (slot: FetchSlot) => string }) => (
   <For each={["none", "ok", "bad"] as const}>{(slot) => <path d={props.d(slot)} style={{ fill: props.fill(slot) }} />}</For>
-);
-
-/** One slot per minute of fetches (study `.ticks`): 3 px wide, 1 px apart; fine 12 px soft, failed 16 px red, none 4 px. */
-export const FetchTicksDrawing = (props: { slots: readonly FetchSlot[]; label: string }) => (
-  <svg width={props.slots.length * 4 - 1} height="16" viewBox={`0 0 ${props.slots.length * 4 - 1} 16`} role="img" aria-label={props.label}>
-    <SlotPaths
-      d={(kind) =>
-        props.slots
-          .map((slot, index) =>
-            slot !== kind
-              ? ""
-              : bar(index * 4, slot === "bad" ? 0 : slot === "none" ? 6 : 2, 3, slot === "bad" ? 16 : slot === "none" ? 4 : 12, 1),
-          )
-          .join("")
-      }
-      fill={(kind) => (kind === "bad" ? "var(--k2-bad-dot)" : kind === "none" ? "var(--k2-n200)" : SOFT)}
-    />
-  </svg>
 );
 
 export type HeroException = {
