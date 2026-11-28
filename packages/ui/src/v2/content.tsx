@@ -310,8 +310,16 @@ const FactValue = (props: { item: Fact }) => {
 export type FactsProps = {
   /** The labels with their values, in their order. */
   items: readonly Fact[];
-  /** All facts on one line, labels quiet before their values. */
+  /**
+   * All facts on one line: each pair a unit, its quiet 12 px label 6 px before its value in 500, the pairs 24 px apart;
+   * a pair wraps whole.
+   */
   inline?: boolean;
+  /**
+   * The facts of a record head, under its title: side by side, each label over its value, the values in 15/600, the
+   * pairs 32 px apart. No copy buttons, as in a line.
+   */
+  head?: boolean;
   /** At the end of the inline line, such as "Print". */
   end?: JSX.Element;
   /**
@@ -354,7 +362,13 @@ export const Facts = (props: FactsProps) => {
   );
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
-    <dl class="k2-facts" data-k2-part={part} data-inline={props.inline ? "" : undefined} aria-busy={props.loading ? "true" : undefined}>
+    <dl
+      class="k2-facts"
+      data-k2-part={part}
+      data-inline={props.inline || props.head ? "" : undefined}
+      data-head={props.head ? "" : undefined}
+      aria-busy={props.loading ? "true" : undefined}
+    >
       <For each={props.items}>
         {(item) => (
           <div class="k2-fact-pair">
@@ -379,7 +393,13 @@ export const Facts = (props: FactsProps) => {
                 </Show>
               </span>
               {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
-              <Show when={!props.inline && (props.loading ? (item.copy ?? kindCopy(item)) !== undefined : (item.copy ?? kindCopy(item)))}>
+              <Show
+                when={
+                  !props.inline &&
+                  !props.head &&
+                  (props.loading ? (item.copy ?? kindCopy(item)) !== undefined : (item.copy ?? kindCopy(item)))
+                }
+              >
                 <CopyButton label={item.label} value={item.copy ?? kindCopy(item) ?? ""} disabled={props.loading} />
               </Show>
             </dd>

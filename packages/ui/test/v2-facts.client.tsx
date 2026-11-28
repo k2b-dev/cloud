@@ -106,6 +106,26 @@ render(
               ]}
             />
           </Section>
+          <Section title="Alarm">
+            <Facts
+              inline
+              items={[
+                { label: "Apps", value: "Alle Apps" },
+                { label: "Mindeststatus", value: "Fehler" },
+                { label: "Methode", value: "POST" },
+                { label: "Zuletzt zugestellt", value: "25.11., 10:38" },
+              ]}
+            />
+            <Facts
+              head
+              items={[
+                { label: "Apps", value: "Alle Apps" },
+                { label: "Mindeststatus", value: "Fehler" },
+                { label: "Zuletzt zugestellt", value: "25.11., 10:38" },
+                { label: "Methode", value: "POST" },
+              ]}
+            />
+          </Section>
         </Pane>
       </Pane.Split>
     </Workspace>

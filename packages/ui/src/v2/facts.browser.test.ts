@@ -282,3 +282,58 @@ for (const width of [1024, 390])
       expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
     });
   });
+
+for (const width of [1440, 390])
+  test(`${width} px: a line of facts reads as pairs, and a record head's facts stand label over value`, async () => {
+    await withPage(width, async (page) => {
+      const lists = await page.evaluate(() =>
+        [3, 4].map((index) =>
+          [...document.querySelectorAll(".k2-facts")[index]!.querySelectorAll(".k2-fact-pair")].map((pair) => {
+            const box = (element: Element) => {
+              const rect = element.getBoundingClientRect();
+              return {
+                left: Math.round(rect.left),
+                right: Math.round(rect.right),
+                top: Math.round(rect.top),
+                bottom: Math.round(rect.bottom),
+              };
+            };
+            const dt = pair.querySelector("dt")!;
+            const dd = pair.querySelector("dd")!;
+            const style = getComputedStyle(dd);
+            return { pair: box(pair), dt: box(dt), dd: box(dd), size: style.fontSize, weight: style.fontWeight };
+          }),
+        ),
+      );
+      const [line, head] = lists as [(typeof lists)[0], (typeof lists)[0]];
+      for (const [index, pair] of line.entries()) {
+        // the label 6 px before its value on one line, the value in 500, the line 32 px
+        expect([index, pair.dd.left - pair.dt.right, pair.dd.top === pair.dt.top, pair.weight, pair.pair.bottom - pair.pair.top]).toEqual([
+          index,
+          6,
+          true,
+          "500",
+          32,
+        ]);
+        // the next pair on the same line stands 24 px after it; a pair that does not fit starts the next line whole
+        const next = line[index + 1];
+        if (next && next.pair.top === pair.pair.top) expect(next.pair.left - pair.pair.right).toBe(24);
+      }
+      for (const [index, pair] of head.entries()) {
+        // the label over its value, the value 15/600
+        expect([index, pair.dd.top - pair.dt.bottom, pair.dd.left === pair.dt.left, pair.size, pair.weight]).toEqual([
+          index,
+          2,
+          true,
+          "15px",
+          "600",
+        ]);
+        const next = head[index + 1];
+        if (next && next.pair.top === pair.pair.top) expect(next.pair.left - pair.pair.right).toBe(32);
+      }
+      // nothing of them gets a copy button
+      expect(
+        await page.evaluate(() => [3, 4].map((index) => document.querySelectorAll(".k2-facts")[index]!.querySelectorAll(".k2-btn").length)),
+      ).toEqual([0, 0]);
+    });
+  });

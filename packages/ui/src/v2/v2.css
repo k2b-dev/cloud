@@ -2788,24 +2788,50 @@
 .k2-ui .k2-fact-pair > dd > .k2-btn {
   margin: -4px -6px -4px 0;
 }
+/* One line of facts reads as pairs: each pair a unit that wraps whole, its quiet 12 px label 6 px before its value in
+   500, and the pairs 24 px apart, so the step between pairs is four times the step inside one. The line keeps its
+   32 px. */
 .k2-ui .k2-facts[data-inline] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 16px;
+  gap: 0 24px;
 }
-.k2-ui .k2-facts[data-inline] > .k2-fact-pair > dd {
-  margin-right: 8px;
+/* label and value share a line of 20 px, so centring them sets both on one line in every engine (a baseline of 12
+   and 13 px text moves one of them by a pixel in WebKit) */
+.k2-ui .k2-facts[data-inline] > .k2-fact-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-/* one line of facts keeps its quiet 12 px labels and its 32 px */
 .k2-ui .k2-facts[data-inline] > .k2-fact-pair > dt {
   font: var(--k2-t-meta);
   line-height: 20px;
   color: var(--k2-subtle);
-  padding: 6px 8px 6px 0;
+  padding: 6px 0;
 }
 .k2-ui .k2-facts[data-inline] > .k2-fact-pair > dd {
   padding: 6px 0;
+  font-weight: 500;
+}
+/* The facts of a record head: each label over its value, the values 15/600, the pairs 32 px apart. */
+.k2-ui .k2-facts[data-head] {
+  gap: 8px 32px;
+  align-items: start;
+}
+.k2-ui .k2-facts[data-head] > .k2-fact-pair {
+  flex-direction: column;
+  align-items: start;
+  gap: 2px;
+}
+.k2-ui .k2-facts[data-head] > .k2-fact-pair > dt {
+  line-height: 16px;
+  padding: 0;
+}
+.k2-ui .k2-facts[data-head] > .k2-fact-pair > dd {
+  font: var(--k2-t-title);
+  padding: 0;
 }
 /* an inline line with an end: the list and the end beside it, on the text edge */
 .k2-ui .k2-facts-line {
@@ -6782,7 +6808,7 @@
   .k2-ui .k2-facts:not([data-inline], .k2-pane[data-side] *) > .k2-fact-pair > dd > .k2-btn {
     margin: 2px -6px -6px 0;
   }
-  .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
+  .k2-ui .k2-facts[data-inline]:not([data-head]) > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
 }

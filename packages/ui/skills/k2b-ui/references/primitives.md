@@ -407,7 +407,9 @@ address, number or web address that cannot be linked safely stays plain words.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
-line with `end` (such as a print button). `loading` while the values are on
+line with `end` (such as a print button): each pair a unit (label 12 quiet,
+6 px, value 500), the pairs 24 px apart. `head` gives a record head's
+facts: side by side, each label over its value (15/600), pairs 32 px apart. `loading` while the values are on
 their way: labels, hints and copy buttons (not yet usable) stay, and a
 quiet bar lies on each value. A value that is there (a refresh) keeps its
 exact room unseen under the bar (lines, chips, wrapping); a value not there
