@@ -25,9 +25,7 @@ export type ThreadDialogProps = {
  * a failed request keeps the text and turns the main button into "Try again". Resolves with the saved thread.
  */
 
-export function ThreadDialog(
-  props: ThreadDialogProps & { close: (thread?: Thread) => void; setDismissHandler: (handler: () => void) => void },
-): JSX.Element {
+export function createThreadForm(props: ThreadDialogProps & { close: (thread?: Thread) => void }) {
   const t = useChatMessages();
   const [name, setName] = createSignal(props.thread?.name ?? "");
   const [description, setDescription] = createSignal(props.thread?.description ?? "");
@@ -36,9 +34,6 @@ export function ThreadDialog(
   const [taken, setTaken] = createSignal<string | null>(null);
   // One key per dialog: a retry after a lost answer finds the thread it already created.
   const createKey = crypto.randomUUID();
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const duplicate = () => {
     const wanted = name().trim().toLowerCase();
     if (!wanted) return false;
@@ -70,6 +65,16 @@ export function ThreadDialog(
     props.thread !== undefined &&
     name().trim() === props.thread.name &&
     (description().trim() || null) === (props.thread.description ?? null);
+  return { t, name, setName, description, setDescription, busy, failed, setFailed, duplicate, save, unchanged };
+}
+
+export function ThreadDialog(
+  props: ThreadDialogProps & { close: (thread?: Thread) => void; setDismissHandler: (handler: () => void) => void },
+): JSX.Element {
+  const { t, name, setName, description, setDescription, busy, failed, setFailed, duplicate, save, unchanged } = createThreadForm(props);
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <p class="chat-dialog__intro">{props.thread ? t().renameIntro : t().newThreadIntro({ count: props.memberCount })}</p>
