@@ -190,16 +190,11 @@ describe("OAuth on v2", () => {
       }
     }
   };
-  // On the phone an open entry is a page of its own without a floating action; the layout check learns that in #4373.
-  const opensOnPhone = (row: [name: string, state: string, search: string, view: View]) => row[3] === phone && /[?&](client)=/.test(row[2]);
-
   test(
     "the screen keeps the v2 rules at 1440, 1024 and 390 px, with normal, worst-case and no data",
-    () => checkLayout(layoutCases.filter((row) => !opensOnPhone(row))),
+    () => checkLayout(layoutCases),
     300_000,
   );
-
-  test.todo("waits for #4373: the v2 rules at 390 px with an entry open", () => checkLayout(layoutCases.filter(opensOnPhone)));
 
   test("a new client needs a name, sends the contract it sent before, then shows its secret once", async () => {
     const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth");

@@ -85,6 +85,8 @@ spyOn(oauth.device, "approvedClientId").mockImplementation(async ({ id, userId }
 // Core's legal links, so the footer looks as it does in a running Cloud.
 const legalApp = {
   id: "legal-probe",
+  // it owns no address: the pages keep v2's own colour, as the page of an app the registry does not know
+  routes: [] as string[],
   presentation: {
     baseLocale: "en",
     translations: {
