@@ -180,6 +180,12 @@ suite("Mail draft move between mailboxes", () => {
     expect(value(await getDraft(owner, target, draftId)).attachments).toHaveLength(1);
     expect(await readVersion(source)).not.toBe(before.source);
     expect(await readVersion(target)).not.toBe(before.target);
+    const events = await sql<{ mailbox_id: string; action: string; metadata: Record<string, unknown> }[]>`
+      SELECT mailbox_id, action, metadata FROM mail.activity_events WHERE target_id = ${draftId}::uuid ORDER BY id`;
+    expect(events).toEqual([
+      { mailbox_id: source, action: "draft.discarded", metadata: { revision: 2, reason: "moved", movedToMailboxId: target } },
+      { mailbox_id: target, action: "draft.created", metadata: { revision: 2, moved: "in", movedFromMailboxId: source } },
+    ]);
     const exports = await sql<{ mailbox_id: string }[]>`SELECT mailbox_id FROM mail.draft_provider_snapshots
       WHERE draft_id = ${draftId}::uuid AND direction = 'export' AND state = 'prepared'`;
     expect(exports.map((snapshot) => snapshot.mailbox_id)).toEqual([target]);
@@ -285,7 +291,7 @@ suite("Mail draft move between mailboxes", () => {
         value(await move(draftId));
       });
       // Mailbox-wide write is checked for the lease and for both mailboxes; the last five wake the provider export.
-      expect(statements).toHaveLength(40);
+      expect(statements).toHaveLength(42);
     } finally {
       await meter.close();
     }

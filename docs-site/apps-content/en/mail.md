@@ -1040,6 +1040,9 @@ stays the same, and its revision goes up by one.
   signature takes its place, if there is one.
 - In a shared draft, save pending edits first. The move starts a new document
   generation, so editors in the source mailbox are disconnected.
+- Each mailbox's events show the move: "Draft moved to another mailbox" in
+  the source and "Draft moved in from another mailbox" in the target. They do
+  not name the other mailbox, so its readers do not learn it.
 - The draft leaves the source mailbox's Drafts and appears in the target's. A
   copy in the source provider's Drafts folder is removed, and the draft is
   saved to the target provider's Drafts folder.

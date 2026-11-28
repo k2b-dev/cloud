@@ -2020,6 +2020,30 @@ export const moveDraft = async (params: {
         doc_seq = CASE WHEN edit_mode = 'shared' THEN ${cursor ? mailDraftDocumentLog.topic().cursorSequence(cursor) : null} ELSE doc_seq END,
         doc_state = CASE WHEN edit_mode = 'shared' THEN ${state ? Buffer.from(state) : null} ELSE doc_state END
         WHERE id = ${row.id}::uuid`;
+      // Each mailbox shows the move in its events: the draft leaves one and arrives in the other. The existing feed actions
+      // keep the feed's partial index in use. The other mailbox stays an internal ID for the audit, which the public
+      // projection drops, so neither mailbox's readers learn it; `reason` and `moved` mark the move for the presentation.
+      const revision = params.expectedRevision + 1;
+      await insertActivity({
+        db: tx,
+        mailboxId: params.mailboxId,
+        conversationId: null,
+        actor,
+        action: "draft.discarded",
+        targetType: "draft",
+        targetId: row.id,
+        metadata: { revision, reason: "moved", movedToMailboxId: params.targetMailboxId },
+      });
+      await insertActivity({
+        db: tx,
+        mailboxId: params.targetMailboxId,
+        conversationId: null,
+        actor,
+        action: "draft.created",
+        targetType: "draft",
+        targetId: row.id,
+        metadata: { revision, moved: "in", movedFromMailboxId: params.mailboxId },
+      });
       // An agent's idempotent retry in the source mailbox must create a new draft there, not find this one.
       await tx`DELETE FROM mail.draft_suggestion_requests WHERE draft_id = ${row.id}::uuid`;
       await recordDraftDocumentRevision({ db: tx, context: params.context, mailboxId: params.targetMailboxId, draftId: row.id });
