@@ -9,6 +9,8 @@ export type AccountRequestView = {
   displayName: string | null;
   phone: string | null;
   comment: string | null;
+  /** When it was requested, formatted by the server. */
+  requested: string;
 };
 
 /** What the form holds; the payload is built from it only when it is sent. */
