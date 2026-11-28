@@ -537,7 +537,7 @@ test("an endpoint is created in a dialog and deleted after a question", async ()
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await webhooks(page, "/tools/webhooks?fixture=normal");
-    await page.getByRole("button", { name: "Endpunkt", exact: true }).click();
+    await page.getByRole("button", { name: "Neuer Endpunkt", exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: "Neuer Endpunkt" });
     await dialog.getByRole("button", { name: "Erstellen" }).click();
     await dialog.getByText("Gib einen Namen ein.").waitFor();

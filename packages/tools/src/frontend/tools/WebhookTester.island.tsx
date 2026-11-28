@@ -271,8 +271,8 @@ function Received(props: { data: WebhookTesterData }) {
       end={
         <>
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
-          <Button variant="primary" icon="plus" onClick={openCreate}>
-            {t().addEndpoint}
+          <Button variant="primary" floats icon="plus" onClick={openCreate}>
+            {t().newEndpoint}
           </Button>
         </>
       }
@@ -319,8 +319,7 @@ function Received(props: { data: WebhookTesterData }) {
                     {(endpoint) => (
                       <Menu.Context items={deeds(endpoint)}>
                         <Row
-                          icon="webhook"
-                          color={toolColors.endpoint}
+                          mark={{ icon: "webhook", color: toolColors.endpoint }}
                           lines={[endpoint.name, urlOf(endpoint)]}
                           meta={t().requestCount({ count: endpoint.requestCount })}
                           time={endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet}
@@ -564,7 +563,7 @@ function Sent(props: { data: WebhookTesterData }) {
       end={
         <>
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
-          <Button variant="primary" icon="send" onClick={() => setComposing(true)}>
+          <Button variant="primary" floats icon="send" onClick={() => setComposing(true)}>
             {t().sendRequestTitle}
           </Button>
         </>
