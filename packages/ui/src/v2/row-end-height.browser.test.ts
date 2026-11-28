@@ -41,6 +41,7 @@ for (const width of [1440, 390])
       const heights: number[] = [];
       for (const row of await page.locator(".k2-list > .k2-row").all()) {
         await row.hover();
+        await settled(page);
         heights.push(await row.evaluate((element) => Math.round(element.getBoundingClientRect().height)));
       }
       // the last row of a list draws no line, so the list ends with a row of its own that is not compared
