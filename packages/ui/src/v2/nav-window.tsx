@@ -29,6 +29,8 @@ export const NavWindow = (props: { items: readonly NavItem[] }) => {
     const shown = current();
     if (shown === undefined) return;
     view.reveal(shown);
+    // the page itself inside its place (the last entry of an open fold), once the window's first render settled
+    queueMicrotask(() => box?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }));
   });
   return (
     <div ref={box} class="k2-nav-window" style={custom({ "--k2-before": `${view.before()}px`, "--k2-after": `${view.after()}px` })}>
