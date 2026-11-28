@@ -82,15 +82,50 @@ const PEOPLE_MODELS = {
   options: MODELS,
 };
 /** The open chat's context as the server reads it: no files or results yet. */
-const contextOf = (chatId: string) => ({
+/** What a chat holds beside its timeline; `results` gives it the mail draft and the two PDFs of mockup v2-assistant v2. */
+const contextOf = (chatId: string, results = false) => ({
   chatId,
   viewerUserId: "user-mira",
   now: FIXTURE_NOW,
   timeZone: "Europe/Berlin",
-  results: [],
+  results: results
+    ? [
+        {
+          key: "file:/Rueckfrage-Berger-Kuechen.eml",
+          kind: "file" as const,
+          title: "Rückfrage an Berger Küchen",
+          description: "Mail-Entwurf, noch nicht gesendet",
+          icon: "mail",
+          deliveredAt: "2026-11-26T09:28:00.000Z",
+          turnId: "turn-4",
+          callId: "call-4",
+          messageSeq: 4,
+          file: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822", size: 2_140 },
+        },
+      ]
+    : [],
   resultsTruncated: false,
-  files: [],
-  fileCount: 0,
+  files: results
+    ? [
+        {
+          path: "/Rechnung-2026-118.pdf",
+          size: 188_416,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-26T09:20:00.000Z",
+          version: 1,
+        },
+        {
+          path: "/Angebot-2026-031.pdf",
+          size: 98_304,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-03T10:00:00.000Z",
+          version: 1,
+        },
+      ]
+    : [],
+  fileCount: results ? 2 : 0,
   working: { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
   storage: { usedBytes: 0, maxBytes: 1_000_000_000 },
   sources: [],
@@ -119,6 +154,8 @@ type Scene = {
   placesFailed?: boolean;
   /** The page's clock, when the scene's data has its own day (My apps & automations). */
   now?: string;
+  /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
+  results?: boolean;
 };
 /** A web page the person left open beside the chat, as the server stores the chat's tabs. */
 const storedTabs = (chatId: string) => ({
@@ -264,7 +301,7 @@ const propsOf = (scene: Scene, url: URL) => {
           timeline: [],
         }
       : null,
-    initialContext: open ? contextOf(open.id) : null,
+    initialContext: open ? contextOf(open.id, scene.results) : null,
     initialTabs: open && scene.tabs ? storedTabs(open.id) : null,
     // As the server does: the opened Project stands in the list even where the sidebar has none yet.
     projects: ((opened) => [
@@ -536,7 +573,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       }
     }
     const chatContext = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(url.pathname);
-    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!) });
+    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results) });
     if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(url.pathname))
       return route.fulfill({
         json: { projectId: url.pathname.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } },
@@ -651,6 +688,21 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+  // Mockup v2-assistant v2: a chat that delivered something holds it beside the timeline, its result and its files.
+  for (const view of [wide, phone])
+    test(`${view.name}: a chat with a result and files keeps the v2 rules, and its result is named`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { results: true });
+      try {
+        await shoot(page, `${view.name}-chat-results`);
+        expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        if (view === wide) await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   for (const state of ["usual", "worst"] as const)
     test.todo(`1024 ${state}: an open chat's head keeps "Neuer Chat" whole beside its path (#4392)`, async () => {
       const { context, page } = await open(narrow, "/app/assistant", { state });

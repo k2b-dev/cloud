@@ -19,6 +19,24 @@ import { useAssistantText } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /** A Tabler class as v1 stores it ("ti ti-folder") as the v2 name ("folder"). */
+/**
+ * A chat's state as one mark at the end of its row (mockup v2-assistant v2): a run that goes on turns, a question that
+ * waits, a run that failed, a new answer in a chat that is not the open one. The chat keeps its own sign at the start.
+ */
+export const chatDot = (
+  conversation: Pick<AssistantSidebarChat, "id" | "runStatus" | "unreadCompletion">,
+  openChatId: string | null | undefined,
+): Status | "running" | undefined =>
+  ["running", "queued", "waiting_for_browser"].includes(conversation.runStatus)
+    ? "running"
+    : conversation.runStatus === "needs_attention"
+      ? "warn"
+      : conversation.runStatus === "failed"
+        ? "bad"
+        : conversation.unreadCompletion && conversation.id !== openChatId
+          ? "ok"
+          : undefined;
+
 export const iconName = (icon: string | null | undefined, fallback: string): string => icon?.trim().replace(/^ti\s+ti-/, "") || fallback;
 
 /**
@@ -189,18 +207,8 @@ export function createAssistantNav(options: AssistantNavOptions) {
     ];
   };
 
-  // A chat's state is colour, sign and word: a new answer, a question that waits, a run that failed. A run that
-  // goes on shows its sign in place of the chat's own.
-  const dotOf = (conversation: AssistantSidebarChat): Status | undefined =>
-    conversation.runStatus === "needs_attention"
-      ? "warn"
-      : conversation.runStatus === "failed"
-        ? "bad"
-        : conversation.unreadCompletion && conversation.id !== currentChatId()
-          ? "ok"
-          : undefined;
+  const dotOf = (conversation: AssistantSidebarChat) => chatDot(conversation, currentChatId());
   const iconOf = (conversation: AssistantSidebarChat) => {
-    if (["running", "queued", "waiting_for_browser"].includes(conversation.runStatus)) return "loader-2";
     const place = conversationPlace(conversation);
     if (place) return iconName(place.app?.icon, "map-pin");
     if (conversation.pinnedAt) return "pin";
