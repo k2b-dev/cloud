@@ -267,6 +267,46 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
+  test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      await status.getByRole("checkbox").click();
+      await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
+      const shown = (await status.getByRole("button").allTextContents()).map((label) => label.trim()).filter(Boolean);
+      await status
+        .getByRole("button", { name: /^(Weitere|Mehr|…|\+\d)/ })
+        .last()
+        .click();
+      const folded = (await page.getByRole("menuitem").allTextContents()).map((label) => label.trim());
+      const offered = [...shown, ...folded].join(" | ");
+      for (const label of [
+        "Erledigt",
+        "Archivieren",
+        "Löschen",
+        "Ungelesen",
+        "Später: Morgen früh",
+        "Später: Montag früh",
+        "Zuweisen",
+        "Verschieben",
+        "Tags hinzufügen",
+        "Als Spam markieren",
+        "Kennzeichnen",
+        "Als gelesen markieren",
+      ])
+        expect(offered).toContain(label);
+      const acted = page.waitForRequest(
+        (request) => request.method() === "POST" && /\/mailboxes\/Box001\/.*actions/.test(new URL(request.url()).pathname),
+      );
+      await page.getByRole("menuitem", { name: "Als gelesen markieren" }).click();
+      await acted;
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
