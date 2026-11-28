@@ -58,6 +58,8 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
   const directIdentityId = props.initialMailboxId ? props.directIdentityId : null;
   const [direct, setDirect] = createSignal(Boolean(directIdentityId));
   const [commandDone, setCommandDone] = createSignal(!props.commandPending);
+  // the Command link was handled: it supplied a recipient, failed, or the person cancelled its choice
+  const [commandSettled, setCommandSettled] = createSignal(!props.commandPending);
   const commandAbort = new AbortController();
   onCleanup(() => commandAbort.abort());
   onMount(() => {
@@ -111,6 +113,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
     void consumeCommandLink().finally(() => {
       // A link the page could not run, such as an unknown or invalid Command, keeps the choosers and its error.
       if (!commandDone()) setDirect(false);
+      setCommandSettled(true);
     });
   });
   const intentData = () => {
@@ -257,6 +260,8 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
   createEffect(() => {
     if (
       !props.autoStart ||
+      // a Command link supplies the recipient first
+      !commandDone() ||
       commandLoading() ||
       commandError() ||
       autoStartAttempted ||
@@ -317,5 +322,7 @@ export function createMailComposeIntent(props: MailComposeIntentProps, open: (dr
     draftCreation,
     createDraft,
     autoStartPending,
+    commandDone,
+    commandSettled,
   };
 }
