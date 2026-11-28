@@ -3,6 +3,7 @@ import { useLocale } from "@k2b/ui";
 import { type Action, Dialog, Notice, type NoticeProps } from "@k2b/ui/v2";
 import { createMemo, Show } from "solid-js";
 import type { DeliveryRecoveryRecipientMode } from "../../../contracts";
+import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import {
   createMailDeliveryControl,
   deliveryExplanation,
@@ -10,7 +11,6 @@ import {
   type MailMessageDelivery,
   mailDeliveryKind,
 } from "../mail-delivery-control-state";
-import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { messageDeliveryPresentation } from "../mail-message-presentation";
 import type { MailV2Text } from "./mail-v2-messages";
 

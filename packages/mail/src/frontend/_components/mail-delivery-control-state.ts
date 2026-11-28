@@ -150,7 +150,9 @@ export function createMailDeliveryControl(props: {
       return await response.json();
     },
     onSuccess: (result, context) => {
-      toast.success(context?.state === "scheduled" ? t().scheduledCancelledDraft : t().sendUndone);
+      // a planned send names what happened in its title; an undo says it in one short line
+      if (context?.state === "scheduled") toast.success(t().scheduledCancelledDraft, { title: t().sendCancelled });
+      else toast.success(t().sendUndone);
       openDraft(result.draftId);
     },
     onError: (error) => toast.error(error.message),

@@ -2,6 +2,7 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { Button, prompts, useLocale } from "@k2b/ui";
 import { createMemo, onCleanup, Show } from "solid-js";
 import type { DeliveryRecoveryRecipientMode } from "../../contracts";
+import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
 import {
   createMailDeliveryControl,
   deliveryExplanation,
@@ -9,7 +10,6 @@ import {
   type MailMessageDelivery,
   waitsForSignIn,
 } from "./mail-delivery-control-state";
-import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
 import { messageDeliveryControlLabel } from "./mail-message-presentation";
 
 export default function MailMessageDeliveryControl(props: {
@@ -55,7 +55,6 @@ export default function MailMessageDeliveryControl(props: {
     const remaining = remainingSeconds();
     return action && props.delivery.state === "undo_window" && remaining !== null ? `${localizedAction} · ${remaining}s` : localizedAction;
   });
-
 
   const openDeliveryDetails = async () => {
     if (scheduledDialogOpen) return;
