@@ -7,10 +7,10 @@ import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser"
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 
-// Chat's dialogs on @k2b/ui v2 inside Cloud's real shell: a new thread, editing and deleting a message, the chat's
-// details and leaving it. Deleting and leaving ask v2's question; the last manager chooses a successor in a dialog; a
-// failed request keeps its dialog with the reason and a retry. With CLOUD_CHAT_V2_SHOTS set to a folder, the test
-// also leaves its pictures there.
+// Chat's dialogs on @k2b/ui v2 inside Cloud's real shell: a new chat or channel, adding people, a channel's audience,
+// a new thread, editing and deleting a message, the chat's details and leaving it. Deleting and leaving ask v2's
+// question; the last manager chooses a successor in a dialog; a failed request keeps its dialog with the reason and a
+// retry. With CLOUD_CHAT_V2_SHOTS set to a folder, the test also leaves its pictures there.
 const shots = process.env.CLOUD_CHAT_V2_SHOTS;
 
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
@@ -18,6 +18,8 @@ let shell: Awaited<ReturnType<typeof chatShellPage>>;
 let browser: Browser;
 
 const lena = { id: "44444444-4444-4444-8444-444444444444", name: "Lena Hoffmann" };
+const jonas = { id: "55555555-5555-4555-8555-555555555555", name: "Jonas Keller" };
+const studio = { id: "66666666-6666-4666-8666-666666666666", name: "Studio group", size: 7 };
 
 const propsFor = (path: string) => {
   const url = new URL(path, "https://chat.test");
@@ -37,6 +39,8 @@ beforeAll(async () => {
   );
   harness = await startChatHarness({ renderPage: shell.render });
   harness.addPerson(lena);
+  harness.addPerson(jonas);
+  harness.addGroup(studio);
   browser = await launchBrowser({ serveShellCatalog: true });
   void viewer;
 }, 240_000);
@@ -280,6 +284,20 @@ const holdMessage = async (page: Page, text: string) => {
 
 // The dialogs as a person sees them, at both widths, each held to v2's layout rules: editing a message, the chat's
 // details, the question before leaving, and the toast when a dialog's chunk does not load.
+/** The head's New chat (on the phone its round button). */
+const newChat = async (page: Page) => {
+  await page.getByRole("button", { name: "New chat", exact: true }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New chat" });
+  await dialog.waitFor();
+  return dialog;
+};
+
+/** The people search is the platform's v1 picker in v2's slot: type, then take the option. */
+const pick = async (page: Page, dialog: ReturnType<Page["getByRole"]>, name: string) => {
+  await dialog.getByRole("combobox").first().fill(name);
+  await page.getByRole("option", { name }).first().click();
+};
+
 for (const [width, height] of [
   [1440, 900],
   [390, 844],
@@ -369,3 +387,104 @@ for (const [width, height] of [
       await close();
     }
   }, 90_000);
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`a new chat with chosen people starts from a v2 dialog that keeps the v2 rules, at ${width} px`, async () => {
+    // one person per width: the second chat with the same person would offer the first one instead
+    const person = width === 1440 ? jonas : tobias;
+    const { page, errors, close } = await load("/app/chat", width, height);
+    try {
+      const dialog = await newChat(page);
+      await pick(page, dialog, person.name);
+      await dialog.getByRole("list", { name: "Chosen people and groups" }).getByText(person.name).waitFor();
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(`Neu ${width}`);
+      const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      await shoot(page, `25-dialog-new-chat-light-${width}`);
+      await dialog.getByRole("button", { name: "Start chat", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.waitForURL(/\/app\/chat\/c\/[^/?]+$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+test("a new chat with the same people offers the chat that exists, and Open existing opens it", async () => {
+  const existing = harness.addChat({ members: [lena], count: 2, end: harness.now() });
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const dialog = await newChat(page);
+    await pick(page, dialog, lena.name);
+    await dialog.getByRole("button", { name: "Start chat", exact: true }).click();
+    await dialog.getByText("You already have a chat with these people.").waitFor();
+    // the choice between chat and channel gives way to the found chats
+    expect(await dialog.getByRole("radio").count()).toBe(0);
+    await shoot(page, "26-dialog-existing-chat-light-1440");
+    await dialog.getByRole("button", { name: "Open existing", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForURL(new RegExp(`/app/chat/c/${existing}`));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a new channel takes its audience from a group and the signed-in people, with the level of each", async () => {
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const dialog = await newChat(page);
+    await dialog.getByRole("radio", { name: "Channel" }).check();
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Studio news");
+    await dialog.getByRole("textbox", { name: "Purpose", exact: true }).fill("News for the studio");
+    await dialog.getByRole("searchbox", { name: "Find a directory group" }).fill("Studio");
+    const found = dialog.getByRole("list", { name: "Find a directory group" }).locator('[data-k2-part="Row"]', { hasText: studio.name });
+    await found.getByRole("button", { name: "Add" }).click();
+    const audience = dialog.getByRole("list", { name: "Discoverable by" });
+    const entry = audience.locator('[data-k2-part="Row"]', { hasText: studio.name });
+    await entry.getByText("Write", { exact: true }).waitFor();
+    // the level of one entry changes in its menu
+    await entry.getByRole("button", { name: `Permission after joining: ${studio.name}` }).click();
+    await page.getByRole("menuitemradio", { name: "Read" }).click();
+    await entry.getByText("Read", { exact: true }).waitFor();
+    await dialog.getByText("42 accounts can find this channel.").waitFor();
+    const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
+    expect(layout.problems).toEqual([]);
+    await shoot(page, "27-dialog-new-channel-light-1440");
+    const created = page.waitForResponse(
+      (response) => response.url().endsWith("/api/chat/conversations") && response.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "New channel", exact: true }).click();
+    const body = (await created).request().postDataJSON();
+    expect(body.discovery).toEqual([{ principal: { type: "group", groupId: studio.id }, permission: "read" }]);
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForURL(/\/app\/chat\/c\/[^/?]+$/);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a manager adds people from a v2 dialog that says who joins", async () => {
+  const chat = harness.addChat({ members: [tobias, lena], name: "Zuwachs", count: 2, end: harness.now() });
+  const { page, errors, close } = await load(`/app/chat/c/${chat}?panel=info`, 1440, 900);
+  try {
+    const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
+    await info.getByRole("button", { name: "Add people", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add people" });
+    await pick(page, dialog, jonas.name);
+    await dialog.getByText("1 person joins and can read the whole chat history.").waitFor();
+    const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
+    expect(layout.problems).toEqual([]);
+    await shoot(page, "28-dialog-add-people-light-1440");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(memberOf(chat, jonas.id)?.permission).toBe("write");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
