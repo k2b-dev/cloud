@@ -26,6 +26,7 @@ import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { carry } from "./row-drag";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -371,6 +372,13 @@ export type RowProps = {
    * combine: a selected row stays blue, and stays the open one.
    */
   select?: { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean };
+  /**
+   * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
+   * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
+   * what is dragged. Not on a touch screen, where a long press opens the row's menu; give the same move a keyboard way
+   * too (the row's menu, "Verschieben").
+   */
+  drag?: { data: unknown; label: string };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -465,6 +473,20 @@ export const Row = (props: RowProps) => {
     chooseInRange.get(next)?.();
     next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
   };
+  // a dragged row carries its data to the places that take it (`Nav` item `drop`) and stays quiet in the list meanwhile
+  const dragStart = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
+    const drag = props.drag;
+    if (!drag) return;
+    event.dataTransfer?.setData("text/plain", drag.label);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    carry(drag.data);
+    event.currentTarget.setAttribute("data-dragging", "");
+  };
+  const dragEnd = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
+    carry();
+    event.currentTarget.removeAttribute("data-dragging");
+    event.currentTarget.draggable = false;
+  };
   // a level outside 1..6 (a heading level 0 or 7 from data) stands at the edge and says nothing
   const level = () => {
     const given = props.level;
@@ -490,6 +512,13 @@ export const Row = (props: RowProps) => {
       data-selecting={props.select?.active ? "" : undefined}
       ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
       onKeyDown={keys}
+      // a drag starts only from the mouse (a long press on a touch screen opens the row's menu)
+      onPointerDown={
+        props.drag &&
+        ((event: PointerEvent & { currentTarget: HTMLDivElement }) => (event.currentTarget.draggable = event.pointerType === "mouse"))
+      }
+      onDragStart={props.drag && ((event: DragEvent & { currentTarget: HTMLDivElement }) => dragStart(event))}
+      onDragEnd={props.drag && ((event: DragEvent & { currentTarget: HTMLDivElement }) => dragEnd(event))}
       data-yours={props.yours ? "" : undefined}
       // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
       data-avatar={props.avatar ? "" : undefined}
@@ -505,12 +534,21 @@ export const Row = (props: RowProps) => {
       <Show when={props.href !== undefined || props.onOpen}>
         <Show
           when={props.href !== undefined}
-          fallback={<button type="button" class="k2-row-open" aria-labelledby={title} onClick={() => props.onOpen?.()} />}
+          fallback={
+            <button
+              type="button"
+              class="k2-row-open"
+              aria-labelledby={title}
+              draggable={props.drag ? false : undefined}
+              onClick={() => props.onOpen?.()}
+            />
+          }
         >
           {/* The row's title names the link through aria-labelledby; holding the title would put a link of the title
               inside this one. */}
           <Link
             class="k2-row-open"
+            draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
             aria-labelledby={title}
             onNavigate={props.onNavigate}

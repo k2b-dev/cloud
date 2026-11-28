@@ -1874,6 +1874,10 @@
 .k2-ui .k2-row[data-select] > .k2-row-lead > * {
   grid-area: 1 / 1;
 }
+/* a row that is dragged (Row drag) stays in its place, quiet, while the pointer carries it */
+.k2-ui .k2-row[data-dragging] {
+  opacity: 0.5;
+}
 /* the boxes of a list stand on one line, at the start of the lead, also over a face that is wider */
 .k2-ui .k2-row[data-select] > .k2-row-lead > .k2-mark {
   justify-self: start;
@@ -4453,6 +4457,19 @@
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-icon,
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-ni-count {
   color: var(--k2-app-text);
+}
+/* a place that takes the row dragged over it (Nav item drop) says so: the blue of a selection with its edge, over the
+   open place's tint too */
+.k2-ui .k2-ni[data-drop-over] {
+  background: var(--k2-blue-tint);
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+  color: var(--k2-text);
+}
+/* while a row is carried, a place's parts take no drag events: moving onto its name never leaves the place */
+[data-k2-carrying] .k2-ui .k2-ni > *,
+[data-k2-carrying].k2-ui .k2-ni > *,
+.k2-ui[data-k2-carrying] .k2-ni > * {
+  pointer-events: none;
 }
 .k2-ui .k2-ni[data-level="2"] {
   padding-left: 32px;

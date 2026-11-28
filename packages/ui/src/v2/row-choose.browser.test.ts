@@ -117,3 +117,34 @@ test("a click on a box with Shift chooses the range from the last one chosen; Sh
     );
   });
 });
+
+// Row drag onto Nav item drop (Mail's folders): the pointer carries the row; a folder that takes it says so while it is
+// over it and receives its data on release, one that does not take it stays as it is; no link opens.
+test("a row dragged with the mouse onto a folder that takes it lands there, and the folder shows it while the row is over it", async () => {
+  await withPage(async (page) => {
+    const row = page.locator('[aria-label="Nachrichten"] > .k2-row').nth(1);
+    const folder = (name: string) => page.locator('[data-k2-part="Nav.Item"]', { hasText: name });
+    const carry = async (name: string) => {
+      const from = (await row.boundingBox())!;
+      const to = (await folder(name).boundingBox())!;
+      await page.mouse.move(from.x + 60, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 10 });
+      const over = await folder(name).evaluate((element) => ({
+        over: element.hasAttribute("data-drop-over"),
+        tint: getComputedStyle(element).boxShadow !== "none",
+      }));
+      await page.mouse.up();
+      return over;
+    };
+    // Lieferanten takes only Holzwerk Brandt's mail: no sign, and nothing lands there
+    expect(await carry("Lieferanten")).toEqual({ over: false, tint: false });
+    expect(await page.evaluate(() => window.__k2Dropped)).toEqual([]);
+    // Archiv takes every mail
+    expect(await carry("Archiv")).toEqual({ over: true, tint: true });
+    expect(await page.evaluate(() => window.__k2Dropped)).toEqual([{ folder: "Archiv", data: "hartwig" }]);
+    expect(await folder("Archiv").evaluate((element) => element.hasAttribute("data-drop-over"))).toBe(false);
+    expect(await row.evaluate((element) => element.hasAttribute("data-dragging"))).toBe(false);
+    expect(await page.evaluate(() => location.hash)).toBe("");
+  });
+});
