@@ -9,8 +9,20 @@ import type { LinkNavigateEvent } from "@k2b/ssr/nav";
  */
 export type OnNavigate = (event: LinkNavigateEvent) => void | Promise<void>;
 
-/** The width of a column that can be dragged: its minimum and its default, in CSS px. Nothing else. */
+/** The width of a column that can be dragged: its minimum and its default, in CSS px. */
 export type Width = { min: number; default: number };
+
+/**
+ * The width of a pane or a table column: one that can be dragged (`Width`), or `{ fixed }`, one width in CSS px
+ * without a grip, for a page to read rather than to arrange (a visitor page, a wall screen).
+ */
+export type ColumnWidth = Width | { fixed: number };
+
+/** The width a column stands at: its default, or its fixed width. */
+export const columnPx = (width: ColumnWidth): number => ("fixed" in width ? width.fixed : width.default);
+
+/** A width with a grip: the column can be dragged. */
+export const draggable = (width: ColumnWidth | undefined): width is Width => width !== undefined && !("fixed" in width);
 
 /**
  * An action as data. The primitive decides whether it becomes a button, an icon button or a text button, so the
@@ -51,12 +63,31 @@ export type Person = {
   image?: string;
 };
 
-/** The initials of a name: the first letters of its first two words. */
-export const initialsOf = (person: Person): string =>
-  person.initials ??
-  person.name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]!.toUpperCase())
-    .join("");
+/**
+ * Words after a name that are no name of their own: "Jr.", "Sr.", "II", "III", "IV"; "jun." and "sen." only with
+ * their dot, since Jun and Sen are surnames too ("Li Jun", "Amartya Sen").
+ */
+const SUFFIX = /^(?:jr\.?|sr\.?|jun\.|sen\.|ii|iii|iv)$/i;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** The first character of a word as a person sees it: a whole emoji or a letter with its accent, never half of one. */
+const first = (word: string) => graphemes.segment(word)[Symbol.iterator]().next().value?.segment ?? "";
+/** The first letter or digit of a word with its accent, never half of a character; none in "🎉" or "–". */
+const lead = (word: string) => {
+  for (const { segment } of graphemes.segment(word)) if (/^[\p{L}\p{N}]/u.test(segment)) return segment;
+  return undefined;
+};
+
+/**
+ * The initials of a name: the first letters of its first and its last word ("Charles Montgomery III": "CM"). Words
+ * without a letter (an emoji, a dash) are left out, so two signs always fit the circle; a name of signs alone shows
+ * its first one.
+ */
+export const initialsOf = (person: Person): string => {
+  if (person.initials) return person.initials;
+  const words = person.name.split(/\s+/).filter(Boolean);
+  while (words.length > 1 && SUFFIX.test(words.at(-1)!)) words.pop();
+  const leads = words.map(lead).filter((letter) => letter !== undefined);
+  if (leads.length === 0) return first(words[0] ?? "");
+  // locale-free, so the server and every browser write the same initials
+  return (leads.length > 1 ? [leads[0]!, leads.at(-1)!] : leads).map((letter) => letter.toUpperCase()).join("");
+};
