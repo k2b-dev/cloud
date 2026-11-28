@@ -38,10 +38,14 @@ const readLegacyCookie = (cookieHeader: string) => {
 
 /**
  * How long the server render waits for the board's widgets before it sends the page; a widget that answers later
- * loads in the browser. From CI run 45772333857 (#4263): the slowest built-in handler's p95 is 6.7 ms (spaces/today,
- * 20 calls each against Postgres, in the app's process), and Core's stream of signing and fan-out took 26.8–44.9 ms
- * in the integration runs. Three times their sum (51.6 ms) covers the network between Core and the apps and fuller
- * tables than the test's: 155 ms, rounded up to 160.
+ * loads in the browser. Measured (20 calls each against the test Postgres): the slowest built-in handler's p95 is
+ * 6.7 ms (spaces/today, CI run 45772333857, lines `widget-timing <app>/<widget>` of scripts/fixtures/widget-timing.ts;
+ * weather was timed without a saved place, so without its forecast request, and gateway-ops/health was skipped in
+ * that run), and Core's stream for four widgets is p95 0.9 ms, max 11.3 ms (line `widget-timing core/stream` of
+ * packages/cloud/src/server/widgets-within.integration.test.ts). Earlier readings of 26.8–44.9 ms for Core's stream
+ * included making its signing key on the first call. Neither measure holds the network between Core and the apps;
+ * 160 ms (about nine times 6.7 + 11.3) leaves that room. A widget that misses it is asked twice: by the server
+ * render, which stops reading, and by the browser.
  */
 const DASHBOARD_WIDGET_BUDGET_MS = 160;
 
