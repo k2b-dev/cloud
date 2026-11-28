@@ -2,6 +2,8 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
+import { useControlMessages } from "./control-messages";
+import { Icon } from "./icon";
 import { linkOr } from "./link";
 import { initialsOf, type OnNavigate, type Person, type Status } from "./types";
 
@@ -9,7 +11,9 @@ import { initialsOf, type OnNavigate, type Person, type Status } from "./types";
 export const custom = (values: Record<string, string | undefined>): JSX.CSSProperties | undefined => {
   const entries = Object.entries(values).flatMap(([key, value]): [string, string][] => {
     if (value === undefined) return [];
-    // a data colour is validated and brings its readable foregrounds; anything else is the primitive's own number
+    // a data colour comes from data: only a real colour passes (`colorStyle` validates it with `safeColor` and adds its
+    // readable foregrounds), else the primitive stays neutral; anything else is the primitive's own number and never
+    // ends its declaration
     if (key === "--k2-c") return Object.entries(colorStyle(value) ?? {});
     return safeValue(value) ? [[key, value]] : [];
   });
@@ -18,26 +22,7 @@ export const custom = (values: Record<string, string | undefined>): JSX.CSSPrope
 
 // ── Marks ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type IconProps = {
-  /** A Tabler icon name without the `ti-` prefix, such as `package`. */
-  name: string;
-  /** A name for assistive technology; without one the icon is decoration. */
-  label?: string;
-  tone?: Status | "ai" | "app" | "muted" | "subtle";
-};
-
-/** A Tabler icon. Its size comes from its place: 16 px in rows and bars, 20 px on a tile, 14 px among marks. */
-export const Icon = (props: IconProps) => (
-  <i
-    class={`ti ti-${props.name} k2-icon`}
-    data-k2-part="Icon"
-    data-name={props.name}
-    data-tone={props.tone}
-    role="img"
-    aria-label={props.label}
-    aria-hidden={props.label ? undefined : "true"}
-  />
-);
+export { Icon, type IconProps } from "./icon";
 
 export type AvatarProps = Person & {
   /**
@@ -92,6 +77,8 @@ const createPicture = (src: () => string | undefined) => {
 };
 
 const faceColor = (color: string | undefined): JSX.CSSProperties | undefined => (color === undefined ? undefined : { "--k2-c": color });
+/** A person hue with its dark step, the hue 45 % towards white. */
+const personFace = (hue: string): JSX.CSSProperties => ({ "--k2-c": hue, "--k2-c-dark": `color-mix(in srgb, ${hue} 55%, #ffffff)` });
 
 // A face, and in a stack its place from 1 on, which the stylesheet reads to let the later ones give way (a sibling
 // count such as :nth-of-type cannot see through an island's wrapper). A button with a person uses the face alone, so
@@ -111,7 +98,9 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       aria-hidden={props.decorative ? "true" : undefined}
       // Every person has a colour: given, or the fixed one of their name, the same as everywhere in Cloud. A face reads
       // only the colour itself, none of the inks a mark derives from it; one that is no colour leaves it neutral.
-      style={faceColor(props.color === undefined ? personColor(props.name) : safeColor(props.color))}
+      // a person's own hue also brings its dark step, for soft initials on the dark surface: the step of
+      // `PERSON_COLORS_DARK`, mixed here so a v2 island carries the palette only once (person-color.test.ts pins both)
+      style={props.color === undefined ? personFace(personColor(props.name)) : faceColor(safeColor(props.color))}
     >
       {initialsOf(props)}
       <picture.Picture />
@@ -168,7 +157,7 @@ const AvatarStack = (props: AvatarStackProps) => {
 export const Avatar = /* @__PURE__ */ Object.assign((props: AvatarProps) => <Face {...props} />, { Stack: AvatarStack });
 
 export type MarkProps = {
-  /** A Tabler icon for the kind of thing, such as `table`, `folder-filled` or `tool`. */
+  /** A Tabler icon for the kind of thing, such as `table`, `folder` or `tool`. */
   icon: string;
   /**
    * The data colour of the thing: a base, a storage, a mailbox, or the colour of its type (a table, a form, a PDF).
@@ -189,16 +178,27 @@ export type MarkProps = {
 /**
  * What a thing looks like: its symbol on a tint of its colour, or its picture, in one square place. Every row, tile
  * and sidebar entry that stands for a thing leads with it (rule: each thing carries its mark). The place sets the
- * size: 20 px in the sidebar and in a sentence, 32 px leading a row or a table's cell (a row of one line is then 44 px),
- * 36 px on a tile.
+ * size: 20 px in the sidebar and in a sentence, 24 px leading a row or a table's cell, and 32 px there when the list
+ * shows pictures of its things (a mark with `image` or `kind`, as files and media are; folders beside them take the
+ * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. 36 px on a tile.
  */
-export const Mark = (props: MarkProps) => {
+export const Mark = (props: MarkProps) => <MarkFace {...props} />;
+
+/**
+ * The mark that leads a record's head (`RecordHead mark`): it says its place in its own markup, so the stylesheet
+ * sizes it without looking at what follows it.
+ */
+export const RecordMark = (props: Omit<MarkProps, "label">) => <MarkFace {...props} record />;
+
+const MarkFace = (props: MarkProps & { record?: boolean }) => {
   const picture = createPicture(() => props.image);
   return (
     <span
       class="k2-mk"
       data-k2-part="Mark"
+      data-record={props.record ? "" : undefined}
       data-image={props.image ? (picture.state() ?? "") : undefined}
+      data-preview={props.image || props.kind ? "" : undefined}
       role="img"
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
@@ -266,6 +266,11 @@ export type SparkProps = {
    * of the data ("Änderungen der letzten 7 Tage"): a rise, a fall and a flat line would then say the same.
    */
   label: string;
+  /**
+   * The value that fills the height. Sparks side by side that people compare share one `max`, so the same value has the
+   * same height in each; a value above it stands at the top. Without it a spark scales to its own highest value.
+   */
+  max?: number;
 };
 
 /**
@@ -273,11 +278,13 @@ export type SparkProps = {
  * mark's colour), else of the app. 20 px high; only for a trend people glance at, never instead of a number.
  */
 export const Spark = (props: SparkProps) => {
-  const top = () => Math.max(...props.values, 0);
+  const top = () => props.max ?? Math.max(...props.values, 0);
   return (
     <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label}>
       <For each={props.values}>
-        {(value) => <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((value / top()) * 100)) : 8}%` })} />}
+        {(value) => (
+          <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((Math.min(value, top()) / top()) * 100)) : 8}%` })} />
+        )}
       </For>
     </span>
   );
@@ -287,56 +294,83 @@ export type ChipProps = {
   children: JSX.Element;
   /** A symbol before the word. */
   icon?: string;
-  /**
-   * A plain chip you can press, such as "1 linked" or "+ Tag": then it is a control with a frame (rule 8).
-   */
-  onClick?: () => void;
-  href?: string;
-  /** With `href`: opens the page in place on a plain click (see `OnNavigate`). */
-  onNavigate?: OnNavigate;
-  /** A pressable chip that is on, such as an active filter: in the tint of the app. */
-  pressed?: boolean;
 } & (
   | {
-      /** A state with a dot and a word: ok, waiting or wrong. */
-      status: Status;
-      yours?: never;
-      tag?: never;
-      amount?: never;
-      ai?: never;
+      /**
+       * A plain chip you can press, such as "1 linked" or "+ Tag": then it is a control with a frame (rule 8).
+       */
+      onClick?: () => void;
+      href?: string;
+      /** With `href`: opens the page in place on a plain click (see `OnNavigate`). */
+      onNavigate?: OnNavigate;
+      /** A pressable chip that is on, such as an active filter: in the tint of the app. */
+      pressed?: boolean;
+      remove?: never;
     }
   | {
-      status?: never;
-      /** "You are next" in the blue of selection; with `dot` a state that is being worked on ("in Arbeit"). */
-      yours: true;
-      dot?: boolean;
-      tag?: never;
-      amount?: never;
-      ai?: never;
+      /**
+       * A remove button after the words, named for what it removes ("Anna Berg entfernen"), for a chip that stands
+       * for something that can be taken away, such as a person or a filter. A chip that is pressed itself has none
+       * (no button in a button). After a press the focus goes to the next chip's remove button, else the one before.
+       */
+      remove: { name: string; onClick: () => void };
+      onClick?: never;
+      href?: never;
+      onNavigate?: never;
+      pressed?: never;
     }
-  | {
-      status?: never;
-      yours?: never;
-      /** A tag in its data colour. */
-      tag: true;
-      color?: string;
-      amount?: never;
-      ai?: never;
-    }
-  | {
-      status?: never;
-      yours?: never;
-      tag?: never;
-      /** An amount of money that goes out (we pay) or comes in. */
-      amount: "out" | "in";
-      ai?: never;
-    }
-  | { status?: never; yours?: never; tag?: never; amount?: never /** Something Gustav proposes, in plum. */; ai: true }
-  | { status?: never; yours?: never; tag?: never; amount?: never; ai?: never }
-);
+) &
+  (
+    | {
+        /** A state with a dot and a word: ok, waiting or wrong. */
+        status: Status;
+        /**
+         * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
+         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
+         * carries the meaning.
+         */
+        quiet?: boolean;
+        yours?: never;
+        tag?: never;
+        amount?: never;
+        ai?: never;
+      }
+    | {
+        status?: never;
+        quiet?: never;
+        /** "You are next" in the blue of selection; with `dot` a state that is being worked on ("in Arbeit"). */
+        yours: true;
+        dot?: boolean;
+        tag?: never;
+        amount?: never;
+        ai?: never;
+      }
+    | {
+        status?: never;
+        quiet?: never;
+        yours?: never;
+        /** A tag in its data colour. */
+        tag: true;
+        color?: string;
+        amount?: never;
+        ai?: never;
+      }
+    | {
+        status?: never;
+        quiet?: never;
+        yours?: never;
+        tag?: never;
+        /** An amount of money that goes out (we pay) or comes in. */
+        amount: "out" | "in";
+        ai?: never;
+      }
+    | { status?: never; quiet?: never; yours?: never; tag?: never; amount?: never /** Something Gustav proposes, in plum. */; ai: true }
+    | { status?: never; quiet?: never; yours?: never; tag?: never; amount?: never; ai?: never }
+  );
 
 /** A round mark that shows a state, a tag, an amount or a count. Never a colour without a word. */
 export const Chip = (props: ChipProps) => {
+  const t = useControlMessages();
   const pressable = () => props.href !== undefined || props.onClick !== undefined;
   const kind = () =>
     props.yours
@@ -362,6 +396,7 @@ export const Chip = (props: ChipProps) => {
       class="k2-chip"
       data-k2-part="Chip"
       data-status={props.status}
+      data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       data-pressed={props.pressed ? "" : undefined}
@@ -373,7 +408,33 @@ export const Chip = (props: ChipProps) => {
       </Show>
       <Show when={props.amount}>{(amount) => <Icon name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"} />}</Show>
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
-      {props.children}
+      {/* the words in a box of their own, so a chip longer than its line ends them with "…" */}
+      <span class="k2-chip-text">{props.children}</span>
+      <Show when={props.remove}>
+        {(remove) => (
+          <button
+            type="button"
+            class="k2-chip-x"
+            aria-label={t().removeValue({ label: remove().name })}
+            title={t().removeValue({ label: remove().name })}
+            onClick={(event) => {
+              // the focus goes on to the next remove button of the chips around, else the one before, once this one left
+              const own = event.currentTarget;
+              const all = [
+                ...(own.closest(".k2-chip")?.parentElement?.querySelectorAll<HTMLElement>(":scope > .k2-chip > .k2-chip-x") ?? []),
+              ];
+              const at = all.indexOf(own);
+              const next = all[at + 1] ?? all[at - 1];
+              remove().onClick();
+              queueMicrotask(() => {
+                if (!own.isConnected && next?.isConnected) next.focus();
+              });
+            }}
+          >
+            <Icon name="x" />
+          </button>
+        )}
+      </Show>
     </Dynamic>
   );
 };
@@ -383,11 +444,59 @@ export const Dot = (props: { status?: Status | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
+/** The state of one time slot of `Ticks`: it went well, it failed, or there is no data for it. */
+export type TickState = "ok" | "bad" | "none";
+
+export type TicksProps = {
+  /**
+   * One state per time slot, oldest first, such as one per minute of the last 30 minutes. They read in the writing
+   * direction: the oldest at the start (on the right in a page written right to left). In a table cell at most 60
+   * slots: the cell's 140 px hold no more, and a strip with more is cut at its end.
+   */
+  slots: readonly TickState[];
+  /**
+   * What the ticks say, in one sentence a person who cannot see them gets the same from, always in the same form:
+   * what, over which time, then what happened, such as "postgres-haupt, letzte 30 Minuten: 3 von 30 Abrufen
+   * fehlgeschlagen".
+   */
+  label: string;
+  /** The data colour of what the ticks belong to; without it the colour of the app. Failures stay red. */
+  color?: string;
+  /**
+   * The ticks take the room between the text edges of their place, such as a detail: 2 px apart, each slot up to 12 px
+   * wide, the strip at the start where the place is wider; without it 140 px, the width of a table cell.
+   */
+  stretch?: boolean;
+};
+
+/**
+ * One tick per time slot, such as the scrapes of the last 30 minutes: ok in the soft colour of what it belongs to, a
+ * failure red and taller, a slot without data a low stub. 20 px high; the one column of a list that shows its data
+ * over time.
+ */
+export const Ticks = (props: TicksProps) => (
+  <span
+    class="k2-ticks"
+    data-k2-part="Ticks"
+    data-stretch={props.stretch ? "" : undefined}
+    role="img"
+    aria-label={props.label}
+    style={custom({ "--k2-c": props.color })}
+  >
+    <For each={props.slots}>{(state) => <i data-s={state} />}</For>
+  </span>
+);
+
 export type ProgressProps = {
   value: number;
   of: number;
   /** The words next to the bar, such as "Arbeitstag 5 von 22". */
   label?: string;
+  /**
+   * A bar near or at its limit says so in colour too: `warn` (almost full), `bad` (full, over). The words that say
+   * why stand beside it (a chip, a hint); never a colour alone.
+   */
+  status?: "warn" | "bad";
 };
 
 /** A thin bar with its value. */
@@ -397,6 +506,7 @@ export const Progress = (props: ProgressProps) => {
     <span
       class="k2-progress"
       data-k2-part="Progress"
+      data-status={props.status}
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={props.of}
@@ -409,6 +519,110 @@ export const Progress = (props: ProgressProps) => {
       <Show when={props.label}>
         <span>{props.label}</span>
       </Show>
+    </span>
+  );
+};
+
+export type RangeBarProps = {
+  /** The one scale the bars of a list share, such as the week's lowest low and highest high. */
+  domain: readonly [number, number];
+  /**
+   * Colours along the scale by meaning, such as cold to warm: each holds at its value and runs over into the next. A
+   * colour is a hex colour, an `oklch()`, a custom property of the page or `light-dark()` of two of them, which the
+   * owner keeps at 3:1 on the surface in both themes; a stop that is no colour is dropped. Without stops the bar is
+   * neutral.
+   */
+  stops?: readonly { at: number; color: string }[];
+} & (
+  | {
+      /** Where the range starts and ends, such as a day's low and high; the order does not matter. */
+      from: number;
+      to: number;
+      ranges?: undefined;
+    }
+  | {
+      /**
+       * Several ranges in one row, such as a day's opening hours with a break (8 to 12 and 14 to 18), in any order; an
+       * empty list leaves the track empty (a day that is closed).
+       */
+      ranges: readonly { from: number; to: number }[];
+      from?: undefined;
+      to?: undefined;
+    }
+) &
+  (
+    | {
+        /**
+         * The range in words, such as "2,9° bis 9,1°", with every range of the row ("Mo.: 08:00 bis 12:00 und 14:00
+         * bis 18:00"): what assistive technology reads instead of the bar.
+         */
+        label: string;
+        decorative?: false;
+      }
+    | {
+        /** The range's words stand beside the bar (its low and high as text): the bar is then decoration. */
+        decorative: true;
+        label?: string;
+      }
+  );
+
+/**
+ * A range on a shared scale: a bar from `from` to `to` on a quiet track, so the rows of a list read at a glance (the
+ * week's days by their low and high). `ranges` puts several on one track, such as opening hours with a break. It reads
+ * in the writing direction, as `Ticks` do: the scale's start stands at the line's start. With `stops` each bar shows
+ * the colours of its part of the scale. A range outside the scale stops at its ends; a range that is no number is
+ * left out, and without one the track stays empty.
+ */
+export const RangeBar = (props: RangeBarProps) => {
+  const scale = () => Number.isFinite(props.domain[0]) && Number.isFinite(props.domain[1]) && props.domain[1] > props.domain[0];
+  const clamp = (value: number) => Math.max(props.domain[0], Math.min(props.domain[1], value));
+  const share = (value: number) => (value - props.domain[0]) / (props.domain[1] - props.domain[0]);
+  const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
+  // the visible part of each range: its ends held to the scale, so the colours match what is drawn
+  const drawn = () =>
+    scale()
+      ? (props.ranges === undefined ? [{ from: props.from, to: props.to }] : props.ranges).flatMap((range) =>
+          Number.isFinite(range.from) && Number.isFinite(range.to)
+            ? [{ low: clamp(Math.min(range.from, range.to)), high: clamp(Math.max(range.from, range.to)) }]
+            : [],
+        )
+      : [];
+  // the stops in the order of the scale, once for every bar; a stop that is no colour is dropped
+  const stops = () =>
+    (props.stops ?? [])
+      .flatMap((stop) => {
+        const color = safeColor(stop.color);
+        return color === undefined || !Number.isFinite(stop.at) ? [] : [{ at: stop.at, color }];
+      })
+      .sort((first, second) => first.at - second.at);
+  // the stops at their place on one bar: a stop outside it still sets the colour at its ends
+  const fill = (low: number, high: number) => {
+    const sorted = stops();
+    if (sorted.length === 0) return undefined;
+    if (sorted.length === 1) return sorted[0]!.color;
+    const width = Math.max(Number.EPSILON, high - low);
+    const colors = sorted.map((stop) => `${stop.color} ${percent((stop.at - low) / width)}`).join(", ");
+    return `linear-gradient(var(--k2-range-way, to right), ${colors})`;
+  };
+  return (
+    <span
+      class="k2-range"
+      data-k2-part="RangeBar"
+      role="img"
+      aria-label={props.decorative ? undefined : props.label}
+      aria-hidden={props.decorative ? "true" : undefined}
+    >
+      <For each={drawn()}>
+        {(range) => (
+          <i
+            style={custom({
+              "--k2-range-start": percent(share(range.low)),
+              "--k2-range-end": percent(1 - share(range.high)),
+              "--k2-range-fill": fill(range.low, range.high),
+            })}
+          />
+        )}
+      </For>
     </span>
   );
 };

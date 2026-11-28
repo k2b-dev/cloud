@@ -7,9 +7,10 @@ import {
   Facts,
   FilterBar,
   Icon,
-  Input,
   ListOrder,
+  Menu,
   Nav,
+  NavQuota,
   Pane,
   Path,
   Preview,
@@ -265,7 +266,7 @@ export default function Folder(props: Props) {
               ],
             },
           ]}
-          quota={{ label: "Werkstatt", value: 38.2, of: 100, text: "38,2 von 100 GB" }}
+          quota={<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />}
           foot={[{ label: "Papierkorb", icon: "trash" }]}
         />
       }
@@ -277,13 +278,20 @@ export default function Folder(props: Props) {
               items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Projekte", href: "#projekte" }, { label: "Küche Lindqvist" }]}
             />
           }
+          // the end of the head: the search as its symbol, and ONE way to create: "+" with the ways to make something
           end={
             <>
-              <Input type="search" icon="search" label="In diesem Ordner" placeholder="In diesem Ordner" />
-              <Button icon="folder-plus" label="Neuer Ordner" />
-              <Button variant="primary" icon="upload">
-                Hochladen
-              </Button>
+              <Button icon="search" label="In diesem Ordner suchen" />
+              <Menu
+                variant="primary"
+                floats
+                icon="plus"
+                label="Neu"
+                items={[
+                  { label: "Hochladen", icon: "upload" },
+                  { label: "Neuer Ordner", icon: "folder-plus" },
+                ]}
+              />
             </>
           }
         />
