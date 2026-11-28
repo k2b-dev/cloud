@@ -44,19 +44,21 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### List
 
-Many like things, one per line; `label` names it.
+Many like things, one per line; `label` names it. Rows part with a quiet line, and the open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. A list ends without a line; only a grid table ends with the clear one.
+
+A row that can be chosen (`select`) shows its box under the pointer and with the keyboard's focus, over its symbol, person or dot and in their place, so nothing moves; while anything is chosen (`active`) every row shows it. A click on the box with Shift, and Shift with an arrow key, mark a range (`range`): the app sets every row from the last one changed without Shift up to this one to `selected`. Space chooses the row. A row with `drag` can be dragged with the mouse onto a sidebar place with `drop: navDrop({ accepts, onDrop })`, such as a mail onto a folder; the place shows that it takes it, and one that refuses stays as it is. Offer the same move in the row's menu for the keyboard and the phone.
 
 <Props of="List" />
 
 ### Row
 
-One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it.
+One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
 
 <Props of="Row" />
 
 ### Table
 
-Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a column of states takes `Chip status quiet`, a dot and a word. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content).
+Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a column of states takes `Chip status quiet`, a dot and a word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
 
 <Props of="Table Column" />
 
