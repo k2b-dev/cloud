@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
-import { serveCoreV2Sheet } from "@k2b/cloud/testing";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import type { MiddlewareHandler } from "hono";
 import { createComponent } from "solid-js";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -13,9 +13,6 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 // confirmation and consent states render their real components inside the same page shell.
 const root = mkdtempSync(resolve(tmpdir(), "oauth-authorization-pages-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
-// The registered Core serves its v2.css, as every installation from the v2 visitor pages on does: the pages link it
-// alone and draw the v2 frame (tinted page, v2 footer), the state a person sees.
-serveCoreV2Sheet();
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
@@ -220,7 +217,7 @@ export const renderErrorPage = async (
   visitor: "signed-in" | "anonymous" = "signed-in",
 ) =>
   (
-    await pages.request(`https://cloud.test/oauth/error?${new URLSearchParams(query)}`, {
+    await page(`https://cloud.test/oauth/error?${new URLSearchParams(query)}`, {
       headers: { "Accept-Language": locale, ...(visitor === "anonymous" ? { "x-fixture-visitor": "anonymous" } : {}) },
     })
   ).text();
@@ -228,7 +225,7 @@ export const renderErrorPage = async (
 /** The device page after a decision, for a request by its id. */
 export const renderConnected = async (request: string, locale: "en" | "de") =>
   (
-    await pages.request(`https://cloud.test/oauth/device?${new URLSearchParams({ result: "approved", request })}`, {
+    await page(`https://cloud.test/oauth/device?${new URLSearchParams({ result: "approved", request })}`, {
       headers: { "Accept-Language": locale },
     })
   ).text();
@@ -239,7 +236,7 @@ export const renderAuthorizationState = async (
   locale: "en" | "de",
   theme: "light" | "dark" = "light",
 ): Promise<string> => {
-  const response = await pages.request(`https://cloud.test${authorizationStates[state]}`, {
+  const response = await page(`https://cloud.test${authorizationStates[state]}`, {
     headers: { "Accept-Language": locale, Cookie: `theme=${theme}` },
   });
   // A session that may not grant access gets its answer as 403.
@@ -247,3 +244,11 @@ export const renderAuthorizationState = async (
   if (response.status !== status) throw new Error(`${state} answered ${response.status}`);
   return response.text();
 };
+
+/**
+ * One page as beside a current Core, which serves its v2.css, as every installation from the v2 visitor pages on does:
+ * the pages link it alone and draw the v2 frame (tinted page, v2 footer), the state a person sees.
+ */
+function page(url: string, init: RequestInit) {
+  return withCoreStylesheet(() => pages.request(url, init));
+}
