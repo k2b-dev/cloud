@@ -277,4 +277,33 @@ describe("a Space on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  // The head names the view in view: at 390 px with 40 members and a long name, the open view's tab still stands whole
+  // on the line of the tabs, whichever of the four it is.
+  for (const view of ["list", "table", "kanban", "calendar"] as const)
+    test(`390 worst ?view=${view}: the open view's tab stands whole in the head`, async () => {
+      const { context, tab } = await open(phone, `/app/spaces/Space1?view=${view}`, "worst");
+      try {
+        const head = tab.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]');
+        const open = await head.locator('[data-k2-part="Tabs"]').evaluate((tabs) => {
+          const current = tabs.querySelector<HTMLElement>('.k2-tab[aria-current="page"]:not([data-k2-more])');
+          if (!current) return null;
+          const box = current.getBoundingClientRect();
+          // The head's slot draws no box of its own; its bar is the line the tabs stand on.
+          const room = tabs.closest('[data-k2-part="Bar"]')!.getBoundingClientRect();
+          const style = getComputedStyle(current);
+          return {
+            text: current.textContent?.trim(),
+            shown: style.visibility !== "hidden" && style.display !== "none" && box.width > 0,
+            onTheLine: box.top >= room.top - 0.5 && box.bottom <= room.bottom + 0.5,
+            inside: box.left >= room.left - 0.5 && box.right <= room.right + 0.5,
+            whole: current.scrollWidth <= current.clientWidth + 1,
+          };
+        });
+        const label = { list: "List", table: "Table", kanban: "Kanban", calendar: "Calendar" }[view];
+        expect(open).toEqual({ text: label, shown: true, onTheLine: true, inside: true, whole: true });
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 });
