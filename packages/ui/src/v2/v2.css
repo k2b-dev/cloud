@@ -5449,10 +5449,13 @@
    on the server's page its own width, the same) and grows no further: what follows it in the start, such as a chip of
    who reaches the place, stands right beside it. It gives way and folds only where the start is short, and asks for
    its whole width again when the room comes back, also where the start is as wide as what it holds (a head block in
-   one row). */
+   one row). Its box ends where its words end: the least above is reckoned from its characters and may be wider than
+   its words; beside a title the title still gives way first (its weight), and where the start is shorter still the
+   path folds itself. */
 .k2-ui .k2-bar:not([data-k2-measuring]) > .k2-bar-start > .k2-path {
   flex: 0 1 auto;
   width: var(--k2-path-whole, auto);
+  min-width: 0;
 }
 /* A place and the page start at their least (12 characters, the page `--k2-start-least`, never more than their own
    width). Room goes to the page first, until it stands whole, then to the places. The page never goes below its

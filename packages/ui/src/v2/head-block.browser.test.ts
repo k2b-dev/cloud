@@ -196,10 +196,9 @@ describe("the head's bar stays one box with the toolbar in it", () => {
               const chip = start.querySelector(".k2-chip")!.getBoundingClientRect();
               return Math.round(chip.left - page.right);
             });
-            // the gap of the start (12 px), and at most the path's least beyond its words: the least is reckoned from
-            // its characters on the server, the same on the live page, so nothing moves (without the rule: ~900 px)
+            // the gap of the start (12 px): the path's box ends where its words end (without the rule: ~900 px)
             expect(gap).toBeGreaterThanOrEqual(0);
-            expect(gap).toBeLessThanOrEqual(40);
+            expect(gap).toBeLessThanOrEqual(13);
             expect(await page.locator(path).getAttribute("data-fold")).toBe("0");
           });
         });
