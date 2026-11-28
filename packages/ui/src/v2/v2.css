@@ -4332,6 +4332,13 @@
   color: var(--k2-white);
   font-size: 17px;
 }
+/* until the window of a long group stands (and on the server), an empty box holds the room of the entries after the
+   first ones, at the window's first estimate of 40 px an entry (`NavItems`, `window-size.ts`) */
+.k2-ui .k2-nav-rest {
+  --k2-rest: 0;
+  flex: none;
+  height: calc(var(--k2-rest) * 40px);
+}
 /* the entries of a long group (1,000 tables) in its window, in the groups that scroll (`.k2-nav-groups`) */
 .k2-ui .k2-nav-window > * {
   flex: none;

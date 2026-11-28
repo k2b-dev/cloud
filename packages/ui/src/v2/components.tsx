@@ -30,7 +30,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
-import { FIRST_ESTIMATE, SERVER_ROWS } from "./window-size";
+import { SERVER_ROWS } from "./window-size";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -193,7 +193,7 @@ const NavRunning = (props: { label: string }) => (
   </span>
 );
 
-const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
+export const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
   <Show when={props.item.items} fallback={<NavPlace item={props.item} level={levelOf(props.item, props.level)} />}>
     {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} />}
   </Show>
@@ -236,7 +236,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
 );
 
 /** Whether an entry is the current page, or a fold that holds it at any depth. */
-const isOrHoldsCurrent = (item: NavItem): boolean => !!item.current || !!item.items?.some(isOrHoldsCurrent);
+export const isOrHoldsCurrent = (item: NavItem): boolean => !!item.current || !!item.items?.some(isOrHoldsCurrent);
 
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
 const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
@@ -276,51 +276,36 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
 const groupMenu = (action: NavGroup["action"]) => (action && "items" in action ? action : undefined);
 const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action) ? action : undefined);
 
-/** Scrolls a sidebar's entries so its current page shows whole (the least scroll that does). */
-const showCurrent = (scroll: HTMLElement) => {
-  const current = scroll.querySelector<HTMLElement>('[aria-current="page"]');
-  if (!current) return;
-  const view = scroll.getBoundingClientRect();
-  const box = current.getBoundingClientRect();
-  if (box.top < view.top) scroll.scrollTop += box.top - view.top;
-  else if (box.bottom > view.bottom) scroll.scrollTop += box.bottom - view.bottom;
-};
-
 /**
- * The first window of a long group: its first entries and the room of the rest at the first estimate. The server
- * sends it, and it stands until the window's module has loaded (`nav-window.tsx`), which then shows the current entry
- * wherever it stands.
+ * The entries of a group. A group longer than a screen (a base with 1,000 tables) keeps only the entries in view in
+ * the page: its window comes with its own module (`nav-window.tsx`), loaded once such a group stands in the page, so
+ * a page whose groups are short never loads it. Until it stands, and on the server, the group shows its first entries
+ * and an empty box holds the room of the rest (CSS); a load that fails keeps them.
  */
-const NavFirst = (props: { items: readonly NavItem[] }) => (
-  <div class="k2-nav-window" style={custom({ "--k2-after": `${FIRST_ESTIMATE * Math.max(0, props.items.length - SERVER_ROWS)}px` })}>
-    <For each={props.items.slice(0, SERVER_ROWS)}>
-      {(item) => (
-        <div class="k2-nav-place">
-          <NavEntry item={item} />
-        </div>
-      )}
-    </For>
-  </div>
-);
-
-type NavWindowPart = typeof import("./nav-window").NavWindow;
-
-/**
- * A group longer than a screen (a base with 1,000 tables) keeps only the entries in view in the page. The window
- * comes with its own module, loaded once such a group stands in the page; a page whose groups are short never loads
- * it. Until it stands, and on the server, the group shows its first window (`NavFirst`); a load that fails keeps it.
- */
-const NavLong = (props: { items: readonly NavItem[] }) => {
-  const [NavWindow, setNavWindow] = createSignal<NavWindowPart>();
-  onMount(() => {
-    import("./nav-window").then(
-      (part) => setNavWindow(() => part.NavWindow),
-      () => undefined,
-    );
-  });
+const NavItems = (props: { items: readonly NavItem[] }) => {
+  const rest = () => props.items.length - SERVER_ROWS;
+  const [Window, setWindow] = createSignal<typeof import("./nav-window").NavWindow>();
+  onMount(
+    () =>
+      rest() > 0 &&
+      import("./nav-window").then(
+        (part) => setWindow(() => part.NavWindow),
+        () => {},
+      ),
+  );
   return (
-    <Show when={NavWindow()} fallback={<NavFirst items={props.items} />}>
-      {(Window) => <Dynamic component={Window()} items={props.items} entry={NavEntry} holdsCurrent={isOrHoldsCurrent} />}
+    <Show
+      when={Window()}
+      fallback={
+        <>
+          <Index each={rest() > 0 ? props.items.slice(0, SERVER_ROWS) : props.items}>{(item) => <NavEntry item={item()} />}</Index>
+          <Show when={rest() > 0}>
+            <div class="k2-nav-rest" style={custom({ "--k2-rest": String(rest()) })} />
+          </Show>
+        </>
+      }
+    >
+      {(Window) => <Dynamic component={Window()} items={props.items} />}
     </Show>
   );
 };
@@ -334,13 +319,8 @@ export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
   let scroll: HTMLDivElement | undefined;
-  // the current page shows on load (a long group shows its own once its window stands, see `NavLong`)
-  onMount(() => {
-    // after the first render settles; a long group parks its current entry in its first window (`NavFirst`)
-    queueMicrotask(() => {
-      if (scroll) showCurrent(scroll);
-    });
-  });
+  // the current page shows on load, after the first render settles (a long group shows its own once its window stands)
+  onMount(() => queueMicrotask(() => scroll?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" })));
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -382,17 +362,7 @@ export const Nav = (props: NavProps) => {
                 </div>
               </Show>
               {/* a tree of places draws itself; a group longer than a screen keeps only the entries in view */}
-              <Show
-                when={group().tree}
-                fallback={
-                  <Show
-                    when={(group().items?.length ?? 0) > SERVER_ROWS}
-                    fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}
-                  >
-                    <NavLong items={group().items ?? []} />
-                  </Show>
-                }
-              >
+              <Show when={group().tree} fallback={<NavItems items={group().items ?? []} />}>
                 {(tree) => <Dynamic component={tree().view} {...tree()} />}
               </Show>
             </>
