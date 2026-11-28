@@ -22,7 +22,6 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { attachRenderedWorkspace, trackGrip } from "./attach";
 import { type Fold, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton } from "./button";
@@ -39,9 +38,29 @@ import { useWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * What brings a frame to life (attach.tsx) comes as a chunk of its own once an island's Workspace or grip is mounted,
+ * so an island's first chunk does not carry it (7 KB). `use` runs once it is there, unless the owner went first, and
+ * what it returns ends with the owner; `failed` hears a chunk that did not load.
+ */
+const withAttach = (use: (attach: typeof import("./attach")) => () => void, failed?: () => void) => {
+  let stop: (() => void) | undefined;
+  let gone = false;
+  import("./attach").then(
+    (attach) => {
+      if (!gone) stop = use(attach);
+    },
+    () => failed?.(),
+  );
+  onCleanup(() => {
+    gone = true;
+    stop?.();
+  });
+};
+
 /** A grip an island renders stays in the middle of its line in sight; the server's come from `attachWorkspace`. */
 const centerGrip = (grip: HTMLElement) => {
-  onMount(() => onCleanup(trackGrip(grip)));
+  onMount(() => withAttach(({ trackGrip }) => trackGrip(grip)));
 };
 
 /** A grip on a seam: its name and the one column it moves. */
@@ -275,10 +294,18 @@ export const Workspace = (props: WorkspaceProps) => {
   // In an island the Workspace is alive itself; on the server's page the frame entry attaches it. A sidebar or a collapse
   // button that comes or goes renders its elements anew, so the workspace attaches again to the new ones.
   const bound = createMemo(() => `${Boolean(sidebar())}:${collapsible()}`);
+  // A chunk that did not load leaves the page's controls dead: the notice says so and offers to reload the page, the
+  // likely cause being a page from an older release.
+  const [attachFailed, setAttachFailed] = createSignal(false);
   onMount(() => {
     createEffect(
       on(bound, () => {
-        if (element) onCleanup(attachRenderedWorkspace(element));
+        const target = element;
+        if (target)
+          withAttach(
+            ({ attachRenderedWorkspace }) => attachRenderedWorkspace(target),
+            () => setAttachFailed(true),
+          );
       }),
     );
   });
@@ -370,6 +397,26 @@ export const Workspace = (props: WorkspaceProps) => {
       </Show>
       {/* the page's one live region: `announce` says its news here, also from another island */}
       <Announcer />
+      <Show when={attachFailed()}>
+        <div class="k2-ui" data-k2-ws-failed="" style={{ display: "contents" }}>
+          <section
+            class="k2-toasts"
+            data-k2-part="Toast"
+            role="alert"
+            popover="manual"
+            ref={(region) => queueMicrotask(() => region.showPopover?.())}
+          >
+            <ol>
+              <li class="k2-toast" data-type="error">
+                <span class="k2-toast-text">{words().controlsFailed}</span>
+                <button type="button" class="k2-btn" data-variant="text" onClick={() => window.location.reload()}>
+                  <span class="k2-btn-label">{words().reloadPage}</span>
+                </button>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </Show>
     </div>
   );
 };

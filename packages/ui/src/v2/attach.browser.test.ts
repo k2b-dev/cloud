@@ -17,22 +17,33 @@ let browser: Browser;
 let bundle: string;
 let live: string;
 let markup: string;
+let islandSplit: Split;
 const css = `${transparentIslands(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"))}\n[hidden]{display:none}`;
 beforeAll(async () => {
-  [bundle, live, markup, split] = await Promise.all([demoBundle("frame"), demoBundle("frame-live"), serverMarkup("frame"), splitBuild()]);
+  [bundle, live, markup, split, islandSplit] = await Promise.all([
+    demoBundle("frame"),
+    demoBundle("frame-live"),
+    serverMarkup("frame"),
+    splitBuild("frame", "attach-live.tsx"),
+    splitBuild("frame-live", "attach.tsx"),
+  ]);
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
   rmSync(split.directory, { recursive: true, force: true });
+  rmSync(islandSplit.directory, { recursive: true, force: true });
 });
 
-/** The frame entry as a page loads it: modules with the live parts in a chunk of their own, which a test can hold back. */
+/**
+ * A demo entry as a page loads it: modules, with the one that holds `marker` (the live parts, or for an island what
+ * brings its frame to life) in a chunk of its own, which a test can hold back.
+ */
 type Split = { directory: string; entry: string; liveChunk: string };
 let split: Split;
-const splitBuild = async (): Promise<Split> => {
+const splitBuild = async (demo: string, marker: string): Promise<Split> => {
   const directory = mkdtempSync(join(tmpdir(), "k2-v2-frame-split-"));
-  const entry = resolve(import.meta.dir, "../../test/v2-behavior/frame.entry.tsx");
+  const entry = resolve(import.meta.dir, `../../test/v2-behavior/${demo}.entry.tsx`);
   const result = await Bun.build({
     entrypoints: [entry],
     outdir: directory,
@@ -59,10 +70,10 @@ const splitBuild = async (): Promise<Split> => {
   });
   if (!result.success || !result.metafile) throw new AggregateError(result.logs, "split frame build failed");
   const liveChunk = Object.entries(result.metafile.outputs).find(([, output]) =>
-    Object.keys(output.inputs).some((input) => input.endsWith("attach-live.tsx")),
+    Object.keys(output.inputs).some((input) => input.endsWith(`/${marker}`)),
   )?.[0];
-  if (!liveChunk) throw new Error("the live parts have no chunk of their own");
-  return { directory, entry: "frame.entry.js", liveChunk: basename(liveChunk) };
+  if (!liveChunk) throw new Error(`${marker} has no chunk of its own`);
+  return { directory, entry: `${demo}.entry.js`, liveChunk: basename(liveChunk) };
 };
 
 /** The server's page with the split frame entry from https://k2.test/; `live` answers the live parts' chunk. */
@@ -573,6 +584,34 @@ test("on a Mac, Cmd+Option+S works also where Gecko reports Option as AltGr, and
   );
 });
 
+test("an island whose frame chunk does not load says so and offers to reload the page", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    await page.route("https://k2.test/**", async (route) => {
+      const name = new URL(route.request().url()).pathname.slice(1);
+      if (name === "")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+        });
+      // the page is from an older release: the chunk that brings the frame to life is gone
+      if (name === islandSplit.liveChunk) return route.abort();
+      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
+    });
+    await page.goto("https://k2.test/");
+    await page.waitForFunction(() => window.__mounted === true);
+    const failure = page.getByRole("alert").filter({ hasText: "Dieser Teil der Seite konnte nicht geladen werden." });
+    await failure.waitFor();
+    expect(await failure.getByRole("button", { name: "Seite neu laden" }).isVisible()).toBe(true);
+    // the refused chunk is the page's own report, as a failed island chunk is
+    expect(errors.filter((error) => !error.includes(islandSplit.liveChunk))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("a collapse button that comes later works: the island's Workspace attaches again", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
   page.setDefaultTimeout(2000);
@@ -607,7 +646,8 @@ test("two workspaces that fail to load share one notice, which leaves with the w
       await toggles.nth(1).click();
       await page.waitForTimeout(300); // settled: the second failure must not add a notice, which shows only by its count
       expect(await page.locator("[data-k2-ws-failed]").count()).toBe(1);
-      expect(await page.getByRole("alert").count()).toBe(1);
+      // one alert of a notice; each Workspace's live region for urgent news (`Announcer`) is no notice
+      expect(await page.locator('[role="alert"]:not([data-k2-news])').count()).toBe(1);
       // the workspaces go (a page swap): what waits for them is dropped, and the notice with it
       await page.evaluate(() => window.__detach());
       await page.locator("[data-k2-ws-failed]").waitFor({ state: "detached" });
