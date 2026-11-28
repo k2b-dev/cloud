@@ -143,4 +143,5 @@ export const accountRequest: AccountRequestView = {
   displayName: null,
   phone: "+49 761 123456",
   comment: "Ich fange am 1. Dezember im Lager an.",
+  requested: "25.11.2026",
 };

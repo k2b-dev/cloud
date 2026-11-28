@@ -1,7 +1,8 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService as accountsService, coreSettings, readAccountCategoryPolicy } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
+import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
@@ -11,7 +12,8 @@ import NewUserScreen from "./NewUserScreen.island";
 
 /** A new account on v2. `?request=<id>` fills the form from an open account request, which the page can also deny. */
 export default ssr<AuthContext>(async (c) => {
-  const { t } = accountsMessages.resolve([getLocale(c)]);
+  const locale = getLocale(c);
+  const { t } = accountsMessages.resolve([locale]);
   const user = expectUserBackedActor(c);
   const requestId = c.req.query("request");
   const [freeIpaEnabled, localEmailOptional, categoryPolicy, pendingRequests, requestResult] = await Promise.all([
@@ -32,6 +34,7 @@ export default ssr<AuthContext>(async (c) => {
           displayName: requestResult.data.displayName,
           phone: requestResult.data.phone,
           comment: requestResult.data.comment,
+          requested: dates.formatDate(requestResult.data.createdAt, { locale, timeZone: getTimeZone(c) }),
         }
       : null;
 
