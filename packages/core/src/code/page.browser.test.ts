@@ -189,7 +189,7 @@ if (!location.search.includes("hold")) window.mount();`;
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/public/fonts.css" && !state.lateFonts) await state.plex.ready;
-      // a real late download, not a held route: WebKit treats only that one as arrived (#4619)
+      // fixed wait: a real late download, not a held route; WebKit treats only that one as arrived (#4619)
       if (state.lateFonts && url.pathname.startsWith("/public/fonts/")) await Bun.sleep(1000);
       if (url.pathname.startsWith("/public/")) {
         const file = new Response(Bun.file(join(root, url.pathname)));

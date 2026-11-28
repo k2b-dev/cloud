@@ -73,11 +73,11 @@ const visit = async (inFlight: boolean) => {
   const errors = pageErrors(tab);
   const slowest = Math.max(0, ...Object.values(delays));
   try {
-    const opened = Date.now();
+    const opened = performance.now();
     await tab.goto(server.url.href);
     await tab.waitForFunction(() => (window as unknown as { __frames: string[] }).__frames.length > 0);
     // fixed wait: the client renders at a moment the network decides, before or after the late faces arrive
-    await tab.waitForTimeout(Math.max(0, (inFlight ? slowest - 300 : slowest + 200) - (Date.now() - opened)));
+    await tab.waitForTimeout(Math.max(0, (inFlight ? slowest - 300 : slowest + 200) - (performance.now() - opened)));
     await tab.evaluate((html) => {
       const section = document.createElement("section");
       section.id = "later";
@@ -86,7 +86,7 @@ const visit = async (inFlight: boolean) => {
       document.body.append(section);
     }, block);
     // fixed wait: every face has arrived
-    await tab.waitForTimeout(Math.max(0, slowest + 300 - (Date.now() - opened)));
+    await tab.waitForTimeout(Math.max(0, slowest + 300 - (performance.now() - opened)));
     await settled(tab);
     const result = await tab.evaluate(() => ({
       frames: (window as unknown as { __frames: string[] }).__frames,

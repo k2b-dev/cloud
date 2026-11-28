@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FONT_PRELOAD_LINKS } from "./font-preloads";
+import { Glob } from "bun";
+import { FONT_FALLBACK_STACKS, FONT_PRELOAD_LINKS } from "./font-preloads";
 
 const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
 const preset = readFileSync(presetPath, "utf8");
@@ -30,8 +31,6 @@ test("preloads the Latin IBM Plex Sans faces the preset declares for regular, me
 });
 
 test("a page that keeps the fallback drops IBM Plex Sans from every font stack of @k2b/ui and Cloud, and only it", async () => {
-  const { FONT_FALLBACK_STACKS } = await import("./font-preloads");
-  const { Glob } = await import("bun");
   const roots = [resolve(dirname(presetPath), "../src"), resolve(import.meta.dir, "..")];
   const stacks = new Map<string, Set<string>>();
   for (const root of roots)
