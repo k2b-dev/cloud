@@ -215,6 +215,22 @@ phone shows a table's first two columns, so an amount comes second). The whole c
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
 and `choices` as round chips (templates). Cards hold no box and no line.
 
+### Board
+
+Tiles of an overview that the person arranges, such as the widgets of a
+start page: `tiles: { id, size, title, source?, icon, color?, href?,
+sizes?, onSettings? }[]`, `label`, and the content of a tile as the
+children function `(tile) => …` (a `List`, `Facts`, `Text` or a state).
+`small` is one column, `medium` two, `large` two by two; a row is 172 px;
+four columns from about 960 px, two below; on the phone medium and large
+take the whole width, two small stand side by side, each as high as its
+content. `arrange={{ onOrder, onSize, onRemove, disabled? }}` arranges it:
+grip, sizes S M L, "Einstellen" (`onSettings`), ← → ×; drag at the grip
+or Space, arrows, Space on a tile; Delete removes. The board keeps no order
+of its own: save what `arrange` reports. `onArrange`: a long press asks
+to arrange. `empty: { icon, title, text, action? }` stands in its room when
+it has no tiles. Stands directly in a `Pane`.
+
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`
