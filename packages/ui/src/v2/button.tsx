@@ -169,62 +169,52 @@ export const ActionButton = (props: {
   titled?: boolean;
   about?: string;
 }) => (
-  <Show when={props.action.items} fallback={<PlainActionButton {...props} />}>
-    {(items) => (
-      // further choices: the action opens them as its menu, with its words or, in a tight place, its symbol
-      <Show
-        when={props.iconOnly && props.action.icon}
-        fallback={
-          <ActionMenu variant={props.variant} icon={props.action.icon} disabled={props.action.disabled} items={items()}>
-            {props.action.label}
-          </ActionMenu>
-        }
-      >
-        {(icon) => (
-          <ActionMenu variant={props.variant} icon={icon()} label={props.action.label} disabled={props.action.disabled} items={items()} />
-        )}
-      </Show>
-    )}
-  </Show>
-);
-
-const PlainActionButton = (props: {
-  action: Action;
-  variant?: ButtonProps["variant"];
-  iconOnly?: boolean;
-  titled?: boolean;
-  about?: string;
-}) => (
   <Show
-    when={props.iconOnly && props.action.icon}
+    when={!props.action.items}
+    // further choices: the action opens them as its menu, with its words or, in a tight place, its symbol alone
     fallback={
-      <Button
+      <ActionMenu
         variant={props.variant}
         icon={props.action.icon}
-        forward={props.action.forward}
-        title={props.titled ? props.action.label : undefined}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
+        label={props.action.label}
         disabled={props.action.disabled}
+        items={props.action.items ?? []}
       >
-        {props.action.label}
-      </Button>
+        {props.iconOnly && props.action.icon ? undefined : props.action.label}
+      </ActionMenu>
     }
   >
-    {(icon) => (
-      <Button
-        variant={props.variant}
-        icon={icon()}
-        label={props.action.label}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
-        disabled={props.action.disabled}
-      />
-    )}
+    <Show
+      when={props.iconOnly && props.action.icon}
+      fallback={
+        <Button
+          variant={props.variant}
+          icon={props.action.icon}
+          forward={props.action.forward}
+          title={props.titled ? props.action.label : undefined}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        >
+          {props.action.label}
+        </Button>
+      }
+    >
+      {(icon) => (
+        <Button
+          variant={props.variant}
+          icon={icon()}
+          label={props.action.label}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        />
+      )}
+    </Show>
   </Show>
 );
 

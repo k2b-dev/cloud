@@ -448,11 +448,6 @@ const MenuRoot = (props: MenuRootProps) => {
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
-  // the entries of an action's menu are known with its button, before a bar around it measures (its `onMount` runs
-  // before this one's)
-  onCleanup(() => {
-    if (trigger) submenus.delete(trigger);
-  });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
@@ -470,6 +465,8 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          // an action's entries are known with its button, before a bar around it measures (its onMount runs first);
+          // the map lets go of them with the button
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
@@ -479,7 +476,6 @@ const MenuRoot = (props: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
-        data-k2-submenu={props.folds ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
