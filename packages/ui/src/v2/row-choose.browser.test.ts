@@ -1,0 +1,119 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-row-choose.client";
+import { measureV2Layout } from "./testing";
+
+// Rows that can be chosen outside a selection (Row select, test/v2-row-choose.client.tsx), as Mail's list starts one:
+// the box shows under the pointer and with the keyboard's focus, over the row's symbol, person or dot and in its place;
+// a click on it with Shift, Space on the row and Shift+arrow choose, the app reads `range`.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-row-choose.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const withPage = async (run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** Each row: whether its box shows, whether its lead's own part shows, and where its title starts. */
+const rows = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[aria-label="Nachrichten"] > .k2-row')].map((row) => {
+      const lead = row.querySelector<HTMLElement>(":scope > .k2-row-lead")!;
+      const box = lead.querySelector<HTMLElement>(":scope > .k2-mark")!;
+      const own = [...lead.children].filter((part) => part !== box) as HTMLElement[];
+      return {
+        box: getComputedStyle(box).opacity === "1",
+        own: own.length === 0 ? null : own.every((part) => getComputedStyle(part).opacity === "1"),
+        title: Math.round(row.querySelector(".k2-row-title")!.getBoundingClientRect().left),
+      };
+    }),
+  );
+
+test("outside a selection a row shows its lead; under the pointer its box stands in the lead's place, and nothing moves", async () => {
+  await withPage(async (page) => {
+    const before = await rows(page);
+    expect(before.map((row) => [row.box, row.own])).toEqual([
+      [false, true],
+      [false, true],
+      [false, true],
+      [false, true],
+      [false, true],
+    ]);
+    await page.locator('[aria-label="Nachrichten"] > .k2-row').nth(2).hover();
+    const hovered = await rows(page);
+    expect(hovered.map((row) => [row.box, row.own])).toEqual([
+      [false, true],
+      [false, true],
+      [true, false],
+      [false, true],
+      [false, true],
+    ]);
+    // the titles start where they did: the box takes the lead's place, it adds none
+    expect(hovered.map((row) => row.title)).toEqual(before.map((row) => row.title));
+    expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+  });
+});
+
+test("the keyboard's focus on a row shows its box; Space chooses the row, and then every row shows its box", async () => {
+  await withPage(async (page) => {
+    await page.locator('[aria-label="Nachrichten"] > .k2-row').first().locator(".k2-row-open").focus();
+    await page.keyboard.press("Tab");
+    // the box of the first row comes next in the Tab order and shows while it holds the focus
+    expect((await rows(page))[0]?.box).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(" ");
+    expect(await page.evaluate(() => window.__k2Picked?.())).toEqual(["brandt"]);
+    expect((await rows(page)).every((row) => row.box && row.own !== true)).toBe(true);
+    // Space on the row does not open it
+    expect(await page.evaluate(() => location.hash)).toBe("");
+  });
+});
+
+test("a click on a box with Shift chooses the range from the last one chosen; Shift+Down chooses the next row as well", async () => {
+  await withPage(async (page) => {
+    const list = page.locator('[aria-label="Nachrichten"] > .k2-row');
+    await list.nth(1).hover();
+    await list.nth(1).locator('input[type="checkbox"]').click();
+    await list
+      .nth(3)
+      .locator('input[type="checkbox"]')
+      .click({ modifiers: ["Shift"] });
+    expect(await page.evaluate(() => window.__k2Picked?.())).toEqual(["hartwig", "amsel", "stadtwerke"]);
+    expect(await page.evaluate(() => window.__k2Changes?.map((change) => change.range))).toEqual([false, true]);
+    await list.nth(3).locator(".k2-row-open").focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    expect(await page.evaluate(() => window.__k2Picked?.())).toEqual(["hartwig", "amsel", "stadtwerke", "kaya"]);
+    // the focus moved on with the range
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-row")?.querySelector(".k2-row-title")?.textContent)).toBe(
+      "Deniz Kaya",
+    );
+  });
+});

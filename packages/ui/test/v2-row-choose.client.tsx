@@ -1,0 +1,74 @@
+import { createSignal, For } from "solid-js";
+import { render } from "solid-js/web";
+import { List, Pane, Row, Workspace } from "../src/v2";
+
+// Rows that can be chosen outside a selection (Row select), as Mail's list starts one: each row shows its box under the
+// pointer and with the keyboard's focus, over its symbol, person or dot. The app keeps what is chosen and chooses a
+// range from the last row chosen without Shift.
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    /** The keys chosen now, in the list's order. */
+    __k2Picked?: () => string[];
+    /** Every change the rows reported, with its range flag. */
+    __k2Changes?: { key: string; selected: boolean; range: boolean }[];
+  }
+}
+
+const mails = [
+  { key: "brandt", lines: ["Holzwerk Brandt", "Angebot Eichenplatten"] as const, icon: "building" },
+  { key: "hartwig", lines: ["Jonas Hartwig", "Frage zur Rechnung"] as const, unread: true },
+  { key: "amsel", lines: ["Jule Amsel", "Aufmaß Treppe"] as const, avatar: { name: "Jule Amsel", color: "#7c3aed" } },
+  { key: "stadtwerke", lines: ["Stadtwerke Auental", "Zählerwechsel am 02.12."] as const, icon: "bolt" },
+  { key: "kaya", lines: ["Deniz Kaya", "Termin Montage"] as const, unread: true },
+];
+
+const [chosen, setChosen] = createSignal<readonly string[]>([]);
+let anchor: string | undefined;
+window.__k2Changes = [];
+window.__k2Picked = () => mails.map((mail) => mail.key).filter((key) => chosen().includes(key));
+const change = (key: string, selected: boolean, range: boolean) => {
+  window.__k2Changes?.push({ key, selected, range });
+  if (range && anchor !== undefined) {
+    const keys = mails.map((mail) => mail.key);
+    const [from, to] = [keys.indexOf(anchor), keys.indexOf(key)].sort((a, b) => a - b);
+    const span = keys.slice(from, (to ?? 0) + 1);
+    setChosen((now) => [...new Set([...now, ...span])]);
+    return;
+  }
+  anchor = key;
+  setChosen((now) => (selected ? [...now, key] : now.filter((each) => each !== key)));
+};
+
+const root = document.getElementById("root");
+if (!root) throw new Error("row choose: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane label="Posteingang">
+        <List label="Nachrichten">
+          <For each={mails}>
+            {(mail) => (
+              <Row
+                lines={mail.lines}
+                icon={mail.icon}
+                avatar={mail.avatar}
+                unread={mail.unread}
+                time="09:42"
+                href={`#${mail.key}`}
+                select={{
+                  selected: chosen().includes(mail.key),
+                  onChange: (selected, how) => change(mail.key, selected, how.range),
+                  active: chosen().length > 0,
+                }}
+              />
+            )}
+          </For>
+        </List>
+      </Pane>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;

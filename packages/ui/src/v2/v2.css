@@ -1867,6 +1867,41 @@
 .k2-ui .k2-row[data-selected] {
   background: var(--k2-blue-tint);
 }
+/* The box of a row that can be chosen (Row select) stands over the lead (symbol, person, dot), in its place, so
+   nothing moves when it shows: on every row while a selection is under way (`active`), on a chosen row and beside one
+   in the same list, under the pointer and with the keyboard's focus. Otherwise the lead shows, and the hidden box
+   takes no press (a touch on the lead opens the row). */
+.k2-ui .k2-row[data-select] > .k2-row-lead > * {
+  grid-area: 1 / 1;
+}
+/* the boxes of a list stand on one line, at the start of the lead, also over a face that is wider */
+.k2-ui .k2-row[data-select] > .k2-row-lead > .k2-mark {
+  justify-self: start;
+  opacity: 0;
+  pointer-events: none;
+}
+.k2-ui
+  :is(.k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)), .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select])
+  > .k2-row-lead
+  > .k2-mark {
+  opacity: 1;
+  pointer-events: auto;
+}
+.k2-ui
+  :is(.k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)), .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select])
+  > .k2-row-lead
+  > :not(.k2-mark) {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .k2-ui .k2-row[data-select]:hover > .k2-row-lead > .k2-mark {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .k2-ui .k2-row[data-select]:hover > .k2-row-lead > :not(.k2-mark) {
+    opacity: 0;
+  }
+}
 /* the box of a row in a selection stands in the lead; its target reaches 12 px to the edge, 8 px towards the title
    (the gap before it) and 8 px up and down (36 × 36 px), inside the row, so a finger meets it and never the title or
    the entry beside it */

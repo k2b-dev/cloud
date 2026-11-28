@@ -361,11 +361,16 @@ export type RowProps = {
    */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
   /**
-   * The row stands in a selection, such as "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead,
-   * named by the title, and the blue tint while `selected`, as `Table select` draws it. The box takes the place of the
-   * lead's symbol, person or dot. Open and selected combine: a selected row stays blue, and stays the open one.
+   * The row can be chosen, such as for "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead, named
+   * by the title, and the blue tint while `selected`, as `Table select` draws it. The box stands over the lead's
+   * symbol, person or dot, in its place, so nothing moves when it shows: under the pointer and with the keyboard's
+   * focus, on a chosen row and beside one in the same list, and on every row while `active` (a selection is under way;
+   * pass it while anything is chosen). On a touch screen it shows only then. Space on the row chooses it or lets it go,
+   * Shift+Down or Shift+Up chooses the next row as well. `range` is true for a choice with Shift (a click on the box or
+   * Shift+arrow): the app chooses every row from the last one chosen without Shift up to this one. Open and selected
+   * combine: a selected row stays blue, and stays the open one.
    */
-  select?: { selected: boolean; onChange: (selected: boolean) => void };
+  select?: { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -424,6 +429,9 @@ export const RowOpen = (props: {
   </Show>
 );
 
+// What a row that can be chosen does when Shift+arrow reaches it from its neighbour: it is chosen as part of a range.
+const chooseInRange = new WeakMap<Element, () => void>();
+
 /** One entry: from column edge to column edge, square, also when it opens something. */
 export const Row = (props: RowProps) => {
   const inList = useContext(ListContext);
@@ -435,6 +443,28 @@ export const Row = (props: RowProps) => {
   const end = resolveChildren(() => props.end);
   const marks = resolveChildren(() => props.marks);
   const title = createUniqueId();
+  // Shift held on the click that changes the box (read on the lead before the box changes)
+  let shift = false;
+  // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
+  const keys = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
+    const select = props.select;
+    if (!select) return;
+    const row = event.currentTarget;
+    if (event.key === " " && event.target === row.querySelector(":scope > .k2-row-open")) {
+      event.preventDefault();
+      select.onChange(!select.selected, { range: event.shiftKey });
+      return;
+    }
+    if (!event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    const step = event.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling";
+    let next = row[step];
+    while (next && !chooseInRange.has(next)) next = next[step];
+    if (!next) return;
+    event.preventDefault();
+    if (!select.selected) select.onChange(true, { range: false });
+    chooseInRange.get(next)?.();
+    next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
+  };
   // a level outside 1..6 (a heading level 0 or 7 from data) stands at the edge and says nothing
   const level = () => {
     const given = props.level;
@@ -442,6 +472,7 @@ export const Row = (props: RowProps) => {
   };
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
     <div
       class="k2-row"
       data-k2-part="Row"
@@ -455,10 +486,14 @@ export const Row = (props: RowProps) => {
       data-current={props.current ? "" : undefined}
       aria-current={props.current ? "true" : undefined}
       data-selected={props.select?.selected ? "" : undefined}
+      data-select={props.select ? "" : undefined}
+      data-selecting={props.select?.active ? "" : undefined}
+      ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
+      onKeyDown={keys}
       data-yours={props.yours ? "" : undefined}
-      // in a selection the box takes the person's place, so the row's text starts where the other rows' text does
-      data-avatar={props.avatar && !props.select ? "" : undefined}
-      data-mark={props.mark && !props.avatar && !props.select ? "" : undefined}
+      // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
+      data-avatar={props.avatar ? "" : undefined}
+      data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}
@@ -483,43 +518,48 @@ export const Row = (props: RowProps) => {
           />
         </Show>
       </Show>
-      <span class="k2-row-lead">
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
+      <span
+        class="k2-row-lead"
+        onClick={(event) => {
+          shift = event.shiftKey;
+        }}
+      >
         <Show
-          when={props.select}
+          when={props.avatar}
           fallback={
             <Show
-              when={props.avatar}
+              when={props.mark}
               fallback={
                 <Show
-                  when={props.mark}
+                  when={props.icon}
                   fallback={
-                    <Show
-                      when={props.icon}
-                      fallback={
-                        <Show when={props.unread}>
-                          <Dot status="ok" />
-                        </Show>
-                      }
-                    >
-                      {(name) => <Icon name={name()} />}
+                    <Show when={props.unread}>
+                      <Dot status="ok" />
                     </Show>
                   }
                 >
-                  {(mark) => <Mark {...mark()} />}
+                  {(name) => <Icon name={name()} />}
                 </Show>
               }
             >
-              {(person) => <Avatar {...person()} />}
+              {(mark) => <Mark {...mark()} />}
             </Show>
           }
         >
-          {(select) => <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on)} />}
+          {(person) => <Avatar {...person()} />}
         </Show>
-        <Show when={props.badge && !props.select ? props.badge : undefined}>
+        <Show when={props.badge}>
           {(badge) => (
             <span class="k2-row-badge" title={badge().label}>
               <Icon name={badge().icon} label={badge().label} />
             </span>
+          )}
+        </Show>
+        {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
+        <Show when={props.select}>
+          {(select) => (
+            <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
           )}
         </Show>
       </span>
@@ -1488,6 +1528,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                                 ? {
                                     selected: selected(item.row, item.index),
                                     onChange: (on) => toggle(key(item.row, item.index), on),
+                                    // the phone's rows show their box always, as the table's boxes do
+                                    active: true,
                                   }
                                 : undefined
                             }
