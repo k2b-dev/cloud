@@ -210,6 +210,8 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
     expect(logo).toContain('data-k2-part="Mark"');
     expect(logo).not.toContain('data-k2-part="Avatar"');
     expect(logo).toContain("ti-cup");
+    // the name may take a second line on the phone (RecordHead wrap)
+    expect(guest(guestStates.open())).toMatch(/<h1[^>]*data-k2-part="RecordHead"[^>]*data-wrap=""/);
     expect(logo).toContain("<img");
     const sign = lead(guest(guestStates.bar()));
     expect(sign).toContain('data-k2-part="Mark"');

@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -20,15 +21,6 @@ import { cafe, type GuestState, guestStates, saturdayAt, statusAt } from "./gues
 // a rate limit, a send that arrives and feedback that closed meanwhile.
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
 const { GuestPage, GuestUnavailable, guestMeasure } = await import("./guest-page");
-
-// The layout links Core's v2.css, with the page's measure, only beside a Core that declares it; the registered Core
-// comes from the runtime registry, which this test has not. An application's test has no public way to name that
-// Core yet, so it answers the layout's question where the layout asks it (the module the layout itself imports).
-// Temporary: replace this computed-path mock with the public test helper from #4571 once it lands.
-const watcher = (await import(join(dirname(Bun.resolveSync("@k2b/cloud/ssr", import.meta.dir)), "../_internal/runtime-watcher.ts"))) as {
-  registeredCoreRoutes: () => readonly string[];
-};
-const coreRoutes = spyOn(watcher, "registeredCoreRoutes").mockReturnValue(["/public/global.css", "/public/v2.css"]);
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -47,8 +39,12 @@ const tablet: View = { name: "1024", width: 1024, height: 768, touch: true };
 const desktop: View = { name: "1440", width: 1440, height: 900, touch: false };
 const wide: View = { name: "1920", width: 1920, height: 1080, touch: false };
 
-/** The page's HTML as the server sends it: the layout's frame, measure and footer, the venue app's colours on the body. */
-const serverPage = (content: () => JSX.Element, address: string, measure: "page" | "task") => {
+/**
+ * The page's HTML as the server sends it beside a current Core, which serves v2.css (`withCoreStylesheet`): the layout's
+ * frame, measure and footer, the venue app's colours on the body. Await each one: the Core it stands beside is
+ * process-wide while it renders.
+ */
+const serverPage = async (content: () => JSX.Element, address: string, measure: "page" | "task") => {
   const page: { appUi?: "v2"; appAccent?: string; stylesheets?: "v2" } = {};
   const context = {
     get: (key: string) =>
@@ -70,15 +66,17 @@ const serverPage = (content: () => JSX.Element, address: string, measure: "page"
           : undefined,
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}${address}` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
-  const html = renderToString(() =>
-    createComponent(MinimalLayout, {
-      c: context,
-      ui: "v2",
-      measure,
-      get children() {
-        return content();
-      },
-    }),
+  const html = await withCoreStylesheet(() =>
+    renderToString(() =>
+      createComponent(MinimalLayout, {
+        c: context,
+        ui: "v2",
+        measure,
+        get children() {
+          return content();
+        },
+      }),
+    ),
   );
   // beside a Core with v2.css the page links that sheet alone
   expect(page.stylesheets).toBe("v2");
@@ -154,7 +152,6 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
-  coreRoutes.mockRestore();
 });
 
 type Feedback = { status: number } | "abort" | "hold";
@@ -162,9 +159,10 @@ type Opened = { context: BrowserContext; tab: Page; errors: string[]; sends: unk
 
 const open = async (
   view: View,
-  page: { html: string; style: string },
+  rendered: Promise<{ html: string; style: string }>,
   options: { island?: object; answers?: Feedback[]; theme?: "light" | "dark" } = {},
 ) => {
+  const page = await rendered;
   const theme = options.theme ?? "light";
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -516,8 +514,9 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
   test("a venue whose stored colour is no hex colour keeps the app's colour", async () => {
     for (const accentColor of ["orange", ""]) {
       const status = statusAt({ ...cafe, venue: { ...cafe.venue, accentColor } }, saturdayAt("12:00"));
-      for (const html of [guestHtml(status), feedbackHtml(status)]) {
-        const { context, tab, errors } = await open(desktop, html);
+      // one after the other: each renders beside the Core it stands in for
+      for (const render of [() => guestHtml(status), () => feedbackHtml(status)]) {
+        const { context, tab, errors } = await open(desktop, render());
         try {
           const look = await colours(tab);
           expect(look.accent).toBe(false);

@@ -433,9 +433,10 @@ export const venueIconName = (icon: string) => icon.match(/(?:^|\s)ti-([a-z0-9-]
 export const Head = (props: { status: PublicStatus; feedbackUrl?: string; t: VenueMessages }) => (
   <Bar
     start={
-      // a place leads with its square mark: its logo, or its icon on its colour
+      // a place leads with its square mark: its logo, or its icon on its colour; a long name takes two lines on the phone
       <RecordHead
         name={props.status.venue.name}
+        wrap
         mark={{
           icon: venueIconName(props.status.venue.icon),
           color: props.status.venue.accentColor,
