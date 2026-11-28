@@ -2,9 +2,12 @@ import { expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { installV2Globals } from "../../test/v2-dom";
 
 test.skipIf(isServer)("a New task that fails says why and offers Try again, which tries again", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   const commands = await import("@k2b/cloud/browser/commands");
   const open = spyOn(commands, "openCommand").mockImplementation(() => Promise.reject(new Error("You cannot add tasks to this Space.")));
   const { default: SpacesOverview } = await import("./SpacesOverview.island");

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
+import { installV2Globals } from "./v2-dom";
 
 describe("Spaces overview navigation", () => {
   if (isServer) {
@@ -11,6 +12,8 @@ describe("Spaces overview navigation", () => {
 
   test("keeps the selected work view in the URL and restores it from history", async () => {
     const dom = createDomTestHarness();
+    // v2 controls (the head search) check their elements against the DOM classes.
+    installV2Globals(dom);
     const previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
     dom.window.history.replaceState(null, "", "/app/spaces");

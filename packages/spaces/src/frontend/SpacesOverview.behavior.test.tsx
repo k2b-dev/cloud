@@ -2,6 +2,7 @@ import { expect, setSystemTime, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { installV2Globals } from "../../test/v2-dom";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { invalidateSpacesData } from "./[id]/_components/workspace/workspace-events";
 
@@ -42,6 +43,8 @@ const snapshot = (view: OverviewView): OverviewWork => ({
 
 test.skipIf(isServer)("view invalidation refreshes overview work, counts and activity without clearing visible data", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
   const originalFetch = globalThis.fetch;
@@ -143,6 +146,8 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
 
 test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab requests, including history navigation", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   const originalCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
   Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
@@ -221,6 +226,8 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
 
 test.skipIf(isServer)("a failed older page keeps the rows and says so where Load more was; Try again loads it", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
   const originalFetch = globalThis.fetch;
