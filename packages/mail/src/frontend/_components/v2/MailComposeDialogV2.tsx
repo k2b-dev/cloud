@@ -1,54 +1,49 @@
 import { type ToastHandle, toast, useLocale } from "@k2b/ui";
-import { Button, Dialog, Facts, Field, Notice, Select } from "@k2b/ui/v2";
-import { createEffect, createMemo, Match, onCleanup, Show, Switch } from "solid-js";
+import { Button, Dialog, Notice } from "@k2b/ui/v2";
+import { createEffect, createMemo, Match, onCleanup, Switch } from "solid-js";
 import type { MailDraft } from "../../../contracts";
 import { createMailComposeIntent, type MailComposeIntentProps } from "../mail-compose-intent-state";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 
 /**
- * "New message" on UI v2 when it cannot open its window at once (an email link, a Command, more than one mailbox or
- * sender): a dialog over the mailbox with the mailbox and the sender, what an email link brings, and Continue. The
- * choice and the draft are the v1 page's (`createMailComposeIntent`); `open` shows the draft, `onClose` ends the dialog.
+ * "New message" on UI v2 when the mailbox page was asked for it (`?compose=1`: an email link, a Command, or New message
+ * where the browser knew no sender): it opens the draft at once, in the mailbox under it, from its remembered or else
+ * its default sender, with what the link brings (`createMailComposeIntent`, auto start). Nothing is chosen first; the
+ * draft's "Von" is the one choice. Only what keeps the draft from opening shows, as one notice in a dialog: no
+ * mailbox to write from, a link that is not valid, a Command that failed, senders that do not load, or no verified
+ * sender (with the way to its settings). `open` shows the draft, `onClose` ends it and leaves the mailbox as it is.
  */
 export function MailComposeDialogV2(props: MailComposeIntentProps & { open: (draft: MailDraft) => void; onClose: () => void }) {
   const intent = createMailComposeIntent(props, props.open);
   const t = intent.t;
   const locale = useLocale();
   const senderText = createMemo(() => mailSenderIdentityStatusMessages.resolve([locale()]).t);
-  // A start that needs no choice opens the window at once: meanwhile a quiet progress toast, as New message in the mailbox.
+  // the draft is on its way: a quiet progress toast, as New message in the mailbox
   createEffect(() => {
     if (!intent.autoStartPending()) return;
     const progress: ToastHandle = toast(t().preparingMessage, { progress: "indeterminate", duration: 0, iconClass: "ti ti-pencil" });
     onCleanup(() => progress.dismiss());
   });
-  const blocked = () =>
-    !intent.parsedIntent().ok ||
-    !intent.selectedMailbox() ||
-    !intent.selectedIdentity() ||
-    intent.identityLoading() ||
-    intent.commandLoading() ||
-    Boolean(intent.commandError());
+  const problem = () =>
+    props.mailboxes.length === 0 ||
+    Boolean(intent.intentError()) ||
+    Boolean(intent.commandError()) ||
+    Boolean(intent.identityError()) ||
+    intent.senderUnavailable();
+  // A failed creation was already said (with its own Retry), and a cancelled choice of a Command needs nothing more: the
+  // mailbox stays as it is, without the request's address.
+  createEffect(() => {
+    if (problem()) return;
+    if (intent.draftCreation.error() || (intent.commandSettled() && !intent.commandDone())) props.onClose();
+  });
   return (
     <Dialog
       title={t().newMessage}
-      open={!intent.autoStartPending()}
+      open={!intent.autoStartPending() && problem()}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      foot={
-        <>
-          <Button onClick={props.onClose}>{t().cancel}</Button>
-          <Button
-            variant="primary"
-            icon="arrow-right"
-            busy={intent.draftCreation.loading()}
-            disabled={blocked()}
-            onClick={intent.createDraft}
-          >
-            {t().continue}
-          </Button>
-        </>
-      }
+      foot={<Button onClick={props.onClose}>{t().cancel}</Button>}
     >
       <Switch>
         <Match when={props.mailboxes.length === 0}>
@@ -57,94 +52,53 @@ export function MailComposeDialogV2(props: MailComposeIntentProps & { open: (dra
           </Notice>
         </Match>
         <Match when={intent.intentError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Match>
-        <Match when={true}>
-          <Field label={t().mailbox}>
-            <Select
-              placeholder={t().chooseMailbox}
-              value={intent.mailboxId()}
-              onChange={intent.setMailboxId}
-              options={props.mailboxes.map((mailbox) => ({ value: mailbox.id, label: mailbox.name }))}
-              disabled={intent.draftCreation.loading()}
-            />
-          </Field>
-          <Field label={t().senderField}>
-            <Select
-              placeholder={intent.identityLoading() ? t().loadingSenders : t().chooseSender}
-              value={intent.identityId()}
-              onChange={intent.setIdentityId}
-              options={intent
-                .identities()
-                .map((identity) => ({ value: identity.id, label: `${identity.label} · ${identity.fromAddress}` }))}
-              disabled={!intent.mailboxId() || intent.identityLoading() || intent.draftCreation.loading()}
-            />
-          </Field>
-          <Show when={intent.mailto()}>
-            <Facts
-              items={[
+        <Match when={intent.commandError()}>
+          {(error) => (
+            <Notice
+              tone="bad"
+              actions={[
                 {
-                  label: t().emailLink,
-                  value: intent.intentData()?.to.length
-                    ? intent
-                        .intentData()!
-                        .to.map((recipient) => recipient.address)
-                        .join(", ")
-                    : t().noRecipientSupplied,
+                  label: t().retry,
+                  disabled: intent.commandLoading(),
+                  onClick: () =>
+                    void intent
+                      .retryCommand()?.()
+                      .catch(() => {}),
                 },
-                ...(intent.intentData()?.subject ? [{ label: t().subject, value: intent.intentData()!.subject }] : []),
               ]}
-            />
-          </Show>
-          {/* at most one notice, last above the foot: what keeps Continue from working, and the one thing to do about it */}
-          <Switch>
-            <Match when={intent.commandError()}>
-              {(error) => (
-                <Notice
-                  tone="bad"
-                  actions={[
+            >
+              {error()}
+            </Notice>
+          )}
+        </Match>
+        <Match when={intent.identityError()}>
+          {(message) => (
+            <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void intent.identityResults.refresh() }]}>
+              {message()}
+            </Notice>
+          )}
+        </Match>
+        {/* the mailbox has no verified sender: once one is set up and verified, the draft opens by itself */}
+        <Match when={intent.senderUnavailable()}>
+          <Notice
+            tone="warn"
+            title={senderText().cannotSend}
+            actions={
+              intent.selectedMailbox()?.canManage
+                ? [
                     {
-                      label: t().retry,
-                      disabled: intent.commandLoading(),
-                      onClick: () =>
-                        void intent
-                          .retryCommand()?.()
-                          .catch(() => {}),
+                      label: senderText().openSenderSettings,
+                      icon: "settings",
+                      disabled: intent.settingsOpening(),
+                      onClick: () => void intent.openSenderSettings(),
                     },
-                  ]}
-                >
-                  {error()}
-                </Notice>
-              )}
-            </Match>
-            <Match when={intent.identityError()}>
-              {(message) => (
-                <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void intent.identityResults.refresh() }]}>
-                  {message()}
-                </Notice>
-              )}
-            </Match>
-            {/* only for the chosen mailbox's own senders, as on the v1 page */}
-            <Match when={intent.senderUnavailable()}>
-              <Notice
-                tone="warn"
-                title={senderText().cannotSend}
-                actions={
-                  intent.selectedMailbox()?.canManage
-                    ? [
-                        {
-                          label: senderText().openSenderSettings,
-                          icon: "settings",
-                          disabled: intent.settingsOpening(),
-                          onClick: () => void intent.openSenderSettings(),
-                        },
-                      ]
-                    : undefined
-                }
-              >
-                {senderUnavailableDetail(intent.allIdentities(), locale())}
-                {intent.selectedMailbox()?.canManage ? "" : ` ${senderText().askAdmin}`}
-              </Notice>
-            </Match>
-          </Switch>
+                  ]
+                : undefined
+            }
+          >
+            {senderUnavailableDetail(intent.allIdentities(), locale())}
+            {intent.selectedMailbox()?.canManage ? "" : ` ${senderText().askAdmin}`}
+          </Notice>
         </Match>
       </Switch>
     </Dialog>

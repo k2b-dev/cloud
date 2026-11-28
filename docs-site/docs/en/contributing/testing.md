@@ -814,13 +814,18 @@ branch:
   or fit uses text that is clearly too long or clearly short enough.
 - Core's `fonts.css` serves every face with `font-display: optional`: a face
   that misses the first frame never replaces the fallback on that page. A
-  fixture that builds it (`buildFontAssets`) and measures Plex text uses
-  `plexPreloads(fonts)` from `packages/ui/test/plex-preloads.ts`, with `fonts`
-  the address it serves the font files at. It puts `links` in its head before
-  the stylesheet, as Cloud's page head does, answers its routes with `fulfill`,
-  which holds `fonts.css` until the preloaded faces are served, and brings the
-  page with `show`, by navigation. After `setContent`, some runs set the page
-  in the fallback font.
+  fixture that builds it (`buildFontAssets`) uses `plexPreloads(fonts)` from
+  `packages/ui/test/plex-preloads.ts`, with `fonts` the address it serves the
+  font files at. It puts `links` in its head before the stylesheet, as Cloud's
+  page head does, answers its routes with `fulfill`, which holds `fonts.css`
+  until the preloaded faces are served, and brings the page with `show`, by
+  navigation. A fixture with its own server awaits `ready` before it answers
+  `fonts.css` and reports each served face to `served`. After `setContent`,
+  some runs set the page in the fallback font. Without the preloads, a late
+  face stays out of the server's page, but WebKit draws text laid out later
+  with it, such as an island's first render. The `core-font-preloads` rule
+  reports a test or fixture that builds `fonts.css` without `plexPreloads`;
+  its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
   during a seek or right as it ends. The video reports `playing`, often then
   `waiting` and `stalled`, and its time no longer advances, although the whole
