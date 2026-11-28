@@ -63,6 +63,8 @@ export type BoardProps<T extends BoardTile> = {
   onArrange?: () => void;
   /** Nothing on the board: a sign, a title, one sentence and the way to add, in the room of the board. */
   empty?: { icon: string; title: string; text: string; action?: Action };
+  /** Quiet things under the tiles on the board's ground, such as the legal links of a start page: an `Inline`. */
+  foot?: JSX.Element;
   onNavigate?: OnNavigate;
 };
 
@@ -272,9 +274,26 @@ export function Board<T extends BoardTile>(props: BoardProps<T>) {
           {(state: { order?: string[] }) => <For each={state.order ?? ids()}>{(id) => <Tile id={id} />}</For>}
         </order.Root>
       </Show>
+      <Show when={props.foot}>
+        <div class="k2-board-foot">{props.foot}</div>
+      </Show>
     </section>
   );
 }
+
+/**
+ * The sizes a tile can take, S M L, one chosen (a radio group), as among the tools of an arranged tile: for a place
+ * that offers a tile before it stands on the board, such as a row of a gallery of widgets.
+ */
+export const BoardSizes = (props: {
+  /** The name of the choice, such as "Größe von Wetter". */
+  label: string;
+  value: BoardSize;
+  /** The sizes on offer, in the order small, medium, large. */
+  offered: readonly BoardSize[];
+  disabled?: boolean;
+  onChange: (size: BoardSize) => void;
+}) => <SizeChoice {...props} />;
 
 /** The sizes of one tile: S, M, L, one chosen (a radio group). */
 const SizeChoice = (props: {

@@ -229,7 +229,8 @@ grip, sizes S M L, "Einstellen" (`onSettings`), ← → ×; drag at the grip
 or Space, arrows, Space on a tile; Delete removes. The board keeps no order
 of its own: save what `arrange` reports. `onArrange`: a long press asks
 to arrange. `empty: { icon, title, text, action? }` stands in its room when
-it has no tiles. Stands directly in a `Pane`.
+it has no tiles; `foot` (an `Inline`) under the tiles. Stands directly in a
+`Pane`. `BoardSizes` is the S M L choice alone, for a gallery row.
 
 ### Canvas
 
