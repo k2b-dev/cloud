@@ -53,16 +53,26 @@ const openRowMenu = async (page: Page, text: string) => {
   await row.getByRole("button").last().click();
 };
 
+/** The views and the search filter conversations: Drafts and the Outbox show neither, only their place (as v1). */
+const expectOwnHead = async (page: Page, place: string) => {
+  const head = page.locator('.k2-ws-main > [data-slot="head"]');
+  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(0);
+  expect(await head.locator('input[type="search"]').count()).toBe(0);
+  expect(await head.locator('[data-k2-part="Path"]').textContent()).toContain(place);
+};
+
 describe("Mail v2 Drafts and Outbox", () => {
   test("Drafts lists each draft by its recipients: a new message opens as a window over the list, a reply in its conversation", async () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
       expect(await rows(page).count()).toBe(3);
       expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Entwürfe");
+      await expectOwnHead(page, "Entwürfe");
       // a draft is no conversation: nothing to select
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       const fresh = rows(page).filter({ hasText: "Architekturbüro Winter" });
-      expect(await fresh.textContent()).toContain("Entwurf");
+      // the folder says "Entwürfe": its rows carry no draft mark
+      expect(await fresh.textContent()).not.toContain("Entwurf");
       expect(await fresh.locator("a[href]").first().getAttribute("href")).toBe(`${MAIL_V2_PATH}?folder=Drafts1&draft=DemoDrf1`);
       const reply = rows(page).filter({ hasText: "Holzwerk Brandt" });
       expect(await reply.textContent()).toContain("+1");
@@ -106,6 +116,7 @@ describe("Mail v2 Drafts and Outbox", () => {
         await route.fulfill({ json: { disposition: "discard", draftId: "DemoDrS1" } });
       });
       expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Nachrichten warten auf die Zustellung");
+      await expectOwnHead(page, "Postausgang");
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       expect(await rows(page).filter({ hasText: "Familie Oswald" }).textContent()).toContain("morgen, ");
       expect(await rows(page).filter({ hasText: "Stadtwerke Auental" }).textContent()).toContain("Wartet auf Anmeldung");

@@ -161,7 +161,13 @@ const message = (
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
 
-const savedViewNames: Record<string, string> = { "Priority view": "Wichtig", "Team view": "Team" };
+// the shared fixture's list names are English; the German page names them in German, as the server does
+const savedViewNames: Record<string, string> = {
+  "Priority view": "Wichtig",
+  "Team view": "Team",
+  Outbox: "Postausgang",
+  Drafts: "Entwürfe",
+};
 
 /**
  * The mails received per day of the last 371 days, as the reader shows them while none is open: quiet weekends, busy

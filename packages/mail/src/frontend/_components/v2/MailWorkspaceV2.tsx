@@ -14,6 +14,7 @@ import {
   type NavItem,
   type OnNavigate,
   Pane,
+  Path,
   StatusRow,
   type Tab,
   Tabs,
@@ -361,6 +362,8 @@ export default function MailWorkspaceV2(props: {
         : []),
     ];
   });
+  /** Drafts and the Outbox: entries of their own, not conversations. */
+  const ownList = () => c().data.draftsMode || c().data.scheduledMode;
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
   const compose = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -460,19 +463,29 @@ export default function MailWorkspaceV2(props: {
         sidebar={<Nav title="Mail" icon="mail" groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar
-            start={<Tabs label={text().views} items={tabs()} />}
+            start={
+              // Drafts and the Outbox list their own entries: the views and the search filter conversations, so these
+              // two name their place instead and offer no search (as v1)
+              ownList() ? (
+                <Path label={c().data.listTitle} items={[{ label: c().data.listTitle }]} />
+              ) : (
+                <Tabs label={text().views} items={tabs()} />
+              )
+            }
             end={
               <>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={text().search}
-                  placeholder={text().search}
-                  value={search()}
-                  onInput={setSearch}
-                  onKeyDown={searchKey}
-                  end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
-                />
+                <Show when={!ownList()}>
+                  <Input
+                    type="search"
+                    icon="search"
+                    label={text().search}
+                    placeholder={text().search}
+                    value={search()}
+                    onInput={setSearch}
+                    onKeyDown={searchKey}
+                    end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
+                  />
+                </Show>
                 <Menu items={mailboxMenu()} />
                 <Show when={c().canWrite() && !c().assignedOnly()}>
                   <Button variant="primary" floats icon="pencil" href={composeHref()} onClick={compose}>

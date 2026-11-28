@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, List, Menu, type OnNavigate, Row, Text } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";
@@ -97,9 +97,9 @@ export default function MailDraftsListV2(props: {
                     lines={[names()[0] ?? t().noRecipients, item.subject || t().noSubject, item.bodyPreview || " "]}
                     meta={names().length > 1 ? `+${names().length - 1}` : undefined}
                     time={mailV2RowTime(item.updatedAt, props.dateConfig)}
+                    // the folder already says "Entwurf": the row carries no mark of it
                     marks={
                       <>
-                        <Text tone="draft">{t().draftTag}</Text>
                         <Show when={item.attachmentCount > 0}>
                           <Icon name="paperclip" label={t().attachmentCount({ count: item.attachmentCount })} />
                         </Show>
