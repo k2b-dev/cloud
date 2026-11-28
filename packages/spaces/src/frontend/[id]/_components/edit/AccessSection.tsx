@@ -1,7 +1,8 @@
-import { accessMemberEntries, type GrantableLevel, openAccessDialog, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { accessMemberEntries, type GrantableLevel, openAccessDialog, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Row, Section, useToast } from "@k2b/ui/v2";
+import { Row, Section, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, For, on, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { AccessEntry } from "@/contracts";
@@ -114,29 +115,27 @@ export function PermissionsSection(props: {
 export function ApiKeysSection(props: { spaceId: string; apiKeys: ResourceApiKey[] }) {
   const m = useSpaceMessages();
   return (
-    <Section id="api-keys" title={m.integrationAccess} summary={m.integrationAccessDescription}>
-      {/* The platform's key list (create, show once, revoke) draws itself; it has no v2 form yet. */}
-      <Canvas label={m.apiKeys}>
-        <ResourceApiKeys
-          title={m.apiKeys}
-          description={m.apiKeysDescription}
-          initialKeys={props.apiKeys}
-          createKey={async (input) => {
-            const res = await apiClient[":id"]["api-keys"].$post({
-              param: { id: props.spaceId },
-              json: input,
-            });
-            if (!res.ok) throw new Error(await readErrorMessage(res, m.createApiKeyFailed));
-            return (await res.json()) as { credential: ResourceApiKey; token: string };
-          }}
-          revokeKey={async (credentialId) => {
-            const res = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
-              param: { id: props.spaceId, credentialId },
-            });
-            if (!res.ok) throw new Error(await readErrorMessage(res, m.revokeApiKeyFailed));
-          }}
-        />
-      </Canvas>
-    </Section>
+    // The platform's v2 key list is a Section of its own (create, show once, revoke); the v1 list inside a Section drew
+    // its line 9 px over the Section's end line. k2b gap: the v2 list takes no `id`
+    // (packages/cloud/src/access/ResourceApiKeysV2.tsx:127), so `#api-keys` opens Integrations at its top.
+    <ResourceApiKeys
+      title={m.apiKeys}
+      description={m.apiKeysDescription}
+      initialKeys={props.apiKeys}
+      createKey={async (input) => {
+        const res = await apiClient[":id"]["api-keys"].$post({
+          param: { id: props.spaceId },
+          json: input,
+        });
+        if (!res.ok) throw new Error(await readErrorMessage(res, m.createApiKeyFailed));
+        return (await res.json()) as { credential: ResourceApiKey; token: string };
+      }}
+      revokeKey={async (credentialId) => {
+        const res = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
+          param: { id: props.spaceId, credentialId },
+        });
+        if (!res.ok) throw new Error(await readErrorMessage(res, m.revokeApiKeyFailed));
+      }}
+    />
   );
 }

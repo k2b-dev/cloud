@@ -41,4 +41,47 @@ describe("a Space's settings on v2", () => {
           await context.close();
         }
       }, 60_000);
+
+  // Every tab, with a draft where a tab has a form, so its save bar shows: the v2 rules hold, and no two lines stand
+  // close together at one edge (the line under Save stood 8 px under the section's own end line in v5). Until #4642
+  // lets the layout measurement find lines close together, this test finds them itself.
+  for (const view of [wide, phone])
+    for (const id of ["general", "workflow", "integrations", "access"])
+      test(`${view.name} ?tab=${id}: one line at each edge, also with a draft, and the v2 rules hold`, async () => {
+        const { context, tab } = await open(view, "", `/app/spaces/Space1/settings?tab=${id}`);
+        try {
+          if (id === "general") {
+            await tab.getByRole("textbox", { name: "Name" }).fill("Planning 2027");
+            await tab.getByRole("button", { name: "Save" }).waitFor();
+          }
+          const lines = await tab.locator('[data-k2-part="Pane"]').evaluate((pane) => {
+            const found: { y: number; left: number; right: number; what: string }[] = [];
+            for (const element of pane.querySelectorAll<HTMLElement>("*")) {
+              const style = getComputedStyle(element);
+              if (style.display === "none" || style.borderBottomStyle === "none" || Number.parseFloat(style.borderBottomWidth) === 0)
+                continue;
+              const box = element.getBoundingClientRect();
+              if (box.width < 200 || box.height === 0) continue;
+              found.push({
+                y: Math.round(box.bottom),
+                left: box.left,
+                right: box.right,
+                what: `${element.tagName.toLowerCase()}.${element.className}`,
+              });
+            }
+            return found;
+          });
+          const close = lines.flatMap((one, index) =>
+            lines
+              .slice(index + 1)
+              .filter((other) => Math.abs(other.y - one.y) > 0 && Math.abs(other.y - one.y) < 16)
+              .filter((other) => Math.min(one.right, other.right) - Math.max(one.left, other.left) > 100)
+              .map((other) => `${one.what} at ${one.y} and ${other.what} at ${other.y}`),
+          );
+          expect(close).toEqual([]);
+          expect(await layoutProblems(tab)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
 });

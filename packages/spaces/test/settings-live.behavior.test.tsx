@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceSettingsContext } from "@/settings-context";
@@ -97,6 +97,13 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     return;
   }
 
+  // The screen and its sections (the platform's v2 access parts among them) load once, before the first test's budget.
+  beforeAll(async () => {
+    const warm = createDomTestHarness();
+    installV2Globals(warm);
+    await import("../src/frontend/[id]/_components/edit/SettingsScreen");
+    warm.cleanup();
+  }, 60_000);
   const originalWebSocket = globalThis.WebSocket;
   let dom: DomTestHarness;
   let reload: ReturnType<typeof spyOn>;
@@ -207,7 +214,8 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(sections()).toEqual(["identity", "danger"]);
     for (const [label, expected] of [
       ["Workflow", ["statuses", "tags", "templates", "defaults"]],
-      ["Integrations", ["calendar", "wormholes", "github", "api-keys"]],
+      // The API keys are the platform's own section at the end, which takes no anchor yet.
+      ["Integrations", ["calendar", "wormholes", "github"]],
       ["Access", ["access"]],
     ] as const) {
       [...dom.root.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Tabs"] a')]
@@ -216,6 +224,10 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       await settle();
       expect(currentTab(dom)).toBe(label);
       expect(sections()).toEqual([...expected]);
+      if (label === "Integrations")
+        expect(dom.root.querySelector('[data-k2-part="Pane"] [data-k2-part="Section"]:last-of-type')?.getAttribute("aria-label")).toBe(
+          "API keys",
+        );
     }
   });
 

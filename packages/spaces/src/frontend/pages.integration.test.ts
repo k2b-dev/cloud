@@ -369,7 +369,8 @@ suite("every Spaces page's first view (integration)", () => {
       });
       const opened = await request(`${settings}?tab=${tab}`);
       expect(opened.status).toBe(200);
-      expect(await opened.text()).toContain(`id="${old}"`);
+      // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
+      expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
     }
   });
 

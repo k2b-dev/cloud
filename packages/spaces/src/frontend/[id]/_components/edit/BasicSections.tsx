@@ -113,8 +113,9 @@ export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirt
         >
           <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
         </Setting>
-        <Show when={save.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       </Section>
+      {/* A failed save follows the section as the buttons do: inside it, the notice's line would stand on its end line. */}
+      <Show when={save.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       {/* The form's buttons follow the section: inside it, the bar's line would stand on the section's end line. */}
       <Bar
         start={<Text type="meta">{changes() > 0 ? m.changesPending({ count: changes() }) : ""}</Text>}
@@ -300,17 +301,16 @@ export function DangerZone(props: { spaceId: string; spaceName: string }) {
     if (await confirm({ title: m.deleteSpace, description: m.deleteSpaceConfirm({ name: props.spaceName }), confirm: m.deleteSpace }))
       void remove.mutate();
   };
-  // The end of the General tab: its own section, so an address can lead to it (`#danger`).
+  // The end of the General tab, a section of its own, so an address can lead to it (`#danger`). Not a Notice inside a
+  // Section: the notice's line stood 9 px over the Section's end line; and a Notice takes no `id`.
   return (
-    <Section id="danger" title={m.dangerZone}>
-      <Notice
-        tone="bad"
-        icon="alert-triangle"
-        title={m.deleteSpace}
-        actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
-      >
-        {m.deleteSpaceDescription}
-      </Notice>
-    </Section>
+    <Section
+      id="danger"
+      icon="alert-triangle"
+      color="#dc2626"
+      title={m.dangerZone}
+      summary={m.deleteSpaceDescription}
+      actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
+    />
   );
 }
