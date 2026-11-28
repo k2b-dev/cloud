@@ -23,7 +23,7 @@ type MailEventsFilterProps = {
 };
 
 /** The words of the feed's filter: each kind, and the people the person filter offers. */
-const createMailEventsFilterText = (props: MailEventsFilterProps) => {
+const createMailEventsFilterText = (props: Pick<MailEventsFilterProps, "filter" | "page" | "currentUserId">) => {
   const locale = useLocale();
   const t = createMemo(() => mailEventsMessages.resolve([locale()]).t);
   const kindLabel = (kind: MailActivityKind) =>
@@ -47,7 +47,23 @@ const createMailEventsFilterText = (props: MailEventsFilterProps) => {
     return [...listed, { value: actorId, label: name }];
   };
   const personLabel = () => people().find((person) => person.value === props.filter.actorId)?.label ?? t().person;
-  return { t, kindLabel, people, personLabel };
+  /** The filters that are set, in words: the kind, the person, "Betrifft mich". */
+  const words = () => [
+    ...(props.filter.kind ? [kindLabel(props.filter.kind)] : []),
+    ...(props.filter.actorId ? [personLabel()] : []),
+    ...(props.filter.mine ? [t().concernsMe] : []),
+  ];
+  return { t, kindLabel, people, personLabel, words };
+};
+
+/**
+ * The statement of the Events status row: "Ereignisse", or what the feed is narrowed to ("Gesendet · Mira Schulz").
+ * The view tab already names Events, and in the narrow list column only the filter's words fit beside its symbols; the
+ * row keeps its whole statement as a hint.
+ */
+export const createMailEventsLead = (props: Pick<MailEventsFilterProps, "filter" | "page" | "currentUserId">) => {
+  const { words } = createMailEventsFilterText(props);
+  return (title: string) => (words().length > 0 ? words().join(" · ") : title);
 };
 
 /**
@@ -63,8 +79,10 @@ export function MailEventsFiltersV2(props: MailEventsFilterProps) {
   return (
     <>
       {/* the list's column is narrow: each filter is its symbol, its value its name and hint ("Art: Gesendet"); the
-          open menu ticks the chosen entry, and "Zurücksetzen" shows that a filter is set */}
+          status row's statement names what is set */}
       <Menu
+        // a set filter is framed, the bare symbols are not (a menu has no pressed state yet; see the PR)
+        variant={props.filter.kind ? "secondary" : "ghost"}
         icon="filter"
         label={props.filter.kind ? t().kindValue({ kind: kindLabel(props.filter.kind) }) : t().kind}
         items={[
@@ -77,6 +95,7 @@ export function MailEventsFiltersV2(props: MailEventsFilterProps) {
         ]}
       />
       <Menu
+        variant={props.filter.actorId ? "secondary" : "ghost"}
         icon="user"
         label={props.filter.actorId ? personLabel() : t().person}
         items={[
@@ -88,7 +107,12 @@ export function MailEventsFiltersV2(props: MailEventsFilterProps) {
           },
         ]}
       />
-      <Button variant="ghost" icon="at" pressed={props.filter.mine} onClick={() => set({ mine: !props.filter.mine })}>
+      <Button
+        variant={props.filter.mine ? "secondary" : "ghost"}
+        icon="at"
+        pressed={props.filter.mine}
+        onClick={() => set({ mine: !props.filter.mine })}
+      >
         {t().concernsMe}
       </Button>
       <Show when={mailEventsFiltered(props.filter)}>

@@ -37,7 +37,7 @@ import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import MailDraftsListV2 from "./MailDraftsListV2";
-import MailEventsListV2, { MailEventsFiltersV2 } from "./MailEventsListV2";
+import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
@@ -363,6 +363,17 @@ export default function MailWorkspaceV2(props: {
         : []),
     ];
   });
+  const eventsLead = createMailEventsLead({
+    get filter() {
+      return c().eventsFilter();
+    },
+    get page() {
+      return c().data.eventsPage;
+    },
+    get currentUserId() {
+      return props.session.currentUserId;
+    },
+  });
   /** Drafts and the Outbox: entries of their own, not conversations. */
   const ownList = () => c().data.draftsMode || c().data.scheduledMode;
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
@@ -535,7 +546,7 @@ export default function MailWorkspaceV2(props: {
                 lead={
                   // Drafts and the Outbox count their own entries, as v1's list head does; Events names itself
                   c().data.eventsMode
-                    ? c().data.listTitle
+                    ? eventsLead(c().data.listTitle)
                     : c().data.draftsMode
                       ? c()
                           .conversationText()

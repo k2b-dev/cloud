@@ -76,8 +76,12 @@ describe("Mail v2 Events", () => {
       await page.waitForURL((url) => url.searchParams.get("eventKind") === "sent");
       await page.waitForFunction((count) => document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"]').length < count, all);
       for (const text of await rows(page).allTextContents()) expect(text).toMatch(/gesendet/i);
+      // the statement names what is set, without opening a menu
+      await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("Gesendet"));
       await status(page).getByRole("button", { name: "Zurücksetzen" }).click();
       await page.waitForURL((url) => !url.searchParams.has("eventKind"));
+      await page.waitForFunction(() => !document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("Gesendet"));
+      expect(await status(page).textContent()).toContain("Ereignisse");
       await page.waitForFunction(
         (count) => document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"]').length === count,
         all,
