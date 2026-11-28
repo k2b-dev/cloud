@@ -560,11 +560,12 @@ const mountTableEditor = async (overrides: Partial<RecordsViewProps>) => {
   const document = dom.document;
   const buttonNamed = (label: string) =>
     Array.from(document.querySelectorAll("button")).findLast((node) => node.textContent?.trim() === label);
-  /** Lists the fields the search scope offers and the ones it has selected, from the search's "Search in" menu. */
+  /** Lists the fields the search scope offers and the ones it has selected, from the "Search in" section of "More actions". */
   const readScope = async () => {
-    const items = await openMenu(document, "Search in");
+    const items = await openMenu(document, "More actions");
     if (!items) return null;
-    const fields = items.filter((item) => item.textContent?.trim() !== "All fields");
+    // the scope's entries are the menu's check boxes
+    const fields = items.filter((item) => item.getAttribute("role") === "menuitemcheckbox" && item.textContent?.trim() !== "All fields");
     const result = {
       offered: fields.map((item) => item.textContent?.trim()),
       selected: fields.filter((item) => item.getAttribute("aria-checked") === "true").map((item) => item.textContent?.trim()),
