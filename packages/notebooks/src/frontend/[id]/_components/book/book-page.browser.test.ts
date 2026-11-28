@@ -367,9 +367,9 @@ for (const width of [1440, 390]) {
       // the sidebar's switcher (on the phone by the shell's title row), never again in the head
       const head = page.locator('[data-k2-workspace] [data-slot="head"]');
       expect(await head.textContent()).not.toContain("Handbuch Lager");
-      // the last change with its face: the one avatar of the head, decoration beside the name it stands for
+      // the last change by its face: a writer's views take the row, so the one avatar of the head names the person
       expect(await head.locator('[data-k2-part="Avatar"]').count()).toBe(1);
-      if (width > 600) expect(await head.textContent()).toContain("zuletzt Lena Hartwig · vor 4");
+      expect(await head.locator('[data-k2-part="Avatar"]').getAttribute("aria-label")).toBe("Lena Hartwig");
       expect((await page.locator(main).boundingBox())!.height).toBeGreaterThan(400);
     } finally {
       await close(page);
@@ -403,8 +403,10 @@ for (const width of [1440, 390]) {
         () => document.querySelector('[data-k2-part="Tabs"] a')?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
       );
       // the head names who last changed the note it now shows
-      await page.waitForFunction(() =>
-        document.querySelector('[data-k2-workspace] [data-slot="head"]')?.textContent?.includes("zuletzt Ada Renz"),
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
+          "Ada Renz",
       );
       // the note's open comments: their sign and number, named in words, leading into Read at the first one
       // k2b-ui gap: a v2 Button with words takes `label` only as its title, not as its name, so the name is the number until
@@ -412,7 +414,17 @@ for (const width of [1440, 390]) {
       const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly&annotation=first");
       expect(await comments.textContent()).toContain("2");
-      expect(await comments.isVisible()).toBe(true);
+      if (width > 600) expect(await comments.isVisible()).toBe(true);
+      else {
+        // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
+        // the same place
+        expect(await comments.getAttribute("data-k2-folded")).not.toBeNull();
+        await page.locator('[data-k2-workspace] [data-slot="head"] .k2-bar-fold .k2-btn').click();
+        const entry = page.locator('[role="menuitem"][href="/app/notebooks/book01/notes/note02?mode=readonly&annotation=first"]');
+        await entry.waitFor();
+        expect(await entry.isVisible()).toBe(true);
+        await page.keyboard.press("Escape");
+      }
       // with the comments in it, the head still fits
       expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
       await page.goBack();

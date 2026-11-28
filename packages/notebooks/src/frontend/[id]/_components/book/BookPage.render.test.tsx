@@ -117,12 +117,19 @@ describe("Book on v2", () => {
       "BookCharts.island.tsx",
     ]);
     // the notebook is named once, by the sidebar (on the phone by the shell's title row); the head names the note's
-    // people from the server on, for writers and readers
-    for (const page of [render(), html]) {
+    // people from the server on: a reader's in words beside the face, a writer's (whose row the views take) by the face
+    // alone, named to assistive technology
+    for (const [page, writer] of [
+      [render(), false],
+      [html, true],
+    ] as const) {
       const [head] = await selectHtml(page, '[data-slot="head"]');
       expect(head?.text).not.toContain("Company handbook");
-      expect(head?.text).toContain("last changed by Lena Hartwig · ");
-      expect(await selectHtml(page, '[data-slot="head"] [data-k2-part="Avatar"]')).toHaveLength(1);
+      if (writer) expect(head?.text).not.toContain("last changed by");
+      else expect(head?.text).toContain("last changed by Lena Hartwig · ");
+      const faces = await selectHtml(page, '[data-slot="head"] [data-k2-part="Avatar"]');
+      expect(faces).toHaveLength(1);
+      if (writer) expect(faces[0]?.attributes["aria-label"]).toBe("Lena Hartwig");
       // the view menu stands in the server's frame, so nothing moves into the head when the browser takes over
       expect((await selectHtml(page, '[data-slot="head"] button[data-slot="menu-trigger"]')).map((button) => button.text.trim())).toContain(
         "View",

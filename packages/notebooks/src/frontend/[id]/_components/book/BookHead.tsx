@@ -30,8 +30,8 @@ const person = (actor: NotebookActivityActor): Person => ({
 });
 
 /**
- * Book's head, one row: the note's views (Bearbeiten, Lesen, Buch) for writers, then who changed the note last and
- * when, and at the end the view menu and the note's open comments. The notebook is named once: by the
+ * Book's head, one row: the note's views (Bearbeiten, Lesen, Buch) for writers, then who changed the note last (for
+ * a reader with when, for a writer by the face), and at the end the view menu and the note's open comments. The notebook is named once: by the
  * sidebar's switcher, and on the phone by the shell's title row. The note's own title is the article's first heading,
  * the page's hero. The reader moves between notes without a new page, so the head follows each note's snapshot.
  */
@@ -70,6 +70,9 @@ export default function BookHead(props: BookHeadProps) {
       <Show when={lastChanged()}>{(line) => <Text type="meta">{line()}</Text>}</Show>
     </>
   );
+  // A writer's head gives its row to the views: the last change is its face alone, named on hover and to assistive
+  // technology, which gives way with the buttons where the row is short (the bar's fold) and is never cut.
+  const changedFace = () => <Show when={editor()}>{(one) => <Avatar {...person(one())} />}</Show>;
   return (
     <Bar
       start={
@@ -95,9 +98,9 @@ export default function BookHead(props: BookHeadProps) {
       }
       end={
         <>
-          {/* a writer's head leads with the views, so who changed the note last stands at the end, where the phone lets
-              it give way to them */}
-          <Show when={shown().canWrite}>{changedBy()}</Show>
+          {/* a writer's head leads with the views, so who changed the note last stands at the end as a face, which gives
+              way to them on the phone */}
+          <Show when={shown().canWrite}>{changedFace()}</Show>
           <NoteViewMenu
             mode="read"
             fullWidth={props.fullWidth}
