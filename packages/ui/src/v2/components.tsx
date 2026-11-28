@@ -30,7 +30,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
-import { createVirtualWindow, SERVER_ROWS } from "./virtual";
+import { FIRST_ESTIMATE, SERVER_ROWS } from "./window-size";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -287,45 +287,54 @@ const showCurrent = (scroll: HTMLElement) => {
 };
 
 /**
- * The entries of a long group (a base with 1,000 tables): only those in view and a margin around them are in the
- * page, in the same window as a list of items (`createVirtualWindow`); the server renders the first of them.
+ * The first window of a long group, as the window draws it before it has measured anything: the first entries, the
+ * current one parked after them, and the room of the rest at the first estimate. The server sends it, and it stands
+ * until the window's module has loaded (`nav-window.tsx`), so nothing moves when the window takes over.
  */
-const NavWindow = (props: { items: readonly NavItem[] }) => {
-  let box: HTMLDivElement | undefined;
-  // one place per position, kept while the list changes, so an entry's place is made once
-  const places: { index: number }[] = [];
-  const at = createMemo(() => {
-    for (let index = places.length; index < props.items.length; index++) places.push({ index });
-    return places.slice(0, props.items.length);
-  });
-  // the current page (or the fold that holds it) always stays in the page, and the sidebar shows it on load
-  const current = () => {
-    const index = props.items.findIndex(isOrHoldsCurrent);
-    return index < 0 ? undefined : String(index);
-  };
-  const view = createVirtualWindow({ items: at, key: (place) => String(place.index), pinned: current });
-  onMount(() => {
-    if (!box) return;
-    view.mount(box);
-    const shown = current();
-    if (shown === undefined) return;
-    view.reveal(shown);
-  });
+const NavFirst = (props: { items: readonly NavItem[] }) => {
+  const current = () => props.items.findIndex(isOrHoldsCurrent);
+  const parked = () => (current() >= SERVER_ROWS ? [current()] : []);
+  const shown = () => [...props.items.slice(0, SERVER_ROWS).map((_, index) => index), ...parked()];
+  const after = () => Math.max(0, FIRST_ESTIMATE * (props.items.length - SERVER_ROWS - parked().length));
   return (
-    <div ref={box} class="k2-nav-window" style={custom({ "--k2-before": `${view.before()}px`, "--k2-after": `${view.after()}px` })}>
-      <For each={view.shown()}>
-        {(place) => {
-          // each entry in a place of its own, so an open fold counts with its entries
-          const node = (
-            <div class="k2-nav-place">
-              <NavEntry item={props.items[place.index]!} />
-            </div>
-          );
-          if (typeof Element !== "undefined" && node instanceof Element) view.observe(node, place);
-          return node;
-        }}
+    <div class="k2-nav-window" style={custom({ "--k2-before": "0px", "--k2-after": `${after()}px` })}>
+      <For each={shown()}>
+        {(index) => (
+          <div class="k2-nav-place">
+            <NavEntry item={props.items[index]!} />
+          </div>
+        )}
       </For>
     </div>
+  );
+};
+
+type NavWindowPart = typeof import("./nav-window").NavWindow;
+
+/**
+ * A group longer than a screen (a base with 1,000 tables) keeps only the entries in view in the page. The window
+ * comes with its own module, loaded once such a group stands in the page; a page whose groups are short never loads
+ * it. Until it stands, and on the server, the group shows its first window (`NavFirst`); a load that fails keeps it.
+ */
+const NavLong = (props: { items: readonly NavItem[] }) => {
+  const [NavWindow, setNavWindow] = createSignal<NavWindowPart>();
+  onMount(() => {
+    import("./nav-window").then(
+      (part) => setNavWindow(() => part.NavWindow),
+      () => undefined,
+    );
+  });
+  return (
+    <Show when={NavWindow()} fallback={<NavFirst items={props.items} />}>
+      {(Window) => (
+        <Dynamic
+          component={Window()}
+          items={props.items}
+          entry={(item: NavItem) => <NavEntry item={item} />}
+          holdsCurrent={isOrHoldsCurrent}
+        />
+      )}
+    </Show>
   );
 };
 
@@ -338,9 +347,9 @@ export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
   let scroll: HTMLDivElement | undefined;
-  // the current page shows on load (a long group shows its own once its window stands, see `NavWindow`)
+  // the current page shows on load (a long group shows its own once its window stands, see `NavLong`)
   onMount(() => {
-    // after the first render settles: a long group has put its window at the current entry by then (`NavWindow`)
+    // after the first render settles; a long group parks its current entry in its first window (`NavFirst`)
     queueMicrotask(() => {
       if (scroll) showCurrent(scroll);
     });
@@ -393,7 +402,7 @@ export const Nav = (props: NavProps) => {
                     when={(group().items?.length ?? 0) > SERVER_ROWS}
                     fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}
                   >
-                    <NavWindow items={group().items ?? []} />
+                    <NavLong items={group().items ?? []} />
                   </Show>
                 }
               >

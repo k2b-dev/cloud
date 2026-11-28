@@ -1,6 +1,7 @@
 import { type Accessor, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { indexAtOffset, prefixOffsets } from "../content/virtual-sizes";
+import { FIRST_ESTIMATE, SERVER_ROWS } from "./window-size";
 
 /**
  * The window of a v2 list that can grow without end (Mail's conversations, a large table): only the rows in view and
@@ -16,10 +17,10 @@ import { indexAtOffset, prefixOffsets } from "../content/virtual-sizes";
  *   it out of view, so the focus never falls to the page.
  */
 
-/** Rows the server renders: enough to fill a tall screen with rows of one line (40 px). */
-export const SERVER_ROWS = 40;
-/** The height of a row before any row was measured: one line. */
-const FIRST_ESTIMATE = 40;
+// Rows the server renders (enough to fill a tall screen with rows of one line, 40 px) and the height of a row before
+// any was measured; they live in `window-size.ts`, so a part can draw a first window without this module.
+export { SERVER_ROWS };
+
 /** Rows are rendered this far above and below what the column shows, in px. */
 const OVERSCAN = 600;
 
