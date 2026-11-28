@@ -78,6 +78,10 @@ const infoMenu = async (page: Page, entry: string) => {
   const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
   await info.waitFor();
   await info.locator('[data-slot="head"] button[aria-haspopup="menu"]').first().click();
+  // on the phone the menu is a sheet that slides in, and the head's "…" draws its entries again once the bar has
+  // measured what it folds: the entry is pressed once the page is still
+  await page.getByRole("menuitem", { name: entry, exact: true }).waitFor();
+  await settled(page);
   await page.getByRole("menuitem", { name: entry, exact: true }).click();
 };
 
