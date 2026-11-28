@@ -375,6 +375,24 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
+  // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
+  test("`?compose` opens New message's dialog over the mailbox; Cancel closes it and the URL drops its parameters", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=choose`);
+    try {
+      const dialog = page.getByRole("dialog", { name: "Neue Nachricht" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("combobox").count()).toBe(2);
+      expect(await row(page, "Holzwerk Brandt").count()).toBe(1);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).search).toBe("");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The search field shows the page's search: a folder opened after a search shows none, Back brings the search back.
   test("the search field follows the page: another folder clears it, Back brings the search back", async () => {
     const page = await open(MAIL_V2_PATH);
