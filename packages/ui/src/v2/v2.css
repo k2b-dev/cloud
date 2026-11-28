@@ -228,6 +228,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* words read sign by sign (a route, a path, an ID): monospace in the type role of their place */
+.k2-ui .k2-text[data-mono] {
+  font-family: var(--k2-font-mono);
+}
 .k2-ui > .k2-text,
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-dialog-body, .k2-pop-body) > .k2-text {
   display: block;
@@ -1939,6 +1943,12 @@
    included): it reaches into the row's padding instead of growing the row */
 .k2-ui .k2-row[data-lines="1"][data-end] > .k2-row-end {
   margin-block: calc((var(--k2-h-row) - 16px - var(--k2-h-control-small)) / 2 - 1px);
+}
+/* A row of two or three lines keeps its height with an end (the "…" of its menu, a few icon buttons): the end's button
+   stands in its line of 16 or 20 px and reaches 6 px into the lines around it instead of growing the row (52 and
+   72 px). A deed with its words (Row action) keeps the mockup's taller row (60 px for two lines). */
+.k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
 .k2-ui .k2-row-marks {
   grid-area: marks;
