@@ -40,7 +40,9 @@ import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
 import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
+import { showsConversationSummary } from "../mail-summary-presentation";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
+import MailSummaryV2 from "./MailSummaryV2";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -478,19 +480,20 @@ export default function MailReaderV2(props: {
         />
       }
     >
-      <Show when={data().conversationSummary?.summary}>
+      {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+      <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
         {(summary) => (
-          <Notice
-            tone="ai"
+          <MailSummaryV2
+            state={summary()}
             title={props.text.shortly}
-            actions={
-              c().canWrite()
-                ? [{ label: props.text.edit, disabled: menus.summary.saving(), onClick: () => void menus.summary.edit() }]
-                : undefined
-            }
-          >
-            {summary()}
-          </Notice>
+            editLabel={props.text.edit}
+            canEdit={c().canWrite()}
+            editing={menus.summary.saving()}
+            generating={menus.summaryGenerate.generating()}
+            onEdit={() => void menus.summary.edit()}
+            onGenerate={menus.summaryGenerate.generate}
+            onRemind={c().canWrite() ? menus.remind : undefined}
+          />
         )}
       </Show>
       <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
