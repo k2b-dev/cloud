@@ -2,14 +2,19 @@ import { Button, IconButton, MarkdownView, ProgressRing, Tooltip, useLocale } fr
 import { createMemo, createSignal, createUniqueId, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../service/conversation-summary";
 import { mailSummaryMessages } from "./mail-summary-messages";
+import {
+  mailSummaryFailureMeta,
+  mailSummaryFailureText,
+  mailSummaryIsAi,
+  mailSummaryLimitText,
+  mailSummarySource,
+  mailSummaryView,
+} from "./mail-summary-presentation";
 
 export type MailSummaryGenerateMode = "rolling" | "replace";
 
 /** Whether the reader shows the summary area at all: a text, or a rule or person waiting for one. */
-export const showsConversationSummary = (state: ConversationContentSummary | null | undefined): state is ConversationContentSummary =>
-  !!state && (!!state.summary || state.status !== "idle");
-
-const formatTime = (iso: string, locale: string) => new Date(iso).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+export { showsConversationSummary } from "./mail-summary-presentation";
 
 /**
  * The conversation summary as one row above the timeline. An AI text has the AI tone (plum label and ✦); a text a
@@ -36,58 +41,11 @@ export default function MailConversationSummaryCard(props: {
   const timer = setInterval(() => setClock(now()), 60_000);
   onCleanup(() => clearInterval(timer));
 
-  const busy = () => props.generating || props.state.status === "writing" || props.state.status === "pending";
-  const hasText = () => !!props.state.summary;
-  /** Plum only for what the AI wrote, and for AI work in progress. */
-  const ai = () => (hasText() ? props.state.ai : true);
-  const view = (): "writing" | "failed" | "limited" | "text" => {
-    if (busy()) return "writing";
-    if (props.state.status === "failed" && !hasText()) return "failed";
-    if (props.state.status === "limited" && !hasText()) return "limited";
-    return "text";
-  };
-  const ago = (iso: string | null) => {
-    if (!iso) return null;
-    const minutes = Math.max(0, Math.floor((clock() - Date.parse(iso)) / 60_000));
-    if (minutes < 1) return t().justNow;
-    if (minutes < 60) return t().minutesAgo({ minutes });
-    return t().hoursAgo({ hours: Math.floor(minutes / 60) });
-  };
-  const source = () => {
-    const state = props.state;
-    const parts: string[] = [];
-    if (state.ai && state.coveredMessageCount !== null)
-      parts.push(
-        state.truncated ? t().fromNewest({ count: state.coveredMessageCount }) : t().fromMessages({ count: state.coveredMessageCount }),
-      );
-    if (state.source === "workflow" && state.author) parts.push(t().byRule({ name: state.author.name }));
-    else if (state.source === "manual_ai" && state.author) parts.push(t().onRequestOf({ name: state.author.name }));
-    else if (state.source === "automation") parts.push(t().byAutomation);
-    else if (state.source === "person") parts.push(state.author ? t().byPerson({ name: state.author.name }) : t().editedByPerson);
-    const when = ago(state.generatedAt);
-    if (when) parts.push(when);
-    return parts.join(" · ");
-  };
-  const failureText = () => {
-    switch (props.state.failure?.code) {
-      case "timeout":
-        return t().failed_timeout;
-      case "provider_unavailable":
-        return t().failed_provider_unavailable;
-      case "input_too_large":
-        return t().failed_input_too_large;
-      case "allowance_exhausted":
-        return t().failed_allowance_exhausted;
-      default:
-        return t().failed_internal;
-    }
-  };
-  const limitText = () => {
-    const limit = props.state.limit;
-    return limit?.scope === "rule" && limit.workflow
-      ? t().limitRule({ limit: limit.limit, name: limit.workflow.name })
-      : t().limitMailbox({ limit: limit?.limit ?? 0 });
-  };
+  const ai = () => mailSummaryIsAi(props.state);
+  const view = () => mailSummaryView(props.state, Boolean(props.generating));
+  const source = () => mailSummarySource(props.state, t(), clock());
+  const failureText = () => mailSummaryFailureText(props.state, t());
+  const limitText = () => mailSummaryLimitText(props.state, t());
   const why = () =>
     props.state.source === "automation"
       ? t().whyAutomation
@@ -178,16 +136,7 @@ export default function MailConversationSummaryCard(props: {
                   </Button>
                 </div>
               </Show>
-              <p class="mt-auto pt-2.5 text-xs opacity-80">
-                {[
-                  props.state.failure?.workflow ? t().byRule({ name: props.state.failure.workflow.name }) : null,
-                  props.state.failure
-                    ? t().attempts({ count: props.state.failure.attempts, time: formatTime(props.state.failure.lastAttemptAt, locale()) })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+              <p class="mt-auto pt-2.5 text-xs opacity-80">{mailSummaryFailureMeta(props.state, t(), locale())}</p>
             </Match>
 
             <Match when={view() === "limited"}>
