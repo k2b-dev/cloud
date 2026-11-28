@@ -191,9 +191,10 @@ describe("the head's bar stays one box with the toolbar in it", () => {
           await withPage(width, kind, live, async (page) => {
             const gap = await page.evaluate(() => {
               const start = document.querySelector('.k2-pane > [data-slot="head"] .k2-bar-start')!;
-              const path = start.querySelector(".k2-path")!.getBoundingClientRect();
+              // from where the path's words end (its page), not its box, which may stand wider than its words
+              const page = start.querySelector(".k2-path > b")!.getBoundingClientRect();
               const chip = start.querySelector(".k2-chip")!.getBoundingClientRect();
-              return Math.round(chip.left - path.right);
+              return Math.round(chip.left - page.right);
             });
             expect(gap).toBeGreaterThanOrEqual(0);
             expect(gap).toBeLessThanOrEqual(12);
