@@ -6216,7 +6216,7 @@
      its list; the title, the groups and the foot are in the platform's menu, and the main action floats. Any pane in
      the main column, an open detail or a page of its own, is the page in its place. */
   .k2-ui
-    .k2-ws:has(> .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-side {
     display: flex;
     order: 1;
@@ -6225,24 +6225,25 @@
     min-width: 0;
   }
   .k2-ui
-    .k2-ws:has(> .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-main {
     flex: none;
   }
-  .k2-ui .k2-ws-side > .k2-nav:has(> .k2-nav-list[data-phone="page"]) {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav:has(> .k2-nav-list[data-phone="page"]) {
     padding: 0;
     gap: 0;
   }
   .k2-ui
     .k2-ws-side
+    > .k2-ws-side-body
     > .k2-nav:has(> .k2-nav-list[data-phone="page"])
     > :is(.k2-nav-title, .k2-nav-groups, .k2-nav-foot) {
     display: none;
   }
-  .k2-ui .k2-ws-side > .k2-nav:has(> .k2-nav-list[data-phone="page"]) > .k2-nav-search {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav:has(> .k2-nav-list[data-phone="page"]) > .k2-nav-search {
     padding: 8px var(--k2-edge);
   }
-  .k2-ui .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"] {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"] {
     flex: 1;
     margin: 0;
   }
