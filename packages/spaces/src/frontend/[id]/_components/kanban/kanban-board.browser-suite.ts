@@ -2195,6 +2195,78 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
       }
     }
   }, 30_000);
+
+  // A crowded meta line leaves out what does not fit, whole: no "·" before nothing, no date cut to "Th…". Only the tag
+  // name may end in "…", and then it keeps a few letters; the people always stand whole.
+  test("a crowded meta line drops whole parts and leaves no separator hanging", async () => {
+    const escalation = { id: "Tag011", spaceId: "Space1", name: "Partner escalation for the northern region", color: "#6366f1" };
+    const backlog = { id: "Tag012", spaceId: "Space1", name: "Backlog", color: "#64748b" };
+    const people = [me, kim, { ...kim, id: "55555555-5555-4555-8555-555555555555", displayName: "Mia Example" }];
+    const crowded = [
+      item("Meta01", "Col001", "Prepare the quarterly inventory count", {
+        priority: "urgent",
+        deadline: "2026-11-22T20:05:00.000Z",
+        tags: [escalation, backlog],
+      }),
+      item("Meta02", "Col001", "Prepare the quarterly inventory count", {
+        priority: "high",
+        deadline: "2026-11-29T20:05:00.000Z",
+        tags: [escalation],
+        assignees: people,
+      }),
+      item("Meta03", "Col001", "Prepare the quarterly inventory count", {
+        priority: "urgent",
+        startsAt: "2026-12-10T20:05:00.000Z",
+        endsAt: "2026-12-10T21:05:00.000Z",
+        tags: [backlog, escalation],
+        assignees: people,
+      }),
+      item("Meta04", "Col001", "Prepare the quarterly inventory count", { deadline: "2026-12-01T20:05:00.000Z", tags: [escalation] }),
+      item("Meta05", "Col001", "Prepare the quarterly inventory count", { priority: "high", tags: [escalation], assignees: people }),
+    ];
+    const buckets = columns.map((column) =>
+      bucket(
+        { key: `column:${column.id}`, label: column.name, color: column.color, kind: "column", columnId: column.id, isDone: column.isDone },
+        column.id === "Col001" ? crowded : [],
+      ),
+    );
+    for (const view of [desktop, phone]) {
+      const page = await open(view, { locale: "en", now: reactionNow, buckets });
+      try {
+        await settled(page);
+        const problems = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLElement>('[data-spaces-kanban-column="column:Col001"] article')).flatMap((card) => {
+            const id = card.querySelector("[data-item-id]")!.getAttribute("data-item-id");
+            const line = card.querySelector<HTMLElement>('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
+            const shown = (box: DOMRect) =>
+              box.width > 0 && box.height > 0 && box.top < line.bottom - 0.5 && box.bottom > line.top + 0.5 && box.left < line.right - 0.5;
+            const found: string[] = [];
+            for (const fact of card.querySelectorAll<HTMLElement>(".spaces-kanban-card-fact")) {
+              const box = fact.getBoundingClientRect();
+              // A part on the hidden row of the box of what gives way is not shown.
+              const fit = fact.closest(".spaces-kanban-card-fit")?.getBoundingClientRect();
+              if (!shown(box) || (fit && box.top >= fit.bottom - 0.5)) continue;
+              const what =
+                fact.dataset.spacesKanbanCardWhen !== undefined ? "date" : fact.dataset.spacesKanbanCardTag !== undefined ? "tag" : "fact";
+              if (box.right > line.right + 0.5 || box.bottom > line.bottom + 0.5) found.push(`${id} ${what} cut by the line`);
+              const date = fact.matches("[data-spaces-kanban-card-when]") ? fact.querySelector<HTMLElement>(":scope > span") : null;
+              if (date && date.scrollWidth > date.clientWidth) found.push(`${id} date cut`);
+              const name = fact.matches("[data-spaces-kanban-card-tag]")
+                ? fact.querySelector<HTMLElement>(".truncate, .spaces-kanban-card-meta")
+                : null;
+              if (name && name.getBoundingClientRect().width < 24) found.push(`${id} tag shrunk to its separator`);
+            }
+            for (const face of card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [title] > div > *'))
+              if (face.getBoundingClientRect().right > line.right + 0.5) found.push(`${id} face cut`);
+            return found;
+          }),
+        );
+        expect({ width: view.width, problems }).toEqual({ width: view.width, problems: [] });
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 30_000);
 });
 
 describePart("columns", "Spaces Kanban board in a browser", () => {

@@ -1842,42 +1842,6 @@ export default function KanbanBoard(props: Props) {
                                             <i class="ti ti-code text-xs" role="img" aria-label={t.createdByWorkload} />
                                           </span>
                                         </Show>
-                                        <Show when={when()}>
-                                          {(label) => (
-                                            // Red only when the deadline has passed; a date to come stays in the meta tone.
-                                            <span
-                                              data-spaces-kanban-card-when
-                                              data-overdue={overdue() ? "" : undefined}
-                                              class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex min-w-0 items-center gap-1 tabular-nums"
-                                            >
-                                              <i
-                                                class={`ti ${item().startsAt && item().endsAt ? "ti-calendar-event" : "ti-clock"} shrink-0 text-xs`}
-                                                aria-hidden="true"
-                                              />
-                                              <span class="truncate">{label()}</span>
-                                            </span>
-                                          )}
-                                        </Show>
-                                        <Show when={firstTag()}>
-                                          {(tag) => (
-                                            // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
-                                            // every tag colour in both themes. A long name gives way before the people do.
-                                            <span
-                                              data-spaces-kanban-card-tag
-                                              class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
-                                            >
-                                              <span
-                                                class="h-2 w-2 shrink-0 rounded-full"
-                                                style={{ "background-color": hexColor(tag().color) }}
-                                                aria-hidden="true"
-                                              />
-                                              <span class="spaces-kanban-card-meta min-w-0 truncate">{tag().name}</span>
-                                              <Show when={(item().tags?.length ?? 0) > 1}>
-                                                <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
-                                              </Show>
-                                            </span>
-                                          )}
-                                        </Show>
                                         <Show when={isInactiveTask(item())}>
                                           <span
                                             class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-amber-800 dark:text-amber-300"
@@ -1885,6 +1849,48 @@ export default function KanbanBoard(props: Props) {
                                           >
                                             <i class="ti ti-clock-pause text-xs" aria-hidden="true" />
                                             {t.inactive}
+                                          </span>
+                                        </Show>
+                                        {/* What gives way stands in one box: the date whole or not at all, then the tag, whose name
+                                            may end in "…"; a part that does not fit whole leaves with its "·". */}
+                                        <Show when={when() || firstTag()}>
+                                          <span class="spaces-kanban-card-fit">
+                                            <Show when={when()}>
+                                              {(label) => (
+                                                // Red only when the deadline has passed; a date to come stays in the meta tone.
+                                                <span
+                                                  data-spaces-kanban-card-when
+                                                  data-overdue={overdue() ? "" : undefined}
+                                                  class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0 items-center gap-1 tabular-nums"
+                                                >
+                                                  <i
+                                                    class={`ti ${item().startsAt && item().endsAt ? "ti-calendar-event" : "ti-clock"} shrink-0 text-xs`}
+                                                    aria-hidden="true"
+                                                  />
+                                                  <span class="truncate">{label()}</span>
+                                                </span>
+                                              )}
+                                            </Show>
+                                            <Show when={firstTag()}>
+                                              {(tag) => (
+                                                // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
+                                                // every tag colour in both themes. A long name gives way before the people do.
+                                                <span
+                                                  data-spaces-kanban-card-tag
+                                                  class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
+                                                >
+                                                  <span
+                                                    class="h-2 w-2 shrink-0 rounded-full"
+                                                    style={{ "background-color": hexColor(tag().color) }}
+                                                    aria-hidden="true"
+                                                  />
+                                                  <span class="spaces-kanban-card-meta min-w-0 truncate">{tag().name}</span>
+                                                  <Show when={(item().tags?.length ?? 0) > 1}>
+                                                    <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
+                                                  </Show>
+                                                </span>
+                                              )}
+                                            </Show>
                                           </span>
                                         </Show>
                                         <AssigneeAvatars

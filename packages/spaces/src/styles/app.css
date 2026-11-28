@@ -251,7 +251,7 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
 /* A title without a break opportunity, such as a long URL, breaks inside its card. "anywhere" also lowers the
    title's min-content width, which "break-word" leaves at the whole word. */
 .spaces-kanban-card-title { min-width: 0; overflow-wrap: anywhere; }
-/* One line of facts, "·" between them, the people last: it never wraps, a long tag name gives way first. */
+/* One line of facts, "·" between them, the people last: it never wraps; the date and the tag give way (see below). */
 .spaces-kanban-card-facts {
   display: flex;
   min-width: 0;
@@ -267,14 +267,34 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
 /* Beside the reactions the line leaves room for "Add reaction" (24 px and the gap), which waits there unseen until
    hover: a wide line never pushes it to a second row, so only real chips can grow a card. */
 .spaces-kanban-card-facts:has(+ * > .spaces-card-reactions) { max-width: calc(100% - 1.75rem); }
-.spaces-kanban-card-fact + .spaces-kanban-card-fact::before { content: "·"; margin-inline-end: 0.25rem; color: var(--k2b-text-muted); }
-.spaces-kanban-card-fact + :not(.spaces-kanban-card-fact) { margin-inline-start: 0.25rem; }
-/* What gives way, in order: the tag name first (down to nothing, its dot and "·" with it), then the date; never the
-   people. */
-/* Against the tag's weight the date's share stays below a layout unit while the tag can still give way (a sub-pixel
-   share would already turn its last digits into "…"); once the tag is gone, the date, at weight 1, takes the whole
-   rest and ends in "…". A weight below 1 would not: flex then leaves most of the rest unshrunk. */
-.spaces-kanban-card-facts > [data-spaces-kanban-card-tag] { flex-shrink: 1000000; overflow: hidden; }
+/* Each part carries the "·" before it in its own box, so a part that leaves takes its separator with it. */
+.spaces-kanban-card-facts > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before,
+.spaces-kanban-card-fact + .spaces-kanban-card-fit > .spaces-kanban-card-fact:first-child::before,
+.spaces-kanban-card-fit > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before {
+  content: "·";
+  margin-inline-end: 0.25rem;
+  color: var(--k2b-text-muted);
+}
+.spaces-kanban-card-facts > :is(.spaces-kanban-card-fact, .spaces-kanban-card-fit) + :not(.spaces-kanban-card-fact, .spaces-kanban-card-fit) {
+  margin-inline-start: 0.25rem;
+}
+/* What gives way stands last before the people, in one row of one line: the date whole or not at all, then the tag,
+   whose name ends in "…" down to 4rem of room. A part that does not fit whole wraps to the row below, which the box
+   hides, and takes its "·" along. The empty first item keeps the date from standing first on the row, where it would
+   stay however little room is left. The people never give way. */
+.spaces-kanban-card-fit {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+}
+/* The empty first item holds the row's height: a row of nothing else would be 0 px high and show the row below. */
+.spaces-kanban-card-fit::before { content: ""; height: 16px; }
+.spaces-kanban-card-fit > .spaces-kanban-card-fact + .spaces-kanban-card-fact { margin-inline-start: 0.25rem; }
+.spaces-kanban-card-fit > [data-spaces-kanban-card-tag] { flex: 1 1 4rem; max-width: max-content; overflow: hidden; }
 .spaces-kanban-card-urgency-dot { background: var(--k2b-border-strong); }
 /* Amber as the warning dot of study B; no v1 token names a dot colour. */
 [data-spaces-kanban-card-urgency="urgent"] > .spaces-kanban-card-urgency-dot { background: #f59e0b; }
