@@ -46,8 +46,16 @@ export type TextProps = {
   weight?: "medium" | "strong";
   /** The muted ink, for a second voice beside the main text. */
   muted?: boolean;
-  /** A colour of meaning, never decoration. */
-  tone?: Status | "ai" | "draft";
+  /**
+   * Words read sign by sign, such as a route, a path or an ID: monospace, in the size of its place (as a `Facts`
+   * value with `mono`).
+   */
+  mono?: boolean;
+  /**
+   * A colour of meaning, never decoration. `app` is the app's ink (the page's own accent with `Workspace accent`),
+   * readable at 4.5:1 on the surface and on the app's tint: for what belongs to it, such as the hero's state.
+   */
+  tone?: Status | "ai" | "draft" | "app";
   /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
   href?: string;
   /**
@@ -78,6 +86,7 @@ export const Text = (props: TextProps) => {
       data-k2-part="Text"
       data-type={props.type}
       data-tone={props.tone}
+      data-mono={props.mono ? "" : undefined}
       // the full words the app gives; a title (the lead of a head) may be cut where it has no room, so it says all of
       // its words on hover without them
       title={props.title ?? (props.type === "lead" && typeof words() === "string" ? String(words()) : undefined)}
@@ -427,8 +436,8 @@ export type RowProps = {
   end?: JSX.Element;
   /**
    * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
-   * list of many rows then carries no "…" on each. On a touch screen it is not drawn: give the row the same deeds
-   * through `Menu.Context` (a long press), or reach them where the entry opens.
+   * list of many rows then carries no "…" on each. On a touch screen it is not drawn (the second line takes its
+   * column): give the row the same deeds through `Menu.Context` (a long press), or reach them where the entry opens.
    */
   endOnHover?: boolean;
   /** The row opens this link … */
