@@ -150,6 +150,45 @@ else if (document.body.dataset.case === "context")
     ),
     root,
   );
+// `<body data-case="beside">`: a long list by day with its summary beside it, in a pane of their own (Files' Activity,
+// #4206): the split, its panes and its seam are as tall as the list and scroll in one piece, and observers watch them
+else if (document.body.dataset.case === "beside")
+  render(
+    () => (
+      <Workspace>
+        <Pane label="Aktivität">
+          <Pane.Split>
+            <Pane label="Liste">
+              <List
+                label="Einträge"
+                items={entries}
+                rowKey={(entry) => entry.key}
+                group={(entry) => {
+                  const at = day(Number(entry.key.slice(1)) - 1);
+                  return { key: `d${at}`, label: `Tag ${at}` };
+                }}
+                // rows of one and two lines: the mean height the window estimates for the rows not yet shown is a fraction
+                row={(entry) => (
+                  <Row
+                    lines={Number(entry().key.slice(1)) % 3 === 0 ? [entry().title, "Ole Muster · Ordner Angebote"] : [entry().title]}
+                    time="09:41"
+                    href={`#${entry().key}`}
+                  />
+                )}
+              />
+            </Pane>
+            <Pane side label="Zusammenfassung" width={{ min: 280, default: 360 }}>
+              <List label="Wer">
+                <Row lines={["Jana Beispiel"]} time="12" />
+                <Row lines={["Ole Muster"]} time="3" />
+              </List>
+            </Pane>
+          </Pane.Split>
+        </Pane>
+      </Workspace>
+    ),
+    root,
+  );
 else
   render(
     () => (

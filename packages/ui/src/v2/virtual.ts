@@ -99,6 +99,8 @@ export const createVirtualWindow = <T>(options: {
     { equals: (a, b) => a.start === b.start && a.end === b.end },
   );
   const [layout, setLayout] = createSignal(0);
+  /** While set, the padding before and after the rows together: the list's height held until the next frame. */
+  let spare: number | undefined;
   const [focused, setFocused] = createSignal<string>();
 
   // Set once the list is in the page: takes and restores the place someone reads around a change of the items.
@@ -143,11 +145,12 @@ export const createVirtualWindow = <T>(options: {
     const below = parked.filter((index) => index >= end);
     const shown = [...above.map((index) => items[index]!), ...items.slice(start, end), ...below.map((index) => items[index]!)];
     const parkedSize = (indexes: number[]) => indexes.reduce((sum, index) => sum + (sizes[index] ?? 0), 0);
-    return {
-      shown,
-      before: Math.max(0, offsetOf(start) - parkedSize(above)),
-      after: Math.max(0, total() - offsetOf(end) - parkedSize(below)),
-    };
+    // whole pixels: a held sum of two paddings stays exact in the layout (a fraction would be rounded anew)
+    const before = Math.max(0, Math.round(offsetOf(start) - parkedSize(above)));
+    const after = Math.max(0, Math.round(total() - offsetOf(end) - parkedSize(below)));
+    // inside the observer of the rows the list keeps its height: the padding after the rows takes up what the padding
+    // before them changed (see `sizesSeen`)
+    return { shown, before, after: spare === undefined ? after : Math.max(0, spare - before) };
   });
 
   let update: () => void = () => {};
@@ -217,6 +220,11 @@ export const createVirtualWindow = <T>(options: {
     };
     update = () => {
       frame = 0;
+      // the list takes its height again, outside the observer of its rows (see `sizesSeen`)
+      if (spare !== undefined) {
+        spare = undefined;
+        setLayout((value) => value + 1);
+      }
       findScroller();
       const top = scrolledIn();
       const height = scroller ? scroller.clientHeight : window.innerHeight;
@@ -255,6 +263,15 @@ export const createVirtualWindow = <T>(options: {
         changed = true;
       }
       if (!changed) return;
+      // The list's height follows its padding, and what holds the list (a split, its seam, its panes) follows the
+      // list; other observers watch those. A height changed inside this observer reaches them only in a second turn
+      // of the same frame, which WebKit reports as a resize loop: until the next frame (`update`) the list keeps its
+      // height, the padding before the rows moves the rows and the padding after them, out of sight, takes up the
+      // difference.
+      if (spare === undefined) {
+        const was = placed();
+        spare = was.before + was.after;
+      }
       fill();
       setLayout((value) => value + 1);
       keepAnchor();

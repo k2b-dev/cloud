@@ -408,6 +408,31 @@ test(
   TEST_TIMEOUT,
 );
 
+// W1b (Files' Activity with #4206, WebKit): beside its summary the split, its panes and its seam are as tall as the
+// list, and the seam's grip and the split watch them. New heights of rows changed the list's padding inside the
+// observer of its rows, which reached those observers in a second turn of the frame: "ResizeObserver loop completed".
+// The page reports no error (`withPage`) after a jump to the middle.
+test(
+  "a long list by day beside its summary jumps to its middle without a resize loop",
+  async () => {
+    await withPage(
+      async (page) => {
+        await page.evaluate(() => {
+          const scroller = [...document.querySelectorAll<HTMLElement>(".k2-scroll, .k2-split")].find(
+            (element) => element.scrollHeight > element.clientHeight + 1,
+          )!;
+          scroller.scrollTop = scroller.scrollHeight / 2;
+        });
+        await settled(page);
+        expect(await page.locator('.k2-pane[aria-label="Liste"] [data-k2-part="Row"]').count()).toBeLessThan(120);
+      },
+      1440,
+      "beside",
+    );
+  },
+  TEST_TIMEOUT,
+);
+
 // Review r2 of #4211: a switch to another window or tab takes the focus from the page, not from the row: the parked
 // row stays, so the focus comes back to it. A blur while the page has the focus still lets it go.
 for (const away of [true, false])
