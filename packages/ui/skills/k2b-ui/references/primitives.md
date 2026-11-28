@@ -30,6 +30,21 @@ The working surface of an app: one per screen.
   end, so the head lets it go on the phone (one primary per page).
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
+- `accent`: the page's own colour from data (`#rrggbb` or `#rgb`), such as
+  the colour a place chose for its visitor page. It replaces the app's
+  colour inside: the primary action, the open row's tint, `Text` and `Band`
+  `tone="app"`, and `RangeBar`s without `stops` (quiet tone, the open row's
+  bar in the ink). The tones are computed where the colour arrives, on the
+  server too: the primary's words are white or near-black, whichever keeps
+  4.5:1 (a colour where neither does is darkened until white does); as text
+  the colour is darkened (light) or lightened (dark) until it keeps 4.5:1 on
+  the surface and on its tint; bars keep 3:1, also on a chosen row's blue
+  tint; a primary that would vanish on the surface (a pale yellow on white)
+  gets an edge of its colour at 3:1. Focus rings and states keep
+  their colours. Any other value leaves the app's colour. Dialogs and menus
+  rendered outside the Workspace keep the app's colour. For an `Avatar` or
+  `Mark` in the accent, pass `color: "var(--k2-app-text)"` (the accent's ink
+  of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
   beside the columns; `detailEmpty={{ icon, text }}` stands in its place while
   none is open, so nothing moves when it opens. Keep the list's `width`.
@@ -143,8 +158,10 @@ the primary), they are its first section; no second "…" stands beside it.
 An end made outside the `Bar` (a helper's JSX, an island of its own)
 cannot offer its "…": the bar then shows its own, "Mehr in dieser Leiste". The primary action, a
 closing ×, a `Menu`, a search and a button that opens a menu never fold.
-Only when nothing more can fold does the `start` shorten with "…", down
-to its least, never to nothing. The browser measures the fold once the
+People shown in the end (an `Avatar` that is no button) give way with the
+buttons, unlisted. Only when nothing more can fold does the `start` shorten
+with "…", down to its least, never to nothing; in a workspace's head its tabs
+go first, whole tab by whole tab into "Mehr", and its title last. The browser measures the fold once the
 page is alive; before that the bar stands as it does when nothing folds
 (the end whole, the start given way down to its least), so the server's
 page is the live one wherever nothing folds. Only an end that has to fold
@@ -153,7 +170,8 @@ cuts, from its start, until the fold takes over.
 ### Band
 
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
-`bad`, `warn` (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
+`bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
+it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
 fields. A message in a thread is one `Band`.
 
 ### Cells and Cells.Cell
@@ -228,8 +246,10 @@ A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
 words on their text edge, never at the right: "All deliveries ›"; its
+`icon` replaces the chevron, `chevron-up` for "Show fewer"; its
 `meta` shows only in a
-`Pane side`, where the link becomes a row), children. No line under
+`Pane side`, where the link becomes a row), `id` (an anchor for a link
+such as `/me#screen`), children. No line under
 the head or between entries, one line at the end. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
@@ -280,7 +300,8 @@ content, a list and its detail, one section and the next. A `Row`:
   phone a finger hits 44 px of it, its look unchanged),
   `end` (a few icon buttons, or the state chip of a one- or two-line row).
   `endOnHover`: the end shows only under the pointer or with the focus in
-  the row, its place kept; a touch screen does not draw it, so give the
+  the row, its place kept; a touch screen does not draw it (the second
+  line then takes its column), so give the
   row the same deeds through `Menu.Context` (a long press). Use it for a
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
@@ -379,7 +400,8 @@ one.
 
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
-out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`), `href`
+out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
+`app`: the app's ink at 4.5:1, such as the hero's state), `href`
 (underlined words that lead somewhere; blue is only for the main action).
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
@@ -701,11 +723,21 @@ name wraps in a small table and ends with "…" in one with column widths.
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form.
-- `RecordHead`: `name`, `avatar`, `kinds`, `ids: { label?, value, icon?,
-  copy? }[]`. Put it in the head `Bar start`. When the head has no room, the
-  ids give way first (always on the phone), then the name is cut with "…";
-  the head's actions keep their place.
+  filter (the bar opens it) or in a form. An item may carry its `face`
+  (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
+  `unavailable` it stays in the list, dimmed, with the reason as its line.
+- `RecordHead`: `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
+  icon?, copy? }[]`, `wrap`. Put it in the head `Bar start`. A person leads
+  with `avatar` (round); a place or thing with `mark` (a `Mark` without
+  `label`: its symbol on its colour, or its picture such as a logo, square
+  with rounded corners), never both. When the head has no room, the ids give
+  way first (always on the phone), then the name is cut with "…"; the
+  head's actions keep their place. On the phone the head is one row of
+  57 px, and kinds without room beside the name leave it. With `wrap` (a
+  page whose name is its whole identity, such as a place's visitor page) a
+  name too long for one line takes a second line on the phone before it is
+  cut; the head grows from 57 to 73 px, so a rename from one line to two
+  moves the content below by 16 px.
 
 ## Overlays: Dialog, Menu, Popover, Toast
 
@@ -762,7 +794,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `title`, `content` (primitives such as `Check`, `Facts`, `Text`). Escape
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
-  which a swipe down also closes. With `tip` instead, a short hint on its one
+  which a swipe down also closes. `open` and `onOpenChange` let the caller
+  close it itself, such as after a pick. With `tip` instead, a short hint on its one
   child (a `Button`) after a moment on hover or focus.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
