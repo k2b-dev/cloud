@@ -365,9 +365,14 @@ test("390: an open notebook is a page of its own with a way back, and its deeds 
     expect(await page.locator('[data-k2-part="Table"]').filter({ visible: true }).count()).toBe(0);
     await page.getByRole("button", { name: "Aktionen für Altes Wiki" }).filter({ visible: true }).click();
     // on the phone the menu is a sheet that slides up; a press while it moves would scroll the page and close it
-    await page
-      .getByRole("menu")
-      .evaluate((menu) => Promise.all(menu.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+    await page.getByRole("menu").evaluate((menu) =>
+      Promise.all(
+        menu
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.timeline === document.timeline)
+          .map((animation) => animation.finished),
+      ),
+    );
     await page.getByRole("menuitem", { name: "Löschen" }).click();
     await page.getByRole("alertdialog").waitFor();
     // asking deletes nothing yet
