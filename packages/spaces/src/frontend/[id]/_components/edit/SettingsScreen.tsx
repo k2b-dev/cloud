@@ -3,7 +3,7 @@ import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Bar, confirm, Notice, Pane, Path, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { Bar, confirm, Notice, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
@@ -82,7 +82,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const tabHref = (id: SettingsTab) => `${spaceHref}/settings${id === tabs()[0] ? "" : `?tab=${id}`}`;
   const label = (id: SettingsTab) =>
     ({ general: m.settingsGeneral, workflow: m.settingsWorkflow, integrations: m.settingsIntegrations, access: m.access })[id];
-  const icon = (id: SettingsTab) => ({ general: "id", workflow: "columns-3", integrations: "plug-connected", access: "shield" })[id];
   /** The tab an address names, and the section an address from before the four tabs named (`?tab=tags`). */
   const placeOf = (url: URL) => settingsPlaceOf(url.searchParams.get("tab")) ?? { tab: tabs()[0] ?? "workflow" };
   /** One question at a time: a second Back or tab click while it is open asks nothing more (null). */
@@ -203,23 +202,23 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
-      // One head row: the page's name with the way back to the Space, and the tabs beside it.
+      // One head row: the four tabs, as a Space's views stand in its head; the sidebar shows the Space and the shell's
+      // phone bar names the page. k2b-ui gap: the page's name cannot stand beside the tabs on both widths. A Path takes
+      // the start's whole room (v2.css `.k2-bar-start > .k2-path`), so the tabs stand at the head's far end, and the
+      // phone hides a start that holds a Path, tabs included (`[data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path)`);
+      // a lead title keeps its words on the phone and folds three tabs into "More"; tabs in the end miss the bar's line.
       head={
         <Bar
           start={
-            <>
-              <Path label={m.spaceSettings} items={[{ label: space().name, href: spaceHref }, { label: m.spaceSettings }]} />
-              <Tabs
-                label={m.spaceSettings}
-                items={tabs().map((id) => ({
-                  label: label(id),
-                  icon: icon(id),
-                  href: tabHref(id),
-                  current: id === tab(),
-                  onNavigate: () => void open(id),
-                }))}
-              />
-            </>
+            <Tabs
+              label={m.spaceSettings}
+              items={tabs().map((id) => ({
+                label: label(id),
+                href: tabHref(id),
+                current: id === tab(),
+                onNavigate: () => void open(id),
+              }))}
+            />
           }
         />
       }

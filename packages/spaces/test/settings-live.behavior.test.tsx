@@ -193,10 +193,9 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(1);
     });
 
-  test("four tabs stand beside the page's name in its one head row; each tab shows its areas as sections", async () => {
+  test("four tabs stand in the page's one head row; each tab shows its areas as sections", async () => {
     await mount();
     const head = dom.root.querySelector('[data-slot="head"]');
-    expect(head?.querySelector('[data-k2-part="Path"]')?.textContent).toContain("Space settings");
     const tabs = [...(head?.querySelectorAll('[data-k2-part="Tabs"] a') ?? [])].map((tab) => tab.textContent?.trim());
     expect(tabs).toEqual(["General", "Workflow", "Integrations", "Access"]);
     // No second head: the pane carries no bar of its own above the sections.
