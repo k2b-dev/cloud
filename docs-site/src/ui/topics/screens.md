@@ -18,6 +18,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="home" height="720" default="Busy" />
 
+## A first start without data
+
+<Example recipe="start" height="560" default="Notizbücher" />
+
 ## Table with a status row
 
 <Example recipe="table" height="440" default="Rows" />
@@ -25,6 +29,14 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
+
+## Folders as a tree
+
+<Example recipe="tree" height="560" />
+
+## Conversations in the sidebar
+
+<Example recipe="conversations" height="640" />
 
 ## Record
 
@@ -42,6 +54,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## Settings with more than text
+
+<Example recipe="settings" height="760" />
+
 ## Deeds and menus
 
 <Example recipe="actions" height="560" default="List" />
@@ -57,6 +73,17 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## A page to read
 
 <Example recipe="content" height="560" default="Text" />
+
+## A page for visitors
+
+A page without the Cloud shell, rendered with `MinimalLayout ui="v2"`: the brand
+in the head, one task as the primary, today first, and every entry with its type
+colour and its state in colour, sign and word. The `kiosk` state is the same page
+on a wall screen. With `measure="page"` the page stands as one centred card of at
+most 1200 px on a large screen, and with `measure="task"` a page of one task,
+such as a feedback form, at most 560 px; on the phone it keeps the full width.
+
+<Example recipe="public-page" height="720" default="Programm" />
 
 ## Mail
 

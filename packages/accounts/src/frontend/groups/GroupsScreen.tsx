@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Chip, FilterBar, Inline, Input, ListOrder, Mark, Notice, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { Bar, Button, Chip, FilterBar, HeadSearch, Inline, ListOrder, Mark, Notice, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
 import AccountsNav from "../AccountsNav";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
@@ -87,16 +87,16 @@ export default function GroupsScreen(props: GroupsScreenProps) {
           start={<Text type="body">{t().groups}</Text>}
           end={
             <>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
+                name="q"
                 label={t().searchGroups}
                 placeholder={t().searchGroups}
                 value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{ action: GROUPS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
                 onKeyDown={(event) => {
                   if (event.isComposing) return;
                   const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) {
                     input.value = "";
                     search("");
@@ -104,7 +104,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                 }}
               />
               <Show when={props.isAdmin}>
-                <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                <Button variant="primary" floats icon="plus" onClick={() => setCreating(true)}>
                   {t().newGroup}
                 </Button>
               </Show>
