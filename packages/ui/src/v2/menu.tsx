@@ -465,8 +465,9 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
-          // an action's entries are known with its button, before a bar around it measures (its onMount runs first);
-          // the map lets go of them with the button
+          // An action's entries are registered here, as the button is made, not in `onMount`: a bar around it (a
+          // `StatusRow`) starts its fold in its own `onMount`, which Solid runs before its children's, so its first
+          // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
