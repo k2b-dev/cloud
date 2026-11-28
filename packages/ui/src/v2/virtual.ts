@@ -319,9 +319,10 @@ export const createVirtualWindow = <T>(options: {
       }
     };
     list.addEventListener("keydown", tabOut);
-    // A new width may also hand the scrolling to another element: the list's own width changes with it.
+    // A new width may also hand the scrolling to another element: the element that scrolls now changes its size with it.
+    // The list itself is not watched: its height follows the window (a new estimate changes its spacers inside the
+    // observer of its rows), and WebKit reports a change of an element above the rows there as a resize loop.
     resized.observe(view);
-    resized.observe(list);
     // Scrolling anything that holds the list moves the window, whichever element scrolls now (scroll events do not
     // bubble, so the page listens on their way down).
     const scrolled = (event: Event) => {
