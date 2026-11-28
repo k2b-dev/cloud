@@ -7467,3 +7467,110 @@
     width: calc(100vw - 16px);
   }
 }
+
+/* ── Print: the column marked `Pane print` alone, at its full length, without its controls ─────────────────────────
+   While a pane prints, it marks the page (`data-k2-print` on the root) and its way up to it (`data-k2-print-path`), and
+   is the print region itself (`data-print-region`, the attribute v1's print.css knows too). The rules ask only these
+   marks, never what an element holds, and only on paper: the screen matches none of them. The page around the column
+   is hidden, also outside the v2 scope (a shell, toasts, a dialog); each box on the way becomes a plain block that
+   grows with the column (a workspace clips and a column scrolls on screen). */
+@media print {
+  html[data-k2-print] body :not([data-k2-print-path], [data-print-region], [data-print-region] *) {
+    display: none !important;
+  }
+  html[data-k2-print] [data-k2-print-path] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    contain: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  /* The column and its scroller at their full length, without the fade at the end. Paper is light: a dark page prints
+     with the light values of the tokens its dark theme turns (see "Dark" above), set on the column, which its content
+     inherits. */
+  html[data-k2-print] .k2-ui [data-print-region] {
+    --k2-n50: #fafafa;
+    --k2-n100: #f4f4f5;
+    --k2-n200: #e4e4e7;
+    --k2-n300: #d4d4d8;
+    --k2-n400: #a1a1aa;
+    --k2-n500: #71717a;
+    --k2-n600: #52525b;
+    --k2-n800: #27272a;
+    --k2-n950: #09090b;
+    /* the tokens made of the scale take it here again, or they would keep the dark values they got on the scope */
+    --k2-canvas: var(--k2-n50);
+    --k2-text: var(--k2-n950);
+    --k2-text-2: var(--k2-n800);
+    --k2-line: var(--k2-n200);
+    --k2-hairline: 1px solid var(--k2-line);
+    --k2-line-subtle: var(--k2-n100);
+    --k2-hairline-subtle: 1px solid var(--k2-line-subtle);
+    --k2-line-control: var(--k2-n300);
+    --k2-surface: #ffffff;
+    --k2-muted: #4b4b55;
+    --k2-subtle: #6b6b74;
+    --k2-grip: #8a8a94;
+    --k2-blue-ink: #1d4ed8;
+    --k2-blue-tint: #eff6ff;
+    --k2-ok-tint: #ecfdf5;
+    --k2-ok: #047857;
+    --k2-warn-tint: #fffbeb;
+    --k2-warn: #92400e;
+    --k2-bad-tint: #fef2f2;
+    --k2-bad: #b91c1c;
+    --k2-ai: #8e1b6f;
+    --k2-ai-tint: #fcf3f8;
+    --k2-note: #fef9c3;
+    --k2-note-tint: #fefce8;
+    --k2-note-ink: #713f12;
+    --k2-draft: #c2410c;
+    --k2-warn-ink: #b45309;
+    --k2-card-edge: rgb(9 9 11 / 0.07);
+    --k2-ink-mix: #000000;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    color: var(--k2-text);
+    background: var(--k2-surface);
+  }
+  html[data-k2-print] .k2-ui [data-print-region] .k2-scroll {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    animation: none !important;
+  }
+  /* Controls do not print: buttons and menus, the way back, tabs, and chips that only act; the head's title stays */
+  html[data-k2-print] .k2-ui [data-print-region] .k2-btn,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-pane-back,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-tabs-nav,
+  html[data-k2-print] .k2-ui [data-print-region] button.k2-chip[data-kind="control"],
+  html[data-k2-print] .k2-ui [data-print-region] .k2-chip-x {
+    display: none !important;
+  }
+  /* A row and a notice stay whole on a page */
+  html[data-k2-print] .k2-ui [data-print-region] .k2-row,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-notice {
+    break-inside: avoid;
+  }
+}

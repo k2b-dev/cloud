@@ -26,6 +26,10 @@ Add `data-print-region=""` to the element that holds the complete readable conte
 
 With a region, everything else inside `.k2b-ui` is hidden on paper, including Cloud's app bar, header, page trail, sidebars, and detail panels. A region inside a detail panel still prints. Ancestors become plain blocks without fixed height, clipping, or padding; workspace and scroll-area containers inside a region grow to their full content, and a `ScrollArea` positioned to fill an overflow-hidden frame joins the flow. A custom scroll container of the application (`overflow-auto` with a fixed height) still clips; release it with `print:` utilities or keep it out of the region. Use Tailwind `print:hidden` for controls **inside** a region. Links are underlined; their destination is not appended.
 
+## Print a pane on UI v2
+
+On a page built with `@k2b/ui/v2`, a `Pane` prints with `print`: it becomes the region, marks its way up to the page while it prints, and `v2.css` prints it alone at full length without its controls and on light paper. This also works on a v2 page that loads `v2.css` alone, without the v1 stylesheet. Set it only for the print (call `window.print()` after the next frame, and set it back on `afterprint`). See `Pane` in [Frame](/en/ui/v2/frame).
+
 ## Provide an export hint
 
 `data-print-fallback=""` is always hidden on screen. When no region exists, only the fallback prints. Cloud `Layout` supplies it in regular and focus mode. Set `printHint` to the application's final localized sentence explaining its export or how to open printable content:

@@ -502,6 +502,14 @@ export type PaneProps = {
    * line and no box of its own, and it is CSS alone, so the server's first render already stands there.
    */
   center?: boolean;
+  /**
+   * The page prints this column alone, such as a conversation from its reader's "Print": the column at its full
+   * length, with its head's title and its content, and without the page around it or its controls (buttons, menus,
+   * tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light, also from a dark
+   * page. Set it for the print and back once the browser's print is done (`afterprint`), and call `window.print()`
+   * after the next frame, so the column has marked itself; one column at a time prints. It changes nothing on screen.
+   */
+  print?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -574,6 +582,22 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
+  // `print`: the column marks its way up to the page, so the print rule of v2.css opens each box on that way and hides
+  // everything else without asking each element of the page what it holds; the marks go when `print` does.
+  createEffect(() => {
+    if (!props.print || !section) return;
+    const root = document.documentElement;
+    const way: Element[] = [];
+    for (let node = section.parentElement; node && node !== root; node = node.parentElement) {
+      node.setAttribute("data-k2-print-path", "");
+      way.push(node);
+    }
+    root.setAttribute("data-k2-print", "");
+    onCleanup(() => {
+      for (const node of way) node.removeAttribute("data-k2-print-path");
+      root.removeAttribute("data-k2-print");
+    });
+  });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -603,6 +627,7 @@ export const Pane = (props: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,
