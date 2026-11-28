@@ -104,7 +104,7 @@ To run one file directly:
 ```bash
 bun --no-env-file test --isolate --conditions=browser \
   --preload ./packages/ui/test/solid-dom-preload.ts \
-  ./packages/core/src/pages/admin/CacheNotice.behavior.test.ts
+  ./packages/core/test/consent.behavior.test.tsx
 ```
 
 Guard browser-only tests with `isServer` from `solid-js/web`, so a plain
@@ -210,7 +210,13 @@ scroll-restore test does, because a check after a real-time wait that the delay
 has not fired yet fails on a slow runner. Wait for the state you assert, not
 for a step before it: the continuous month test waits until the grid rests at
 the week and the header names the month, because the view names the month in
-an animation frame after the scroll event.
+an animation frame after the scroll event. A wait after an action names
+something only the action changes: a condition that already held before it
+returns at once, and the next step races the action. When an action loads the
+same address again, mark the old document first and wait for a new document
+without the mark, as the Storage and outgoing mail admin tests do. The
+`test-waits` check cannot see this: whether a condition already holds depends
+on the page's state before the action, not on the test's text.
 
 A live region that a component fills after a timer is read with a bounded
 wait, such as `waitForFunction` on its text, never once after `settled()`.
@@ -806,6 +812,20 @@ branch:
   `pdf-document` instead, because pdf.js needs a real browser.
 - Fonts differ between machines and engines. A test that expects text to wrap
   or fit uses text that is clearly too long or clearly short enough.
+- Core's `fonts.css` serves every face with `font-display: optional`: a face
+  that misses the first frame never replaces the fallback on that page. A
+  fixture that builds it (`buildFontAssets`) uses `plexPreloads(fonts)` from
+  `packages/ui/test/plex-preloads.ts`, with `fonts` the address it serves the
+  font files at. It puts `links` in its head before the stylesheet, as Cloud's
+  page head does, answers its routes with `fulfill`, which holds `fonts.css`
+  until the preloaded faces are served, and brings the page with `show`, by
+  navigation. A fixture with its own server awaits `ready` before it answers
+  `fonts.css` and reports each served face to `served`. After `setContent`,
+  some runs set the page in the fallback font. Without the preloads, a late
+  face stays out of the server's page, but WebKit draws text laid out later
+  with it, such as an island's first render. The `core-font-preloads` rule
+  reports a test or fixture that builds `fonts.css` without `plexPreloads`;
+  its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
   during a seek or right as it ends. The video reports `playing`, often then
   `waiting` and `stalled`, and its time no longer advances, although the whole

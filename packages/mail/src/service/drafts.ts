@@ -85,6 +85,7 @@ import { enqueueDraftProjection, enqueueDraftProjectionSnapshot, queueDraftProje
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { stripMailSubjectPrefixes } from "./message-threading";
 import type { AttachmentDownload } from "./messages";
+import { sourceMessageLinksDisabled } from "./security";
 
 const InternalIdSchema = z.string().uuid();
 /**
@@ -335,6 +336,8 @@ const actorFromColumns = (kind: DraftActor["kind"], id: string | null): DraftAct
         : { kind: "system" };
 
 const conflict = (message: string): Result<never> => fail({ code: "CONFLICT", message, status: 409 });
+/** A refused revision write names the draft's current revision, so a client can reread and retry. */
+const revisionConflict = (message: string, revision: number): Result<never> => fail({ code: "CONFLICT", message, status: 409, revision });
 
 const mapDraft = (row: DbDraft): MailDraft => ({
   id: row.id,
@@ -543,6 +546,10 @@ const copyForwardAttachments = async (params: {
   sourceMessageId: string;
   forwarded: boolean;
 }): Promise<Result<number>> => {
+  // The attachments of a message whose links a policy turns off stay closed: a forward or copy leaves them out.
+  const blocked = await sourceMessageLinksDisabled(params.sourceMessageId);
+  if (!blocked.ok) return blocked;
+  if (blocked.data) return ok(0);
   const [invalid] = await params.db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -592,6 +599,12 @@ const copyForwardAttachments = async (params: {
     );
   }
   return ok(source.length);
+};
+
+/** The copies of a source message's attachments into a draft, for tests of what they leave out. */
+export const __test = {
+  copyForwardAttachments: (params: Parameters<typeof copyForwardAttachments>[0]) => copyForwardAttachments(params),
+  prepareSourceAttachments: (db: typeof sql, sourceMessageId: string) => prepareSourceAttachments(db, sourceMessageId),
 };
 
 const storeRecoveryCopy = async (params: {
@@ -686,6 +699,10 @@ export const draftAttachmentCapacity = (totals: { count: number; bytes: number }
 
 const prepareSourceAttachments = async (db: typeof sql, sourceMessageId: string | null): Promise<Result<DraftAttachment[]>> => {
   if (!sourceMessageId) return ok([]);
+  // as copyForwardAttachments: a source whose links a policy turns off brings no attachments
+  const blocked = await sourceMessageLinksDisabled(sourceMessageId);
+  if (!blocked.ok) return blocked;
+  if (blocked.data) return ok([]);
   const [invalid] = await db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -861,7 +878,7 @@ const insertComposeDraftInTransaction = async (params: {
     if (existing) {
       const access = await requireDraftAccess(params.context, params.mailboxId, existing.id, "write", params.db);
       if (!access.ok) return access;
-      if (params.rejectOccupiedContent) return fail(replyDraftOccupied(existing.short_id));
+      if (params.rejectOccupiedContent) return fail(replyDraftOccupied(existing, params.prepared.intent));
       if (params.rejectDifferentContent) {
         const storedDraft = mapDraft(existing);
         const stored = internalDraftEditableContentSchema.strip().parse(storedDraft);
@@ -890,7 +907,7 @@ const insertComposeDraftInTransaction = async (params: {
           (await sha256Json(quoteHashContent({ ...stored, ...storedSignature.data }))) !==
           (await sha256Json(quoteHashContent({ ...incoming, ...incomingSignature.data })))
         )
-          return fail(replyDraftOccupied(existing.short_id));
+          return fail(replyDraftOccupied(existing, params.prepared.intent));
       }
       const adopted = await refreshDraftAdoption({ db: params.db, draftId: existing.id });
       const suggestionRequest = params.actor.kind === "service_account" && !humanDraftEditor(params.context) && !params.adopted;
@@ -1920,7 +1937,10 @@ export const updateDraft = async (params: {
       if (!writable.ok) return writable;
       if (current.state !== "draft") {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Draft can no longer be edited; the submitted content was saved as a recovery copy");
+        return revisionConflict(
+          "Draft can no longer be edited; the submitted content was saved as a recovery copy",
+          Number(current.revision),
+        );
       }
       if (current.edit_mode === "shared") {
         // Normalize legacy PUTs before compiling their document update, just as
@@ -1936,7 +1956,10 @@ export const updateDraft = async (params: {
         if (!signature.ok) {
           if (Number(current.revision) === params.expectedRevision) return signature;
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         const content = await publicDraftContent(tx, params.mailboxId, {
           ...parsed.data,
@@ -1948,7 +1971,10 @@ export const updateDraft = async (params: {
           : content;
         if (!locked.ok) {
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         if (!content.ok) return content;
         const merged = await locked.data
@@ -1964,7 +1990,10 @@ export const updateDraft = async (params: {
         if (!merged.ok && (merged.error.code === "DRAFT_DOCUMENT_STREAM_FULL" || merged.error.code === "DRAFT_ADOPTED")) return merged;
         if (!merged.ok || merged.data.status === "recoveryRequired") {
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         if (merged.data.status === "pendingPersistence") return pending();
         const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
@@ -1972,12 +2001,15 @@ export const updateDraft = async (params: {
       }
       const staleRecovery = async () => {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Draft changed; the submitted content was saved as a recovery copy");
+        return revisionConflict("Draft changed; the submitted content was saved as a recovery copy", Number(current.revision));
       };
       const identity = await validateIdentity({ mailboxId: params.mailboxId, senderIdentityId: parsed.data.senderIdentityId, db: tx });
       if (!identity.ok) {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Sender identity is no longer available; the submitted content was saved as a recovery copy");
+        return revisionConflict(
+          "Sender identity is no longer available; the submitted content was saved as a recovery copy",
+          Number(current.revision),
+        );
       }
       const signature = await resolveDraftSignature({
         db: tx,

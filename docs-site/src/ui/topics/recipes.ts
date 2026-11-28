@@ -12,10 +12,12 @@ import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
+import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
 import * as record from "../../../../packages/ui/skills/k2b-ui/recipes/record";
 import * as recordGroups from "../../../../packages/ui/skills/k2b-ui/recipes/record-groups";
 import * as settings from "../../../../packages/ui/skills/k2b-ui/recipes/settings";
 import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/settings-page";
+import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
@@ -60,11 +62,13 @@ export const recipes = {
   home,
   "list-detail": listDetail,
   mail,
+  "public-page": publicPage,
   overview,
   record,
   "record-groups": recordGroups,
   "settings-page": settingsPage,
   settings,
+  start,
   states,
   table,
   tree,

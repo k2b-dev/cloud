@@ -214,8 +214,14 @@ import { mailLiveChannels } from "../service/live-channels";
 import type { AttachmentDownload } from "../service/messages";
 import { discoverMailConfigurations } from "../service/onboarding-discovery";
 import { loadReceivedPerDay } from "../service/received-per-day";
-import { CountRefreshBusy } from "../service/view-count-cache";
-import { loadMailboxConversationDetail, loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } from "../service/workspace";
+import { CountRefreshBusy, FIRST_RENDER_COUNT_WAIT_MS } from "../service/view-count-cache";
+import {
+  loadMailboxConversationDetail,
+  loadMailboxListView,
+  loadMailboxPageData,
+  resolveWorkspaceRequest,
+  workspaceRouteCounts,
+} from "../service/workspace";
 import legacyLiveRoutes from "../ws";
 import { projectActivityResult } from "./activity-public";
 import automationExportRoutes from "./automation-export";
@@ -351,6 +357,7 @@ const workspaceRouteQuerySchema = z.object({
    */
   receivedPerDay: z.enum(["load", "keep"]).default("keep"),
 });
+const workspaceCountsQuerySchema = z.object({ href: z.string().trim().min(1).max(MAX_MAIL_WORKSPACE_HREF_LENGTH) });
 const attachmentQuerySchema = z.object({
   inline: z
     .enum(["true", "false"])
@@ -616,13 +623,24 @@ const respondSenderIdentities = <T>(c: Context<MailApiContext>, result: Result<T
   respondPublic(c, result, "senderIdentities");
 const respondDrafts = async <T>(c: Context<MailApiContext>, result: Result<T> | Promise<Result<T>>) => {
   const resolved = await result;
-  if (!resolved.ok && resolved.error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "draftId" in resolved.error)
-    return respond(
-      c,
-      { ok: false, error: localizeMailError(resolved.error, getLocale(c)).message, status: 409, code: resolved.error.code },
-      { errorDetails: { draftId: String(resolved.error.draftId) } },
-    );
-  return respondPublic(c, resolved, "drafts");
+  if (resolved.ok || resolved.error.status !== 409) return respondPublic(c, resolved, "drafts");
+  // A refused write names the draft's current revision (and an occupied reply box its draft and intent)
+  // so a client can reread, update or switch the mode without guessing.
+  const error = resolved.error;
+  const details = {
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "draftId" in error ? { draftId: String(error.draftId) } : {}),
+    ...("revision" in error && typeof error.revision === "number" ? { revision: error.revision } : {}),
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "intent" in error && typeof error.intent === "string" ? { intent: error.intent } : {}),
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "nextStep" in error && typeof error.nextStep === "string"
+      ? { nextStep: error.nextStep }
+      : {}),
+  };
+  if (Object.keys(details).length === 0) return respondPublic(c, resolved, "drafts");
+  return respond(
+    c,
+    { ok: false, error: localizeMailError(error, getLocale(c)).message, status: 409, code: error.code },
+    { errorDetails: details },
+  );
 };
 const respondDeliveries = <T>(c: Context<MailApiContext>, result: Result<T> | Promise<Result<T>>) => respondPublic(c, result, "deliveries");
 const projectAttachmentLinks = async <T extends AttachmentLink | { link: AttachmentLink } | AttachmentLinkPage>(
@@ -843,7 +861,7 @@ const attachmentDownloadResponse = async (
   c: Context<MailApiContext>,
   result: Result<AttachmentDownload>,
   query: z.infer<typeof attachmentQuerySchema>,
-  assertCurrentAccess?: (blobId: string) => Promise<void>,
+  assertCurrentAccess?: (blobId: string, last: boolean) => Promise<void>,
 ) => {
   if (!result.ok) return respondPublic(c, result);
   const rangeHeader = c.req.header("range");
@@ -897,7 +915,7 @@ const attachmentDownloadResponse = async (
       chunkCount,
       start: selectedRange.start,
       endExclusive: selectedRange.endExclusive,
-      assertCurrentAccess: assertCurrentAccess ? () => assertCurrentAccess(blobId) : undefined,
+      assertCurrentAccess: assertCurrentAccess ? (last) => assertCurrentAccess(blobId, last) : undefined,
     }),
     { status: partial ? 206 : 200, headers },
   );
@@ -949,7 +967,7 @@ const releaseThumbnailSlot = () => {
 export const attachmentThumbnailResponse = async (
   c: Context<MailApiContext>,
   result: Result<AttachmentDownload>,
-  assertCurrentAccess: (blobId: string) => Promise<void>,
+  assertCurrentAccess: (blobId: string, last: boolean) => Promise<void>,
 ) => {
   if (!result.ok) return respondPublic(c, result);
   const attachment = result.data;
@@ -987,9 +1005,9 @@ export const attachmentThumbnailResponse = async (
       ...attachment,
       start: 0,
       endExclusive: attachment.total,
-      assertCurrentAccess: async () => {
+      assertCurrentAccess: async (last) => {
         reading.throwIfAborted();
-        await assertCurrentAccess(attachment.blobId);
+        await assertCurrentAccess(attachment.blobId, last);
       },
     });
     const bytes = await untilAborted(readBoundedBody(source, attachment.total), reading);
@@ -1009,7 +1027,7 @@ export const attachmentThumbnailResponse = async (
     }
     const variant = prepared.variants[0];
     if (!variant) return respondPublic(c, fail(err.badInput("Attachment thumbnail exceeds the size limit")));
-    await assertCurrentAccess(attachment.blobId);
+    await assertCurrentAccess(attachment.blobId, true);
     return new Response(variant.data, {
       headers: { ...cacheHeaders, "Content-Type": variant.type, "Content-Disposition": "inline" },
     });
@@ -2012,6 +2030,35 @@ const mailOperationsApi = new Hono<MailApiContext>()
       }),
     ),
   )
+  // The counts a workspace snapshot left pending (its wait for cold counts ran out), for that snapshot's route: the views,
+  // the Assigned to me groups and the done conversations its list leaves out. It waits as briefly as the snapshot did
+  // and answers 202 while the count is still running, so the browser asks again a few times and never hangs.
+  .get("/mailboxes/:mailboxId/workspace-counts", v("param", mailboxParamSchema), v("query", workspaceCountsQuerySchema), async (c) => {
+    const mailboxId = internalMailboxId(c);
+    const publicUrl = parseWorkspaceRouteUrl(c.req.valid("param").mailboxId, c.req.valid("query").href);
+    const request = publicUrl ? await resolveWorkspaceRequest(publicUrl, mailboxId) : null;
+    if (!request) return respondPublic(c, fail(err.badInput("Workspace route must target this mailbox")));
+    const counts = await messages.getMailboxConversationCountsBy({
+      context: requestContext(c),
+      mailboxId,
+      until: Date.now() + FIRST_RENDER_COUNT_WAIT_MS,
+    });
+    if (!counts.ok) return respondPublic(c, counts);
+    if (!counts.data) return respond(c, ok({ pending: true as const }), 202);
+    // only the counts this route shows, by the same rule as its snapshot; the others are null
+    const shows = workspaceRouteCounts(request.requestUrl, request.search);
+    const folderId = request.requestUrl.searchParams.get("folder");
+    const mine = counts.data.views.mine;
+    const waiting = Math.min(counts.data.mineWaiting, mine);
+    return respondPublic(
+      c,
+      ok({
+        viewCounts: counts.data.views,
+        assignedGroups: shows.groups ? { needsAction: mine - waiting, waiting } : null,
+        doneLeftOut: shows.doneLeftOut ? (folderId ? (counts.data.doneByFolder[folderId] ?? 0) : counts.data.views.done) : null,
+      }),
+    );
+  })
   .get("/mailboxes/:mailboxId/activity", v("param", mailboxParamSchema), v("query", activityQuerySchema), async (c) => {
     const { kind, actor, ...query } = c.req.valid("query");
     const result = await collaboration.listActivity({
@@ -2762,8 +2809,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
         c,
         await messageInspector.openMessageSource({ context: requestContext(c), ...params }),
         { ...query, inline: false },
-        async (expectedBlobId) => {
-          const current = await messageInspector.openMessageSource({ context: requestContext(c), ...params });
+        async (expectedBlobId, last) => {
+          const current = await messageInspector.openMessageSource({ context: requestContext(c), ...params, assess: last });
           if (!current.ok || current.data.blobId !== expectedBlobId) {
             throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });
           }
@@ -2789,8 +2836,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
         c,
         await messages.openAttachment({ context, ...params }),
         await internalInput(c, c.req.valid("query")),
-        async (expectedBlobId) => {
-          const current = await messages.openAttachment({ context, ...params });
+        async (expectedBlobId, last) => {
+          const current = await messages.openAttachment({ context, ...params, assess: last });
           if (!current.ok || current.data.blobId !== expectedBlobId) {
             throw Object.assign(new Error("Attachment access was revoked during transfer"), { code: "ACCESS_REVOKED" });
           }
@@ -2825,8 +2872,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
     async (c) => {
       const context = requestContext(c);
       const params = internalParams(c, c.req.valid("param"));
-      return attachmentThumbnailResponse(c, await messages.openAttachment({ context, ...params }), async (expectedBlobId) => {
-        const current = await messages.openAttachment({ context, ...params });
+      return attachmentThumbnailResponse(c, await messages.openAttachment({ context, ...params }), async (expectedBlobId, last) => {
+        const current = await messages.openAttachment({ context, ...params, assess: last });
         if (!current.ok || current.data.blobId !== expectedBlobId) throw new Error("Attachment access was revoked");
       });
     },

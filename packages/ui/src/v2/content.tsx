@@ -26,10 +26,11 @@ import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { carry } from "./row-drag";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
-import type { Action, OnNavigate, Person, Status } from "./types";
+import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
 
 // ── Text ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -46,8 +47,16 @@ export type TextProps = {
   weight?: "medium" | "strong";
   /** The muted ink, for a second voice beside the main text. */
   muted?: boolean;
-  /** A colour of meaning, never decoration. */
-  tone?: Status | "ai" | "draft";
+  /**
+   * Words read sign by sign, such as a route, a path or an ID: monospace, in the size of its place (as a `Facts`
+   * value with `mono`).
+   */
+  mono?: boolean;
+  /**
+   * A colour of meaning, never decoration. `app` is the app's ink (the page's own accent with `Workspace accent`),
+   * readable at 4.5:1 on the surface and on the app's tint: for what belongs to it, such as the hero's state.
+   */
+  tone?: Status | "ai" | "draft" | "app";
   /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
   href?: string;
   /**
@@ -76,6 +85,7 @@ export const Text = (props: TextProps) => (
     data-k2-part="Text"
     data-type={props.type}
     data-tone={props.tone}
+    data-mono={props.mono ? "" : undefined}
   >
     {props.children}
   </Dynamic>
@@ -341,6 +351,11 @@ export type RowProps = {
   mark?: MarkProps;
   /** … or a person. */
   avatar?: Person;
+  /**
+   * A small symbol on the lead's bottom right, such as a pin on a pinned chat's face, in place of a mark beside the
+   * name; its label names it for assistive technology and as its hint.
+   */
+  badge?: { icon: string; label: string };
   /** Unread: a dot leads and the first two lines turn 600. */
   unread?: boolean;
   /** The title in 600. */
@@ -354,12 +369,24 @@ export type RowProps = {
    */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
   /**
-   * The row stands in a selection, such as "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead,
-   * named by the title, and the blue tint while `selected`, as `Table select` draws it. The box takes the place of the
-   * lead's symbol, person or dot; a `mark` stays beside it, so a file keeps its thumbnail. Open and selected combine: a
-   * selected row stays blue, and stays the open one.
+   * The row can be chosen, such as for "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead, named
+   * by the title, and the blue tint while `selected`, as `Table select` draws it. The box stands over the lead's
+   * symbol, person or dot, in its place, so nothing moves when it shows: under the pointer and with the keyboard's
+   * focus, on a chosen row and beside one in the same list, and on every row while `active` (a selection is under way;
+   * pass it while anything is chosen). On a touch screen it shows only then. Space on the row chooses it or lets it go,
+   * Shift+Down or Shift+Up chooses the next row as well. `range` is true for a choice with Shift (a click on the box or
+   * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
+   * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
+   * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
    */
-  select?: { selected: boolean; onChange: (selected: boolean) => void };
+  select?: { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean };
+  /**
+   * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
+   * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
+   * what is dragged. Not on a touch screen, where a long press opens the row's menu; give the same move a keyboard way
+   * too (the row's menu, "Verschieben").
+   */
+  drag?: { data: unknown; label: string };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -374,8 +401,14 @@ export type RowProps = {
   states?: JSX.Element;
   /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
   action?: Action;
-  /** At the end: a few icon buttons, such as "Reply" and "More". */
+  /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
+  /**
+   * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
+   * list of many rows then carries no "…" on each. On a touch screen it is not drawn (the second line takes its
+   * column): give the row the same deeds through `Menu.Context` (a long press), or reach them where the entry opens.
+   */
+  endOnHover?: boolean;
   /** The row opens this link … */
   href?: string;
   /** … in place on a plain click, while the link still opens in a new tab (see `OnNavigate`) … */
@@ -418,6 +451,11 @@ export const RowOpen = (props: {
   </Show>
 );
 
+// What a row that can be chosen does when Shift+arrow reaches it from its neighbour: it is chosen as part of a range.
+// The neighbour is the next row that can be chosen among the row's siblings, so the rows of a list stand side by side
+// (as `List` renders them, also in a list the app windows itself).
+const chooseInRange = new WeakMap<Element, () => void>();
+
 /** One entry: from column edge to column edge, square, also when it opens something. */
 export const Row = (props: RowProps) => {
   const inList = useContext(ListContext);
@@ -430,6 +468,46 @@ export const Row = (props: RowProps) => {
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
   const title = createUniqueId();
+  // Shift held on the click that changes the box (read on the lead before the box changes)
+  let shift = false;
+  // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
+  const keys = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
+    const select = props.select;
+    if (!select || event.defaultPrevented) return;
+    const row = event.currentTarget;
+    // only the row's own link and its box: a "…", a deed or a field in the row keeps its keys
+    const open = row.querySelector(":scope > .k2-row-open");
+    if (event.target !== open && event.target !== row.querySelector(":scope > .k2-row-lead .k2-mark-input")) return;
+    if (event.key === " " && event.target === open) {
+      event.preventDefault();
+      if (!event.repeat) select.onChange(!select.selected, { range: event.shiftKey });
+      return;
+    }
+    if (!event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    const step = event.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling";
+    let next = row[step];
+    while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
+    if (!next) return;
+    event.preventDefault();
+    if (!select.selected) select.onChange(true, { range: false });
+    chooseInRange.get(next)?.();
+    next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
+  };
+  // a dragged row carries its data to the places that take it (`Nav` item `drop`) and stays quiet in the list meanwhile
+  const dragStart = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
+    const drag = props.drag;
+    if (!drag) return;
+    // a type of its own: a drop into a field (a reply) takes nothing, where text would paste the row's name
+    event.dataTransfer?.setData("application/x-k2-row", drag.label);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    carry(drag.data);
+    event.currentTarget.setAttribute("data-dragging", "");
+  };
+  const dragEnd = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
+    carry();
+    event.currentTarget.removeAttribute("data-dragging");
+    event.currentTarget.draggable = false;
+  };
   // a level outside 1..6 (a heading level 0 or 7 from data) stands at the edge and says nothing
   const level = () => {
     const given = props.level;
@@ -437,6 +515,7 @@ export const Row = (props: RowProps) => {
   };
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
     <div
       class="k2-row"
       data-k2-part="Row"
@@ -450,25 +529,48 @@ export const Row = (props: RowProps) => {
       data-current={props.current ? "" : undefined}
       aria-current={props.current ? "true" : undefined}
       data-selected={props.select?.selected ? "" : undefined}
+      data-select={props.select ? "" : undefined}
+      data-selecting={props.select?.active ? "" : undefined}
+      ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
+      onKeyDown={keys}
+      // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
+      // has `drag` now (it may come and go)
+      onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+        event.currentTarget.draggable = !!props.drag && event.pointerType === "mouse";
+      }}
+      onDragStart={dragStart}
+      onDragEnd={dragEnd}
       data-yours={props.yours ? "" : undefined}
-      // in a selection the box takes the person's place, so the row's text starts where the other rows' text does
-      data-avatar={props.avatar && !props.select ? "" : undefined}
+      // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
+      data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
+      data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}
       data-states={states() !== undefined ? "" : undefined}
+      // a deed or an end beside the time: on one line both stand at the end, the time first
+      data-end={end() !== undefined || props.action ? "" : undefined}
     >
       {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
           the title stays a link of its own (no link inside a link). */}
       <Show when={props.href !== undefined || props.onOpen}>
         <Show
           when={props.href !== undefined}
-          fallback={<button type="button" class="k2-row-open" aria-labelledby={title} onClick={() => props.onOpen?.()} />}
+          fallback={
+            <button
+              type="button"
+              class="k2-row-open"
+              aria-labelledby={title}
+              draggable={props.drag ? false : undefined}
+              onClick={() => props.onOpen?.()}
+            />
+          }
         >
           {/* The row's title names the link through aria-labelledby; holding the title would put a link of the title
               inside this one. */}
           <Link
             class="k2-row-open"
+            draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
             aria-labelledby={title}
             onNavigate={props.onNavigate}
@@ -476,44 +578,48 @@ export const Row = (props: RowProps) => {
           />
         </Show>
       </Show>
-      {/* in a selection with a mark the lead holds both, the box before the mark (a mark the stylesheet cannot ask for
-          through an island's wrapper) */}
-      <span class="k2-row-lead" data-pair={props.select && props.mark ? "" : undefined}>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
+      <span
+        class="k2-row-lead"
+        onClick={(event) => {
+          shift = event.shiftKey;
+        }}
+      >
         <Show
-          when={props.select}
+          when={props.avatar}
           fallback={
             <Show
-              when={props.avatar}
+              when={props.mark}
               fallback={
                 <Show
-                  when={props.mark}
+                  when={props.icon}
                   fallback={
-                    <Show
-                      when={props.icon}
-                      fallback={
-                        <Show when={props.unread}>
-                          <Dot status="ok" />
-                        </Show>
-                      }
-                    >
-                      {(name) => <Icon name={name()} />}
+                    <Show when={props.unread}>
+                      <Dot status="ok" />
                     </Show>
                   }
                 >
-                  {(mark) => <Mark {...mark()} />}
+                  {(name) => <Icon name={name()} />}
                 </Show>
               }
             >
-              {(person) => <Avatar {...person()} />}
+              {(mark) => <Mark {...mark()} />}
             </Show>
           }
         >
+          {(person) => <Avatar {...person()} />}
+        </Show>
+        <Show when={props.badge}>
+          {(badge) => (
+            <span class="k2-row-badge" title={badge().label}>
+              <Icon name={badge().icon} label={badge().label} />
+            </span>
+          )}
+        </Show>
+        {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
+        <Show when={props.select}>
           {(select) => (
-            <>
-              <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on)} />
-              {/* a thing's mark stays beside the box (a file keeps its thumbnail); a symbol, person or dot gives way */}
-              <Show when={props.mark}>{(mark) => <Mark {...mark()} />}</Show>
-            </>
+            <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
           )}
         </Show>
       </span>
@@ -574,10 +680,10 @@ export type Column<T> = {
   /** The cell leads with a person, such as the owner; the name in the cell names the avatar. A row without one leads with nothing. */
   avatar?: (row: T) => Person | undefined;
   /**
-   * A column that can be dragged wider or narrower: its minimum and default in px. The column is exactly its
-   * default wide; cut text never widens it.
+   * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
+   * column is exactly that wide; cut text never widens it.
    */
-  width?: { min: number; default: number };
+  width?: ColumnWidth;
   /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
   wrap?: boolean;
   /** Drops away on the phone (rule 7: columns drop, they do not shrink). */
@@ -787,6 +893,11 @@ export const Table = <T,>(props: TableProps<T>) => {
     if (!(event.relatedTarget instanceof Node && head?.contains(event.relatedTarget))) setHeadFocused(false);
   };
   const sized = () => grid() || props.columns.some((column) => column.width);
+  /** The width of column `index` when it can be dragged, else nothing. */
+  const dragWidth = (index: number) => {
+    const width = props.columns[index]?.width;
+    return draggable(width) ? width : undefined;
+  };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -1116,7 +1227,10 @@ export const Table = <T,>(props: TableProps<T>) => {
   const span = () => props.columns.length + (props.select ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
-  const columnWidth = (index: number) => sizes()[index] ?? props.columns[index]?.width?.default;
+  const columnWidth = (index: number) => {
+    const width = props.columns[index]?.width;
+    return sizes()[index] ?? (width ? columnPx(width) : undefined);
+  };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (props.select ? "44px" : "0px");
@@ -1222,7 +1336,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                     aria-sort={props.sort?.column === index() ? props.sort.direction : undefined}
                   >
-                    <Show when={index() > 0 && props.columns[index() - 1]?.width}>
+                    {/* a grip after a column that can be dragged; a fixed one keeps its width */}
+                    <Show when={index() > 0 && dragWidth(index() - 1)}>
                       {(width) => (
                         <ColumnGrip
                           label={props.columns[index() - 1]?.title ?? ""}
@@ -1484,8 +1599,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                         return (
                           <Row
                             lines={form().lines}
-                            avatar={form().avatar}
-                            mark={form().mark}
+                            // with a selection the box takes the face's place, as before: the phone's boxes always show
+                            avatar={props.select ? undefined : form().avatar}
+                            mark={props.select ? undefined : form().mark}
                             time={form().time}
                             marks={form().marks}
                             strong
@@ -1498,6 +1614,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                                 ? {
                                     selected: selected(item.row, item.index),
                                     onChange: (on) => toggle(key(item.row, item.index), on),
+                                    // the phone's rows show their box always, as the table's boxes do
+                                    active: true,
                                   }
                                 : undefined
                             }

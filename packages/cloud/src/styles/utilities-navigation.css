@@ -1321,16 +1321,6 @@
   .cloud-theme-cycle__label[data-compact] { display: none; }
 }
 
-/* MinimalLayout stacks the page content and its footer in a column at least
-   one viewport tall, so the footer ends a short page and follows a long one.
-   Content that should fill the remaining height grows with flex-1. */
-.minimal-layout {
-  display: flex;
-  min-height: 100vh;
-  min-height: 100dvh;
-  flex-direction: column;
-}
-
 .minimal-layout-footer {
   display: flex;
   flex-wrap: wrap;

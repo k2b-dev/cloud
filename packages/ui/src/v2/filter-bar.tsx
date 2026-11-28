@@ -34,6 +34,7 @@ import { Lookup } from "./lookup";
 import { Icon } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { Dialog } from "./overlays";
+import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
 // ── Reading a state ────────────────────────────────────────────────────────────────────────────────────────────
@@ -323,6 +324,7 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
  * tells the app, which loads the list on the server.
  */
 export const FilterBar = <F extends Fields, S extends string, G extends string>(props: FilterBarProps<F, S, G>) => {
+  useStatusToolbar();
   const t = useFilterMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
@@ -1497,11 +1499,10 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
     props.onChange(next);
   };
   const words = () => orderWords(props.query, props.state, t());
-  const groups = () => groupEntries(props.query, t());
   return (
     <span class="k2-order" data-k2-part="ListOrder">
       <Show
-        when={!props.query.sort.fixed}
+        when={sortSection(props.query, props.state, t(), change)}
         fallback={
           <span class="k2-order-fixed">
             <Icon name="arrows-sort" />
@@ -1509,14 +1510,18 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
           </span>
         }
       >
-        <Menu icon="arrows-sort" label={t().sort} items={[sortSection(props.query, props.state, t(), change)!]}>
-          {words().sort}
-        </Menu>
+        {(section) => (
+          <Menu icon="arrows-sort" label={t().sort} items={[section()]}>
+            {words().sort}
+          </Menu>
+        )}
       </Show>
-      <Show when={groups().length > 1}>
-        <Menu icon="stack-2" label={t().group} items={[groupSection(props.query, props.state, t(), change)!]}>
-          {words().group ? t().groupBy({ field: words().group ?? "" }) : t().noGroups}
-        </Menu>
+      <Show when={groupSection(props.query, props.state, t(), change)}>
+        {(section) => (
+          <Menu icon="stack-2" label={t().group} items={[section()]}>
+            {words().group ? t().groupBy({ field: words().group ?? "" }) : t().noGroups}
+          </Menu>
+        )}
       </Show>
     </span>
   );
