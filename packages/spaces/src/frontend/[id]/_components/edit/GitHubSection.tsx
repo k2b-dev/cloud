@@ -62,18 +62,21 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
   };
 
   return (
-    <Section title={m.githubPreviews} summary={m.githubPreviewsDescription}>
-      <Facts
-        items={[
-          {
-            label: m.githubToken,
-            value: configured() ? <Chip status="ok">{m.githubTokenConfigured}</Chip> : <Chip>{m.githubTokenNotConfigured}</Chip>,
-          },
-        ]}
-      />
-      <Field label={m.githubToken} name="github-token" hint={m.githubTokenDescription}>
-        <Input type="password" value={token()} disabled={busy()} onInput={setToken} />
-      </Field>
+    <>
+      <Section title={m.githubPreviews} summary={m.githubPreviewsDescription}>
+        <Facts
+          items={[
+            {
+              label: m.githubToken,
+              value: configured() ? <Chip status="ok">{m.githubTokenConfigured}</Chip> : <Chip>{m.githubTokenNotConfigured}</Chip>,
+            },
+          ]}
+        />
+        <Field label={m.githubToken} name="github-token" hint={m.githubTokenDescription}>
+          <Input type="password" value={token()} disabled={busy()} onInput={setToken} />
+        </Field>
+      </Section>
+      {/* The form's buttons follow the section: inside it, the bar's line would stand on the section's end line. */}
       <Bar
         end={
           <>
@@ -92,6 +95,6 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
           </>
         }
       />
-    </Section>
+    </>
   );
 }

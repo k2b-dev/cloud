@@ -123,7 +123,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     dom.cleanup();
   });
 
-  const mount = async (tab: "general" | "calendar" = "general") => {
+  const mount = async (tab: "general" | "calendar" | "github" = "general") => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: SettingsScreen } = await import("../src/frontend/[id]/_components/edit/SettingsScreen");
     dispose = render(
@@ -180,6 +180,16 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(dom.root.textContent).toContain("/api/spaces/calendar/ical/tokenafter.ics");
     expect(dom.root.textContent).not.toContain("tokenbefore");
   });
+
+  // A Section draws its own end line; a Bar as its last part would draw a second line 8 px above it. The buttons of a
+  // section's form stand in a Bar after the section, so each edge has one line.
+  for (const tab of ["general", "github"] as const)
+    test(`the ${tab} area ends no section with a bar`, async () => {
+      await mount(tab);
+      expect(dom.root.querySelectorAll('[data-k2-part="Section"]').length).toBeGreaterThan(0);
+      expect(dom.root.querySelectorAll(".k2-sec > .k2-bar:last-child, .k2-sec-body > .k2-bar:last-child").length).toBe(0);
+      expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(1);
+    });
 
   test("with unsaved changes, a change elsewhere keeps them, says the Space changed, and offers the reload", async () => {
     const socket = await mount();
