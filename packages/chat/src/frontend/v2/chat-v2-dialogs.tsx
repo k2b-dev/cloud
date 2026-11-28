@@ -9,7 +9,8 @@ import type { ThreadDialogProps } from "../ThreadDialog";
 /** Chat's v2 dialogs live in their own chunk; when it does not load, a toast says so and nothing opens. */
 const dialogs = (locale: string) =>
   import("./ChatDialogsV2").catch(() => {
-    toast.error(chatMessages.resolve([locale]).t.openFailed);
+    const t = chatMessages.resolve([locale]).t;
+    toast.error(t.dialogLoadFailed, { title: t.dialogLoadFailedTitle });
     return undefined;
   });
 
