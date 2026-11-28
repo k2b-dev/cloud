@@ -22,7 +22,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import ToolsScreen from "../ToolsScreen";
 import { toolColors } from "../tools-colors";
 import {
@@ -425,6 +425,7 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
       item.rotation ? ` · ${item.rotation}°` : ""
     }`;
   };
+  const previewOf = (item: ImageConverterItem) => (item.status === "ready" ? item.previewUrl : undefined);
   const selectedOf = (item: ImageConverterItem) => item.status === "ready" && item.selected;
   const deedsOf = (item: ImageConverterItem): MenuEntry[] => [
     ...(item.status === "ready"
@@ -515,57 +516,58 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
               />
             }
           >
-            {/* k2b-ui gap: no thumbnail in a v2 row on this branch (Row mark, #4208, which conflicts with the virtual list of
-                #4211 until one of them lands); each image shows its type sign in the image colour. */}
-            {/* Every file is a row, in drop order: one that could not be added says why and how to go on in its own row. */}
-            <List
-              label={t().listLabel}
-              items={items()}
-              rowKey={(item) => item.id}
-              row={(item) => {
-                // the list makes a row once per item; the current state of the item comes from the lookup
-                const current = createMemo(() => itemsById().get(item.id) ?? item);
-                const failure = () => {
-                  const value = current();
-                  return value.status === "failed" ? value : undefined;
-                };
-                return (
-                  <Show
-                    when={!failure()}
-                    fallback={
-                      <Row
-                        icon="photo-off"
-                        color="var(--k2-bad)"
-                        lines={[current().file.name, failure() ? intakeT()[`${failure()!.reason}Title`] : "", lineOf(current())]}
-                        end={
-                          <Button
-                            variant="ghost"
-                            icon="x"
-                            label={t().removeNamed({ name: current().file.name })}
-                            disabled={exportMutation.loading()}
-                            onClick={() => removeImage(item.id)}
-                          />
-                        }
-                      />
-                    }
-                  >
-                    <Menu.Context items={deedsOf(current())}>
-                      <Row
-                        icon="photo"
-                        color={toolColors.image}
-                        lines={[current().file.name, lineOf(current())]}
-                        select={
-                          current().status === "ready" && hasSelection()
-                            ? { selected: selectedOf(current()), onChange: (selected) => toggleImage(item.id, selected) }
-                            : undefined
-                        }
-                        end={<Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />}
-                      />
-                    </Menu.Context>
-                  </Show>
-                );
-              }}
-            />
+            {/* Every file is a row, in drop order: one that could not be added says why and how to go on in its own row.
+                k2b-ui gap: a v2 List that keeps only the rows in view (#4211) is not on main; a batch is as long as the
+                person makes it, so the rows switch to it when it lands. */}
+            <List label={t().listLabel}>
+              <For each={items()}>
+                {(item) => {
+                  // the list makes a row once per item; the current state of the item comes from the lookup
+                  const current = createMemo(() => itemsById().get(item.id) ?? item);
+                  const failure = () => {
+                    const value = current();
+                    return value.status === "failed" ? value : undefined;
+                  };
+                  return (
+                    <Show
+                      when={!failure()}
+                      fallback={
+                        <Row
+                          mark={{ icon: "photo-off", color: "var(--k2-bad)" }}
+                          lines={[current().file.name, failure() ? intakeT()[`${failure()!.reason}Title`] : "", lineOf(current())]}
+                          end={
+                            <Button
+                              variant="ghost"
+                              icon="x"
+                              label={t().removeNamed({ name: current().file.name })}
+                              disabled={exportMutation.loading()}
+                              onClick={() => removeImage(item.id)}
+                            />
+                          }
+                        />
+                      }
+                    >
+                      <Menu.Context items={deedsOf(current())}>
+                        <Row
+                          mark={{
+                            icon: "photo",
+                            color: toolColors.image,
+                            image: previewOf(current()),
+                          }}
+                          lines={[current().file.name, lineOf(current())]}
+                          select={
+                            current().status === "ready" && hasSelection()
+                              ? { selected: selectedOf(current()), onChange: (selected) => toggleImage(item.id, selected) }
+                              : undefined
+                          }
+                          end={<Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />}
+                        />
+                      </Menu.Context>
+                    </Show>
+                  );
+                }}
+              </For>
+            </List>
           </Show>
           <Band>
             <Text type="meta" muted>
