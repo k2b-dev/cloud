@@ -282,7 +282,7 @@ const FactValue = (props: { item: Fact }) => {
     <For each={entriesOf(item.value)}>
       {(entry) => (
         <span class="k2-fact-entry" data-url={kind === "url" ? "" : undefined}>
-          <Show when={hrefOf(kind, entry.value)} fallback={<span class="k2-fact-plain">{entry.value}</span>}>
+          <Show when={hrefOf(kind, entry.value)} fallback={<span>{entry.value}</span>}>
             {(href) => (
               <a
                 class="k2-fact-link"
