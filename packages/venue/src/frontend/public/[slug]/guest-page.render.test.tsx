@@ -6,7 +6,7 @@ import "../../ssr-test-plugin";
 import type { PublicSection, PublicStatus } from "../../../contracts";
 import { cafe, guestStates, saturdayAt, statusAt } from "./guest-page.browser-fixture";
 
-const { GuestPage, GuestUnavailable, guestMeasure, linkTarget, venueIconName } = await import("./guest-page");
+const { GuestPage, GuestUnavailable, guestMeasure, linkIcon, linkTarget, venueIconName } = await import("./guest-page");
 const { formatPhone } = await import("../../../phone-format");
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
 
@@ -88,7 +88,8 @@ describe("Venue guest page: content and facts", () => {
     );
     expect(places.every((place) => place >= 0)).toBe(true);
     expect(places).toEqual(places.toSorted((a, b) => a - b));
-    expect(words).toContain("Linsen-Dal mit Basmatireis Rote Linsen, Kokosmilch, frischer Koriander · vegan · Allergene: 9 4,20 €");
+    for (const line of ["Linsen-Dal mit Basmatireis", "Rote Linsen, Kokosmilch, frischer Koriander", "vegan · Allergene: 9", "4,20 €"])
+      expect(words).toContain(line);
     expect(words).toContain("Montag 08:00–18:00");
     expect(words).toContain("Sonntag Geschlossen");
   });
@@ -96,8 +97,8 @@ describe("Venue guest page: content and facts", () => {
   test("the changed hours start tomorrow: today stands in the hero only", () => {
     const words = text(guest(guestStates.worst()));
     expect(words.split("Lange Nacht der Wissenschaften").length - 1).toBe(1);
-    expect(words).toContain("Mo., 30. Nov. Grundreinigung Geschlossen");
-    expect(words).toContain("Mi., 9. Dez. Frühstück für Erstsemester 08:00–10:00");
+    expect(words).toContain("Mo., 30. Nov. Geschlossen Grundreinigung");
+    expect(words).toContain("Mi., 9. Dez. 08:00–10:00 Frühstück für Erstsemester");
     // today's row shows the special opening instead of the regular Saturday
     expect(words).toContain("Samstag 18:00–23:00");
     expect(words).toContain("Montag Mittagstisch 11:30–14:00 17:00–22:00");
@@ -223,6 +224,50 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
     expect(venueIconName("ti-glass-full")).toBe("glass-full");
     expect(venueIconName("ti")).toBe("building-carousel");
     expect(venueIconName('ti ti-x" onload="alert(1)')).toBe("building-carousel");
+  });
+});
+
+describe("Venue guest page: menu rows and links as the mockup draws them", () => {
+  /** The opening tag of each row with `title` as its first line. */
+  const rowOf = (html: string, title: string) => {
+    const at = html.indexOf(`>${title}<`);
+    const start = html.lastIndexOf('data-k2-part="Row"', at);
+    return html.slice(html.lastIndexOf("<", start), html.indexOf(">", start) + 1);
+  };
+
+  test("a dish: its name strong, its description, then its info on the quiet third line; the menu in the reading measure", () => {
+    const html = guest(guestStates.open());
+    const dal = rowOf(html, "Linsen-Dal mit Basmatireis");
+    expect(dal).toContain('data-lines="3"');
+    expect(dal).toContain("data-strong");
+    // a dish with only a price keeps one line
+    expect(rowOf(html, "Espresso")).toContain('data-lines="1"');
+    expect(rowOf(html, "Cappuccino")).toContain('data-lines="2"');
+    for (const title of ["Heute auf der Karte", "Kaffee und Getränke", "Über uns", "Kontakt und Wege"])
+      expect(html).toMatch(new RegExp(`<section[^>]*aria-label="${title}"[^>]*data-measure=""`));
+  });
+
+  test("each link leads with its sign on a quiet square and ends with a chevron", () => {
+    const html = guest(guestStates.open());
+    const links = html.slice(html.indexOf(">Kontakt und Wege<"));
+    expect(links.match(/data-k2-part="Mark"/g)?.length).toBe(4);
+    expect(links.match(/data-name="chevron-right"/g)?.length).toBe(4);
+    for (const sign of ["map-pin", "phone", "mail", "world"]) expect(links).toContain(`data-name="${sign}"`);
+    // the label strong, as a dish's name
+    expect(links.match(/data-k2-part="Row"[^>]*data-strong/g)?.length).toBe(4);
+  });
+
+  test("a link's sign follows its kind, and a site plan or map by its label or its address", () => {
+    expect(linkIcon("tel:+493012345678")).toBe("phone");
+    expect(linkIcon("mailto:team@example.org")).toBe("mail");
+    expect(linkIcon("https://campus.example.org/lageplan/n2")).toBe("map-pin");
+    expect(linkIcon("https://maps.example.org/?q=Mensa")).toBe("map-pin");
+    expect(linkIcon("https://www.example.org/kontakt", "Anfahrt mit Bus und Bahn")).toBe("map-pin");
+    expect(linkIcon("https://www.example.org/kontakt", "Directions")).toBe("map-pin");
+    expect(linkIcon("https://instagram.example/campuscafenord", "Instagram")).toBe("world");
+    // the menu is no map
+    expect(linkIcon("https://www.example.org/speisekarte.pdf", "Unsere Karte")).toBe("world");
+    expect(linkIcon("/app/grids/forms/Form01", "Formular")).toBe("link");
   });
 });
 

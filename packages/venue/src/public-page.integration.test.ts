@@ -118,8 +118,9 @@ suite("Venue public page shows changed hours in advance and follows the theme", 
   test("the page names them under Changed hours before the day", async () => {
     const html = await expectStatus(await send("GET", `/app/venue/public/${venue.id}`, ""), 200, "public page");
     expect(html).toContain("Changed hours");
-    expect(html).toMatch(/Public holiday[\s\S]{0,800}?Closed/);
-    expect(html).toMatch(/Long night[\s\S]{0,800}?18:00–23:00/);
+    // each day: its state, then the reason under it
+    expect(html).toMatch(/Closed[\s\S]{0,800}?Public holiday/);
+    expect(html).toMatch(/18:00–23:00[\s\S]{0,800}?Long night/);
     expect(html).not.toContain("Too far ahead");
   });
 

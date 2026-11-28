@@ -6,6 +6,7 @@ import {
   Cover,
   Empty,
   Facts,
+  Icon,
   Inline,
   Notice,
   Pane,
@@ -23,7 +24,6 @@ import {
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import {
   type OpeningRule,
-  type PublicException,
   type PublicMenuItem,
   PublicMenuItemSchema,
   type PublicSection,
@@ -163,18 +163,12 @@ const menuItems = (section: PublicSection): PublicMenuItem[] =>
   });
 
 /**
- * A menu row: the name, which wraps rather than being cut, and under it its description and its info or allergens in
- * one quiet line, where it has words.
+ * A menu row, as the mockup draws it: the name, under it the description, and under that the info or allergens in the
+ * quiet line, each where it has words. A row of three lines cuts its name with "…" where a one- or two-line row wraps it.
  */
 const menuLines = (item: PublicMenuItem): RowLines => {
-  const second = [item.description, item.info || item.allergens].filter(Boolean).join(" · ");
-  return second ? [item.name, second] : [item.name];
-};
-
-/** A changed day: its date, and under it the reason the admin gave. */
-const changeLines = (exception: PublicException, locale: string): RowLines => {
-  const date = formatDateKey(exception.date, locale, { weekday: "short", day: "numeric", month: "short" });
-  return exception.note ? [date, exception.note] : [date];
+  const [second, third] = [item.description, item.info || item.allergens].filter((line): line is string => Boolean(line));
+  return third ? [item.name, second!, third] : second ? [item.name, second] : [item.name];
 };
 
 type GuestLink = { label: string; href: string; target: string; icon: string };
@@ -182,9 +176,23 @@ type GuestLink = { label: string; href: string; target: string; icon: string };
 /** Writes a stored phone number for reading, such as `+49 30 12345678`; the server passes it, so no page script grows. */
 export type PhoneFormat = (stored: string) => string;
 
-/** A link's quiet sign by its kind: phone, mail, a page on this Cloud, or the web. */
-const linkIcon = (href: string) =>
-  href.startsWith("tel:") ? "phone" : href.startsWith("mailto:") ? "mail" : href.startsWith("/") ? "link" : "world";
+/** Words of a link to a place on a map: a site plan, directions, an address, a map service. */
+const PLACE = /\b(?:lageplan|anfahrt|wegbeschreibung|adresse|standort|stadtplan|maps?|address|directions|location|openstreetmap)\b/i;
+
+/**
+ * A link's quiet sign by its kind: phone, mail, a place (a site plan or map, by its label or its address), a page on
+ * this Cloud, or the web. Venue stores a link as its label and address only, so these are the kinds there are.
+ */
+export const linkIcon = (href: string, label = "") =>
+  href.startsWith("tel:")
+    ? "phone"
+    : href.startsWith("mailto:")
+      ? "mail"
+      : PLACE.test(label) || PLACE.test(href.replace(/[/._?=&-]+/g, " "))
+        ? "map-pin"
+        : href.startsWith("/")
+          ? "link"
+          : "world";
 
 /**
  * What a link row names under its label: a path on this Cloud as it is; a web page by its site, with its one path step
@@ -210,7 +218,7 @@ const guestLinks = (section: PublicSection, phone?: PhoneFormat): GuestLink[] =>
     if (!href) return [];
     const target = linkTarget(href, phone);
     const label = typeof link.label === "string" && link.label.trim() ? link.label.trim() : target;
-    return [{ label, href, target, icon: linkIcon(href) }];
+    return [{ label, href, target, icon: linkIcon(href, label) }];
   });
 
 /** One section as guests see it, in the admin's order. */
@@ -226,12 +234,17 @@ const GuestSection = (props: { section: PublicSection; color: string; phone?: Ph
         const items = menuItems(props.section);
         // when one item has a picture, every row leads with one (or the menu's sign), so the text edge never jumps
         const pictures = items.some((item) => item.image);
+        // the rows stand in the reading measure, so the prices end with the text, not at the column's edge
+        // k2b-ui gap: Section has no `lines` (or List `divided`): rule 9 takes the quiet line between a section's rows,
+        // which the mockup draws between dishes and between links; and Row has no `wrap` for a three-line row, which cuts
+        // its title with "…" where the mockup wraps a long dish name
         return (
-          <Section icon="tools-kitchen-2" color={props.color} title={props.section.title} count={items.length}>
+          <Section icon="tools-kitchen-2" color={props.color} title={props.section.title} count={items.length} measure>
             <For each={items}>
               {(item) => (
                 <Row
                   lines={menuLines(item)}
+                  strong
                   mark={pictures ? { icon: "tools-kitchen-2", color: props.color, image: item.image ?? undefined } : undefined}
                   end={item.price ? <Text weight="medium">{item.price}</Text> : undefined}
                 />
@@ -242,14 +255,23 @@ const GuestSection = (props: { section: PublicSection; color: string; phone?: Ph
       })()}
     </Match>
     <Match when={props.section.kind === "markdown"}>
-      <Section icon="align-left" color={props.color} title={props.section.title}>
+      <Section icon="align-left" color={props.color} title={props.section.title} measure>
         <Prose markdown={sectionText(props.section, "markdown")} />
       </Section>
     </Match>
     <Match when={props.section.kind === "links"}>
-      <Section icon="link" color={props.color} title={props.section.title}>
+      {/* each link leads with its sign on a quiet square (a Mark without a colour) and ends with the way on */}
+      <Section icon="link" color={props.color} title={props.section.title} measure>
         <For each={guestLinks(props.section, props.phone)}>
-          {(link) => <Row icon={link.icon} lines={[link.label, link.target]} href={link.href} />}
+          {(link) => (
+            <Row
+              mark={{ icon: link.icon }}
+              strong
+              lines={[link.label, link.target]}
+              href={link.href}
+              end={<Icon name="chevron-right" tone="subtle" />}
+            />
+          )}
         </For>
       </Section>
     </Match>
@@ -290,6 +312,9 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
       closedToday: weekday === todayWeekday() && props.status.now.exception?.kind === "closed",
     }));
   const words = (row: DayRow) => row.windows.map((window) => formatClockRange(window.startTime, window.endTime));
+  // k2b-ui gap: Table has no way to leave out its head row (the mockup's week needs none: day, bar and times say
+  // themselves), and neither Table nor RangeBar draws the scale's axis (6 · 12 · 18 · 24) under a column of bars: until
+  // then the head row, with the scale in the bar column's title
   return (
     <Section icon="clock" color={props.status.venue.accentColor} title={props.t.guestHours}>
       <Table
@@ -344,6 +369,11 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
 /** Closed days and special openings from tomorrow on: today stands in the hero only, so nothing is said twice. */
 const ChangedHours = (props: { status: PublicStatus; t: VenueMessages; locale: string }) => {
   const changes = () => props.status.upcomingExceptions.filter((exception) => exception.date > props.status.now.date);
+  // each day: its date, then its state as a dot and its words, with the reason under them
+  // k2b-ui gap: Section has no quiet note at the end of its head (Group's `meta`), where the mockup says "nächste 30
+  // Tage": until then the sentence under the head; Chip `status` has no neutral state, the grey dot of a special
+  // opening: until then `ok`; a Facts value keeps one line, so the reason stands as its `hint` under the words instead
+  // of after them; and Facts stacks its labels in a narrow column, where the mockup keeps the date on the left at 390
   return (
     <Show when={changes().length > 0}>
       <Section
@@ -353,26 +383,22 @@ const ChangedHours = (props: { status: PublicStatus; t: VenueMessages; locale: s
         count={changes().length}
         summary={props.t.guestChangedHoursWindow}
       >
-        <For each={changes()}>
-          {(exception) => (
-            <Row
-              lines={changeLines(exception, props.locale)}
-              end={
-                exception.kind === "closed" ? (
-                  <Chip status="warn" quiet>
-                    {props.t.closed}
-                  </Chip>
-                ) : (
-                  <Chip status="ok" quiet>
-                    {exception.startTime && exception.endTime
-                      ? formatClockRange(exception.startTime, exception.endTime)
-                      : props.t.specialOpeningKind}
-                  </Chip>
-                )
-              }
-            />
-          )}
-        </For>
+        <Facts
+          items={changes().map((exception) => ({
+            label: formatDateKey(exception.date, props.locale, { weekday: "short", day: "numeric", month: "short" }),
+            value: (
+              <Chip status={exception.kind === "closed" ? "warn" : "ok"} quiet>
+                {exception.kind === "closed"
+                  ? props.t.closed
+                  : exception.startTime && exception.endTime
+                    ? formatClockRange(exception.startTime, exception.endTime)
+                    : props.t.specialOpeningKind}
+              </Chip>
+            ),
+            // the reason under the words, where it wraps whole (a value of Facts keeps one line)
+            hint: exception.note ?? undefined,
+          }))}
+        />
       </Section>
     </Show>
   );
@@ -431,7 +457,8 @@ export const Head = (props: { status: PublicStatus; feedbackUrl?: string; t: Ven
 
 /** The statement of now, in the main column under the head; without a banner above it, on a tint of the venue's colour. */
 const HeroBand = (props: { hero: Hero; tinted: boolean }) => (
-  // k2b-ui gap: G4 hero 30/34 (TI): until then the lead type, the largest v2 offers
+  // k2b-ui gap: G4 hero 30/34 (TI): until then the lead type, the largest v2 offers; the hero's room comes with it (the
+  // mockup: about 20 px above, 24 below, the next line close under the figure), where Band has its fixed 12 px and 8 px
   <Band tone={props.tinted ? "app" : undefined}>
     <Inline>
       <Text type="lead" weight="strong" tone={props.hero.open ? "app" : undefined}>

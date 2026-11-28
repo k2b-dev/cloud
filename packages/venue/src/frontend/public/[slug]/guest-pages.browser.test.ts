@@ -24,6 +24,7 @@ const { GuestPage, GuestUnavailable, guestMeasure } = await import("./guest-page
 // The layout links Core's v2.css, with the page's measure, only beside a Core that declares it; the registered Core
 // comes from the runtime registry, which this test has not. An application's test has no public way to name that
 // Core yet, so it answers the layout's question where the layout asks it (the module the layout itself imports).
+// Temporary: replace this computed-path mock with the public test helper from #4571 once it lands.
 const watcher = (await import(join(dirname(Bun.resolveSync("@k2b/cloud/ssr", import.meta.dir)), "../_internal/runtime-watcher.ts"))) as {
   registeredCoreRoutes: () => readonly string[];
 };
@@ -287,12 +288,17 @@ describe("Venue guest page on v2", () => {
       const side_text = await tab.locator('[data-k2-part="Pane"][data-side]').innerText();
       expect(side_text).toContain("Geänderte Zeiten");
       expect(side_text).toContain("Personalversammlung");
+      // each change's reason wraps whole in the narrow column: nothing is cut
+      const cut = await tab
+        .locator('[data-k2-part="Pane"][data-side] [data-k2-part="Facts"] dd')
+        .evaluateAll((values) => values.filter((value) => value.scrollWidth > value.clientWidth + 1).length);
+      expect(cut).toBe(0);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("the prices end at the main column's edge, on a wide screen and on the phone", async () => {
+  test("the prices end with the reading measure on a wide screen, and at the column's edge on the phone", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
@@ -301,7 +307,11 @@ describe("Venue guest page on v2", () => {
           .getByText(/^\d+,\d{2} €$/)
           .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().right));
         expect(prices.length).toBeGreaterThan(5);
-        for (const right of prices) expect(column.right - right).toBeLessThanOrEqual(24);
+        // one edge for all prices
+        expect(Math.max(...prices) - Math.min(...prices)).toBeLessThanOrEqual(1);
+        // on a wide screen 720 px of text from the text edge (20 px), as the mockup's menu; on the phone the column's edge
+        if (view.width >= 768) for (const right of prices) expect(Math.round(right - column.left)).toBe(740);
+        else for (const right of prices) expect(column.right - right).toBeLessThanOrEqual(24);
       } finally {
         await context.close();
       }
