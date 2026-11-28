@@ -110,6 +110,8 @@ const open = async (
   deny: { status: number; message?: string } = { status: 200 },
   // a script that runs in the page before its own, such as a watch for the moment the rows stand
   init?: { script: (rows: number) => void; arg: number },
+  // how long one step may wait: a scale record of 1,000 rows stands later than a screen, in WebKit most of all
+  wait = 10_000,
 ) => {
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -121,7 +123,7 @@ const open = async (
   });
   const tab = await context.newPage();
   if (init) await tab.addInitScript(init.script, init.arg);
-  tab.setDefaultTimeout(10_000);
+  tab.setDefaultTimeout(wait);
   const errors = pageErrors(tab);
   const seen: Seen = { pages: [], denied: [] };
   await tab.route(`${origin}/**`, async (route) => {
@@ -231,7 +233,14 @@ describe("the request list on v2", () => {
       });
       observer.observe(document, { childList: true, subtree: true });
     };
-    const { context, tab, errors } = await open(wide, "/app/accounts/requests", state, undefined, { script: watch, arg: count });
+    const { context, tab, errors } = await open(
+      wide,
+      "/app/accounts/requests",
+      state,
+      undefined,
+      { script: watch, arg: count },
+      count > 100 ? 60_000 : 10_000,
+    );
     try {
       await tab
         .locator("[data-k2-part=Table] tbody tr")

@@ -215,18 +215,8 @@ const measure = (html: string) => ({
   elements: html.match(/<[a-zA-Z][^\s/>]*/g)?.length ?? 0,
   loaders: (html.match(/data-k2-part="Loading"|animate-spin|aria-busy="true"/g) ?? []).length,
   // the record island's serialized props, the bytes the browser receives for it
-  islandBytes: [...html.matchAll(/data-props="([^"]*)"[^>]*data-file="(?:User|Agent|Resource)Screen\.island\.tsx"/g)]
-    .map(
-      (match) =>
-        new TextEncoder().encode(
-          match[1]!
-            .replaceAll("&quot;", '"')
-            .replaceAll("&amp;", "&")
-            .replaceAll("&lt;", "<")
-            .replaceAll("&gt;", ">")
-            .replaceAll("&#39;", "'"),
-        ).length,
-    )
+  islandBytes: [...html.matchAll(/data-file="(?:User|Agent|Resource)Screen\.island\.tsx"><!--ssr-props:([^>]*)-->/g)]
+    .map((match) => new TextEncoder().encode(match[1]!).length)
     .reduce((sum, size) => sum + size, 0),
 });
 const record = `/app/accounts/users/${person.id}`;

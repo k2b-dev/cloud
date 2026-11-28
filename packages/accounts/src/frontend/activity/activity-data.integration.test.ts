@@ -28,27 +28,29 @@ const created: string[] = [];
 
 /** Each statement by what it reads, as the meter keeps its first 120 characters. */
 const kind = (statement: string) =>
-  statement.startsWith("SELECT u.*, (SELECT cache_version::text FROM auth.rail_state")
-    ? "session person"
-    : statement.includes("account_requests")
-      ? "open requests"
-      : statement.includes("auth.screen_preferences")
-        ? "screen preferences"
-        : statement.startsWith("SELECT COUNT(*)::int AS count, COUNT(*) FILTER (WHERE (metadata->>'provenance' = 'system'")
-          ? "audit count"
-          : statement.includes("audit.events")
-            ? "audit page"
-            : statement.includes("notifications.batches")
-              ? "batches page"
-              : statement.includes("account_lifecycle_reminders") || statement.startsWith("SELECT r.id, r.user_id, r.uid AS reminder_uid")
-                ? statement.includes("COUNT(*)") || statement.includes("count(*)")
-                  ? "reminders count"
-                  : "reminders page"
-                : statement.includes("deleted_accounts") || statement.startsWith("SELECT id, deleted_user_id, uid, mail")
+  statement.startsWith("SELECT id, display_name, uid, avatar_hash")
+    ? "actor names"
+    : statement.startsWith("SELECT u.*, (SELECT cache_version::text FROM auth.rail_state")
+      ? "session person"
+      : statement.includes("account_requests")
+        ? "open requests"
+        : statement.includes("auth.screen_preferences")
+          ? "screen preferences"
+          : statement.startsWith("SELECT COUNT(*)::int AS count, COUNT(*) FILTER (WHERE (metadata->>'provenance' = 'system'")
+            ? "audit count"
+            : statement.includes("audit.events")
+              ? "audit page"
+              : statement.includes("notifications.batches")
+                ? "batches page"
+                : statement.includes("account_lifecycle_reminders") || statement.startsWith("SELECT r.id, r.user_id, r.uid AS reminder_uid")
                   ? statement.includes("COUNT(*)") || statement.includes("count(*)")
-                    ? "deleted count"
-                    : "deleted page"
-                  : statement;
+                    ? "reminders count"
+                    : "reminders page"
+                  : statement.includes("deleted_accounts") || statement.startsWith("SELECT id, deleted_user_id, uid, mail")
+                    ? statement.includes("COUNT(*)") || statement.includes("count(*)")
+                      ? "deleted count"
+                      : "deleted page"
+                    : statement;
 
 /** The plan of a query as one text, for the index it reads. */
 const plan = async (query: string) =>
@@ -103,9 +105,17 @@ suite("the activity page's data on its real path (integration)", () => {
           });
           // besides the kind's own list: the signed-in person and the shell's screen preferences, as for every page,
           // and the open requests badge of the sidebar
-          expect(statements.map(kind).sort(), address || "audit").toEqual(
-            ["open requests", "screen preferences", "session person", ...own].sort(),
-          );
+          // the audit page names actors whose events carry no uid in one more batch; other test files share the log
+          // and may write such events onto its newest page, so that one lookup may come, never more
+          const names = statements.filter((statement) => kind(statement) === "actor names");
+          expect(names.length, address || "audit").toBeLessThanOrEqual(address ? 0 : 1);
+          expect(
+            statements
+              .map(kind)
+              .filter((name) => name !== "actor names")
+              .sort(),
+            address || "audit",
+          ).toEqual(["open requests", "screen preferences", "session person", ...own].sort());
           console.info(`activity${address || "?kind=audit"}: ${statements.length} statements`);
         } finally {
           await meter.close();
