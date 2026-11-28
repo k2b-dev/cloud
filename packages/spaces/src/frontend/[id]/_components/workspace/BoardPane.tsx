@@ -3,7 +3,6 @@ import { useLocale } from "@k2b/ui";
 import { Canvas, FilterBar, ListOrder, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import type { SpaceDetail, SpaceWormhole } from "@/contracts";
-import type { SpacePulse as SpacePulseData } from "@/overview-contracts";
 import { useSpaceMessages } from "../../messages";
 import { boardStateOf, type SpaceBoardState, spaceBoardQuery } from "../filter/query";
 import { boardFilter, type FilterState } from "../filter/types";
@@ -11,7 +10,6 @@ import KanbanBoard from "../kanban/KanbanBoard";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";
-import SpacePulse from "./SpacePulse";
 
 type Props = {
   /** Hands the head its search: it writes `q` into the address of this view and loads it. */
@@ -27,8 +25,6 @@ type Props = {
   dateConfig?: DateContext;
   canWrite: boolean;
   currentUserId: string;
-  /** The Space's first band above the board. */
-  pulse: SpacePulseData;
 };
 
 /**
@@ -99,8 +95,6 @@ export default function BoardPane(props: Props) {
           </Notice>
         )}
       </Show>
-      {/* The Space's pulse follows the problem: a failure is the first thing to read under the filter row. */}
-      <SpacePulse pulse={props.pulse} color={props.space.color} description={props.space.description} />
       {/* The board is the rest of the pane and scrolls inside its own columns. k2b-ui gap: columns page with "Load
           more" and are not virtualized yet. */}
       <Canvas label={t.kanban} height="fill">

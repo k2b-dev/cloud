@@ -40,6 +40,3 @@ export const OverviewWorkSchema = z.object({
 });
 export type OverviewView = z.infer<typeof OverviewViewSchema>;
 export type OverviewWork = z.infer<typeof OverviewWorkSchema>;
-
-/** What the first band of a Space says: tasks done per day of the last 14 days (today last), and the open tasks that need someone. */
-export type SpacePulse = { done: number[]; overdue: number; unassigned: number };

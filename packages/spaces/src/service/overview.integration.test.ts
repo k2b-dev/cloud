@@ -5,7 +5,7 @@ import { testFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { OverviewWorkSchema } from "../overview-contracts";
 import { dashboardSnapshot } from "./items";
-import { loadOverviewCounts, loadOverviewWork, loadSpaceOverviewStats, loadSpacePulse, loadSpacesSidebar } from "./overview";
+import { loadOverviewCounts, loadOverviewWork, loadSpaceOverviewStats, loadSpacesSidebar } from "./overview";
 import { listReachableSpaceIds } from "./reach";
 
 testFor("database")("selected overview views preserve counts, filters and access revocation", async () => {
@@ -62,14 +62,6 @@ testFor("database")("selected overview views preserve counts, filters and access
       expect(withDay.day?.done).toEqual([...Array(13).fill(0), 1]);
       expect(selected.items.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
     }
-    // A Space's pulse keeps the overview's access condition: its own work for the reachable Space, nothing for the
-    // private one, however much is done or open there.
-    expect(await loadSpacePulse({ ...params, spaceId: spaceIds[0]! })).toEqual({
-      done: [...Array(13).fill(0), 2],
-      overdue: 1,
-      unassigned: 1,
-    });
-    expect(await loadSpacePulse({ ...params, spaceId: spaceIds[1]! })).toEqual({ done: Array(14).fill(0), overdue: 0, unassigned: 0 });
     // The Cloud app's summary counts the same work without loading any list.
     expect(await loadOverviewCounts(params)).toEqual({
       mine: full.assignedToMeCount,
@@ -254,8 +246,6 @@ testFor("database")("each overview view reads a pinned number of statements", as
       "upcoming with day": 6,
       "upcoming later page": 4,
     });
-    // A Space's pulse is that one aggregate statement, limited to the Space and checking its grants itself.
-    expect((await meter.during(() => loadSpacePulse({ ...params, spaceId: space!.id }))).length).toBe(1);
     // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for
     // "+n more". Alone it resolves the ids first; "My work" adds its count unless the page read it already.
     const spaceIds = await listReachableSpaceIds({ type: "user", userId: user!.id });

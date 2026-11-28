@@ -3,7 +3,7 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { parsePinnedSpaceIds, parseRecentSpaceIds } from "../frontend/[id]/_components/settings/SpaceSettingsStore";
 import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_components/sidebar/spaces-navigation";
-import type { OverviewView, OverviewWork, SpacePulse } from "../overview-contracts";
+import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
 import { dashboardSnapshot, listMyTasks } from "./items";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -88,15 +88,6 @@ export async function loadOverviewWork(params: {
         }
       : {}),
   };
-}
-
-/**
- * The pulse of one Space for its reader: the overview's aggregate statement limited to the Space, so it keeps the
- * grants of that Space in the same statement (a Space the reader cannot reach counts nothing) and costs one bounded read.
- */
-export async function loadSpacePulse(params: { userId: string; spaceId: string; dateConfig?: DateContext }): Promise<SpacePulse> {
-  const snapshot = await dashboardSnapshot({ ...params, view: "counts", todoLimit: 0 });
-  return { done: snapshot.doneByDay, overdue: snapshot.overdueCount, unassigned: snapshot.unassignedCount };
 }
 
 /** The counts of the overview's views alone, for a line about the reader's work, such as the Cloud app's Start. */

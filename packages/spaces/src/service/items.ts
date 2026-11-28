@@ -949,7 +949,7 @@ export type DashboardItem = {
   deadlineAllDay: boolean;
 };
 
-/** How many days the "done per day" trend of the overview and a Space spans, today included. */
+/** How many days the overview's "done per day" trend spans, today included. */
 export const DONE_TREND_DAYS = 14;
 
 export const dashboardSnapshot = async (params: {
@@ -979,13 +979,7 @@ export const dashboardSnapshot = async (params: {
   urgentCount: number;
   todayCount: number;
   upcomingCount: number;
-  /** Open tasks whose due day has passed, whoever holds them (isTaskOverdue). */
-  overdueCount: number;
-  /** Open tasks nobody is assigned to. */
-  unassignedCount: number;
-  /** Tasks completed per day of the last 14 days, today last, in the caller's time zone. */
-  doneByDay: number[];
-  /** The same, only tasks assigned to the reader. */
+  /** Tasks assigned to the reader completed per day of the last 14 days, today last, in the caller's time zone. */
   myDoneByDay: number[];
   events: DashboardItem[];
   todos: DashboardItem[];
@@ -993,8 +987,8 @@ export const dashboardSnapshot = async (params: {
   next: DashboardItem | null;
 }> => {
   const subject = { type: "user" as const, userId: params.userId };
-  // A read across Spaces filters by the reachable ids, so it stays on the space_id indexes. A read of one Space (its
-  // pulse, a widget for it) checks that Space's grants once in the same statement and needs no resolution.
+  // A read across Spaces filters by the reachable ids, so it stays on the space_id indexes. A read of one Space (a
+  // widget for it) checks that Space's grants once in the same statement and needs no resolution.
   const reach =
     params.spaceId && !params.spaceIds
       ? sql`EXISTS (
@@ -1030,9 +1024,6 @@ export const dashboardSnapshot = async (params: {
       urgent_count: number;
       today_count: number;
       upcoming_count: number;
-      overdue_count: number;
-      unassigned_count: number;
-      done_by_day: number[];
       my_done_by_day: number[];
     }[]
   >`
@@ -1051,12 +1042,6 @@ export const dashboardSnapshot = async (params: {
         )
       )::int AS today_count,
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${upcomingMatch(params.dateConfig)})::int AS upcoming_count,
-      COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)})::int AS overdue_count,
-      COUNT(*) FILTER (
-        WHERE i.completed_at IS NULL AND c.is_done = false AND ${isTask}
-          AND NOT EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id)
-      )::int AS unassigned_count,
-      ARRAY[${doneDays(sql`true`)}] AS done_by_day,
       ARRAY[${doneDays(assignedToReader)}] AS my_done_by_day
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
@@ -1162,10 +1147,7 @@ export const dashboardSnapshot = async (params: {
     urgentCount: agg?.urgent_count ?? 0,
     todayCount: agg?.today_count ?? 0,
     upcomingCount: agg?.upcoming_count ?? 0,
-    overdueCount: agg?.overdue_count ?? 0,
-    unassignedCount: agg?.unassigned_count ?? 0,
     // Postgres arrays arrive as typed arrays, which JSON would write as objects; the contract carries plain numbers.
-    doneByDay: Array.from(agg?.done_by_day ?? Array(DONE_TREND_DAYS).fill(0), Number),
     myDoneByDay: Array.from(agg?.my_done_by_day ?? Array(DONE_TREND_DAYS).fill(0), Number),
     events: eventRows.map(map),
     todos: todoRows.map(map),
