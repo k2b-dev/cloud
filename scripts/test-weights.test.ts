@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { shardTargetMinutes } from "./run-tests";
-import { collectJobTimes, jobMode, parseSuiteTimes, recommendShardCount, refreshSuiteWeights } from "./test-weights";
+import { collectJobTimes, jobMode, parseCutSuites, parseSuiteTimes, recommendShardCount, refreshSuiteWeights } from "./test-weights";
 
 test("parses bare and timestamped suite times, ignoring headers and keeping the maximum", () => {
   const log = [
@@ -85,6 +85,44 @@ test("retains the unexecuted tail after a failed job, prunes deleted suites, and
   );
   expect(slow).toEqual({ "full-width": 40, "live-turn": 244.5, "new-file": 6.4 });
   expect(refreshSuiteWeights(suites, slow, new Map([["live-turn", 65]]))).toEqual({ ...slow, "live-turn": 65 });
+});
+
+// #4594: a suite that outgrew its stale weight was planned into a full shard and cut there every time; with only
+// completed times counting, its weight never moved. The time it ran before the cut is a lower bound of its weight.
+test("a suite the time budget cut raises its weight to the time it ran, never lowers it", () => {
+  const log = [
+    "2026-11-28T12:53:37.8472033Z === @k2b/ui v2 ===",
+    "2026-11-28T12:53:38.0000000Z (pass) a test [1.00ms]",
+    "2026-11-28T13:05:34.9911935Z ##[error]Time budget exhausted during @k2b/ui v2; stopping the suite and its descendants",
+    "2026-11-28T13:05:35.0000000Z === @k2b/ui other: 12.5s",
+  ].join("\n");
+  const cut = parseCutSuites(log);
+  expect([...cut.keys()]).toEqual(["@k2b/ui v2"]);
+  expect(cut.get("@k2b/ui v2")).toBeCloseTo(717.1, 0);
+  // a cut suite has no completed time
+  expect(parseSuiteTimes(log).has("@k2b/ui v2")).toBe(false);
+  const suites = ["@k2b/ui v2", "slow"].map((name) => ({ name, cwd: "", command: [] }));
+  expect(
+    refreshSuiteWeights(
+      suites,
+      { "@k2b/ui v2": 441.9, slow: 900 },
+      new Map(),
+      new Map([
+        ["@k2b/ui v2", 717.1],
+        ["slow", 300],
+      ]),
+    ),
+  ).toEqual({
+    "@k2b/ui v2": 717.1,
+    slow: 900,
+  });
+  // a completed time still replaces both
+  expect(refreshSuiteWeights(suites, { "@k2b/ui v2": 441.9 }, new Map([["@k2b/ui v2", 760]]), new Map([["@k2b/ui v2", 717.1]]))).toEqual({
+    "@k2b/ui v2": 760,
+  });
+  // the job reader returns the lower bounds beside the times
+  const jobs = [{ id: 1, name: "unit (12)", conclusion: "failure" }];
+  expect(collectJobTimes(jobs, () => log, ["unit"]).cut.unit.get("@k2b/ui v2")).toBeCloseTo(717.1, 0);
 });
 
 test("recommends matrices beyond eight shards and refuses an indivisible oversized suite", () => {
