@@ -112,7 +112,6 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   return response.text();
 };
 
-/** Attributes and text of every element that matches a selector in the server-rendered page. */
 /** The props comments inside the wrappers `selector` matches; a wrapper's own one comes first. */
 const propsComments = async (html: string, selector: string) => {
   const found: string[] = [];
@@ -127,6 +126,7 @@ const propsComments = async (html: string, selector: string) => {
   return found;
 };
 
+/** Attributes and text of every element that matches a selector in the server-rendered page. */
 const select = async (html: string, selector: string) => {
   const found: { attributes: Record<string, string>; text: string }[] = [];
   await new HTMLRewriter()
@@ -304,7 +304,8 @@ test.each(["write", "book"] as const)("a notebook shown in %s mode owns the new-
   ];
   expect(owners).toHaveLength(1);
   // reading asks which notebook too, with this one first when it may be written
-  expect(islandProps(owners[0]?.attributes["data-props"])).toMatchObject({ notebookId: "book01", canWrite: true });
+  const owner = `solid-island[data-file="${owners[0]?.attributes["data-file"]}"]`;
+  expect(await islandProps(html, owner)).toMatchObject({ notebookId: "book01", canWrite: true });
 });
 
 test.each([
