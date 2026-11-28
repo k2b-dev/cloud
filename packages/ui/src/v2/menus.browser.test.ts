@@ -86,7 +86,6 @@ const closed = (page: Page, selector: string) => page.waitForFunction((s) => !do
 test("server markup: the menu's button is named and says it opens a menu; no popup is sent", () => {
   expect(markup).toContain('aria-label="Weitere Aktionen"');
   expect(markup).toContain('aria-haspopup="menu"');
-  expect(markup).toContain("data-keep");
   expect(markup).not.toContain("k2-menu");
   expect(markup).not.toContain("k2-pop");
 });
@@ -422,7 +421,7 @@ test("popover: a panel of 280 px under the start of its button with a title; Esc
     await page.getByRole("checkbox", { name: "Nur eilige" }).click();
     await page.keyboard.press("Escape");
     await closed(page, ".k2-pop");
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Filter");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Filter");
   });
 });
 
@@ -727,6 +726,33 @@ test("a hidden tab with an address opens in place from the menu of further views
     },
     { width: 390 },
   );
+});
+
+// A tab that holds the focus and hides for lack of room hands the focus to the menu tab ("Mehr" or "Weitere"), so it
+// never falls to the page; a "Mehr" that held it and goes, as every tab has room again, hands it to the last tab.
+test("a tab that hides hands its focus to the menu tab, and a menu tab that goes to the last tab", async () => {
+  await withPage(async (page) => {
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.replace(/\s+/g, "") ?? "");
+    const areas = page.getByRole("navigation", { name: "Bereiche" });
+    await areas.getByRole("button", { name: "Reklamationen" }).focus();
+    await settled(page);
+    expect(await focused()).toBe("Reklamationen");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settled(page);
+    expect(await focused()).toMatch(/^Mehr\+\d+$/);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settled(page);
+    expect(await areas.getByRole("button", { name: /Mehr/ }).count()).toBe(0);
+    expect(await focused()).toBe("Reklamationen");
+    // the views have a menu tab of their own that always stands
+    const views = page.getByRole("navigation", { name: "Ansichten" });
+    await views.getByRole("link", { name: /Wartet auf Material/ }).focus();
+    await settled(page);
+    expect(await focused()).toMatch(/^WartetaufMaterial/);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settled(page);
+    expect(await focused()).toMatch(/^Weitere\+\d+$/);
+  });
 });
 
 // The menu tab's count grows by the tabs that hide, and a count that gains a digit ("+8" to "+12") makes the tab

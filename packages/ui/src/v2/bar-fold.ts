@@ -32,7 +32,13 @@ type Watched = {
 };
 
 /** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
-export const foldable = '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover])';
+export const foldable =
+  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+/**
+ * The people a head shows (an `Avatar` or its stack that is no button and no link): they give way with the buttons, in
+ * their place in the end, but have no deed, so the "…" lists nothing for them.
+ */
+const givesWay = ":is(.k2-av, .k2-avs):not(button, a)";
 /**
  * What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
  * of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
@@ -47,7 +53,8 @@ const laidOut = (element: Element): HTMLElement[] =>
   [...element.children].flatMap((child) => {
     if (!(child instanceof HTMLElement) || child.classList.contains("k2-bar-fold") || child.hasAttribute("popover")) return [];
     const style = getComputedStyle(child);
-    if (style.display === "contents") return laidOut(child);
+    // an island (`display: contents`) and a line of things (`Inline`, the chips of a status row) are looked through
+    if (style.display === "contents" || child.classList.contains("k2-inline")) return laidOut(child);
     return style.position === "absolute" || style.position === "fixed" ? [] : [child];
   });
 
@@ -100,35 +107,67 @@ const measure = (entry: Watched): Found => {
     (Number.parseFloat(endStyle.paddingRight) || 0) +
     (Number.parseFloat(endStyle.marginRight) || 0);
   const controls = laidOut(end).filter((control) => control.getClientRects().length > 0);
-  const widths = controls.map((control) => control.getBoundingClientRect().width);
+  // the room a part takes in the row: a head's search open over its neighbours takes its 36 px place, not its field
+  // (its negative margins). A positive margin is never counted: an `auto` one, such as the way out of a selection at
+  // the bar's end, reads back as the free room itself, and counting it folds the bar, frees room and unfolds it again
+  const widths = controls.map((control) => {
+    const own = getComputedStyle(control);
+    const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
+    return control.getBoundingClientRect().width + pulled;
+  });
+  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
+  // only) shares the room with the end: it counts whole, as the start does (v2.css measures it at its whole width), so
+  // the end's buttons fold before the toolbar gives way. Below the head's row it takes none of it.
+  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
+  const toolbarBox = toolbar?.getBoundingClientRect();
+  const endBox = end.getBoundingClientRect();
+  const beside = toolbarBox && toolbarBox.top < endBox.bottom && toolbarBox.bottom > endBox.top ? toolbarBox.width + gap : 0;
+  // the gap before each part: its own line's (the chips of an `Inline` stand at that line's gap), the end's between
+  // parts of different lines
+  const gaps = controls.map((control, index) => {
+    if (index === 0) return 0;
+    const parent = control.parentElement;
+    return parent && parent === controls[index - 1]!.parentElement && parent !== end
+      ? Number.parseFloat(getComputedStyle(parent).columnGap) || 0
+      : endGap;
+  });
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || !control.matches(neverFolds));
   const host = last && entry.hosts.has(last) ? last : undefined;
   const more = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
+  // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
+  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
   const moreWidth = host
     ? 0
-    : (more?.getBoundingClientRect().width ?? Math.max(0, ...controls.map((control) => control.getBoundingClientRect().height)));
+    : (more?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
   let used =
     rings +
+    beside +
     (start ? start.getBoundingClientRect().width + gap : 0) +
     widths.reduce((sum, width) => sum + width, 0) +
-    endGap * Math.max(0, controls.length - 1);
+    gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
   // not a fraction over: the start would give that fraction, and a tab of it would hide
   for (let index = controls.length - 1; index >= 0 && used > room; index--) {
-    const control = controls[index]!;
-    if (!control.matches(foldable)) continue;
-    folded.unshift(control);
-    used -= widths[index]! + endGap;
-    if (folded.length === 1 && moreWidth) used += moreWidth + endGap;
+    const part = controls[index]!;
+    const entry = part.matches(foldable);
+    if (!entry && !part.matches(givesWay)) continue;
+    folded.unshift(part);
+    used -= widths[index]! + gaps[index]!;
+    // the "…" comes with the first part that is listed in it
+    if (entry && !folded.slice(1).some((other) => other.matches(foldable)) && moreWidth) used += moreWidth + endGap;
   }
   // a fold that gives no room (one icon button into a "…" as wide) is none: the start gives way instead
   const saved =
-    folded.reduce((sum, control) => sum + widths[controls.indexOf(control)]! + endGap, 0) - (moreWidth ? moreWidth + endGap : 0);
+    folded.reduce((sum, part) => {
+      const index = controls.indexOf(part);
+      return sum + widths[index]! + gaps[index]!;
+    }, 0) - (moreWidth && folded.some((part) => part.matches(foldable)) ? moreWidth + endGap : 0);
   if (saved <= 0) return { folded: [], host: undefined };
-  return { folded, host: folded.length ? host : undefined };
+  // a "…" takes only what it lists: people who gave way alone leave it as it is
+  return { folded, host: folded.some((part) => part.matches(foldable)) ? host : undefined };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -151,7 +190,7 @@ const fold = (bars: Iterable<Watched>) => {
     }
     entry.bar.setAttribute("data-k2-fitted", "");
     // the words or the state of a button may have changed while it stayed folded
-    const entries = next.map(entryOf);
+    const entries = next.filter((control) => control.matches(foldable)).map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
       entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
@@ -198,8 +237,8 @@ const watchFonts = () => {
   });
 };
 
-/** The states of a button that its menu entry shows. */
-const states = ["disabled", "aria-disabled", "aria-pressed", "aria-label", "aria-busy", "href"];
+/** The states of a button that its menu entry shows; and a head search's words and overlay, which set its room in the row. */
+const states = ["disabled", "aria-disabled", "aria-pressed", "aria-label", "aria-busy", "href", "data-filled", "data-overlay"];
 
 export type Fold = {
   /** Stops watching and gives every folded button back. */

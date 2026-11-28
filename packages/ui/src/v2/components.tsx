@@ -23,10 +23,11 @@ import { ActionButton } from "./button";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark } from "./marks";
+import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
+import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -131,8 +132,9 @@ export type NavProps = {
   /** The search under the name. */
   search?: NavSearch;
   /**
-   * The main action under the name (and the search), across the column, such as "Neuer Chat". The sidebar is away on
-   * the phone; there the `Workspace`'s `primary` floats, so pass the same action to both.
+   * The main action, such as "Neuer Chat": a button with its icon at the end of the name's row, its label as its name
+   * and tooltip. The sidebar is away on the phone; there the `Workspace`'s `primary` floats, so pass the same action
+   * to both.
    */
   primary?: Action;
   /** The app's places in groups, each with an optional heading and deed. */
@@ -281,6 +283,13 @@ export const Nav = (props: NavProps) => {
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
+        <Show when={props.primary}>
+          {(primary) => (
+            <span class="k2-nav-primary">
+              <ActionButton action={primary()} variant="ghost" iconOnly />
+            </span>
+          )}
+        </Show>
       </div>
       <Show when={props.search}>
         {(search) => (
@@ -297,29 +306,25 @@ export const Nav = (props: NavProps) => {
           </div>
         )}
       </Show>
-      <Show when={props.primary}>
-        {(primary) => (
-          <div class="k2-nav-primary">
-            <ActionButton action={primary()} variant="primary" />
-          </div>
-        )}
-      </Show>
-      <Index each={props.groups}>
-        {(group) => (
-          <>
-            <Show when={group().label}>
-              <div class="k2-nav-label">
-                {group().label}
-                <Show when={groupMenu(group().action)}>{(menu) => <Menu label={menu().label} items={menu().items} />}</Show>
-                <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
-              </div>
-            </Show>
-            <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
-              {(tree) => <Dynamic component={tree().view} {...tree()} />}
-            </Show>
-          </>
-        )}
-      </Index>
+      {/* the groups scroll between the head and the foot, so many places never push the foot out of the sidebar */}
+      <div class="k2-nav-groups">
+        <Index each={props.groups}>
+          {(group) => (
+            <>
+              <Show when={group().label}>
+                <div class="k2-nav-label">
+                  {group().label}
+                  <Show when={groupMenu(group().action)}>{(menu) => <Menu label={menu().label} items={menu().items} />}</Show>
+                  <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
+                </div>
+              </Show>
+              <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
+                {(tree) => <Dynamic component={tree().view} {...tree()} />}
+              </Show>
+            </>
+          )}
+        </Index>
+      </div>
       <Show when={list()}>
         <div class="k2-nav-list" data-phone={props.phone}>
           {list()}
@@ -408,6 +413,7 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * tab is a link or a button the Tab key reaches; a tab with `menu` is the button of a menu of further views and
  * stands at the end. A tab is never cut: one that has no room hides whole and is an entry of that menu (without a
  * menu tab a tab "More" opens them), opened from there as its tab opens it, and the menu tab itself always stays whole.
+ * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
  * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
  * after the page loads).
  */
@@ -420,6 +426,18 @@ export const Tabs = (props: TabsProps) => {
   // Measured in the browser; the server sends every tab, and the stylesheet already hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
   let row: HTMLDivElement | undefined;
+  let nav: HTMLElement | undefined;
+  // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
+  // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
+  const place = (next: number) => {
+    const held = document.activeElement;
+    const fromMore = held !== null && nav?.querySelector(":scope > .k2-tab[data-k2-more]")?.contains(held) === true;
+    setFit(next);
+    if (!row || !nav || !held) return;
+    if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
+      [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
+    else if (fromMore && !held.isConnected) [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
+  };
   onMount(() => {
     if (!row) return;
     const measure = () => {
@@ -434,11 +452,11 @@ export const Tabs = (props: TabsProps) => {
         const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
         const need = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) + gap * (tabs.length - 1);
         if (need <= row.getBoundingClientRect().width + navGap + more.getBoundingClientRect().width) {
-          setFit(Number.POSITIVE_INFINITY);
+          place(Number.POSITIVE_INFINITY);
           return;
         }
       }
-      setFit(index < 0 ? Number.POSITIVE_INFINITY : index);
+      place(index < 0 ? Number.POSITIVE_INFINITY : index);
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -472,7 +490,7 @@ export const Tabs = (props: TabsProps) => {
   const hidden = () => plain().slice(fit());
   const more = () => hidden().map((tab) => asEntry(tab, locale()));
   return (
-    <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label}>
+    <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
       <div class="k2-tabs" ref={row}>
         <Index each={plain()}>
           {(tab, index) => (
@@ -562,6 +580,12 @@ export const Path = (props: PathProps) => {
       const step = chevron + 2 * (Number.parseFloat(getComputedStyle(nav).columnGap) || 0);
       const room = nav.clientWidth + 0.5;
       const sum = (widths: number[]) => widths.reduce((total, each) => total + each, 0);
+      // the whole path, every place unfolded: where its room comes from its own width (a pane's head block, whose
+      // grid gives the start the width of what it holds), it asks for this, so a path that folded unfolds again
+      nav.style.setProperty(
+        "--k2-path-whole",
+        `${Math.ceil(sum(places.map((place) => place.scrollWidth)) + current.scrollWidth + places.length * step)}px`,
+      );
       const next: PathFold =
         sum(least) + page + places.length * step <= room
           ? 0
@@ -723,9 +747,10 @@ export type StatusRowProps = {
   /** A box at the start that selects all entries. */
   select?: { label: string; checked?: boolean | "mixed"; onChange?: (checked: boolean) => void };
   /**
-   * Filters or a segment at the end; they leave on the phone. They keep their words while the lead gives way; in a row
-   * narrower than 600 px a button with a symbol keeps only the symbol, and its words stay its name. Give each one a
-   * symbol, so it can fold; a toggle is a `Button pressed` with an `icon`, which folds, not a switch.
+   * Filters or a segment at the end; on the phone they stay in the row: what has no room folds into one "+n" menu.
+   * They keep their words while the lead gives way; in a row narrower than 600 px a button with a symbol keeps only
+   * the symbol, and its words stay its name. Give each one a symbol, so it can fold; a toggle is a `Button pressed`
+   * with an `icon`, which folds, not a switch.
    */
   filters?: JSX.Element;
   /**
@@ -745,16 +770,30 @@ const holdsContent = (resolved: ChildrenReturn) =>
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
 export const StatusRow = (props: StatusRowProps) => {
+  useStatusToolbar();
   const t = useUiMessages();
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
-  // While entries are selected, the bar's fold watches the row: the actions without room fold into "…" from the end,
-  // and the way out never. None on the server's page.
+  // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
+  // the way out never), and on the phone (the end that has no room beside the shortened lead folds into one "+n",
+  // the last first, which opens what it holds as a menu: a pressed chip is an entry with a check). Wider and without
+  // a selection, nothing folds. None on the server's page.
   let bar: HTMLDivElement | undefined;
   const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
+  const [phone, setPhone] = createSignal(false);
+  onMount(() => {
+    const query = matchMedia("not all and (min-width: 768px)");
+    const follow = () => setPhone(query.matches);
+    follow();
+    query.addEventListener("change", follow);
+    onCleanup(() => query.removeEventListener("change", follow));
+  });
   const selecting = createMemo(() => props.selection !== undefined);
   createEffect(() => {
-    if (!bar || !selecting()) return;
+    // both are read, so the fold starts again on the row's other end when a selection begins or ends
+    const watch = selecting();
+    const narrow = phone();
+    if (!bar || !(watch || narrow)) return;
     const fold = watchFold(bar, (entries) => setFolded(entries));
     onCleanup(() => {
       fold.stop();
@@ -805,7 +844,17 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
             </div>
             <Show when={holdsContent(filters)}>
-              <div class="k2-bar-end">{filters()}</div>
+              <div class="k2-bar-end">
+                {filters()}
+                <Show when={folded().length > 0}>
+                  <span class="k2-bar-fold">
+                    <Menu items={folded()}>
+                      <span aria-hidden="true">+{folded().length}</span>
+                      <span class="k2-hidden-text">{t().moreFilters({ count: folded().length })}</span>
+                    </Menu>
+                  </span>
+                </Show>
+              </div>
             </Show>
           </>
         }
@@ -1100,10 +1149,15 @@ export type RecordId = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. */
+  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
-  /** The picture or initials before the name. */
-  avatar?: Person;
+  /**
+   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
+   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
+   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
+   * keeps one line. From 768 px the name keeps one line either way.
+   */
+  wrap?: boolean;
   /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
@@ -1114,13 +1168,32 @@ export type RecordHeadProps = {
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
-};
+} & (
+  | {
+      /** A person's picture or initials before the name, round. */
+      avatar?: Person;
+      mark?: never;
+    }
+  | {
+      avatar?: never;
+      /**
+       * A place's or thing's sign before the name, square with rounded corners: its symbol on a tint of its colour, or
+       * its picture (a logo), as `Mark` draws it. The name beside it names it.
+       */
+      mark?: Omit<MarkProps, "label">;
+    }
+);
 
-/** The identity of a record in its head: avatar, name, kinds, identifiers. Put it in the start of the head `Bar`. */
+/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
 export const RecordHead = (props: RecordHeadProps) => (
   <>
+    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+    <Show when={props.wrap}>
+      <span class="k2-record-strut" aria-hidden="true" />
+    </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead">
+    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
       {props.name}
     </h1>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
