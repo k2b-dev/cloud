@@ -368,8 +368,9 @@ export type RowProps = {
    * focus, on a chosen row and beside one in the same list, and on every row while `active` (a selection is under way;
    * pass it while anything is chosen). On a touch screen it shows only then. Space on the row chooses it or lets it go,
    * Shift+Down or Shift+Up chooses the next row as well. `range` is true for a choice with Shift (a click on the box or
-   * Shift+arrow): the app chooses every row from the last one chosen without Shift up to this one. Open and selected
-   * combine: a selected row stays blue, and stays the open one.
+   * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
+   * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
+   * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
    */
   select?: { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean };
   /**
@@ -438,6 +439,8 @@ export const RowOpen = (props: {
 );
 
 // What a row that can be chosen does when Shift+arrow reaches it from its neighbour: it is chosen as part of a range.
+// The neighbour is the next row that can be chosen among the row's siblings, so the rows of a list stand side by side
+// (as `List` renders them, also in a list the app windows itself).
 const chooseInRange = new WeakMap<Element, () => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
@@ -456,17 +459,20 @@ export const Row = (props: RowProps) => {
   // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
   const keys = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
     const select = props.select;
-    if (!select) return;
+    if (!select || event.defaultPrevented) return;
     const row = event.currentTarget;
-    if (event.key === " " && event.target === row.querySelector(":scope > .k2-row-open")) {
+    // only the row's own link and its box: a "…", a deed or a field in the row keeps its keys
+    const open = row.querySelector(":scope > .k2-row-open");
+    if (event.target !== open && event.target !== row.querySelector(":scope > .k2-row-lead .k2-mark-input")) return;
+    if (event.key === " " && event.target === open) {
       event.preventDefault();
-      select.onChange(!select.selected, { range: event.shiftKey });
+      if (!event.repeat) select.onChange(!select.selected, { range: event.shiftKey });
       return;
     }
     if (!event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     const step = event.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling";
     let next = row[step];
-    while (next && !chooseInRange.has(next)) next = next[step];
+    while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
     if (!next) return;
     event.preventDefault();
     if (!select.selected) select.onChange(true, { range: false });
@@ -477,7 +483,8 @@ export const Row = (props: RowProps) => {
   const dragStart = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
     const drag = props.drag;
     if (!drag) return;
-    event.dataTransfer?.setData("text/plain", drag.label);
+    // a type of its own: a drop into a field (a reply) takes nothing, where text would paste the row's name
+    event.dataTransfer?.setData("application/x-k2-row", drag.label);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
     carry(drag.data);
     event.currentTarget.setAttribute("data-dragging", "");
@@ -512,13 +519,13 @@ export const Row = (props: RowProps) => {
       data-selecting={props.select?.active ? "" : undefined}
       ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
       onKeyDown={keys}
-      // a drag starts only from the mouse (a long press on a touch screen opens the row's menu)
-      onPointerDown={
-        props.drag &&
-        ((event: PointerEvent & { currentTarget: HTMLDivElement }) => (event.currentTarget.draggable = event.pointerType === "mouse"))
-      }
-      onDragStart={props.drag && ((event: DragEvent & { currentTarget: HTMLDivElement }) => dragStart(event))}
-      onDragEnd={props.drag && ((event: DragEvent & { currentTarget: HTMLDivElement }) => dragEnd(event))}
+      // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
+      // has `drag` now (it may come and go)
+      onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+        event.currentTarget.draggable = !!props.drag && event.pointerType === "mouse";
+      }}
+      onDragStart={dragStart}
+      onDragEnd={dragEnd}
       data-yours={props.yours ? "" : undefined}
       // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
       data-avatar={props.avatar ? "" : undefined}
@@ -1552,8 +1559,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                         return (
                           <Row
                             lines={form().lines}
-                            avatar={form().avatar}
-                            mark={form().mark}
+                            // with a selection the box takes the face's place, as before: the phone's boxes always show
+                            avatar={props.select ? undefined : form().avatar}
+                            mark={props.select ? undefined : form().mark}
                             time={form().time}
                             marks={form().marks}
                             strong

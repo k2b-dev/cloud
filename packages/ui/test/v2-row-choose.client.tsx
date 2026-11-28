@@ -1,6 +1,6 @@
 import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
-import { List, Nav, navDrop, Pane, Row, Workspace } from "../src/v2";
+import { List, Menu, Nav, navDrop, Pane, Row, Workspace } from "../src/v2";
 
 // Rows that can be chosen outside a selection (Row select), as Mail's list starts one: each row shows its box under the
 // pointer and with the keyboard's focus, over its symbol, person or dot. The app keeps what is chosen and chooses a
@@ -15,6 +15,8 @@ declare global {
     __k2Changes?: { key: string; selected: boolean; range: boolean }[];
     /** Every row dropped onto a folder: the folder and the row's data. */
     __k2Dropped?: { folder: string; data: unknown }[];
+    /** Gives the rows their `drag`, or takes it away. */
+    __k2Drag?: (on: boolean) => void;
   }
 }
 
@@ -26,6 +28,9 @@ const mails = [
   { key: "kaya", lines: ["Deniz Kaya", "Termin Montage"] as const, unread: true },
 ];
 
+// rows can be dragged once this is on: they start without `drag` (`__k2Drag(true)` gives it, `__k2Drag(false)` takes it away)
+const [dragOn, setDragOn] = createSignal(false);
+window.__k2Drag = setDragOn;
 const [chosen, setChosen] = createSignal<readonly string[]>([]);
 let anchor: string | undefined;
 window.__k2Changes = [];
@@ -36,7 +41,8 @@ const change = (key: string, selected: boolean, range: boolean) => {
     const keys = mails.map((mail) => mail.key);
     const [from, to] = [keys.indexOf(anchor), keys.indexOf(key)].sort((a, b) => a - b);
     const span = keys.slice(from, (to ?? 0) + 1);
-    setChosen((now) => [...new Set([...now, ...span])]);
+    // every row from the anchor up to this one takes the state this one asks for
+    setChosen((now) => (selected ? [...new Set([...now, ...span])] : now.filter((each) => !span.includes(each))));
     return;
   }
   anchor = key;
@@ -86,7 +92,12 @@ render(
                 unread={mail.unread}
                 time="09:42"
                 href={`#${mail.key}`}
-                drag={{ data: mail.key, label: mail.lines[0] }}
+                drag={dragOn() ? { data: mail.key, label: mail.lines[0] } : undefined}
+                end={
+                  mail.key === "stadtwerke" ? (
+                    <Menu label="Aktionen für Stadtwerke Auental" items={[{ label: "Verschieben", onClick: () => undefined }]} />
+                  ) : undefined
+                }
                 select={{
                   selected: chosen().includes(mail.key),
                   onChange: (selected, how) => change(mail.key, selected, how.range),

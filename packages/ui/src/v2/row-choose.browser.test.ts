@@ -118,6 +118,22 @@ test("a click on a box with Shift chooses the range from the last one chosen; Sh
   });
 });
 
+// Review of #4604: the row's keys belong to its link and its box only; a "…" in the row keeps its own.
+test("Shift+Down on a row's '…' chooses nothing and keeps the focus with the '…', never on the next row", async () => {
+  await withPage(async (page) => {
+    const trigger = page.getByRole("button", { name: "Aktionen für Stadtwerke Auental" });
+    await trigger.focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    expect(await page.evaluate(() => window.__k2Changes)).toEqual([]);
+    // the "…" keeps its own keys (it may open its menu); the row does not move the focus to its neighbour
+    expect(
+      await page.evaluate(
+        () => document.activeElement?.closest(".k2-row")?.querySelector(".k2-row-title")?.textContent ?? "outside the rows",
+      ),
+    ).not.toBe("Deniz Kaya");
+  });
+});
+
 // Row drag onto Nav item drop (Mail's folders): the pointer carries the row; a folder that takes it says so while it is
 // over it and receives its data on release, one that does not take it stays as it is; no link opens.
 test("a row dragged with the mouse onto a folder that takes it lands there, and the folder shows it while the row is over it", async () => {
@@ -137,6 +153,10 @@ test("a row dragged with the mouse onto a folder that takes it lands there, and 
       await page.mouse.up();
       return over;
     };
+    // the rows start without `drag` and get it once the page is live (review of #4604: bound on the first render only,
+    // a `drag` given later never dragged)
+    expect(await carry("Archiv")).toEqual({ over: false, tint: false });
+    await page.evaluate(() => window.__k2Drag?.(true));
     // Lieferanten takes only Holzwerk Brandt's mail: no sign, and nothing lands there
     expect(await carry("Lieferanten")).toEqual({ over: false, tint: false });
     expect(await page.evaluate(() => window.__k2Dropped)).toEqual([]);
@@ -146,5 +166,9 @@ test("a row dragged with the mouse onto a folder that takes it lands there, and 
     expect(await folder("Archiv").evaluate((element) => element.hasAttribute("data-drop-over"))).toBe(false);
     expect(await row.evaluate((element) => element.hasAttribute("data-dragging"))).toBe(false);
     expect(await page.evaluate(() => location.hash)).toBe("");
+    // `drag` taken away again (review of #4604): the row no longer drags, nothing lands
+    await page.evaluate(() => window.__k2Drag?.(false));
+    expect(await carry("Archiv")).toEqual({ over: false, tint: false });
+    expect(await page.evaluate(() => window.__k2Dropped?.length)).toBe(1);
   });
 });

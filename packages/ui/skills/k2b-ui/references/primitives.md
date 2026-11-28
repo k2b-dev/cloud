@@ -313,8 +313,11 @@ content, a list and its detail, one section and the next. A `Row`:
   while anything is chosen); on a touch screen only then. The boxes of a
   list stand on one line. Space on the row chooses it, Shift+Down or
   Shift+Up chooses the next row too; `range` is true for a click on the box
-  with Shift and for Shift+arrow: choose every row from the last one chosen
-  without Shift up to this one. A selected row is blue, also while it is
+  with Shift and for Shift+arrow: set every row from the anchor (the last
+  one changed without Shift) up to this one to `selected`. Shift+arrow
+  reaches the next choosable row among the row's siblings, so keep the
+  rows of a list side by side (as `List` renders them). A selected row is
+  blue, also while it is
   `current`; `yours` and `selected` share that blue tint on purpose.
 - `drag: { data, label }`: the row can be dragged with the mouse onto a
   `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
