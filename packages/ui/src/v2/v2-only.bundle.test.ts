@@ -30,9 +30,10 @@ const v2Index = JSON.stringify(join(import.meta.dir, "index.ts"));
 
 /**
  * The modules of `packages/ui/src` an island of `source` loads on its first render (the entry chunk and what it imports
- * statically), with the bytes each brings, minified; the behaviour layer and the libraries stay outside.
+ * statically), with the bytes each brings, minified; the behaviour layer and the libraries stay outside. With `lazy`,
+ * also what it may load later (`import()`), such as the window of a long sidebar group.
  */
-const islandModules = async (source: string): Promise<Record<string, number>> => {
+const islandModules = async (source: string, lazy = false): Promise<Record<string, number>> => {
   const directory = await mkdtemp(join(tmpdir(), "k2-v2-only-"));
   const entry = join(directory, "island.ts");
   try {
@@ -68,7 +69,8 @@ const islandModules = async (source: string): Promise<Record<string, number>> =>
     if (!first) throw new Error("entry missing");
     const closure = new Set([first[0]]);
     for (const name of closure)
-      for (const edge of outputs.get(name)?.imports ?? []) if (edge.kind === "import-statement") closure.add(basename(edge.path));
+      for (const edge of outputs.get(name)?.imports ?? [])
+        if (edge.kind === "import-statement" || (lazy && edge.kind === "dynamic-import")) closure.add(basename(edge.path));
     const modules: Record<string, number> = {};
     for (const name of closure)
       for (const [path, input] of Object.entries(outputs.get(name)?.inputs ?? {})) {
@@ -111,7 +113,17 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   expect(Object.keys(modules).filter((module) => ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx"].includes(module))).toEqual(
     [],
   );
+  // nor the window of a long group (#4211): a sidebar draws its first window itself and loads the window only for it
+  expect(
+    Object.keys(modules).filter((module) => ["v2/nav-window.tsx", "v2/virtual.ts", "content/virtual-sizes.ts"].includes(module)),
+  ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
+}, 60_000);
+
+test("a Nav can load the window of a long group later, and it holds the window", async () => {
+  const modules = await islandModules(lean, true);
+  expect(modules["v2/nav-window.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/virtual.ts"]).toBeGreaterThan(0);
 }, 60_000);
 
 // A head's search (`HeadSearch`: its symbol, its overlay, "/", its words and its held menu) comes with the part that
