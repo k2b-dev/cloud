@@ -281,7 +281,8 @@ test("a stack whose people all show ends at its last face, faces overlap at most
         expect(stack.overlap).toBeLessThanOrEqual(0.25);
         expect(stack.ring).toBe(true);
       }
-      expect(found[0]!.initials).toEqual(["CM", "🦊B"]);
+      // a word without a letter (the fox) gives no initial: letters only, so two always fit the circle
+      expect(found[0]!.initials).toEqual(["CM", "FB"]);
     }, width);
 });
 
@@ -425,6 +426,18 @@ test("a key number shows its trend at the end of its value", async () => {
         return { atEnd: Math.abs(value.right - spark.right) < 1, label: cell.querySelector(".k2-spark")!.getAttribute("aria-label") };
       });
     expect(found).toEqual({ atEnd: true, label: "Offene Aufträge: in 7 Tagen von 22 auf 41 gestiegen" });
+  });
+});
+
+test("key numbers side by side share one scale when their sparks share a max", async () => {
+  await withPage(async (page) => {
+    const lasts = await page
+      .locator(".k2-cell .k2-spark")
+      .evaluateAll((sparks) => sparks.map((spark) => spark.querySelector("i:last-child")!.getBoundingClientRect().height));
+    // 41 of 41 fills the 20 px; 9 of 41 is about a fifth of it, not the full height of its own highest day
+    expect(lasts.length).toBe(2);
+    expect(lasts[0]).toBe(20);
+    expect(Math.abs(lasts[1]! - 20 * (9 / 41))).toBeLessThan(1);
   });
 });
 

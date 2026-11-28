@@ -3,6 +3,7 @@ import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
+  type Action,
   Bar,
   Button,
   Heat,
@@ -26,14 +27,17 @@ import type { MailReceivedPerDay } from "../../../service/received-per-day";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
 import type { MailboxController, MailWorkspaceDom } from "../../mail-workspace";
+import { mailBulkActionLabel, mailLaterPresets } from "../MailBulkActionBar";
 import type { MailSidebarMailbox } from "../MailSidebar";
 import { createMailSearchFilterMenu } from "../MailWorkspaceHead";
+import { getMailAction, type MailActionId } from "../mail-actions";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
+import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
@@ -443,7 +447,40 @@ export default function MailWorkspaceV2(props: {
   });
   const selectionCount = () => c().selectedConversationIds().size;
   const selecting = () => c().canWrite() && c().selectionMode() && selectionCount() > 0;
-  const runOnSelection = (actionId: "archive" | "trash") => void c().runAction(actionId);
+  // The selection's bar offers v1's: Done, Archive, Delete, Unread, Later, Assign, Move, Tags, then Spam, Flag and Read,
+  // which the status row folds into its "…" where they do not fit. Nothing runs while one of them is on its way.
+  const bulkText = createMemo(() => mailMailboxViewMessages.resolve([locale()]).t);
+  const busy = () => c().routeLoading() || c().laterPending() || c().completion.loading();
+  const bulkAction = (actionId: MailActionId): Action => ({
+    label: mailBulkActionLabel(bulkText(), actionId),
+    icon: getMailAction(actionId).icon.replace(/^ti\s+ti-/, ""),
+    disabled: busy(),
+    onClick: () => void c().runAction(actionId),
+  });
+  const later = (label: string, icon: string, until: (presets: ReturnType<typeof mailLaterPresets>) => string): Action => ({
+    label: `${bulkText().bulkLater}: ${label}`,
+    icon,
+    disabled: busy(),
+    onClick: () => void c().snoozeSelection(until(mailLaterPresets(new Date()))),
+  });
+  const selectionActions = (): Action[] => [
+    { label: text().done_, icon: "check", disabled: busy(), onClick: () => void c().completeSelection() },
+    bulkAction("archive"),
+    bulkAction("trash"),
+    bulkAction("mark_unread"),
+    later(bulkText().laterTomorrow, "sun", (presets) => presets.tomorrow),
+    later(bulkText().laterMonday, "calendar-week", (presets) => presets.monday),
+    ...(c().canAssign()
+      ? [{ label: bulkText().assign, icon: "user-plus", disabled: busy(), onClick: () => void c().assignSelection() }]
+      : []),
+    bulkAction("move"),
+    ...(c().assignedOnly()
+      ? []
+      : [{ label: bulkText().addTags, icon: "tags", disabled: busy(), onClick: () => void c().addTagsToSelection() }]),
+    bulkAction(c().selectedInJunk() ? "not_spam" : "junk"),
+    bulkAction(c().selectedFlagged() ? "unflag" : "flag"),
+    bulkAction("mark_read"),
+  ];
 
   return (
     <>
@@ -473,7 +510,7 @@ export default function MailWorkspaceV2(props: {
                 />
                 <Menu items={mailboxMenu()} />
                 <Show when={c().canWrite() && !c().assignedOnly()}>
-                  <Button variant="primary" icon="pencil" href={composeHref()} onClick={compose}>
+                  <Button variant="primary" floats icon="pencil" href={composeHref()} onClick={compose}>
                     {c().sidebarText().compose}
                   </Button>
                 </Show>
@@ -515,11 +552,7 @@ export default function MailWorkspaceV2(props: {
                   selecting()
                     ? {
                         count: text().selected({ count: formatCount(selectionCount()) }),
-                        actions: [
-                          { label: text().done_, icon: "check", onClick: () => void c().completeSelection() },
-                          { label: text().archive, icon: "archive", onClick: () => runOnSelection("archive") },
-                          { label: text().delete, icon: "trash", onClick: () => runOnSelection("trash") },
-                        ],
+                        actions: selectionActions(),
                         clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
                       }
                     : undefined

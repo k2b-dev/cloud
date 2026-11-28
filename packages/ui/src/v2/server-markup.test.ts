@@ -131,6 +131,45 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   );
 });
 
+// A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.
+test("a fixed width keeps a column and a table column without a grip", async () => {
+  const { Table } = await import("./content");
+  const fixed = { fixed: 360 };
+  const panes = renderToString(() =>
+    createComponent(Pane.Split, {
+      get children() {
+        return [
+          createComponent(Pane, { label: "Liste", children: "Liste" }),
+          createComponent(Pane, { side: true, label: "Seite", width: fixed, children: "Seite" }),
+        ];
+      },
+    }),
+  );
+  expect(panes).toContain('class="k2-seam"');
+  expect(panes).not.toContain("data-k2-grip");
+  const table = (width: { fixed: number } | { min: number; default: number }) =>
+    renderToString(() =>
+      createComponent(Table<{ name: string }>, {
+        label: "Programm",
+        rows: [{ name: "Lesung" }],
+        columns: [
+          { title: "Name", width, cell: (row: { name: string }) => row.name },
+          { title: "Ort", cell: () => "Saal 2" },
+        ],
+      }),
+    );
+  expect(table(fixed)).not.toContain("k2-cgrip");
+  expect(table({ min: 280, default: 360 })).toContain("k2-cgrip");
+  expect(table(fixed)).toContain("width:360px");
+});
+
+// A meter near or at its limit says so in colour too, as the chip beside it says it in words.
+test("a meter carries its state only when it has one", async () => {
+  const { Progress } = await import("./marks");
+  expect(renderToString(() => createComponent(Progress, { value: 120, of: 120, status: "bad" }))).toContain('data-status="bad"');
+  expect(renderToString(() => createComponent(Progress, { value: 9, of: 12 }))).not.toContain("data-status");
+});
+
 test("an empty state that went wrong carries its tone on its sign; a plain one stays neutral", () => {
   const sign = (markup: string) => markup.match(/<span class="k2-sign"[^>]*>/)?.[0] ?? "";
   const failed = renderToString(() =>
@@ -277,6 +316,59 @@ test("a RangeBar's colours are colours: stops sorted, held to the visible part, 
   );
 });
 
+test("a RangeBar with several ranges draws each on the one track, in its own colours, under one label", async () => {
+  const { RangeBar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(RangeBar, {
+      // a day with a break, on a scale from 6 to 24: 8 to 12 and 14 to 18, given in any order and either direction
+      ranges: [
+        { from: 18, to: 14 },
+        { from: 8, to: 12 },
+      ],
+      domain: [6, 24],
+      stops: [
+        { at: 6, color: "#0369a1" },
+        { at: 24, color: "#15803d" },
+      ],
+      label: "Mo.: 08:00 bis 12:00 und 14:00 bis 18:00",
+    }),
+  );
+  // one image with one name: the words list every range, the bars say nothing on their own
+  expect(markup.match(/role="img"/g)).toEqual(['role="img"']);
+  expect(markup).toContain('aria-label="Mo.: 08:00 bis 12:00 und 14:00 bis 18:00"');
+  expect(markup.match(/<i /g)?.length).toBe(2);
+  // in the given order: 14…18 lies 8/18 in from the start and 6/18 short of the end, 8…12 2/18 in and 12/18 short
+  expect(markup).toContain("--k2-range-start:44.4%;--k2-range-end:33.3%");
+  expect(markup).toContain("--k2-range-start:11.1%;--k2-range-end:66.7%");
+  // each bar shows the colours of its own part of the scale: the 6…24 stops seen from 14…18 and from 8…12
+  expect(markup).toContain("linear-gradient(var(--k2-range-way, to right), #0369a1 -200%, #15803d 250%)");
+  expect(markup).toContain("linear-gradient(var(--k2-range-way, to right), #0369a1 -50%, #15803d 400%)");
+});
+
+test("a RangeBar without ranges, or with ranges that are no numbers, keeps its track and draws nothing on it", async () => {
+  const { RangeBar } = await import("./marks");
+  const closed = renderToString(() => createComponent(RangeBar, { ranges: [], domain: [6, 24], label: "So.: geschlossen" }));
+  expect(closed).toContain('data-k2-part="RangeBar"');
+  expect(closed).toContain('aria-label="So.: geschlossen"');
+  expect(closed).not.toContain("<i");
+  // a range that is no number is left out, the others stay
+  const partly = renderToString(() =>
+    createComponent(RangeBar, {
+      ranges: [
+        { from: Number.NaN, to: 12 },
+        { from: 14, to: 18 },
+      ],
+      domain: [6, 24],
+      label: "Di.: 14:00 bis 18:00",
+    }),
+  );
+  expect(partly.match(/<i /g)?.length).toBe(1);
+  // one range in `ranges` draws exactly what `from` and `to` draw
+  const one = (props: { from: number; to: number } | { ranges: { from: number; to: number }[] }) =>
+    renderToString(() => createComponent(RangeBar, { ...props, domain: [0, 10], label: "Bereich" }));
+  expect(one({ ranges: [{ from: 2, to: 8 }] })).toBe(one({ from: 2, to: 8 }));
+});
+
 test("a decorative RangeBar says nothing to assistive technology", async () => {
   const { RangeBar } = await import("./marks");
   const markup = renderToString(() => createComponent(RangeBar, { from: 1, to: 2, domain: [0, 4], decorative: true }));
@@ -314,4 +406,36 @@ test("a heat sends every day of its 53 weeks, today marked, in the server's mark
   expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
   // one day with a count is the strongest tone
   expect(markup).toMatch(/data-tone="4" aria-label="Fri, Nov 27 · 3 Mails" aria-current="date"/);
+});
+
+// A record head leads with a person's round avatar or a place's square mark, drawn whole by the server: the mark's
+// symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
+test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
+  const { RecordHead } = await import("./components");
+  const place = renderToString(() =>
+    createComponent(RecordHead, {
+      name: "Stadtteilcafé Lindenhof",
+      mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
+    }),
+  );
+  const mark = place.match(/<span class="k2-mk"[^>]*>/)?.[0] ?? "";
+  for (const part of ['data-k2-part="Mark"', 'aria-hidden="true"', "--k2-c:#9a3412"]) expect(mark).toContain(part);
+  expect(mark).not.toContain("aria-label");
+  expect(place).toContain('class="ti ti-coffee k2-icon"');
+  expect(place).toContain('src="https://example.org/lindenhof.png"');
+  expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
+  expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
+  expect(place).not.toContain("k2-av");
+  const person = renderToString(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
+  expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
+  expect(person).not.toContain("k2-mk");
+  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  expect(person).not.toContain("data-wrap");
+  const wrapped = renderToString(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
+  expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
+  expect(person).not.toContain("k2-record-strut");
+  expect(mark).toContain('data-record=""');
 });

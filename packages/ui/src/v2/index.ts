@@ -12,6 +12,7 @@
 
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
+export { type PageAccent, pageAccent } from "./accent";
 // The bare address of a display form such as `"Berg, Anna" <anna@example.org>`, as an address field reads it.
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
@@ -27,6 +28,8 @@ export {
   type NavGroup,
   type NavItem,
   type NavProps,
+  NavQuota,
+  type NavQuotaProps,
   type NavSearch,
   Notice,
   type NoticeProps,
@@ -87,6 +90,8 @@ export {
   Input,
   type InputProps,
   type InputSend,
+  Rating,
+  type RatingProps,
   Select,
   type SelectOption,
   type SelectProps,
@@ -104,6 +109,7 @@ export { type DescribeV2Options, describeV2 } from "./describe";
 export { Failed, type FailedProps } from "./failed";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
+export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
 // Layer 1: the primitives.
