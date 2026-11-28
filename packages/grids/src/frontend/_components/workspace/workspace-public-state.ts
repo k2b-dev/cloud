@@ -34,6 +34,7 @@ import { getBaseNavigation } from "../../../service/base-navigation";
 import { toPublicGqlResponse } from "../../../service/gql-public-result";
 import { projectPublicId, projectPublicIds } from "../../../service/public-resources";
 import { navigationResources } from "./navigation-catalog";
+import { fieldTablesForPage } from "./workspace-field-scope";
 import type { PublicOkWorkspaceState, PublicWorkspaceCatalog, PublicWorkspaceRoute } from "./workspace-public-state-model";
 import type { OkWorkspaceState, WorkspaceCatalog, WorkspaceRecordDetail, WorkspaceWorkflowRunDetail } from "./workspace-state-model";
 
@@ -314,7 +315,19 @@ const projectRoute = async (
 };
 
 export const projectPublicWorkspaceState = async (state: OkWorkspaceState, locale?: string): Promise<PublicOkWorkspaceState> => {
-  const catalog = await projectCatalog(state.catalog);
+  // the browser gets the fields of the tables its page shows or opens, not of every table of the base
+  const keep = fieldTablesForPage({
+    routeKind: state.route.kind,
+    editing: state.adminModeRequested,
+    activeTableId: "activeTable" in state.route ? state.route.activeTable.id : undefined,
+    viewing: "activeView" in state.route && !!state.route.activeView,
+    sidebarFormTableIds: state.catalog.sidebarForms.map((item) => item.table.id),
+    fieldsByTable: state.catalog.fieldsByTable,
+  });
+  const fieldsByTable = keep
+    ? Object.fromEntries(Object.entries(state.catalog.fieldsByTable).filter(([tableId]) => keep.has(tableId)))
+    : state.catalog.fieldsByTable;
+  const catalog = await projectCatalog({ ...state.catalog, fieldsByTable });
   const { baseShortId: _baseShortId, ...rest } = state;
   const stored = await getBaseNavigation(state.base.id);
   const visible = new Set(navigationResources(state.base.shortId, catalog).map(navigationReferenceKey));

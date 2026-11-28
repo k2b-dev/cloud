@@ -5,6 +5,7 @@ import { loadWorkspaceRevision } from "../../../service/workspace-revision";
 import { resolveWorkspaceMessages } from "./messages";
 import { loadWorkspaceRequest } from "./workspace-request-state";
 import { loadWorkspaceRoute } from "./workspace-route-state";
+import { endOneLoad, userForOneLoad } from "./workspace-state-access";
 import type { GridsWorkspaceState, LoadWorkspaceParams } from "./workspace-state-model";
 
 export type { GridsWorkspaceState } from "./workspace-state-model";
@@ -32,6 +33,16 @@ export const loadGridsWorkspaceState = async (
   params: LoadWorkspaceParams,
   deps: WorkspaceStateDeps = defaultDeps,
 ): Promise<GridsWorkspaceState> => {
+  // the parts of this load read the person's base level once (`userForOneLoad`), and only while it loads
+  const user = userForOneLoad(params.user);
+  try {
+    return await loadOnce({ ...params, user }, deps);
+  } finally {
+    endOneLoad(user);
+  }
+};
+
+const loadOnce = async (params: LoadWorkspaceParams, deps: WorkspaceStateDeps): Promise<GridsWorkspaceState> => {
   const t = resolveWorkspaceMessages(params.locale);
   const base = await gridsService.base.getByShortId(params.baseShortId);
   if (!base) return { kind: "notFound", title: t.notFound, message: t.baseNotFound };

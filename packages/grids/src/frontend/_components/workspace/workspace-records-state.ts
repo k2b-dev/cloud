@@ -6,6 +6,7 @@ import type { Field, GridRecord, Table, View } from "../../../service";
 import { gridsService } from "../../../service";
 import * as publicResources from "../../../service/public-resources";
 import { activeDisplayConfig } from "../records-view/display-mode";
+import { recordsFilterStatements } from "../records-view/filter-statements";
 import { parseRecordsState, type RecordsState } from "../records-view/query-url";
 import { resolveWorkspaceMessages } from "./messages";
 import { emptyRecordDetail, loadRecordDetailData, writableDocumentTemplates } from "./workspace-record-detail-state";
@@ -36,11 +37,17 @@ const workflowLaunchersForTable = async (
   if (!gridsService.workflow?.listEnabledForBase) return { bulk: [], record: [] };
   const level = await resolveBaseLevel(user, baseId);
   if (!gridsService.permission.hasAtLeast(level, "write")) return { bulk: [], record: [] };
-  const workflows = await gridsService.workflow.listEnabledForBase(baseId);
+  // the base's enabled workflows and all their enabled launchers in two reads, not one per workflow
+  const [workflows, launchers] = await Promise.all([
+    gridsService.workflow.listEnabledForBase(baseId),
+    gridsService.workflow.launcher.listForBase(baseId, true),
+  ]);
+  const launchersOf = new Map<string, typeof launchers>();
+  for (const launcher of launchers) launchersOf.set(launcher.workflowId, [...(launchersOf.get(launcher.workflowId) ?? []), launcher]);
   const bulk: WorkspaceBulkLauncher[] = [];
   const record: WorkspaceRecordLauncher[] = [];
   for (const workflow of workflows) {
-    for (const launcher of await gridsService.workflow.launcher.list(workflow.id, true)) {
+    for (const launcher of launchersOf.get(workflow.id) ?? []) {
       if (launcher.config.kind !== "bulk" && launcher.config.kind !== "record") continue;
       if (workflow.plan.bindings[`inputs.${launcher.config.input}.table`] !== tableId) continue;
       const correctionAction = workflow.plan.steps[0]?.kind === "action" ? workflow.plan.steps[0] : null;
@@ -399,7 +406,13 @@ export const loadRecordsState = async (
       { title: view.queryResultView.name },
     ]);
   }
-  const recordsState = await resolveUrlRecordsState(activeTable.id, view.tableFields, parseRecordsState(common.chrome.url.searchParams));
+  // A table page (no saved view) states its simple filters as FilterBar parameters beside its `filter` JSON.
+  const statements = view.activeViewForQuery ? undefined : recordsFilterStatements(view.tableFields, "en");
+  const recordsState = await resolveUrlRecordsState(
+    activeTable.id,
+    view.tableFields,
+    parseRecordsState(common.chrome.url.searchParams, statements),
+  );
   const displayConfig = activeDisplayConfig(activeTable.displayConfig, view.activeViewForQuery?.displayConfig);
   const strictViewScope = !!view.activeViewForQuery && !gridsService.permission.hasAtLeast(view.activeTableLevel, "read");
   const initial = await loadInitialRecords({
