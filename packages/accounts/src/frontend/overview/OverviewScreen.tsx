@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Cells, Chip, Digest, Mark, Menu, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Digest, Mark, Menu, Pane, Row, Section, StatusRow, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import { type AuditRow, targetMark } from "../audit/rows";
@@ -62,13 +62,9 @@ export type OverviewScreenProps = {
 
 /** Each kind of thing has one colour, the same in a row's mark, a cell and a sentence. */
 const kind = {
-  request: { icon: "user-plus", color: "#c2410c" },
-  expiry: { icon: "calendar-due", color: "#b45309" },
   sync: { icon: "refresh", color: "#7c3aed" },
   demotion: { icon: "user-down", color: "#be185d" },
   reminder: { icon: "bell", color: "#0f766e" },
-  backfill: { icon: "database-import", color: "#2563eb" },
-  account: { icon: "users", color: "#4f46e5" },
   ipaGroup: { icon: "users-group", color: "#7c3aed" },
   localGroup: { icon: "users-group", color: "#2563eb" },
 };
@@ -76,8 +72,8 @@ const kind = {
 const runKind = { ipaSync: kind.sync, ipaDemotion: kind.demotion, reminders: kind.reminder } as const;
 
 /**
- * The Accounts overview on v2, an administrator's page: the first row says what waits today, then who I am here, my
- * groups and the account runs, and beside them who changed what.
+ * The Accounts overview on v2, an administrator's page: one statement says how many accounts there are and only what needs a
+ * hand, then who I am here, my groups and the runs that went wrong, and beside them who changed what.
  */
 export default function OverviewScreen(props: OverviewScreenProps) {
   const t = useAccountsMessages();
@@ -88,45 +84,31 @@ export default function OverviewScreen(props: OverviewScreenProps) {
   const kindWord = () => (props.me.profile === "user" ? t().fullAccount : t().guestAccount);
   const providerWord = () => (props.me.provider === "ipa" ? "FreeIPA" : t().local);
   const runLabel = (run: OverviewRun["run"]) => (run === "ipaSync" ? t().ipaSync : run === "ipaDemotion" ? t().ipaDemotion : t().reminders);
-  const expiryChip = () =>
-    props.me.expired ? (
-      <Chip status="bad" icon="alert-triangle">
-        {o().expiredOn({ when: props.me.expires ?? "" })}
-      </Chip>
-    ) : props.me.expires ? (
-      <Chip>{o().expiresOn({ when: props.me.expires })}</Chip>
-    ) : (
-      <Chip status="ok">{o().noExpiry}</Chip>
-    );
   const admin = () => props.admin;
   const expiring = () => admin().expiring.freeIpa + admin().expiring.local + admin().expiring.guests;
   const sync = () => admin().health.find((row) => row.run === "ipaSync");
-  const reminders = () => admin().health.find((row) => row.run === "reminders");
   const groupWords = (group: OverviewGroup) =>
     [group.provider === "ipa" ? "FreeIPA" : t().local, group.description].filter(Boolean).join(" · ");
+  // the runs that went wrong stand as rows; the others share one quiet line
+  const failing = () => admin().health.filter((row) => row.failed > 0);
+  const clean = () => admin().health.filter((row) => row.failed === 0);
+  const cleanLine = () => {
+    const names = new Intl.ListFormat(locale(), { type: "conjunction" }).format(clean().map((row) => runLabel(row.run)));
+    const runs = clean().reduce((sum, row) => sum + row.runs, 0);
+    return runs > 0 ? o().cleanRuns({ names, runs: number(runs) }) : o().noRunsYet({ names });
+  };
 
   return (
     <Workspace
       sidebar={<AccountsNav active="dashboard" pendingRequests={props.pendingRequests} />}
       head={
         <Bar
-          start={
-            <Tabs
-              label={o().views}
-              items={[
-                { label: t().dashboard, current: true },
-                { label: o().activity, href: "/app/accounts/activity" },
-              ]}
-            />
-          }
+          start={<Tabs label={o().views} items={[{ label: t().dashboard, current: true }]} />}
           end={
             <>
               <Menu icon="file-text" items={admin().logs.map((link) => ({ label: t()[link.label], href: link.href }))}>
                 {o().logs}
               </Menu>
-              <Button avatar={me()} href="/me">
-                {t().profilePage}
-              </Button>
               <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
                 {t().newUser}
               </Button>
@@ -136,98 +118,47 @@ export default function OverviewScreen(props: OverviewScreenProps) {
       }
       primary={{ label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" }}
     >
-      <Pane label={t().dashboard} scrollKey="accounts-dashboard">
-        {/* k2b-ui gap: on the phone `Cells` stand one under the other; the approved mockup shows them two by two. */}
-        <Cells>
-          <Cells.Cell
-            icon={kind.request.icon}
-            color={kind.request.color}
-            label={t().requests}
-            value={
-              admin().openRequests > 0 ? (
-                <Chip status="warn">{o().waiting({ count: admin().openRequests, text: number(admin().openRequests) })}</Chip>
-              ) : (
-                <Chip status="ok">{o().noneWaiting}</Chip>
-              )
-            }
-            meta={admin().openRequests > 0 ? t().pendingReview : t().nonePending}
-            href="/app/accounts/requests"
-          />
-          <Cells.Cell
-            icon={kind.expiry.icon}
-            color={kind.expiry.color}
-            label={t().expiring30d}
-            value={expiring() > 0 ? <Chip status="warn">{o().accounts({ count: expiring(), text: number(expiring()) })}</Chip> : 0}
-            meta={
-              expiring() > 0
-                ? o().expiringSplit({
-                    freeIpa: number(admin().expiring.freeIpa),
-                    local: number(admin().expiring.local),
-                    guests: number(admin().expiring.guests),
-                  })
-                : t().noneSoon
-            }
-          />
-          <Show
-            when={sync()}
-            fallback={
-              <Show when={reminders()}>
-                {(run) => (
-                  <Cells.Cell
-                    icon={kind.reminder.icon}
-                    color={kind.reminder.color}
-                    label={t().reminders}
-                    value={
-                      run().failed > 0 ? (
-                        <Chip status="bad">{o().errors({ count: run().failed })}</Chip>
-                      ) : (
-                        <Chip status="ok">{o().noErrors}</Chip>
-                      )
-                    }
-                    meta={o().runsOk({ ok: run().runs - run().failed, runs: run().runs })}
-                  />
+      <Pane
+        label={t().dashboard}
+        scrollKey="accounts-dashboard"
+        // one statement: how many accounts there are, then only what needs a hand; each one has its place in the nav
+        // (Anfragen) or in the runs below
+        status={
+          <StatusRow
+            lead={o().accounts({ count: admin().accounts.total, text: number(admin().accounts.total) })}
+            facts={[
+              { after: o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) }) },
+              ...(admin().lastSync ? [{ after: o().lastSync({ when: admin().lastSync ?? "" }) }] : []),
+            ]}
+            marks={
+              <>
+                {admin().openRequests > 0 && (
+                  <Chip status="warn">{o().requestsWaiting({ count: admin().openRequests, text: number(admin().openRequests) })}</Chip>
                 )}
-              </Show>
+                {expiring() > 0 && <Chip status="warn">{o().expiringSoon({ count: expiring(), text: number(expiring()) })}</Chip>}
+                {sync() && admin().lastSync === null && <Chip status="warn">{t().noSyncYet}</Chip>}
+                {(sync()?.failed ?? 0) > 0 && <Chip status="bad">{o().syncErrors({ count: sync()?.failed ?? 0 })}</Chip>}
+              </>
             }
-          >
-            {(run) => (
-              <Cells.Cell
-                icon={kind.sync.icon}
-                color={kind.sync.color}
-                label="FreeIPA"
-                value={
-                  admin().lastSync === null ? (
-                    <Chip status="warn">{t().noSyncYet}</Chip>
-                  ) : run().failed > 0 ? (
-                    <Chip status="warn">{o().errors({ count: run().failed })}</Chip>
-                  ) : (
-                    <Chip status="ok">{o().synced}</Chip>
-                  )
-                }
-                meta={[admin().lastSync, o().runsOk({ ok: run().runs - run().failed, runs: run().runs })].filter(Boolean).join(" · ")}
-              />
-            )}
-          </Show>
-          <Cells.Cell
-            icon={kind.account.icon}
-            color={kind.account.color}
-            label={t().accountTotalLabel}
-            value={number(admin().accounts.total)}
-            meta={o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) })}
-            href="/app/accounts/users"
           />
-        </Cells>
+        }
+      >
         <Pane.Split>
           <Pane label={t().dashboard}>
             <Section title={o().yourAccount}>
               <Row
                 strong
                 avatar={me()}
-                lines={[
-                  props.me.name,
-                  `${props.me.uid} · ${kindWord()} · ${providerWord()} · ${props.me.provider === "ipa" ? t().freeIpaPassword : t().magicLink}`,
-                ]}
-                marks={expiryChip()}
+                // two lines: the name keeps its words beside the expiry on the phone
+                lines={[props.me.name, `${props.me.uid} · ${kindWord()} · ${providerWord()}`]}
+                time={props.me.expired ? undefined : props.me.expires ? o().expiresOn({ when: props.me.expires }) : o().noExpiry}
+                end={
+                  props.me.expired ? (
+                    <Chip status="bad" icon="alert-triangle">
+                      {o().expiredOn({ when: props.me.expires ?? "" })}
+                    </Chip>
+                  ) : undefined
+                }
                 href="/me"
               />
             </Section>
@@ -242,8 +173,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                     <Row
                       strong
                       mark={group.provider === "ipa" ? kind.ipaGroup : kind.localGroup}
-                      lines={[group.name, groupWords(group)]}
-                      marks={group.managed ? <Chip yours>{o().youManage}</Chip> : undefined}
+                      lines={[group.name]}
+                      meta={groupWords(group)}
+                      // the person's role is a quiet word at the end, not a chip
+                      time={group.managed ? o().youManage : undefined}
                       href={group.href}
                     />
                   )}
@@ -252,35 +185,34 @@ export default function OverviewScreen(props: OverviewScreenProps) {
             </Section>
             <Section
               title={t().runHealth}
-              count={admin().health.length}
               actions={[
                 { label: t().operations, icon: "tool", href: "/admin/signin/operations" },
                 { label: t().settings, icon: "settings", href: "/admin/signin" },
               ]}
             >
-              <For each={admin().health}>
-                {(row) => {
-                  const ok = row.runs - row.failed;
-                  return (
-                    <Row
-                      strong
-                      mark={runKind[row.run]}
-                      lines={[runLabel(row.run), o().runsOk({ ok, runs: row.runs })]}
-                      marks={
-                        row.failed > 0 ? (
-                          <Chip status="bad" icon="alert-triangle">
-                            {o().failedRuns({ count: row.failed })}
-                          </Chip>
-                        ) : (
-                          <Chip status="ok" icon="circle-check">
-                            {o().noErrors}
-                          </Chip>
-                        )
-                      }
-                    />
-                  );
-                }}
+              <For each={failing()}>
+                {(row) => (
+                  <Row
+                    strong
+                    mark={runKind[row.run]}
+                    // two lines: a run's long name keeps its words on the phone, its count stands under it
+                    lines={[
+                      runLabel(row.run),
+                      [row.run === "ipaSync" ? admin().lastSync : null, o().runsOk({ ok: row.runs - row.failed, runs: row.runs })]
+                        .filter(Boolean)
+                        .join(" · "),
+                    ]}
+                    end={
+                      <Chip status="bad" icon="alert-triangle">
+                        {o().failedRuns({ count: row.failed })}
+                      </Chip>
+                    }
+                  />
+                )}
               </For>
+              <Show when={clean().length > 0}>
+                <Text muted>{cleanLine()}</Text>
+              </Show>
             </Section>
           </Pane>
           <Pane side label={o().activity} width={{ min: 300, default: 380 }}>
