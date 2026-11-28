@@ -219,7 +219,9 @@ export default function ActivityPane(props: ActivityPaneProps) {
           items={summaryLines()}
           rowKey={(line) => line.key}
           group={(line) => ({ key: line.group, label: line.group })}
-          row={(line) => <Row avatar={line.avatar} mark={line.mark} icon={line.icon} lines={[line.label]} time={count(line.count)} />}
+          row={(line) => (
+            <Row avatar={line().avatar} mark={line().mark} icon={line().icon} lines={[line().label]} time={count(line().count)} />
+          )}
         />
       </Section>
     </Show>
@@ -320,7 +322,7 @@ export default function ActivityPane(props: ActivityPaneProps) {
                 items={lines()}
                 rowKey={(item) => item.key}
                 group={(item) => ({ key: item.day.key, label: item.day.label })}
-                row={line}
+                row={(item) => <>{line(item())}</>}
               />
             </Match>
           </Switch>

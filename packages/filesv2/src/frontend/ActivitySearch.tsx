@@ -138,7 +138,7 @@ export default function ActivitySearch(props: ActivitySearchProps) {
                 label={label()}
                 items={others()}
                 rowKey={(hit) => hit.key}
-                row={(hit) => <OtherHit hit={hit} env={props.env} actions={props.actions} onChanged={props.onChanged} />}
+                row={(hit) => <OtherHit hit={hit()} env={props.env} actions={props.actions} onChanged={props.onChanged} />}
               />
             }
           >
@@ -147,7 +147,7 @@ export default function ActivitySearch(props: ActivitySearchProps) {
                 label={h().otherHits}
                 items={others()}
                 rowKey={(hit) => hit.key}
-                row={(hit) => <OtherHit hit={hit} env={props.env} actions={props.actions} onChanged={props.onChanged} />}
+                row={(hit) => <OtherHit hit={hit()} env={props.env} actions={props.actions} onChanged={props.onChanged} />}
               />
             </Section>
           </Show>
@@ -543,23 +543,29 @@ function MissingHit(props: {
             const day = dayHeading(step.time, locale(), h(), props.env);
             return { key: dayKey(step.time, props.env.timeZone), label: day.detail ? `${day.label} · ${day.detail}` : day.label };
           }}
-          row={(step) =>
-            step.kind === "hop" ? (
-              <Row
-                avatar={personOf(actorOf(hopEntry(step.hop), h(), props.env))}
-                lines={[<SentenceText parts={hopSentence(step.hop, h(), props.env)} />]}
-                time={formatTime(step.time, locale(), props.env)}
-              />
-            ) : (
-              <ChainRow
-                row={step.row}
-                env={props.env}
-                actions={props.actions}
-                loadedOthers={props.batchOthers(step.row)}
-                batch={batchOf(step.row)}
-              />
-            )
-          }
+          row={(item) => (
+            // a step keeps its kind under its key; what it says is read again when a refetch hands a new one
+            <>
+              {(() => {
+                const step = item();
+                return step.kind === "hop" ? (
+                  <Row
+                    avatar={personOf(actorOf(hopEntry(step.hop), h(), props.env))}
+                    lines={[<SentenceText parts={hopSentence(step.hop, h(), props.env)} />]}
+                    time={formatTime(step.time, locale(), props.env)}
+                  />
+                ) : (
+                  <ChainRow
+                    row={step.row}
+                    env={props.env}
+                    actions={props.actions}
+                    loadedOthers={props.batchOthers(step.row)}
+                    batch={batchOf(step.row)}
+                  />
+                );
+              })()}
+            </>
+          )}
         />
       </Section>
     </>
