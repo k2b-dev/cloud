@@ -174,6 +174,64 @@ const quarantine = (url: URL, now: number, shown: MailWorkspaceMessage): MailWor
       }
     : shown;
 
+/**
+ * `?delivery=<kind>`: the mailbox's own answer after the latest message, whose delivery needs the person, as the
+ * server reports it: `undo` (30 s left), `scheduled`, `retrying`, `signin`, `failed`, `partial`, `unclear` or `sentcopy`.
+ */
+const deliveries: Record<string, (now: number) => Partial<NonNullable<MailWorkspaceMessage["delivery"]>>> = {
+  undo: (now) => ({ state: "undo_window", undoUntil: new Date(now + 30_000).toISOString() }),
+  scheduled: (now) => ({ state: "scheduled", scheduledAt: new Date(now + 26 * 60 * 60_000).toISOString() }),
+  retrying: (now) => ({
+    state: "scheduled",
+    attempt: 2,
+    lastErrorCode: "SMTP_TEMPORARY_FAILURE",
+    scheduledAt: new Date(now + 10 * 60_000).toISOString(),
+  }),
+  signin: () => ({ state: "scheduled", lastErrorCode: "MAILBOX_AUTH_REQUIRED" }),
+  failed: () => ({ state: "failed", attempt: 5, lastErrorCode: "SMTP_NO_RECIPIENTS_ACCEPTED" }),
+  partial: () => ({
+    state: "needs_attention",
+    lastErrorCode: "SMTP_PARTIAL_ACCEPTANCE",
+    acceptedRecipients: ["einkauf@holzwerk-brandt.example"],
+    rejectedRecipients: ["lager@holzwerk-brandt.example"],
+  }),
+  unclear: () => ({ state: "unknown", lastErrorCode: "AMBIGUOUS_SMTP_OUTCOME" }),
+  sentcopy: () => ({ state: "needs_attention", lastErrorCode: "SENT_APPEND_FAILED" }),
+};
+
+const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
+  const delivery = deliveries[url.searchParams.get("delivery") ?? ""];
+  if (!delivery) return [];
+  const answer = message(now, "DemoMsg4", 5, "<p>Guten Tag Herr Brandt,</p><p>wir bestellen die 14 Platten wie angeboten.</p>", []);
+  return [
+    {
+      ...answer,
+      subject: `Re: ${answer.subject}`,
+      from: [{ name: "Kontakt", address: "kontakt@solberg-kramer.example" }],
+      to: [
+        { name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" },
+        { name: null, address: "lager@holzwerk-brandt.example" },
+      ],
+      folderId: "Sent1",
+      delivery: {
+        submissionId: "00000000-0000-4000-8000-0000000000d1",
+        draftId: "DrfSent",
+        state: "sent",
+        attempt: 1,
+        maxAttempts: 5,
+        scheduledAt: minutesAgo(now, 5),
+        undoUntil: null,
+        acceptedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        acceptedRecipients: [],
+        rejectedRecipients: [],
+        ...delivery(now),
+      },
+    },
+  ];
+};
+
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
 
@@ -235,6 +293,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       preview,
       latestMessageAt: minutesAgo(now, minutes),
       ...overrides,
+      // the answer `?delivery=` adds is one more message of the first conversation
+      ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
   );
   const german = url.searchParams.get("locale") !== "en";
@@ -297,6 +357,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
               },
             ]),
           ),
+          ...answerWithDelivery(url, now),
         ]
       : data.detailMessages,
     conversationSummary: open
