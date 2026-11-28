@@ -49,11 +49,14 @@ export const loadMailComposeIntent = async (
     : null;
   const writable = (id: string | null | undefined) => Boolean(id) && writableMailboxes.some((mailbox) => mailbox.id === id);
   const requestedMailboxId = c.req.query("mailbox");
+  // Over a mailbox (UI v2) New message opens at once: in the asked mailbox, else the one under it, else the first the
+  // person may write in, whose draft then opens there. The v1 page asks when more than one could be meant.
+  const overMailbox = currentMailboxId !== null;
   const initialMailboxId = writable(requestedMailboxId)
     ? requestedMailboxId!
     : writable(currentMailboxId)
       ? currentMailboxId!
-      : writableMailboxes.length === 1
+      : writableMailboxes.length === 1 || (overMailbox && writableMailboxes.length > 0)
         ? writableMailboxes[0]!.id
         : "";
   return {
@@ -61,7 +64,11 @@ export const loadMailComposeIntent = async (
     initialMailboxId,
     directIdentityId,
     commandPending: Boolean(c.req.query("command")),
-    autoStart: !c.req.query("command") && c.req.query("autostart") === "1" && Boolean(initialMailboxId) && !c.req.query("mailto"),
+    // over a mailbox the draft always starts by itself, also from an email link and after a Command; the v1 page starts
+    // by itself only for New message without a link
+    autoStart: overMailbox
+      ? Boolean(initialMailboxId)
+      : !c.req.query("command") && c.req.query("autostart") === "1" && Boolean(initialMailboxId) && !c.req.query("mailto"),
     mailto: c.req.query("mailto") ?? null,
     returnHref: c.req.query("return") ?? null,
     contactDirectory: await requestContactDirectory(c),
