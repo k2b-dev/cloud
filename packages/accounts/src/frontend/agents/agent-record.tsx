@@ -49,7 +49,7 @@ export const renderAgentRecord = async <E extends AuthContext>(c: Context<E>, ac
         { title: account.name },
       ]}
     >
-      <AccountsNavigation items={accountsNavigationItems(t, { active: "agents", pendingRequests, isAdmin: true })} />
+      <AccountsNavigation items={accountsNavigationItems(t, { active: "users", pendingRequests, isAdmin: true })} />
       <AgentScreen
         agent={{
           id: account.id,

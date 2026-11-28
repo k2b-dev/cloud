@@ -93,7 +93,7 @@ afterAll(async () => {
 type View = { width: number; height: number; touch: boolean; name: string };
 const desktop: View = { width: 1280, height: 860, touch: false, name: "1280" };
 const phone: View = { width: 390, height: 844, touch: true, name: "390" };
-type State = { screen: "agents"; empty?: boolean } | { screen: "agent"; keys?: KeysState; active?: boolean };
+type State = { screen: "agent"; keys?: KeysState; active?: boolean };
 
 /**
  * The Cloud shell around the app card, as the pictures must show it: the tinted page in the app's colour, the icon rail
@@ -140,7 +140,7 @@ const open = async (view: View, state: State, options: { dark?: boolean } = {}) 
   await tab.route(`${origin}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.pathname === "/app/accounts/agents" || url.pathname === `/app/accounts/users/${AGENT_ID}`)
+    if (url.pathname === `/app/accounts/users/${AGENT_ID}`)
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(state, Boolean(options.dark)) });
     if (url.pathname === `/api/accounts/users/${AGENT_ID}/avatar`) return route.fulfill({ contentType: "image/svg+xml", body: robot });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
@@ -149,7 +149,7 @@ const open = async (view: View, state: State, options: { dark?: boolean } = {}) 
     if (request.method() !== "GET") posts.push(url.pathname);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await tab.goto(`${origin}${state.screen === "agents" ? "/app/accounts/agents" : `/app/accounts/users/${AGENT_ID}`}`);
+  await tab.goto(`${origin}/app/accounts/users/${AGENT_ID}`);
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
   return { context, tab, errors, posts };
@@ -171,12 +171,10 @@ const expectClean = async (tab: Page) => {
 // The keys and the directory access are the record's sections from service-accounts/; their deeds (a new key with
 // its token once, refusals, a lost answer, revoke, replacing a legacy key, paging through 1,284 keys, sharing and
 // removing directory entries) are tested in service-accounts/keys-and-new-user.browser.test.ts. Here: the agent kind
-// of the record around them, in every state, and the list while it has its route.
+// of the record around them, in every state.
 describe("an agent in the account record on v2", () => {
-  test("the list and the agent's record keep the v2 rules at 1280 and 390 px in every state", async () => {
+  test("the agent's record keeps the v2 rules at 1280 and 390 px in every state", async () => {
     const states: [string, State][] = [
-      ["list", { screen: "agents" }],
-      ["list-empty", { screen: "agents", empty: true }],
       ["detail", { screen: "agent" }],
       ["detail-empty", { screen: "agent", keys: "empty" }],
       ["detail-failed", { screen: "agent", keys: "failed" }],
@@ -188,7 +186,6 @@ describe("an agent in the account record on v2", () => {
         const { context, tab, errors } = await open(view, state);
         try {
           const outline = await expectClean(tab);
-          if (name === "list-empty") expect(outline).toContain(t.noAgents.slice(0, 30));
           if (name === "detail-failed") expect(outline).toContain(t.retry);
           if (name === "detail-disabled") expect(outline).toContain(t.agentDisabledNotice.slice(0, 30));
           // the side column says what a key reaches and that it lives only while its agent is active
