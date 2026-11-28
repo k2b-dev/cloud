@@ -501,8 +501,10 @@ name wraps in a small table and ends with "…" in one with column widths.
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
-  `text` (quiet, in heads and at row ends); `icon`, `avatar` (a `Person`,
-  such as the one a thread is assigned to), `href` (+ `onNavigate`, or
+  `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
+  `<Avatar {...person} decorative />`, such as the one a thread is assigned
+  to; the face comes with `Avatar`, so a page without one loads none of
+  it), `href` (+ `onNavigate`, or
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;

@@ -109,7 +109,7 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
     Object.keys(modules).filter((module) =>
-      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/accent.ts"].includes(module),
+      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/accent.ts", "surfaces/person-color.ts"].includes(module),
     ),
   ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
@@ -123,6 +123,18 @@ test("pageAccent brings the page accent along", async () => {
     `import { Menu, Nav, pageAccent, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, pageAccent, Workspace);\n`,
   );
   expect(modules["v2/accent.ts"]).toBeGreaterThan(800);
+}, 60_000);
+
+// A person on a button (`Button avatar`) is an `Avatar` the page passes in, so the face (its initials, its picture, the
+// colour of the person) comes with `Avatar`: a button that drew the face itself cost every island 1 KB (28.11.2026).
+test("Avatar brings the face along, and a button without a person loads none of it", async () => {
+  const [lean, face] = await Promise.all([
+    islandModules(`import { Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Button, Menu, Nav, Workspace);\n`),
+    islandModules(`import { Avatar, Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Avatar, Button, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(lean["surfaces/person-color.ts"]).toBeUndefined();
+  expect(face["surfaces/person-color.ts"]).toBeGreaterThan(0);
+  expect(face["v2/marks.tsx"]! - (lean["v2/marks.tsx"] ?? 0)).toBeGreaterThan(400);
 }, 60_000);
 
 // A head's search (`HeadSearch`: its symbol, its overlay, "/", its words and its held menu) comes with the part that
