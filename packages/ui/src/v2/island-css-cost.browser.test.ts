@@ -17,7 +17,9 @@ import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 //
 // The thresholds come from these ratios on the test VM, the Playwright container at --cpus 0.5 / 1 / 2 and three runs
 // at once at --cpus 1:
-//   WebKit    inner parts without a wrapper's way (#4339, 26.11.2026)  2.9 / 2.6 / 2.6, at once 1.6–2.9
+//   WebKit    every :has() with a named subject (#4561, 28.11.2026)     3.3 on the test VM (main before it: 4.1, the
+//             sheet grown by two days of rules, thirteen of them a :has() about any element)
+//             inner parts without a wrapper's way (#4339, 26.11.2026)  2.9 / 2.6 / 2.6, at once 1.6–2.9
 //             one selector list per rule (#4329, 26.11.2026)           1.9 / 3.0–3.4 / 3.2, at once 2.0–3.4
 //             one :is() per rule (#4193)                               14.9 / 20.4–22.4 / 22.1, at once 13.2–14.0
 //   Chromium  #4339 1.6 / 1.6 / 1.6, at once 1.2 (and once 3.9, a busy moment that hit only the plain sheet)
