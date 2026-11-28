@@ -444,8 +444,6 @@ export default function MailConversationReader(props: {
   const messageDerive = createMailMessageDerive({
     mailboxId: () => props.mailboxId,
     identities: () => props.identities,
-    currentUserId: () => props.currentUserId ?? null,
-    returnHref: () => props.requestUrl,
     selection: () => props.selectionKey,
     shows: (messageId) => props.messages.some((message) => message.id === messageId),
     explainSenderUnavailable: () => explainSenderUnavailable(),
@@ -827,7 +825,8 @@ export default function MailConversationReader(props: {
   };
   const emlItem = (): DropdownAction[] => {
     const message = latestMessage();
-    return message?.sourceAvailable
+    // the exact source carries the attachments: closed for a message whose links a policy turns off
+    return message?.sourceAvailable && !message.security?.linksDisabled
       ? [
           {
             label: t().downloadEml,

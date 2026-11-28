@@ -1122,6 +1122,7 @@ describe("mail capabilities", () => {
     ]);
     expect(Object.keys(mailCapabilities.queries).sort()).toEqual([
       "attachment.content.read",
+      "attachment.files.list",
       "attachment.read",
       "attachment.text.read",
       "comment.read",
@@ -3842,7 +3843,7 @@ describe("mail capabilities", () => {
       (params) =>
         new ReadableStream({
           async start(controller) {
-            await params.assertCurrentAccess?.();
+            await params.assertCurrentAccess?.(true);
             controller.enqueue(new Uint8Array([1, 2, 3]));
             controller.close();
           },
