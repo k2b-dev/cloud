@@ -61,6 +61,23 @@ export const accountKindLabel = (t: ReturnType<typeof useChatMessages>, kind: No
         : words.delegatedAccount;
 };
 
+/**
+ * The service accounts a chat may take: active standalone, agent and Code accounts, and an account bound to this
+ * very chat. The v1 and the v2 picker offer the same ones.
+ */
+export const chatAccountFilter =
+  (conversationId: string | undefined) =>
+  (account: { status: string; kind: string; appId?: string | null; resourceType?: string | null; resourceId?: string | null }) =>
+    account.status === "active" &&
+    (account.kind === "standalone" ||
+      account.kind === "agent" ||
+      account.kind === "code" ||
+      (account.kind === "resource_bound" &&
+        account.appId === "chat" &&
+        account.resourceType === "conversation" &&
+        conversationId !== undefined &&
+        account.resourceId === conversationId));
+
 /** Takes a chosen entry out again; the search gets the focus back, so the next person can be found at once. */
 export const removeChosen = (props: MemberPickerProps, member: ChosenMember, field: HTMLElement | undefined) => {
   props.onChange(props.chosen.filter((other) => principalKey(other.principal) !== principalKey(member.principal)));
@@ -89,17 +106,7 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
           <PrincipalPicker
             existing={taken()}
             allowServiceAccounts
-            serviceAccountFilter={(account) =>
-              account.status === "active" &&
-              (account.kind === "standalone" ||
-                account.kind === "agent" ||
-                account.kind === "code" ||
-                (account.kind === "resource_bound" &&
-                  account.appId === "chat" &&
-                  account.resourceType === "conversation" &&
-                  props.conversationId !== undefined &&
-                  account.resourceId === props.conversationId))
-            }
+            serviceAccountFilter={chatAccountFilter(props.conversationId)}
             allowAuthenticated={false}
             disabled={props.disabled || full()}
             onSelect={(principal, display) => {

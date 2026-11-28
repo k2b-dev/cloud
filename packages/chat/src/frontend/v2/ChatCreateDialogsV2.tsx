@@ -1,3 +1,4 @@
+import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { Button, Choice, Dialog, Field, Input, List, Menu, type MenuEntry, Notice, Row, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
@@ -5,7 +6,15 @@ import { type AddPeopleProps, createAddPeople, DISCOVERABLE_FROM, QUIET_FROM } f
 import { createChannelForm, type EditProps } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
 import { listTime } from "../chat-format";
-import { accountKindLabel, type ChosenMember, type MemberPickerProps, MemberSearch, removeChosen } from "../MemberPicker";
+import {
+  accountKindLabel,
+  type ChosenMember,
+  chatAccountFilter,
+  type MemberPickerProps,
+  MemberSearch,
+  removeChosen,
+} from "../MemberPicker";
+import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../../service/contracts";
 import { createNewChat, type NewChatProps } from "../NewChatDialog";
 import { chatV2Messages } from "./chat-v2-messages";
 import { type Shown, show } from "./chat-v2-show";
@@ -38,14 +47,59 @@ const chosenFace = (member: ChosenMember) =>
         },
       };
 
-/** The people and groups of a new chat or an addition: the search, then the chosen ones, each with Remove. */
+/** A principal a chat can take: a person, a group or a service account (no audience such as everyone signed in). */
+const isMember = (principal: PickedPrincipal["principal"]): principal is MemberPrincipal =>
+  principal.type === "user" || principal.type === "group" || principal.type === "service_account";
+
+/**
+ * The people and groups of a new chat or an addition. A full account picks them with the platform's v2 picker (chips,
+ * and "Add" that searches the directory); a chat takes one page of new entries per request.
+ */
 function MembersV2(props: MemberPickerProps): JSX.Element {
+  const t = useChatMessages();
+  const picked = (): PickedPrincipal[] =>
+    props.chosen.map((member) => ({
+      principal: member.principal,
+      display: { displayName: member.displayName, ...(member.serviceAccountKind ? { serviceAccountKind: member.serviceAccountKind } : {}) },
+    }));
+  return (
+    <Show when={props.guest} fallback={
+      <Field label={t().people}>
+        <PrincipalPicker
+          label={t().people}
+          value={picked()}
+          onChange={(value) =>
+            props.onChange(
+              value
+                .flatMap(({ principal, display }) =>
+                  isMember(principal)
+                    ? [{ principal, displayName: display.displayName, ...(display.serviceAccountKind ? { serviceAccountKind: display.serviceAccountKind } : {}) }]
+                    : [],
+                )
+                .slice(0, MEMBER_PAGE_SIZE),
+            )
+          }
+          existing={[...props.excluded]}
+          allowServiceAccounts
+          serviceAccountFilter={chatAccountFilter(props.conversationId)}
+          allowAuthenticated={false}
+          disabled={props.disabled}
+        />
+      </Field>
+    }>
+      <GuestMembersV2 {...props} />
+    </Show>
+  );
+}
+
+/** A guest chooses among the people they already share a chat with; they cannot search the directory or add groups. */
+function GuestMembersV2(props: MemberPickerProps): JSX.Element {
   const t = useChatMessages();
   let field: HTMLDivElement | undefined;
   return (
     <>
       <Field label={t().people}>
-        {/* k2b-ui gap: v2 principal picker (PS, #4415). The platform's v1 picker holds the slot until it lands. */}
+        {/* k2b-ui gap: a v2 search over a list the app gives (a guest's people); the v1 search holds the slot. */}
         <MemberSearch {...props} ref={(element) => (field = element)} />
       </Field>
       <Show when={props.chosen.length > 0}>
