@@ -1,7 +1,7 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "../intl/locale";
 
-/** The words of the v2 form controls (tags, image, colour), resolved from the inherited render locale. */
+/** The words of the v2 form controls (tags, image, colour, rating), resolved from the inherited render locale. */
 const controlMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -32,6 +32,7 @@ const controlMessages = i18n.define({
       notSet: "not set",
       copyFailed: "Could not copy",
       opensInNewTab: "(opens in a new tab)",
+      stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
     },
     de: {
       removeValue: ({ label }: { label: string }) => `${label} entfernen`,
@@ -60,6 +61,7 @@ const controlMessages = i18n.define({
       notSet: "nicht angegeben",
       copyFailed: "Kopieren nicht möglich",
       opensInNewTab: "(öffnet in einem neuen Tab)",
+      stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
     },
   },
 });
