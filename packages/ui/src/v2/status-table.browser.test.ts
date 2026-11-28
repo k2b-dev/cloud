@@ -244,7 +244,8 @@ for (const live of ["on", "until-now", "first-page"] as const)
 // A list with an entry open beside it (proxy-auth, ipa-hosts; design review 26.11.): the narrower list column cuts the
 // long lead with "…" before the chip at its end, never mid-word under the chip, and the whole statement stays as a hint
 // on hover. measureV2Layout reports nothing cut in the row.
-for (const width of [1440, 1024])
+// (960 px, not 1024: the lead of 13/600 fits whole at 1024 in WebKit, so the cut is asked where both engines cut)
+for (const width of [1440, 960])
   test(`a list with an entry open in a window of ${width} px: the lead ends in "…" before the chip and keeps its words as hint`, async () => {
     await withPage(
       async (page) => {
@@ -263,10 +264,10 @@ for (const width of [1440, 1024])
             title: lead.title,
           };
         });
-        // at 1440 the list beside the entry holds the whole lead; at 1024 it is cut with "…"
+        // at 1440 the list beside the entry holds the whole lead; at 960 it is cut with "…"
         expect(found).toEqual({
           detail: true,
-          cut: width === 1024,
+          cut: width === 960,
           ellipsis: true,
           clear: true,
           title: "1 Client ist bis zur Konfiguration gesperrt",
