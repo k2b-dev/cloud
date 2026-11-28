@@ -899,18 +899,12 @@
   grid-area: start;
 }
 /* The start's least (`width` beside `flex-basis: content`, above) is for a row of flex; in the block's grid it would
-   be the start's only width, and a path in it would fold into "…" with room to spare. Here the start takes its column.
-   Where that column is as wide as what it holds (one row), a path asks for its whole width (`--k2-path-whole`, set by
-   `Path`), not for what is left of it once folded: so it unfolds again when the room comes back. Where the row is
-   short, the toolbar's column gives way first, then the start, and the path folds there as anywhere; the bar's fold
-   measures it as before. */
+   be the start's only width, and a path in it would fold into "…" with room to spare. Here the start takes its column;
+   a path in it stands at its whole width (see `Path` below). Where the row is short, the toolbar's column gives way
+   first, then the start, and the path folds there as anywhere; the bar's fold measures it as before. */
 .k2-ui [data-slot="head"][data-block] > .k2-bar:not([data-k2-measuring]) > .k2-bar-start {
   width: auto;
   min-width: 0;
-}
-.k2-ui [data-slot="head"][data-block] > .k2-bar:not([data-k2-measuring]) > .k2-bar-start > .k2-path {
-  flex: 1 1 auto;
-  width: var(--k2-path-whole, auto);
 }
 .k2-ui [data-slot="head"][data-block] > .k2-bar > .k2-bar-end {
   grid-area: end;
@@ -5450,6 +5444,15 @@
 .k2-ui .k2-bar-start > .k2-path {
   flex: 1 1 0;
   min-width: min(var(--k2-path-least, 0px), 100%);
+}
+/* Outside the fold's measuring a path stands at its whole width (`--k2-path-whole`, every place unfolded, set by `Path`;
+   on the server's page its own width, the same) and grows no further: what follows it in the start, such as a chip of
+   who reaches the place, stands right beside it. It gives way and folds only where the start is short, and asks for
+   its whole width again when the room comes back, also where the start is as wide as what it holds (a head block in
+   one row). */
+.k2-ui .k2-bar:not([data-k2-measuring]) > .k2-bar-start > .k2-path {
+  flex: 0 1 auto;
+  width: var(--k2-path-whole, auto);
 }
 /* A place and the page start at their least (12 characters, the page `--k2-start-least`, never more than their own
    width). Room goes to the page first, until it stands whole, then to the places. The page never goes below its

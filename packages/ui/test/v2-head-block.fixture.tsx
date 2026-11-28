@@ -1,5 +1,5 @@
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Button, HeadSearch, Input, List, Pane, Path, Row, StatusRow, Tabs, Text, Workspace } from "../src/v2";
+import { Bar, Button, Chip, HeadSearch, Input, List, Pane, Path, Row, StatusRow, Tabs, Text, Workspace } from "../src/v2";
 
 // A pane's head and its toolbar as one block, the head's search as its symbol, and a row's time beside its deed, as the
 // test sets them up:
@@ -10,6 +10,8 @@ import { Bar, Button, HeadSearch, Input, List, Pane, Path, Row, StatusRow, Tabs,
 // - `nested`: `path` whose search holds a plain search in its end: that one is no head search;
 // - `floats`: `path` whose main action is the floating button's twin (`Button floats`, #4373): on the phone it leaves
 //   the head, the block and the head search stay;
+// - `chip`: `path` with a chip after the path (who reaches the place, as Files' "Team + 5 Links"), in the block;
+// - `chipPlain`: the same head without a toolbar: a plain head bar;
 // - `longPath`: `path` with seven places, which fold into "…" where the pane is narrow and stand whole where it is wide;
 // - `actions`: a head of actions only (a search), above the same toolbar: one row on every width;
 // - `state`: a head above a plain `Bar` that says the state of an open entry: no toolbar, so no block; it keeps its line;
@@ -18,7 +20,20 @@ import { Bar, Button, HeadSearch, Input, List, Pane, Path, Row, StatusRow, Tabs,
 // - `rows`: a list whose rows of one line carry a time, a deed, or both: every row keeps one height;
 // - `tabs`: a head with tabs and a search above the same toolbar: on the phone the block keeps the toolbar's row
 //   under the tabs, and the pane's content starts under the block.
-export type Kind = "path" | "filled" | "withEnd" | "nested" | "floats" | "longPath" | "actions" | "state" | "workspace" | "rows" | "tabs";
+export type Kind =
+  | "path"
+  | "filled"
+  | "withEnd"
+  | "nested"
+  | "floats"
+  | "chip"
+  | "chipPlain"
+  | "longPath"
+  | "actions"
+  | "state"
+  | "workspace"
+  | "rows"
+  | "tabs";
 
 const Status = () => (
   <StatusRow
@@ -49,7 +64,7 @@ const Search = (props: { kind: Kind }) => (
 );
 
 export const Fixture = (props: { kind: Kind }) => {
-  const withPath = () => ["path", "filled", "withEnd", "nested", "floats", "longPath", "state"].includes(props.kind);
+  const withPath = () => ["path", "filled", "withEnd", "nested", "floats", "chip", "chipPlain", "longPath", "state"].includes(props.kind);
   const places = () =>
     props.kind === "longPath"
       ? [
@@ -71,7 +86,12 @@ export const Fixture = (props: { kind: Kind }) => {
             props.kind === "rows" || props.kind === "workspace" ? undefined : (
               <Bar
                 start={
-                  withPath() ? (
+                  props.kind === "chip" || props.kind === "chipPlain" ? (
+                    <>
+                      <Path label="Ort" items={places()} />
+                      <Chip icon="users">Team + 5 Links</Chip>
+                    </>
+                  ) : withPath() ? (
                     <Path label="Ort" items={places()} />
                   ) : props.kind === "tabs" ? (
                     <Tabs
@@ -109,7 +129,7 @@ export const Fixture = (props: { kind: Kind }) => {
             )
           }
           status={
-            props.kind === "rows" ? undefined : props.kind === "state" ? (
+            props.kind === "rows" || props.kind === "chipPlain" ? undefined : props.kind === "state" ? (
               <Bar start={<Text>3 Nachrichten · Wartet auf Antwort</Text>} />
             ) : (
               <Status />

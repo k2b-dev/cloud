@@ -182,6 +182,25 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       });
     });
 
+  // what follows a path in the start (a chip of who reaches the place) stands right beside it, never pushed to the end:
+  // the path stands at its whole width and grows no further, in a head block and in a plain head bar alike
+  for (const kind of ["chip", "chipPlain"] as const)
+    for (const live of [false, true])
+      for (const width of [1024, 1440])
+        test(`a chip after the path stands beside it at ${width}px (${kind}, ${live ? "hydrated" : "server"})`, async () => {
+          await withPage(width, kind, live, async (page) => {
+            const gap = await page.evaluate(() => {
+              const start = document.querySelector('.k2-pane > [data-slot="head"] .k2-bar-start')!;
+              const path = start.querySelector(".k2-path")!.getBoundingClientRect();
+              const chip = start.querySelector(".k2-chip")!.getBoundingClientRect();
+              return Math.round(chip.left - path.right);
+            });
+            expect(gap).toBeGreaterThanOrEqual(0);
+            expect(gap).toBeLessThanOrEqual(12);
+            expect(await page.locator(path).getAttribute("data-fold")).toBe("0");
+          });
+        });
+
   test('a long path folds into "…" where the pane is narrow and unfolds when the room comes back', async () => {
     await withPage(768, "longPath", true, async (page) => {
       const fold = () => page.locator(path).getAttribute("data-fold");
