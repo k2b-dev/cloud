@@ -279,32 +279,22 @@ const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action
 /**
  * The entries of a group. A group longer than a screen (a base with 1,000 tables) keeps only the entries in view in
  * the page: its window comes with its own module (`nav-window.tsx`), loaded once such a group stands in the page, so
- * a page whose groups are short never loads it. Until it stands, and on the server, the group shows its first entries
- * and an empty box holds the room of the rest (CSS); a load that fails keeps them.
+ * a page whose groups are short never loads it. Until it stands, and on the server, the group shows its first entries;
+ * the window then holds the room of the rest (inside the groups' own scroll, so nothing in sight moves). A load that
+ * fails keeps the first entries.
  */
 const NavItems = (props: { items: readonly NavItem[] }) => {
-  const rest = () => props.items.length - SERVER_ROWS;
   const [Window, setWindow] = createSignal<typeof import("./nav-window").NavWindow>();
   onMount(
     () =>
-      rest() > 0 &&
+      props.items.length > SERVER_ROWS &&
       import("./nav-window").then(
         (part) => setWindow(() => part.NavWindow),
         () => {},
       ),
   );
   return (
-    <Show
-      when={Window()}
-      fallback={
-        <>
-          <Index each={rest() > 0 ? props.items.slice(0, SERVER_ROWS) : props.items}>{(item) => <NavEntry item={item()} />}</Index>
-          <Show when={rest() > 0}>
-            <div class="k2-nav-rest" style={custom({ "--k2-rest": String(rest()) })} />
-          </Show>
-        </>
-      }
-    >
+    <Show when={Window()} fallback={<Index each={props.items.slice(0, SERVER_ROWS)}>{(item) => <NavEntry item={item()} />}</Index>}>
       {(Window) => <Dynamic component={Window()} items={props.items} />}
     </Show>
   );
