@@ -1159,6 +1159,12 @@ export type RecordHeadProps = {
    */
   wrap?: boolean;
   /**
+   * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
+   * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
+   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   */
+  meta?: string;
+  /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
    */
@@ -1193,9 +1199,24 @@ export const RecordHead = (props: RecordHeadProps) => (
     </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
     <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
-      {props.name}
-    </h1>
+    {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
+    <Show
+      when={props.meta}
+      fallback={
+        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
+          {props.name}
+        </h1>
+      }
+    >
+      {(meta) => (
+        <div class="k2-record-name" data-meta="">
+          <h1 class="k2-record-title" data-k2-part="RecordHead">
+            {props.name}
+          </h1>
+          <span class="k2-record-meta">{meta()}</span>
+        </div>
+      )}
+    </Show>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>
       {(id) => (
