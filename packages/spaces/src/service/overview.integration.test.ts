@@ -6,6 +6,7 @@ import { newShortId } from "../lib/short-id";
 import { OverviewWorkSchema } from "../overview-contracts";
 import { dashboardSnapshot } from "./items";
 import { loadOverviewCounts, loadOverviewWork, loadSpaceOverviewStats, loadSpacePulse, loadSpacesSidebar } from "./overview";
+import { listReachableSpaceIds } from "./reach";
 
 testFor("database")("selected overview views preserve counts, filters and access revocation", async () => {
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
@@ -170,20 +171,23 @@ testFor("database")("each overview view reads a pinned number of statements", as
       const day = { now: new Date() };
       cost[`${view} with day`] = (await meter.during(() => loadOverviewWork({ ...params, view, day }))).length;
     }
-    // Without the day: the counts, the view's list and the writable Spaces. The day adds the next entry, and today's
-    // agenda where the view does not read it already.
+    // Without the day: the reachable Spaces' ids, the counts, the view's list and the writable Spaces. The day adds
+    // the next entry, and today's agenda where the view does not read it already. A page that resolved the ids
+    // already passes them and saves the first statement.
     // The trend of done tasks rides the counts statement, so the day costs what it did before it carried a trend.
-    expect(cost).toEqual({ mine: 3, "mine with day": 5, today: 3, "today with day": 4, upcoming: 3, "upcoming with day": 5 });
-    // A Space's pulse is that one aggregate statement, limited to the Space.
+    expect(cost).toEqual({ mine: 4, "mine with day": 6, today: 4, "today with day": 5, upcoming: 4, "upcoming with day": 6 });
+    // A Space's pulse is that one aggregate statement, limited to the Space and checking its grants itself.
     expect((await meter.during(() => loadSpacePulse({ ...params, spaceId: space!.id }))).length).toBe(1);
-    // The sidebar is one statement: the shown Spaces with their open tasks and the count for "+n more" (before: the
-    // whole list, its short IDs and its open tasks, 3). "My work" adds its count unless the page read it already.
+    // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for
+    // "+n more". Alone it resolves the ids first; "My work" adds its count unless the page read it already.
+    const spaceIds = await listReachableSpaceIds({ type: "user", userId: user!.id });
     const sidebar = {
+      resolved: (await meter.during(() => loadSpacesSidebar({ ...params, spaceIds, myWorkCount: 1, openSpaceId: "Open01" }))).length,
       given: (await meter.during(() => loadSpacesSidebar({ ...params, myWorkCount: 1, openSpaceId: "Open01" }))).length,
       counted: (await meter.during(() => loadSpacesSidebar(params))).length,
-      complete: (await meter.during(() => loadSpacesSidebar({ ...params, myWorkCount: 1, complete: true }))).length,
+      complete: (await meter.during(() => loadSpacesSidebar({ ...params, spaceIds, myWorkCount: 1, complete: true }))).length,
     };
-    expect(sidebar).toEqual({ given: 1, counted: 2, complete: 1 });
+    expect(sidebar).toEqual({ resolved: 1, given: 2, counted: 3, complete: 1 });
   } finally {
     await meter.close();
     await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;

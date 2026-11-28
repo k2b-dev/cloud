@@ -4,6 +4,7 @@ import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { spacesService } from "@/service";
 import { loadOverviewWork, loadSpacesSidebar } from "@/service/overview";
+import { listReachableSpaceIds } from "@/service/reach";
 import { ssr } from "../config";
 import { spacesPageHelp } from "../help";
 import { parseLastSpaceId } from "./[id]/_components/settings/SpaceSettingsStore";
@@ -27,12 +28,22 @@ export default ssr<AuthContext>(async (c) => {
   const subject = { type: "user" as const, userId: user.id };
   // One moment for the day's reads and the page's times, so "next" and "in 15 min" agree.
   const now = new Date();
-  const work = loadOverviewWork({ userId: user.id, view, dateConfig: getDateConfig(c), day: { now } });
+  // The reachable Spaces' ids are read once: work, activity and the sidebar's Spaces all filter by them.
+  const spaceIds = listReachableSpaceIds(subject);
+  const work = spaceIds.then((ids) =>
+    loadOverviewWork({ userId: user.id, view, dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
+  );
   const [sidebar, initialWork, activityResult] = await Promise.all([
-    loadSpacesSidebar({ userId: user.id, cookieHeader, dateConfig: getDateConfig(c), myWorkCount: work.then((work) => work.counts.mine) }),
+    loadSpacesSidebar({
+      userId: user.id,
+      cookieHeader,
+      dateConfig: getDateConfig(c),
+      spaceIds,
+      myWorkCount: work.then((work) => work.counts.mine),
+    }),
     work,
-    spacesService.activity
-      .list({ subject, limit: 30 })
+    spaceIds
+      .then((ids) => spacesService.activity.list({ subject, limit: 30, spaceIds: ids }))
       .then((page) => ({ page, error: null }))
       .catch((error: unknown) => {
         log.warn("Failed to load Spaces activity", { error: error instanceof Error ? error.message : "Unknown error" });

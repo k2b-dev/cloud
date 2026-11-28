@@ -4,9 +4,9 @@ import type { DateContext } from "@k2b/stdlib";
 import { parsePinnedSpaceIds, parseRecentSpaceIds } from "../frontend/[id]/_components/settings/SpaceSettingsStore";
 import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_components/sidebar/spaces-navigation";
 import type { OverviewView, OverviewWork, SpacePulse } from "../overview-contracts";
-import { buildSpacePrincipalCondition } from "./access";
 import { spacesService } from "./index";
 import { dashboardSnapshot, listMyTasks } from "./items";
+import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 /**
  * Both SSR and view navigation use the same permission-filtered reads and limits. `day` also reads what counts today
@@ -17,12 +17,17 @@ export async function loadOverviewWork(params: {
   view: OverviewView;
   dateConfig: DateContext;
   day?: { now: Date };
+  /** The ids of the Spaces the person reaches, when the request resolved them already. */
+  spaceIds?: ReachableSpaceIds;
 }): Promise<OverviewWork> {
+  const spaceIds = params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId: params.userId }));
   // The agenda is the Today view's statement; the day adds it to the other views and asks for the next entry.
   const dashboardView = params.day ? (params.view === "upcoming" ? undefined : "today") : params.view === "mine" ? "counts" : params.view;
   const [dashboard, mine, writable] = await Promise.all([
-    dashboardSnapshot({ ...params, view: dashboardView, todoLimit: 30, nextAfter: params.day?.now }),
-    params.view === "mine" ? listMyTasks({ userId: params.userId, limit: 100, dateConfig: params.dateConfig }) : Promise.resolve([]),
+    dashboardSnapshot({ ...params, spaceIds, view: dashboardView, todoLimit: 30, nextAfter: params.day?.now }),
+    params.view === "mine"
+      ? listMyTasks({ userId: params.userId, limit: 100, dateConfig: params.dateConfig, spaceIds })
+      : Promise.resolve([]),
     // The same permission check as a change through the API, read once for every row.
     spacesService.space
       .list({ subject: { type: "user", userId: params.userId }, requiredLevel: "write" })
@@ -62,7 +67,7 @@ export async function loadOverviewWork(params: {
 
 /**
  * The pulse of one Space for its reader: the overview's aggregate statement limited to the Space, so it keeps the
- * same access condition (a Space the reader cannot reach counts nothing) and costs one bounded read.
+ * grants of that Space in the same statement (a Space the reader cannot reach counts nothing) and costs one bounded read.
  */
 export async function loadSpacePulse(params: { userId: string; spaceId: string; dateConfig?: DateContext }): Promise<SpacePulse> {
   const snapshot = await dashboardSnapshot({ ...params, view: "counts", todoLimit: 0 });
@@ -97,21 +102,17 @@ export async function loadSpaceOverviewStats(params: { spaceIds: string[] }): Pr
 type DbSidebarSpace = { short_id: string; name: string; color: string; open_item_count: number; reachable_count: number };
 
 /**
- * The Spaces of the sidebar in one statement, with the access condition of `spacesService.space.list` for a person
- * (a grant of theirs, of their groups or of every signed-in person, never `none`) and its order by name: the first
- * `limit` of them (`null` reads all), and the `named` ones (pinned, recent, open) wherever they stand, each with its
- * open tasks, and the count of every reachable Space for "+n more".
+ * The Spaces of the sidebar in one statement, among the Spaces the person reaches (`listReachableSpaceIds`, the access
+ * condition of `spacesService.space.list`), in its order by name: the first `limit` of them (`null` reads all), and
+ * the `named` ones (pinned, recent, open) wherever they stand, each with its open tasks, and the count of every
+ * reachable Space for "+n more".
  */
-async function readSidebarSpaces(params: { userId: string; named: string[]; limit: number | null }) {
-  const principalMatch = buildSpacePrincipalCondition({ type: "user", userId: params.userId });
+async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: string[]; limit: number | null }) {
   const rows = await sql<DbSidebarSpace[]>`
     WITH reachable AS MATERIALIZED (
-      SELECT DISTINCT s.id, s.short_id, s.name, s.color
+      SELECT s.id, s.short_id, s.name, s.color
       FROM spaces.spaces s
-      JOIN spaces.space_access sa ON sa.space_id = s.id
-      JOIN auth.access a ON a.id = sa.access_id
-      WHERE a.permission <> 'none'::auth.permission_level
-        AND ${principalMatch}
+      WHERE s.id = ANY(${toPgUuidArray(reachableIdsForSql(params.spaceIds))}::uuid[])
     ),
     listed AS (
       (SELECT * FROM reachable ORDER BY name, id LIMIT ${params.limit})
@@ -150,14 +151,17 @@ export async function loadSpacesSidebar(params: {
   /** The short ID of the open Space, listed wherever it stands. */
   openSpaceId?: string;
   complete?: boolean;
+  /** The ids of the Spaces the person reaches, when the request resolved them already; omitted, they are read here. */
+  spaceIds?: ReachableSpaceIds | Promise<ReachableSpaceIds>;
 }): Promise<SpacesSidebarData> {
   const pinnedSpaceIds = parsePinnedSpaceIds(params.cookieHeader);
   const recentSpaceIds = parseRecentSpaceIds(params.cookieHeader);
   const named = [...pinnedSpaceIds, ...recentSpaceIds, ...(params.openSpaceId ? [params.openSpaceId] : [])];
+  const spaceIds = await (params.spaceIds ?? listReachableSpaceIds({ type: "user", userId: params.userId }));
   const [listed, myWorkCount] = await Promise.all([
-    readSidebarSpaces({ userId: params.userId, named, limit: params.complete ? null : SIDEBAR_SPACES }),
+    readSidebarSpaces({ spaceIds, named, limit: params.complete ? null : SIDEBAR_SPACES }),
     params.myWorkCount ??
-      dashboardSnapshot({ userId: params.userId, dateConfig: params.dateConfig, view: "counts", todoLimit: 0 }).then(
+      dashboardSnapshot({ userId: params.userId, dateConfig: params.dateConfig, view: "counts", todoLimit: 0, spaceIds }).then(
         (snapshot) => snapshot.assignedToMeCount,
       ),
   ]);

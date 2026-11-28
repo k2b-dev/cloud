@@ -23,10 +23,11 @@ import { ActionButton } from "./button";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark } from "./marks";
+import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
+import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -131,8 +132,9 @@ export type NavProps = {
   /** The search under the name. */
   search?: NavSearch;
   /**
-   * The main action under the name (and the search), across the column, such as "Neuer Chat". The sidebar is away on
-   * the phone; there the `Workspace`'s `primary` floats, so pass the same action to both.
+   * The main action, such as "Neuer Chat": a button with its icon at the end of the name's row, its label as its name
+   * and tooltip. The sidebar is away on the phone; there the `Workspace`'s `primary` floats, so pass the same action
+   * to both.
    */
   primary?: Action;
   /** The app's places in groups, each with an optional heading and deed. */
@@ -152,10 +154,42 @@ export type NavProps = {
   /** Entries at the foot, such as "Hidden (2)". */
   foot?: readonly NavItem[];
   /**
-   * What the open place uses of what it may, above the foot: a storage of 100 GB, seats of a plan. Its name and the
-   * words ("38,2 von 100 GB") on one line, a bar under them in the app colour, amber from 75 % and red from 90 %.
+   * What the open place uses of what it may, above the foot: a `NavQuota`, such as
+   * `<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />`. A part of its own, so a sidebar
+   * without one loads none of it.
    */
-  quota?: { label: string; value: number; of: number; text: string };
+  quota?: JSX.Element;
+};
+
+export type NavQuotaProps = { label: string; value: number; of: number; text: string };
+
+/**
+ * What the open place uses of what it may, in the `quota` of a `Nav`: a storage of 100 GB, seats of a plan. Its name
+ * and the words ("38,2 von 100 GB") on one line, a bar under them in the app colour, amber from 75 % and red from 90 %.
+ */
+export const NavQuota = (props: NavQuotaProps) => {
+  const share = () => (props.of > 0 ? Math.max(0, Math.min(1, props.value / props.of)) : 0);
+  return (
+    <div
+      class="k2-nav-quota"
+      data-k2-part="Nav.Quota"
+      data-status={share() >= 0.9 ? "bad" : share() >= 0.75 ? "warn" : undefined}
+      role="meter"
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={props.of}
+      aria-valuenow={props.value}
+      aria-valuetext={props.text}
+    >
+      <span class="k2-nav-quota-line">
+        <span>{props.label}</span>
+        <span>{props.text}</span>
+      </span>
+      <span class="k2-nav-quota-track" style={custom({ "--k2-p": `${Math.round(share() * 1000) / 10}%` })}>
+        <i />
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -286,6 +320,13 @@ export const Nav = (props: NavProps) => {
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
+        <Show when={props.primary}>
+          {(primary) => (
+            <span class="k2-nav-primary">
+              <ActionButton action={primary()} variant="ghost" iconOnly />
+            </span>
+          )}
+        </Show>
       </div>
       <Show when={props.search}>
         {(search) => (
@@ -299,13 +340,6 @@ export const Nav = (props: NavProps) => {
               onInput={(value) => search().onInput(value)}
               onKeyDown={(event) => search().onKeyDown?.(event)}
             />
-          </div>
-        )}
-      </Show>
-      <Show when={props.primary}>
-        {(primary) => (
-          <div class="k2-nav-primary">
-            <ActionButton action={primary()} variant="primary" />
           </div>
         )}
       </Show>
@@ -333,32 +367,7 @@ export const Nav = (props: NavProps) => {
           {list()}
         </div>
       </Show>
-      <Show when={props.quota}>
-        {(quota) => {
-          const share = () => (quota().of > 0 ? Math.max(0, Math.min(1, quota().value / quota().of)) : 0);
-          return (
-            <div
-              class="k2-nav-quota"
-              data-k2-part="Nav.Quota"
-              data-status={share() >= 0.9 ? "bad" : share() >= 0.75 ? "warn" : undefined}
-              role="meter"
-              aria-label={quota().label}
-              aria-valuemin={0}
-              aria-valuemax={quota().of}
-              aria-valuenow={quota().value}
-              aria-valuetext={quota().text}
-            >
-              <span class="k2-nav-quota-line">
-                <span>{quota().label}</span>
-                <span>{quota().text}</span>
-              </span>
-              <span class="k2-nav-quota-track" style={custom({ "--k2-p": `${Math.round(share() * 1000) / 10}%` })}>
-                <i />
-              </span>
-            </div>
-          );
-        }}
-      </Show>
+      {props.quota}
       <Show when={props.foot?.length}>
         <div class="k2-nav-foot">
           <Index each={props.foot}>{(item) => <NavEntry item={item()} />}</Index>
@@ -609,6 +618,12 @@ export const Path = (props: PathProps) => {
       const step = chevron + 2 * (Number.parseFloat(getComputedStyle(nav).columnGap) || 0);
       const room = nav.clientWidth + 0.5;
       const sum = (widths: number[]) => widths.reduce((total, each) => total + each, 0);
+      // the whole path, every place unfolded: where its room comes from its own width (a pane's head block, whose
+      // grid gives the start the width of what it holds), it asks for this, so a path that folded unfolds again
+      nav.style.setProperty(
+        "--k2-path-whole",
+        `${Math.ceil(sum(places.map((place) => place.scrollWidth)) + current.scrollWidth + places.length * step)}px`,
+      );
       const next: PathFold =
         sum(least) + page + places.length * step <= room
           ? 0
@@ -794,6 +809,7 @@ const holdsContent = (resolved: ChildrenReturn) =>
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
 
 export const StatusRow = (props: StatusRowProps) => {
+  useStatusToolbar();
   const t = useUiMessages();
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
@@ -1172,10 +1188,15 @@ export type RecordId = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. */
+  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
-  /** The picture or initials before the name. */
-  avatar?: Person;
+  /**
+   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
+   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
+   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
+   * keeps one line. From 768 px the name keeps one line either way.
+   */
+  wrap?: boolean;
   /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
@@ -1186,13 +1207,32 @@ export type RecordHeadProps = {
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
-};
+} & (
+  | {
+      /** A person's picture or initials before the name, round. */
+      avatar?: Person;
+      mark?: never;
+    }
+  | {
+      avatar?: never;
+      /**
+       * A place's or thing's sign before the name, square with rounded corners: its symbol on a tint of its colour, or
+       * its picture (a logo), as `Mark` draws it. The name beside it names it.
+       */
+      mark?: Omit<MarkProps, "label">;
+    }
+);
 
-/** The identity of a record in its head: avatar, name, kinds, identifiers. Put it in the start of the head `Bar`. */
+/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
 export const RecordHead = (props: RecordHeadProps) => (
   <>
+    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+    <Show when={props.wrap}>
+      <span class="k2-record-strut" aria-hidden="true" />
+    </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead">
+    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
       {props.name}
     </h1>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
