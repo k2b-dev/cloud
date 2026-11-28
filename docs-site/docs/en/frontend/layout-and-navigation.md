@@ -338,7 +338,11 @@ weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
-The next full page load finds the face in the browser cache. A page that swaps
+WebKit would set text it lays out later in such a face, such as an island's
+first render, so the page head checks the first frame before it is painted: if
+one of the three faces is missing, the page drops IBM Plex Sans from its font
+stacks and stays in the fallback, the faces that made the frame included. The
+next full page load finds the face in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:

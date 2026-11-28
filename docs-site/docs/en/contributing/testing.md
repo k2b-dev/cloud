@@ -823,7 +823,11 @@ branch:
   `fonts.css` and reports each served face to `served`. After `setContent`,
   some runs set the page in the fallback font. Without the preloads, a late
   face stays out of the server's page, but WebKit draws text laid out later
-  with it, such as an island's first render. The `core-font-preloads` rule
+  with it, such as an island's first render. A fixture that tests a slow first
+  visit puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `@k2b/cloud/ssr/testing`) and delays the font
+  files in its server: a route held in Playwright stays a failed face in
+  WebKit, so it never shows what a late download does. The `core-font-preloads` rule
   reports a test or fixture that builds `fonts.css` without `plexPreloads`;
   its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives

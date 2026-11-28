@@ -14,6 +14,7 @@ exports[`opt-out regular HTML is unchanged 1`] = `
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){--k2b-font-sans:ui-sans-serif, system-ui, sans-serif;--k2-font:system-ui, sans-serif;--font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;--font-condensed:"IBM Plex Sans Condensed", system-ui, sans-serif}</style><script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/unchanged/app.css">
@@ -43,6 +44,7 @@ exports[`opt-out fullPage HTML is unchanged 1`] = `
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){--k2b-font-sans:ui-sans-serif, system-ui, sans-serif;--k2-font:system-ui, sans-serif;--font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;--font-condensed:"IBM Plex Sans Condensed", system-ui, sans-serif}</style><script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/unchanged/app.css">
@@ -72,6 +74,7 @@ exports[`opt-out fullWidth HTML is unchanged 1`] = `
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){--k2b-font-sans:ui-sans-serif, system-ui, sans-serif;--k2-font:system-ui, sans-serif;--font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;--font-condensed:"IBM Plex Sans Condensed", system-ui, sans-serif}</style><script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/unchanged/app.css">
@@ -101,6 +104,7 @@ exports[`opt-out focusMode HTML is unchanged 1`] = `
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){--k2b-font-sans:ui-sans-serif, system-ui, sans-serif;--k2-font:system-ui, sans-serif;--font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;--font-condensed:"IBM Plex Sans Condensed", system-ui, sans-serif}</style><script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/unchanged/app.css">
@@ -130,6 +134,7 @@ exports[`opt-out anonymous HTML is unchanged 1`] = `
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){--k2b-font-sans:ui-sans-serif, system-ui, sans-serif;--k2-font:system-ui, sans-serif;--font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;--font-condensed:"IBM Plex Sans Condensed", system-ui, sans-serif}</style><script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/unchanged/app.css">
