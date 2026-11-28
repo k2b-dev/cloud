@@ -533,7 +533,6 @@ export default function HostsScreen(props: HostsScreenProps) {
               />
               <Button
                 icon="pencil"
-                keep
                 onClick={() => (setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" }))}
               >
                 {t().edit}
@@ -627,7 +626,6 @@ export default function HostsScreen(props: HostsScreenProps) {
                 />
                 <Button
                   icon="pencil"
-                  keep
                   onClick={() => {
                     setFailure(null);
                     setMacErrors([]);
@@ -858,7 +856,7 @@ export default function HostsScreen(props: HostsScreenProps) {
       detail={props.group || props.host ? 460 : undefined}
       // the groups list floats "Neue Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state.
       // With a group or host open there is none: on the phone it is a page of its own with back and its deeds in its
-      // head (the layout check learns this in #4373)
+      // head
       primary={
         emptyMirror()
           ? undefined
@@ -921,6 +919,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                 <Button
                   variant="primary"
                   icon="folder-plus"
+                  floats
                   onClick={() => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" }))}
                 >
                   {t().newGroup}
