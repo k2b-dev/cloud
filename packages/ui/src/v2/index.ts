@@ -33,6 +33,7 @@ export {
   type NoticeProps,
   Path,
   type PathProps,
+  type RecordFact,
   RecordHead,
   type RecordHeadProps,
   type RecordId,

@@ -5285,6 +5285,145 @@
   text-overflow: ellipsis;
 }
 
+/* A record's own head (RecordHead as a pane's head; accounts-v2-mockup v4, v2-taste-parts "Detail"): on the app's
+   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them up to four facts,
+   label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
+   edge. Facts, problem and tabs start where the name starts. */
+.k2-ui .k2-ohead {
+  display: flex;
+  flex-direction: column;
+  padding: 20px var(--k2-edge) 18px;
+  background: var(--k2-app-tint);
+  border-bottom: var(--k2-hairline);
+  min-width: 0;
+}
+.k2-ui .k2-ohead-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+.k2-ui .k2-ohead-top > .k2-mk > .k2-icon {
+  font-size: 20px;
+}
+.k2-ui .k2-ohead-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-name > .k2-record-title {
+  margin: 0;
+  font: var(--k2-t-lead);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-top > .k2-chip {
+  margin-top: 2px;
+}
+.k2-ui .k2-ohead-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.k2-ui .k2-ohead-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+  margin: 16px 0 0;
+}
+.k2-ui .k2-ohead-fact {
+  min-width: 0;
+}
+.k2-ui .k2-ohead-fact > dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.k2-ui .k2-ohead-fact > dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-hint {
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-ohead-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  font: var(--k2-t-row);
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-ohead-problem > .k2-icon {
+  font-size: 16px;
+}
+/* the tabs stand on the head's bottom edge: the open tab's mark lies on its line */
+.k2-ui .k2-ohead-tabs {
+  margin: 10px 0 -19px;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-tabs > .k2-tabs-nav,
+.k2-ui .k2-ohead-tabs > .k2-bar {
+  height: 36px;
+}
+.k2-ui .k2-ohead-tabs > .k2-bar {
+  padding: 0;
+  border: 0;
+}
+/* beside a sign, what follows the name starts where the name starts (40 px of the sign and 14 px) */
+.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+  margin-left: 54px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ohead {
+    padding: 14px var(--k2-edge) 14px;
+  }
+  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+    margin-left: 0;
+  }
+  /* two by two */
+  .k2-ui .k2-ohead-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin-top: 14px;
+  }
+  .k2-ui .k2-ohead-fact > dd {
+    white-space: normal;
+  }
+  .k2-ui .k2-ohead-tabs {
+    margin: 12px 0 -15px;
+  }
+  /* a deed with a symbol keeps only its symbol, as in a head's bar */
+  .k2-ui .k2-ohead-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+    display: none;
+  }
+}
+
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
   font: var(--k2-t-lead);
