@@ -292,10 +292,17 @@ const newChat = async (page: Page) => {
   return dialog;
 };
 
-/** The people search is the platform's v1 picker in v2's slot: type, then take the option. */
+/** A full account picks people with the platform's v2 picker: "Add" opens its search, an option takes the person. */
 const pick = async (page: Page, dialog: ReturnType<Page["getByRole"]>, name: string) => {
-  await dialog.getByRole("combobox").first().fill(name);
+  // the picker's "Add" opens its search (the dialog's own "Add" button saves)
+  await dialog.locator('button[aria-haspopup="dialog"]', { hasText: "Add" }).click();
+  const search = page.getByRole("searchbox", { name: "Search People", exact: true });
+  await search.waitFor();
+  await search.fill(name);
   await page.getByRole("option", { name }).first().click();
+  // the search stays open for the next person; Escape closes it and leaves the dialog
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "hidden" });
 };
 
 for (const [width, height] of [
@@ -399,11 +406,12 @@ for (const [width, height] of [
     try {
       const dialog = await newChat(page);
       await pick(page, dialog, person.name);
-      await dialog.getByRole("list", { name: "Chosen people and groups" }).getByText(person.name).waitFor();
+      // the chosen person stands as a chip of the platform's picker
+      await dialog.locator('[data-k2-part="Chip"]', { hasText: person.name }).waitFor();
       await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(`Neu ${width}`);
       const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
       expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
-      await shoot(page, `25-dialog-new-chat-light-${width}`);
+      await shoot(page, `30-dialog-new-chat-light-${width}`);
       await dialog.getByRole("button", { name: "Start chat", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
       await page.waitForURL(/\/app\/chat\/c\/[^/?]+$/);
@@ -423,7 +431,7 @@ test("a new chat with the same people offers the chat that exists, and Open exis
     await dialog.getByText("You already have a chat with these people.").waitFor();
     // the choice between chat and channel gives way to the found chats
     expect(await dialog.getByRole("radio").count()).toBe(0);
-    await shoot(page, "26-dialog-existing-chat-light-1440");
+    await shoot(page, "31-dialog-existing-chat-light-1440");
     await dialog.getByRole("button", { name: "Open existing", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.waitForURL(new RegExp(`/app/chat/c/${existing}`));
@@ -453,7 +461,7 @@ test("a new channel takes its audience from a group and the signed-in people, wi
     await dialog.getByText("42 accounts can find this channel.").waitFor();
     const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
     expect(layout.problems).toEqual([]);
-    await shoot(page, "27-dialog-new-channel-light-1440");
+    await shoot(page, "32-dialog-new-channel-light-1440");
     const created = page.waitForResponse(
       (response) => response.url().endsWith("/api/chat/conversations") && response.request().method() === "POST",
     );
@@ -479,8 +487,9 @@ test("a manager adds people from a v2 dialog that says who joins", async () => {
     await dialog.getByText("1 person joins and can read the whole chat history.").waitFor();
     const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
     expect(layout.problems).toEqual([]);
-    await shoot(page, "28-dialog-add-people-light-1440");
-    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await shoot(page, "33-dialog-add-people-light-1440");
+    // the dialog's own "Add" saves; the picker's "Add" only opens its search
+    await dialog.locator('button[data-variant="primary"]', { hasText: "Add" }).click();
     await dialog.waitFor({ state: "hidden" });
     expect(memberOf(chat, jonas.id)?.permission).toBe("write");
     expect(errors).toEqual([]);
