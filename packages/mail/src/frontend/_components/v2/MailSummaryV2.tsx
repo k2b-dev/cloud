@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Notice, type TwoActions } from "@k2b/ui/v2";
+import { type Action, Icon, Notice, Text, type TwoActions } from "@k2b/ui/v2";
 import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
@@ -64,24 +64,30 @@ export default function MailSummaryV2(props: {
       ? `${t().countsOnAllowance} · ${t().allowanceUsed({ percent: Math.round(allowance.usedPercent) })}`
       : t().countsOnAllowance;
   };
+  // The text, then its next step (the label stressed), then quiet lines about the text itself: what came since, which
+  // "Fortschreiben" takes in, and an update that failed or waits.
   const body = () => (
     <>
       {props.state.summary}
-      <Show when={props.state.newMessagesSince > 0}>
-        <br />
-        {t().newSince({ count: props.state.newMessagesSince })}
-      </Show>
-      <Show when={props.state.status === "failed" || props.state.status === "limited"}>
-        <br />
-        {props.state.status === "failed" ? t().updateFailed : mailSummaryLimitText(props.state, t())}
-      </Show>
       <Show when={props.state.nextStep}>
         {(next) => (
           <>
             <br />
-            {`${t().nextStep}: ${next().text}`}
+            <Text weight="medium">{`${t().nextStep}:`}</Text> {next().text}
           </>
         )}
+      </Show>
+      <Show when={props.state.newMessagesSince > 0}>
+        <br />
+        <Text type="meta" muted>
+          <Icon name="arrow-up" /> {t().newSince({ count: props.state.newMessagesSince })}
+        </Text>
+      </Show>
+      <Show when={props.state.status === "failed" || props.state.status === "limited"}>
+        <br />
+        <Text type="meta" tone={props.state.status === "failed" ? "bad" : "warn"}>
+          {props.state.status === "failed" ? t().updateFailed : mailSummaryLimitText(props.state, t())}
+        </Text>
       </Show>
     </>
   );
