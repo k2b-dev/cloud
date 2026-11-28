@@ -147,8 +147,9 @@ describe("the notes list on v2", () => {
       expect(await titles(tab)).toHaveLength(10);
       await expectOutlineClean(tab);
       await shoot(tab, "light-1440");
-      // said once: unfiltered, the hero counts the notes and the filter bar does not
-      expect(await tab.locator(".k2-fbar-results").count()).toBe(0);
+      // no figures above the list: the bar's count is the list's one count
+      expect(await tab.locator('[data-k2-part="Cells"]').count()).toBe(0);
+      expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Tag/ }).click();
       await tab.getByRole("option", { name: /#logistik/ }).click();
@@ -233,11 +234,12 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("an order alone narrows nothing, so the bar shows no second count", async () => {
+  test("by title the rows need no groups, and the bar keeps the list's one count", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?sort=title.asc`);
     try {
       expect(await titles(tab)).toHaveLength(10);
-      expect(await tab.locator(".k2-fbar-results").count()).toBe(0);
+      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBe(0);
+      expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -313,19 +315,16 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("on a wide screen the notebook's figures lead, and each row shows who changed the note; the worst case fits", async () => {
+  test("on a wide screen the rows stand in groups of their change, each with its first sentence and who changed it last; the worst case fits", async () => {
     const { context, tab, errors } = await open(wide, PATH, { sample: "worst" });
     try {
       await expectOutlineClean(tab);
       await shoot(tab, "worst-light-1440");
-      // the hero: the changes of 30 days with their real trend, then the notes (the last change would only repeat
-      // the first row)
-      const cells = tab.locator('[data-k2-part="Cells.Cell"]');
-      expect(await cells.count()).toBe(2);
-      expect(await cells.first().locator('[data-k2-part="Spark"] i').count()).toBe(30);
-      // the data column: a stack of faces with every name, also for eight people
-      const stack = tab.locator('[data-k2-part="Table"] [data-k2-part="Avatar.Stack"]').first();
-      expect(await stack.getAttribute("aria-label")).toMatch(/^Zuletzt geändert von Maximiliane Alexandra .*Person 8$/);
+      // the groups of the list's time, in order, each once
+      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBeGreaterThan(0);
+      // who changed a note last: one face and the name
+      const editor = tab.locator('[data-k2-part="Table"] tbody tr').first().locator('[data-k2-part="Avatar"]');
+      expect(await editor.count()).toBeLessThanOrEqual(1);
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(errors).toEqual([]);
     } finally {

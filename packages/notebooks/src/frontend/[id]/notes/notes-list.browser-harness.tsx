@@ -1,17 +1,7 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import NotesListScreen from "./NotesListScreen";
-import {
-  filterNotes,
-  intlNotes,
-  NOTES_NOW,
-  notesContext,
-  sampleFigures,
-  sampleNotes,
-  tagsOf,
-  worstFigures,
-  worstNotes,
-} from "./notes-list.fixture";
+import { filterNotes, intlNotes, NOTES_NOW, notesContext, sampleNotes, tagsOf, worstNotes } from "./notes-list.fixture";
 import { NOTES_PER_PAGE, notesQuery, parseNotesAddress } from "./query";
 
 /**
@@ -49,17 +39,6 @@ render(
         pages={Math.max(1, Math.ceil(total / NOTES_PER_PAGE))}
         total={total}
         items={items}
-        figures={
-          sample === "empty"
-            ? { days: Array.from({ length: 30 }, () => 0), changes: 0, people: 0, notes: 0, newNotes: 0 }
-            : sample === "worst"
-              ? worstFigures()
-              : {
-                  ...sampleFigures(),
-                  notes: all.length,
-                  newNotes: all.filter((note) => Date.parse(NOTES_NOW) - Date.parse(note.createdAt) < 30 * 86_400_000).length,
-                }
-        }
         ignored={null}
         mode={mode}
         graphBack={`${location.pathname}${location.search}`}

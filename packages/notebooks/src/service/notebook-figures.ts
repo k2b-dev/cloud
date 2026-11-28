@@ -1,78 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { toPgTextArray } from "@k2b/cloud/services";
 
 /**
- * The key figures of one notebook for the head of its workspace screens: how much was changed in the last days and by
- * how many people (the notes list), and what the attachments hold (the attachments page). One bounded statement each:
- * the days are a fixed window read from the notebook's activity by its time index, never the whole history. Call
- * only after the caller has authorized access to the notebook.
+ * The key figures of one notebook's attachments for the head of the attachments page, in one bounded statement: the
+ * days are a fixed window, never the whole history. Call only after the caller has authorized access to the notebook.
  */
 
 /** The window of the per-day series, in days (today included). */
 export const FIGURE_DAYS = 30;
-
-/** Writing a note counts as a change: created, edited (one event per person, note and hour) and restored. */
-const CHANGES = ["note.created", "note.edited", "note.restored"];
-
-export type NotesFigures = {
-  /** Changes per day, oldest first; the last one is today in the given time zone. */
-  days: number[];
-  /** The changes of the whole window. */
-  changes: number;
-  /** People and service accounts who changed a note in the window. */
-  people: number;
-  /** All notes of the notebook. */
-  notes: number;
-  /** Notes created in the window. */
-  newNotes: number;
-};
-
-export const notesFigures = async (params: { notebookId: string; timeZone: string; now: Date }): Promise<NotesFigures> => {
-  const [row] = await sql<
-    {
-      // Bun reads an int4[] as an Int32Array; the page sends the series to the island, so it becomes a plain array
-      days: ArrayLike<number>;
-      changes: number;
-      people: number;
-      notes: number;
-      new_notes: number;
-    }[]
-  >`
-    WITH window_days AS (
-      SELECT ((${params.now}::timestamptz AT TIME ZONE ${params.timeZone})::date - ${FIGURE_DAYS - 1}::int) AS first_day
-    ), since AS (
-      SELECT (first_day::timestamp AT TIME ZONE ${params.timeZone}) AS at, first_day FROM window_days
-    ), recent AS (
-      SELECT a.actor_kind, a.actor_id, (a.last_occurred_at AT TIME ZONE ${params.timeZone})::date AS day
-      FROM notebooks.activity_events a, since
-      WHERE a.notebook_id = ${params.notebookId}::uuid
-        AND a.last_occurred_at >= since.at
-        AND a.last_occurred_at <= ${params.now}::timestamptz
-        AND a.action = ANY(${toPgTextArray(CHANGES)}::text[])
-    )
-    SELECT
-      ARRAY(
-        SELECT COUNT(recent.day)::int
-        FROM since CROSS JOIN generate_series(0, ${FIGURE_DAYS - 1}::int) AS offset_days
-        LEFT JOIN recent ON recent.day = since.first_day + offset_days
-        GROUP BY offset_days
-        ORDER BY offset_days
-      ) AS days,
-      (SELECT COUNT(*)::int FROM recent) AS changes,
-      (SELECT COUNT(DISTINCT (recent.actor_kind, recent.actor_id))::int FROM recent WHERE recent.actor_kind <> 'system') AS people,
-      (SELECT COUNT(*)::int FROM notebooks.notes n WHERE n.notebook_id = ${params.notebookId}::uuid) AS notes,
-      (SELECT COUNT(*)::int FROM notebooks.notes n, since
-        WHERE n.notebook_id = ${params.notebookId}::uuid AND n.created_at >= since.at) AS new_notes
-  `;
-  if (!row) throw new Error("Notebook figures returned no row");
-  return {
-    days: Array.from(row.days, Number),
-    changes: row.changes,
-    people: row.people,
-    notes: row.notes,
-    newNotes: row.new_notes,
-  };
-};
 
 export type AttachmentFigures = {
   /** Uploads per day, oldest first; the last one is today in the given time zone. */

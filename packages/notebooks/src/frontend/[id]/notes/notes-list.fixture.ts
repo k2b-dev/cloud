@@ -1,4 +1,3 @@
-import type { NotesFigures } from "../../../service/notebook-figures";
 import type { PageEditor, PageListEntry } from "../../../service/page-list";
 import type { NotebookContext } from "../_components/sidebar/types";
 import { NOTES_PER_PAGE, type NotesState } from "./query";
@@ -135,30 +134,6 @@ export const intlNotes = (): PageListEntry[] =>
     lockedAt: index === 2 ? at(4) : null,
     editors: [{ kind: "user" as const, id: `u-intl-${index}`, name, avatarHash: null }],
   }));
-
-/** The notebook's key figures: 30 days of changes with a quiet weekend rhythm and a busy last week. */
-export const sampleFigures = (): NotesFigures => {
-  const days = Array.from({ length: 30 }, (_, index) => {
-    const weekend = index % 7 === 5 || index % 7 === 6;
-    return weekend ? index % 3 : 4 + ((index * 7) % 9) + (index > 22 ? 6 : 0);
-  });
-  return {
-    days,
-    changes: days.reduce((sum, value) => sum + value, 0),
-    people: 5,
-    notes: 128,
-    newNotes: 14,
-  };
-};
-
-/** The worst case: a quiet notebook without changes, and huge counts. */
-export const worstFigures = (): NotesFigures => ({
-  days: Array.from({ length: 30 }, () => 0),
-  changes: 0,
-  people: 0,
-  notes: 1_234_567,
-  newNotes: 0,
-});
 
 /** Filters and orders like `notebooksService.pages.list`; favorites are the notes with an even number. */
 export const filterNotes = (all: PageListEntry[], state: NotesState, page: number, favorites: readonly string[]) => {
