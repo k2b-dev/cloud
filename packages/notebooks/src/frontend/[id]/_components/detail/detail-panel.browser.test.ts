@@ -188,17 +188,14 @@ const box = async (page: Page, selector: string) =>
       return { x, y, width, height };
     });
 
-/** The links section's "more" row, opening the section first when it stands closed under "Mehr zu dieser Notiz". */
+/** The way to more backlinks at the end of the links section. */
 const moreBacklinks = async (page: Page) => {
-  const more = page.getByRole("button", { name: /^Weitere Verweise laden/ });
-  if (!(await more.isVisible()))
-    await page
-      .getByRole("button", { name: /^Verknüpfungen/, expanded: false })
-      .first()
-      .evaluate((button) => (button instanceof HTMLButtonElement ? button.click() : undefined));
+  const more = page.locator(section("Verknüpfungen")).getByRole("button", { name: /^Weitere Verweise laden/ });
   await more.waitFor();
   return more;
 };
+/** The count in the links section's head. */
+const linksCount = (page: Page) => page.locator(section("Verknüpfungen")).locator(".k2-sh-count").textContent();
 const loadedBacklinks = (page: Page) => page.getByText(/^Lieferschein \d+$/).count();
 /** Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes, `shift` moving them. */
 const backlinksPage = (page: number, perPage: number, shift = 0) => {
@@ -221,18 +218,12 @@ test("a note linked from many counts all its backlinks, holds one page and loads
   try {
     const more = await moreBacklinks(page);
     // the section counts every backlink, the panel holds the server's first page
-    await page.getByText("Verlinkt von 250", { exact: true }).waitFor();
+    expect(await linksCount(page)).toBe("250");
     expect(await more.textContent()).toContain("100 von 250");
-    // the more row stands in the "Verlinkt von" group, before what the note links to
-    expect(
-      await more.evaluate((element) => {
-        const group = element.closest(".k2b-detail-section-group");
-        return group?.querySelector(".k2b-detail-section-label")?.textContent ?? "";
-      }),
-    ).toBe("Verlinkt von 250");
+    expect(await loadedBacklinks(page)).toBe(100);
     await more.click();
     await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
-    // loaded rows show at once: the group opened
+    // loaded rows show at once
     expect(await loadedBacklinks(page)).toBe(200);
     await more.click();
     await more.waitFor({ state: "detached" });
@@ -262,7 +253,7 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     // the repeated row (Lieferschein 100) shows once, and every backlink is there
     expect(await loadedBacklinks(page)).toBe(250);
     expect(await page.getByText("Lieferschein 100", { exact: true }).count()).toBe(1);
-    await page.getByText("Verlinkt von 250", { exact: true }).waitFor();
+    expect(await linksCount(page)).toBe("250");
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();
@@ -280,13 +271,13 @@ test("a backlinks page that fails keeps the loaded ones and says so with Retry",
     });
     const more = await moreBacklinks(page);
     await more.click();
-    const alert = page.getByRole("alert").filter({ hasText: "Nicht alle Verknüpfungen konnten geladen werden" });
+    const alert = page.locator(section("Verknüpfungen")).getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
     await alert.waitFor();
-    expect(await loadedBacklinks(page)).toBe(5);
+    expect(await loadedBacklinks(page)).toBe(100);
     fail = false;
     await alert.getByRole("button", { name: "Erneut versuchen" }).click();
     await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
-    expect(await page.getByRole("alert").filter({ hasText: "Nicht alle Verknüpfungen" }).count()).toBe(0);
+    expect(await page.getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." }).count()).toBe(0);
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();

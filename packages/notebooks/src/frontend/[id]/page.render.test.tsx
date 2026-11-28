@@ -909,7 +909,7 @@ test.each(["note02", "other1"])(
     );
     const [island] = await select(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(island).toBeDefined();
-    const props = await islandProps(html, 'solid-island[data-file="NotebookGraph.island.tsx"]');
+    const props = await islandProps(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(props.selectedNoteId).toBe(queryNote === "note02" ? "note02" : "note01");
     expect(props.view).toMatchObject({ display: "neighborhood", depth: 2, sort: null });
     expect(props.timeZone).toBe("UTC");

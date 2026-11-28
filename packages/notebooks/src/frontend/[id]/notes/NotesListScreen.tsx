@@ -134,8 +134,10 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                   }}
                 />
                 <Show when={canWrite}>
+                  {/* the Workspace's primary is the same action: on the phone it floats there, so the head lets this go */}
                   <Button
                     variant="primary"
+                    floats
                     icon="pencil-plus"
                     busy={sidebar.actions.loading()}
                     onClick={() => sidebar.actions.handleCreateNote()}
