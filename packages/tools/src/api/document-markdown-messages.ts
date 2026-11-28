@@ -32,7 +32,6 @@ export const documentMarkdownMessages = i18n.define({
           ? "1 more document was not converted. Drop or choose one document at a time."
           : `${count} more documents were not converted. Drop or choose one document at a time.`,
       hide: "Hide",
-      statusLabel: "Status",
       convertingFile: ({ filename }: { filename: string }) => `Converting ${filename}…`,
       cancel: "Cancel",
       conversionFailedTitle: "Conversion failed",
@@ -78,7 +77,6 @@ export const documentMarkdownMessages = i18n.define({
           ? "Ein weiteres Dokument wurde nicht umgewandelt. Lege oder wähle immer nur ein Dokument."
           : `${count} weitere Dokumente wurden nicht umgewandelt. Lege oder wähle immer nur ein Dokument.`,
       hide: "Ausblenden",
-      statusLabel: "Status",
       convertingFile: ({ filename }) => `${filename} wird konvertiert…`,
       cancel: "Abbrechen",
       conversionFailedTitle: "Konvertierung fehlgeschlagen",

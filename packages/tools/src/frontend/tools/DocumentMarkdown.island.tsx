@@ -5,7 +5,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
 import ToolsScreen from "../ToolsScreen";
-import { LiveStatus } from "../tools-status";
+import { useLiveStatus } from "../tools-status";
 
 export type DocumentMarkdownResult = {
   filename: string;
@@ -210,6 +210,8 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         : result()
           ? t().converted({ filename: result()!.filename })
           : undefined;
+  // what happens, said through the page's one live region
+  useLiveStatus(announcement);
 
   /** What the place of the result says while there is none: converting, a drop on its way, or how to start. */
   const waiting = () =>
@@ -234,9 +236,6 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
       }
     >
       <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
-        <Canvas label={t().statusLabel}>
-          <LiveStatus text={announcement()} />
-        </Canvas>
         <Show when={refusal()}>
           {(refused) => (
             <Notice tone="warn" title={refused().title} actions={[{ label: t().hide, onClick: () => setRefusal(null) }]}>
