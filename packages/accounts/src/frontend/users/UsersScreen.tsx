@@ -7,8 +7,8 @@ import {
   Chip,
   Failed,
   FilterBar,
+  HeadSearch,
   Inline,
-  Input,
   ListOrder,
   Mark,
   Notice,
@@ -339,24 +339,23 @@ export default function UsersScreen(props: UsersScreenProps) {
           }
           end={
             <>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
+                name="q"
                 label={t().searchUsers}
                 placeholder={t().searchUsers}
                 value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{ action: USERS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
                 onKeyDown={(event) => {
                   if (event.isComposing) return;
                   const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) {
                     input.value = "";
                     search("");
                   }
                 }}
               />
-              <Button variant="primary" icon="user-plus" href="/app/accounts/users/new">
-                {t().newUser}
+              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">                {t().newUser}
               </Button>
             </>
           }
