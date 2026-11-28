@@ -53,7 +53,7 @@ test("a summary that grows past its four lines after the page is live offers 'Me
   });
 });
 
-test("a hidden tab that becomes the open one shows, cut if it must, and is no entry of the menu", async () => {
+test("a hidden tab that becomes the open one shows on the line and is no entry of the menu", async () => {
   await withPage(420, async (page) => {
     const tab = page.locator(".k2-tab", { hasText: "Entwürfe" });
     expect(await tab.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
