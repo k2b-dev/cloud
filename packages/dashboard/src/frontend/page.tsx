@@ -43,7 +43,7 @@ const readLegacyCookie = (cookieHeader: string) => {
  * weather was timed without a saved place, so without its forecast request, and gateway-ops/health was skipped in
  * that run), and Core's stream for four widgets is p95 0.9 ms, max 11.3 ms (line `widget-timing core/stream` of
  * packages/cloud/src/server/widgets-within.integration.test.ts). Earlier readings of 26.8–44.9 ms for Core's stream
- * included making its signing key on the first call. Neither measure holds the network between Core and the apps;
+ * came from no test that prints them, probably with the signing key made on the first call. Neither measure holds the network between Core and the apps;
  * 160 ms (about nine times 6.7 + 11.3) leaves that room. A widget that misses it is asked twice: by the server
  * render, which stops reading, and by the browser.
  */
