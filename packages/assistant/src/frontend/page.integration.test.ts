@@ -132,7 +132,8 @@ suite("Gustav's page on the server", () => {
  */
 const STATEMENTS = 56;
 /**
- * The island's props for that view as the page writes them, measured with it: 45,181 B (247,042 B while the sidebar
- * carried a hundred whole chats; it now carries forty rows of what a row shows).
+ * The island's props for that view as the page writes them, measured with it (28.11.): 20,479 B in their comment
+ * (`<!--ssr-props:…-->`, #4510). Before: 45,181 B as an escaped attribute, and 247,042 B while the sidebar carried a
+ * hundred whole chats; it now carries forty rows of what a row shows.
  */
-const PROPS_BYTES = 46_000;
+const PROPS_BYTES = 21_000;
