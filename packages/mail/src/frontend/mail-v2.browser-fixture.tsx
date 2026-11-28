@@ -462,7 +462,8 @@ const draftPage = (url: URL, now: number) => {
     createdAt: stamp,
     updatedAt: stamp,
   };
-  // the send Gustav asked for, as the platform's list reads it
+  // the send Gustav asked for, as the platform's list reads it; the chat's title is chat content, not Mail's words
+  const chatTitle = "Antwort an Frau Winter";
   const approvals: ApprovalPage =
     state === "pending"
       ? {
@@ -486,7 +487,7 @@ const draftPage = (url: URL, now: number) => {
                 slots: {},
                 ask: "sends",
               },
-              requester: { kind: "chat", appId: "assistant", title: "Antwort an Frau Winter", href: "/app/assistant?conversation=chat1" },
+              requester: { kind: "chat", appId: "assistant", title: chatTitle, href: "/app/assistant?conversation=chat1" },
               remember: { chat: false, always: false, website: false },
               createdAt: stamp,
               expiresAt: new Date(now + 23 * 60 * 60_000).toISOString(),
