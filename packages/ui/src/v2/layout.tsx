@@ -503,11 +503,11 @@ export type PaneProps = {
    */
   center?: boolean;
   /**
-   * The page prints this column alone, such as a conversation from its reader's "Print": the column at its full
-   * length, with its head's title and its content, and without the page around it or its controls (buttons, menus,
-   * tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light, also from a dark
-   * page. Set it for the print and back once the browser's print is done (`afterprint`), and call `window.print()`
-   * after the next frame, so the column has marked itself; one column at a time prints. It changes nothing on screen.
+   * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
+   * full length, with its head's title and its content, and without the page around it or its controls (buttons,
+   * menus, fields, tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light,
+   * also from a dark page. Any print prints it: the app's "Print" only calls `window.print()`, and Ctrl+P or the
+   * browser's menu do the same. One column of a page has it. It changes nothing on screen.
    */
   print?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
@@ -582,20 +582,18 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
-  // `print`: the column marks its way up to the page, so the print rule of v2.css opens each box on that way and hides
-  // everything else without asking each element of the page what it holds; the marks go when `print` does.
+  // `print`: the column watches the browser's print (pane-print.ts), loaded only for such a column
   createEffect(() => {
-    if (!props.print || !section) return;
-    const root = document.documentElement;
-    const way: Element[] = [];
-    for (let node = section.parentElement; node && node !== root; node = node.parentElement) {
-      node.setAttribute("data-k2-print-path", "");
-      way.push(node);
-    }
-    root.setAttribute("data-k2-print", "");
+    const pane = section;
+    if (!props.print || !pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-print").then(({ watchPanePrint }) => {
+      if (!gone) stop = watchPanePrint(pane);
+    });
     onCleanup(() => {
-      for (const node of way) node.removeAttribute("data-k2-print-path");
-      root.removeAttribute("data-k2-print");
+      gone = true;
+      stop?.();
     });
   });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the

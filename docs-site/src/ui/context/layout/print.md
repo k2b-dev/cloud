@@ -28,7 +28,7 @@ With a region, everything else inside `.k2b-ui` is hidden on paper, including Cl
 
 ## Print a pane on UI v2
 
-On a page built with `@k2b/ui/v2`, a `Pane` prints with `print`: it becomes the region, marks its way up to the page while it prints, and `v2.css` prints it alone at full length without its controls and on light paper. This also works on a v2 page that loads `v2.css` alone, without the v1 stylesheet. Set it only for the print (call `window.print()` after the next frame, and set it back on `afterprint`). See `Pane` in [Frame](/en/ui/v2/frame).
+On a page built with `@k2b/ui/v2`, the `Pane` with `print` is what the page prints: it is the region, it marks its way up to the page from `beforeprint` to `afterprint`, and `v2.css` prints it alone at full length without its controls and on light paper. Any print does this, also Ctrl+P and the browser's menu, so an app's "Print" button only calls `window.print()`. This also works on a v2 page that loads `v2.css` alone, without the v1 stylesheet. A virtualized list must render all its rows when printing; `VirtualFeed` does not yet ([#4620](https://github.com/k2b-dev/cloud/issues/4620)), so a view whose list is virtualized supplies the fallback instead. See `Pane` in [Frame](/en/ui/v2/frame).
 
 ## Provide an export hint
 

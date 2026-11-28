@@ -1,9 +1,10 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Inline, List, Notice, Pane, Row, StatusRow, Text, Workspace } from "../src/v2";
+import { Avatar, Bar, Button, Chip, Inline, Input, List, Notice, Pane, Row, StatusRow, Text, Workspace } from "../src/v2";
 
-// A reader beside its list that prints alone (`Pane print`): its head's title, its state, a notice and 40 rows, longer
-// than the screen, with buttons, a chip that only acts and a way back. `window.__k2Print(on)` sets the print.
+// A reader beside its list that is what the page prints (`Pane print`): its head's title, its state, a line in the
+// app's colour, a notice, a field and 40 rows, longer than the screen, with buttons, a chip that only acts and a way
+// back. `window.__k2Print(on)` sets `print`; it starts set.
 
 declare global {
   interface Window {
@@ -12,7 +13,7 @@ declare global {
   }
 }
 
-const [print, setPrint] = createSignal(false);
+const [print, setPrint] = createSignal(true);
 window.__k2Print = setPrint;
 
 const root = document.getElementById("root");
@@ -47,8 +48,9 @@ render(
             <Bar
               start={
                 <Inline>
+                  <Avatar name="Mira Solberg" />
                   <Text type="meta">40 Nachrichten</Text>
-                  <Chip status="warn">Wartet auf Antwort</Chip>
+                  <Chip status="ok">Erledigt</Chip>
                   <Chip icon="plus" onClick={() => undefined}>
                     Tag
                   </Chip>
@@ -60,6 +62,8 @@ render(
           <Notice tone="note" title="Notiz von Mira">
             Bitte bis Freitag bestellen.
           </Notice>
+          <Text tone="app">Lieferung KW 49</Text>
+          <Input label="Antwort" value="Danke, wir bestellen." />
           <List label="Nachrichten">
             {Array.from({ length: 40 }, (_, index) => (
               <Row lines={[`Nachricht ${index + 1}`, "Guten Tag, die Platten kommen in KW 49."]} />

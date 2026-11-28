@@ -113,7 +113,7 @@ SolidJS library remains independent of Cloud and application domains.
   (`SidebarItem variant="object"` rows, `AppWorkspace.Main width="content"`, a `PanelHeader size="lg"` with one
   primary action) for many objects, or `AppOverview.Cards` of `LinkCard`s for few; one secondary fact per row or
   card. Inside one container, head its sidebar and phone menu with `AppWorkspace.SidebarSwitcher`. Application chrome tied to the workspace sidebar or levels uses `@container k2b-app-area` queries, not viewport breakpoints.
-- Every view prints its complete content via `data-print-region` (on UI v2: `Pane print`) or the fallback with the app's export hint (`Layout.printHint`).
+- Every view prints its complete content via `data-print-region` or the fallback with the app's export hint (`Layout.printHint`).
 
 ## Keep server and browser behavior coherent
 
