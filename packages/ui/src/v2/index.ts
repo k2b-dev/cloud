@@ -17,6 +17,7 @@ export { type PageAccent, pageAccent } from "./accent";
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
+export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
@@ -132,6 +133,8 @@ export {
   Tiles,
   type TilesProps,
   Workspace,
+  WorkspaceLayout,
+  type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
