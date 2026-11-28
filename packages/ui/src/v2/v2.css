@@ -137,56 +137,59 @@
 /* Dark: the mockup is light only; the dark values follow the dark surfaces and inks of @k2b/ui v1. The neutral scale
    turns around, so a fill of n100 stays a step off the surface and n950 stays the strongest ink.
    Three ways in, as in v1: a `.dark` page, `.dark` on the scope itself, or `data-theme="dark"` on the scope. A scope
-   with `data-theme="light"` stays light inside a dark page. */
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
-.k2-ui.dark,
-.k2-ui[data-theme="dark"] {
-  --k2-n50: #161a20;
-  --k2-n100: #20242a;
-  --k2-n200: #29313a;
-  --k2-n300: #3a4552;
-  --k2-n400: #6b7280;
-  --k2-n500: #8d8d98;
-  --k2-n600: #bdbdc6;
-  --k2-n800: #f1f1f3;
-  --k2-n950: #fafafa;
+   with `data-theme="light"` stays light inside a dark page. Every dark rule stands under `@media screen`: paper is
+   light, with the one set of light values, also from a dark page. */
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
+  .k2-ui.dark,
+  .k2-ui[data-theme="dark"] {
+    --k2-n50: #161a20;
+    --k2-n100: #20242a;
+    --k2-n200: #29313a;
+    --k2-n300: #3a4552;
+    --k2-n400: #6b7280;
+    --k2-n500: #8d8d98;
+    --k2-n600: #bdbdc6;
+    --k2-n800: #f1f1f3;
+    --k2-n950: #fafafa;
 
-  --k2-canvas: #090d12;
-  --k2-surface: #11151b;
-  --k2-muted: #bdbdc6;
-  --k2-subtle: #8d8d98;
-  --k2-grip: #6b7280;
+    --k2-canvas: #090d12;
+    --k2-surface: #11151b;
+    --k2-muted: #bdbdc6;
+    --k2-subtle: #8d8d98;
+    --k2-grip: #6b7280;
 
-  --k2-blue: #2563eb;
-  --k2-blue-ink: #93c5fd;
-  --k2-blue-tint: #172554;
-  --k2-blue-ring: rgb(96 165 250 / 0.35);
+    --k2-blue: #2563eb;
+    --k2-blue-ink: #93c5fd;
+    --k2-blue-tint: #172554;
+    --k2-blue-ring: rgb(96 165 250 / 0.35);
 
-  --k2-ok-tint: #052e26;
-  --k2-ok: #6ee7b7;
-  --k2-ok-dot: #10b981;
-  --k2-warn-tint: #422006;
-  --k2-warn: #fcd34d;
-  --k2-warn-dot: #f59e0b;
-  --k2-bad-tint: #450a0a;
-  --k2-bad: #fca5a5;
-  --k2-bad-dot: #ef4444;
-  --k2-ai: #f0abdc;
-  --k2-ai-tint: #3a0f2e;
-  --k2-ai-fill: #8e1b6f;
-  --k2-note: #3f3a0c;
-  --k2-note-tint: #2a2709;
-  --k2-note-ink: #fde68a;
-  --k2-draft: #fb923c;
+    --k2-ok-tint: #052e26;
+    --k2-ok: #6ee7b7;
+    --k2-ok-dot: #10b981;
+    --k2-warn-tint: #422006;
+    --k2-warn: #fcd34d;
+    --k2-warn-dot: #f59e0b;
+    --k2-bad-tint: #450a0a;
+    --k2-bad: #fca5a5;
+    --k2-bad-dot: #ef4444;
+    --k2-ai: #f0abdc;
+    --k2-ai-tint: #3a0f2e;
+    --k2-ai-fill: #8e1b6f;
+    --k2-note: #3f3a0c;
+    --k2-note-tint: #2a2709;
+    --k2-note-ink: #fde68a;
+    --k2-draft: #fb923c;
 
-  --k2-warn-ink: #fbbf24;
-  --k2-pressed: #fbbf24;
-  --k2-sticky-edge: rgb(0 0 0 / 0.45);
-  --k2-card-edge: rgb(255 255 255 / 0.08);
-  --k2-ink-mix: #ffffff;
+    --k2-warn-ink: #fbbf24;
+    --k2-pressed: #fbbf24;
+    --k2-sticky-edge: rgb(0 0 0 / 0.45);
+    --k2-card-edge: rgb(255 255 255 / 0.08);
+    --k2-ink-mix: #ffffff;
 
-  --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
-  --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
+    --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
+    --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
+  }
 }
 
 /* The phone is every width below 768 px, written as "not at least 768" so a fractional width at zoom (767.5 px)
@@ -226,6 +229,10 @@
 .k2-ui .k2-text {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* words read sign by sign (a route, a path, an ID): monospace in the type role of their place */
+.k2-ui .k2-text[data-mono] {
+  font-family: var(--k2-font-mono);
 }
 .k2-ui > .k2-text,
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-dialog-body, .k2-pop-body) > .k2-text {
@@ -1630,14 +1637,16 @@
   --k2-app-text: var(--k2-app-ink, var(--k2-app-ink-mix, var(--k2-blue-ink)));
   --k2-app-tint: var(--k2-app-tint-mix, var(--k2-blue-tint));
 }
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
-.k2-ui.dark,
-.k2-ui[data-theme="dark"],
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is([data-k2-owner], [data-k2-accent]),
-.k2-ui.dark :is([data-k2-owner], [data-k2-accent]),
-.k2-ui[data-theme="dark"] :is([data-k2-owner], [data-k2-accent]) {
-  --k2-app-ink-mix: color-mix(in srgb, var(--k2-app) 55%, #ffffff);
-  --k2-app-tint-mix: color-mix(in srgb, var(--k2-app) 18%, var(--k2-surface));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
+  .k2-ui.dark,
+  .k2-ui[data-theme="dark"],
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is([data-k2-owner], [data-k2-accent]),
+  .k2-ui.dark :is([data-k2-owner], [data-k2-accent]),
+  .k2-ui[data-theme="dark"] :is([data-k2-owner], [data-k2-accent]) {
+    --k2-app-ink-mix: color-mix(in srgb, var(--k2-app) 55%, #ffffff);
+    --k2-app-tint-mix: color-mix(in srgb, var(--k2-app) 18%, var(--k2-surface));
+  }
 }
 .k2-ui [data-k2-owner] {
   --k2-app-ink: initial;
@@ -1647,12 +1656,14 @@
   --k2-accent-soft: var(--k2-accent-soft-light);
   --k2-primary-edge: var(--k2-accent-edge-light);
 }
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) [data-k2-accent],
-.k2-ui.dark [data-k2-accent],
-.k2-ui[data-theme="dark"] [data-k2-accent] {
-  --k2-app-ink: var(--k2-accent-ink-dark);
-  --k2-accent-soft: var(--k2-accent-soft-dark);
-  --k2-primary-edge: var(--k2-accent-edge-dark);
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) [data-k2-accent],
+  .k2-ui.dark [data-k2-accent],
+  .k2-ui[data-theme="dark"] [data-k2-accent] {
+    --k2-app-ink: var(--k2-accent-ink-dark);
+    --k2-accent-soft: var(--k2-accent-soft-dark);
+    --k2-primary-edge: var(--k2-accent-edge-dark);
+  }
 }
 
 /* ── Row: 40 · 52 · 72 by its lines; roles by line; square, also when it opens something ────────────────────── */
@@ -1818,6 +1829,12 @@
 .k2-ui .k2-row[data-lines="1"][data-end] > .k2-row-end {
   margin-block: calc((var(--k2-h-row) - 16px - var(--k2-h-control-small)) / 2 - 1px);
 }
+/* A row of two or three lines keeps its height with an end (the "…" of its menu, a few icon buttons): the end's button
+   stands in its line of 16 or 20 px and reaches 6 px into the lines around it instead of growing the row (52 and
+   72 px). A deed with its words (Row action) keeps the mockup's taller row (60 px for two lines). */
+.k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
+}
 .k2-ui .k2-row-marks {
   grid-area: marks;
   display: flex;
@@ -1866,6 +1883,38 @@
 /* a row chosen in a selection takes the blue tint of a selected table row; open and chosen at once, it stays blue */
 .k2-ui .k2-row[data-selected] {
   background: var(--k2-blue-tint);
+}
+/* The box of a row that can be chosen (Row select) stands over the lead (symbol, person, dot), in its place, so
+   nothing moves when it shows: on every row while a selection is under way (`active`), on a chosen row and beside one
+   in the same list, under the pointer and with the keyboard's focus. Otherwise the lead shows, and the hidden box
+   takes no press (a touch on the lead opens the row). */
+.k2-ui .k2-row[data-select] > .k2-row-lead > * {
+  grid-area: 1 / 1;
+}
+/* a row that is dragged (Row drag) stays in its place, quiet, while the pointer carries it */
+.k2-ui .k2-row[data-dragging] {
+  opacity: 0.5;
+}
+/* the boxes of a list stand on one line, at the start of the lead, also over a face that is wider; whether the box or
+   the lead shows is said on the row (`--k2-box`), where the selectors below end */
+.k2-ui .k2-row[data-select] > .k2-row-lead > .k2-mark {
+  justify-self: start;
+  opacity: var(--k2-box, 0);
+  pointer-events: var(--k2-box-press, none);
+}
+.k2-ui .k2-row[data-select] > .k2-row-lead > :not(.k2-mark) {
+  opacity: calc(1 - var(--k2-box, 0));
+}
+.k2-ui .k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)),
+.k2-ui .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select] {
+  --k2-box: 1;
+  --k2-box-press: auto;
+}
+@media (hover: hover) {
+  .k2-ui .k2-row[data-select]:hover {
+    --k2-box: 1;
+    --k2-box-press: auto;
+  }
 }
 /* the box of a row in a selection stands in the lead; its target reaches 12 px to the edge, 8 px towards the title
    (the gap before it) and 8 px up and down (36 × 36 px), inside the row, so a finger meets it and never the title or
@@ -2192,10 +2241,12 @@
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
-.k2-ui.dark :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
-.k2-ui[data-theme="dark"] :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]) {
-  --k2-subtle: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
+  .k2-ui.dark :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
+  .k2-ui[data-theme="dark"] :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]) {
+    --k2-subtle: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+  }
 }
 /* Forced colours drop the tint: the open and the chosen rows stand in a frame of the system's highlight. */
 @media (forced-colors: active) {
@@ -2798,11 +2849,13 @@
   background: color-mix(in srgb, var(--k2-c, var(--k2-n500)) 16%, var(--k2-surface));
   color: color-mix(in srgb, var(--k2-c, var(--k2-n600)) 85%, #000000);
 }
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av),
-.k2-ui.dark :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av),
-.k2-ui[data-theme="dark"] :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av) {
-  background: color-mix(in srgb, var(--k2-c-dark, var(--k2-c, var(--k2-n500))) 16%, var(--k2-surface));
-  color: var(--k2-c-dark, var(--k2-c, var(--k2-n600)));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av),
+  .k2-ui.dark :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av),
+  .k2-ui[data-theme="dark"] :is(.k2-av[data-soft], [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av) {
+    background: color-mix(in srgb, var(--k2-c-dark, var(--k2-c, var(--k2-n500))) 16%, var(--k2-surface));
+    color: var(--k2-c-dark, var(--k2-c, var(--k2-n600)));
+  }
 }
 /* A picture lies over the initials in the same round place, so nothing moves while it loads or when it fails; once it
    shows, the initials under it leave (a picture may be transparent). */
@@ -2838,10 +2891,12 @@
   overflow: clip;
 }
 /* dark: the soft colour mixes in more of itself, so ok still stands apart from the dark surface */
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ticks,
-.k2-ui.dark .k2-ticks,
-.k2-ui[data-theme="dark"] .k2-ticks {
-  --k2-ticks-mix: 62%;
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ticks,
+  .k2-ui.dark .k2-ticks,
+  .k2-ui[data-theme="dark"] .k2-ticks {
+    --k2-ticks-mix: 62%;
+  }
 }
 /* across its place between the text edges, such as a detail, as dense as a data picture: 2 px apart, each slot grows
    with the room up to 12 px; a wider place does not spread it further, the strip keeps that width at the start */
@@ -2925,12 +2980,14 @@
   color: var(--k2-muted);
 }
 /* dark: the soft tones mix in more of the colour, so they still stand apart from the dark surface */
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-heat,
-.k2-ui.dark .k2-heat,
-.k2-ui[data-theme="dark"] .k2-heat {
-  --k2-heat-mix-1: 40%;
-  --k2-heat-mix-2: 60%;
-  --k2-heat-mix-3: 80%;
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-heat,
+  .k2-ui.dark .k2-heat,
+  .k2-ui[data-theme="dark"] .k2-heat {
+    --k2-heat-mix-1: 40%;
+    --k2-heat-mix-2: 60%;
+    --k2-heat-mix-3: 80%;
+  }
 }
 .k2-ui :is(.k2-heat-months, .k2-heat-row) {
   display: grid;
@@ -3326,20 +3383,26 @@
   background: var(--k2-c-ink, var(--k2-app-text));
 }
 /* dark: the same foregrounds, worked out against the dark surface */
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-mk,
-.k2-ui.dark .k2-mk,
-.k2-ui[data-theme="dark"] .k2-mk {
-  color: var(--k2-c-fg-dark, color-mix(in srgb, var(--k2-c, var(--k2-n500)) 88%, var(--k2-ink-mix)));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-mk,
+  .k2-ui.dark .k2-mk,
+  .k2-ui[data-theme="dark"] .k2-mk {
+    color: var(--k2-c-fg-dark, color-mix(in srgb, var(--k2-c, var(--k2-n500)) 88%, var(--k2-ink-mix)));
+  }
 }
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-spark > i,
-.k2-ui.dark .k2-spark > i,
-.k2-ui[data-theme="dark"] .k2-spark > i {
-  background: var(--k2-c-soft-dark, var(--k2-app-text));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-spark > i,
+  .k2-ui.dark .k2-spark > i,
+  .k2-ui[data-theme="dark"] .k2-spark > i {
+    background: var(--k2-c-soft-dark, var(--k2-app-text));
+  }
 }
-.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-spark > i:last-child,
-.k2-ui.dark .k2-spark > i:last-child,
-.k2-ui[data-theme="dark"] .k2-spark > i:last-child {
-  background: var(--k2-c-ink-dark, var(--k2-app-text));
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-spark > i:last-child,
+  .k2-ui.dark .k2-spark > i:last-child,
+  .k2-ui[data-theme="dark"] .k2-spark > i:last-child {
+    background: var(--k2-c-ink-dark, var(--k2-app-text));
+  }
 }
 
 /* ── Controls: round. Button, field, select, check, switch, radio ───────────────────────────────────────────── */
@@ -4382,7 +4445,13 @@
   height: 100%;
 }
 .k2-ui .k2-tabs-nav > .k2-tabs > .k2-tab[data-overflow] {
+  order: 2;
   visibility: hidden;
+}
+/* the open tab that stays where it would hide stands right after the tabs before it that show; the hidden tabs between
+   them wrap after it, where nothing shows (the order of the document, and with it the Tab key, stays) */
+.k2-ui .k2-tabs-nav > .k2-tabs > .k2-tab[data-kept] {
+  order: 1;
 }
 .k2-ui .k2-ni {
   display: flex;
@@ -4424,6 +4493,19 @@
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-icon,
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] > .k2-ni-count {
   color: var(--k2-app-text);
+}
+/* a place that takes the row dragged over it (Nav item drop) says so: the blue of a selection with its edge, over the
+   open place's tint too */
+.k2-ui .k2-ni[data-drop-over] {
+  background: var(--k2-blue-tint);
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+  color: var(--k2-text);
+}
+/* while a row is carried, a place's parts take no drag events: moving onto its name never leaves the place */
+[data-k2-carrying] .k2-ui .k2-ni > *,
+[data-k2-carrying].k2-ui .k2-ni > *,
+.k2-ui[data-k2-carrying] .k2-ni > * {
+  pointer-events: none;
 }
 .k2-ui .k2-ni[data-level="2"] {
   padding-left: 32px;
@@ -5248,6 +5330,20 @@
   width: 32px;
   height: 32px;
   font-size: 12px;
+}
+/* a place or thing leads its head with its mark (`RecordHead mark`): the same 32 px, square with rounded corners, as
+   a mark leading a row of two or three lines */
+.k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-mk[data-record] {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-mk[data-record] > .k2-icon {
+  font-size: 18px;
+}
+/* the strut of a head whose name may take two lines (`RecordHead wrap`): it holds the row only on the phone (below) */
+.k2-ui .k2-record-strut {
+  display: none;
 }
 
 /* A section's way to all of it stands under its rows, its words on their text edge (Valentin 26.11.: at the start, not
@@ -6310,11 +6406,13 @@
   .k2-ui [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav) {
     height: var(--k2-h-tabs);
   }
-  /* On the phone a record's head is one row, as the approved mockup's 57 px: the avatar's 32 px with 12 px above and
-     below. The name comes before the kinds: it keeps its words where it can and is cut with "…", never below 8ch of
-     its own type (about 100 px: what is left beside the avatar and four symbols on a phone of 360 px). A kind without
-     room beside the name leaves the head; it wraps below the row, where the start cuts it, and never takes a second row.
-     The actions stay on the name's row and reach 2 px into the space above and below it. */
+  /* On the phone a record's head is one row, as the approved mockup's 57 px: the avatar's (or mark's) 32 px with 12 px
+     above and below. The name comes before the kinds: it keeps its words where it can and is cut with "…", never below
+     8ch of its own type (about 100 px: what is left beside the avatar and four symbols on a phone of 360 px). A kind
+     without room beside the name leaves the head; it wraps below the row, where the start cuts it, and never takes a
+     second row. The actions stay on the name's row and reach 2 px into the space above and below it. The start is as
+     tall as the name's row: a kind takes no height of its own (on the name's row it stands on the middle of its 32 px,
+     and one that wrapped stands below the start's edge, where the start cuts it). */
   .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-record-name) {
     height: auto;
     padding-block: 12px;
@@ -6324,8 +6422,12 @@
     flex: 1 1 0;
     flex-wrap: wrap;
     align-content: flex-start;
-    height: 32px;
+    row-gap: 0;
     overflow: hidden;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-record-name ~ .k2-chip {
+    align-self: flex-start;
+    margin-block: 4px -28px;
   }
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name) > .k2-record-name {
     flex: 1 1 auto;
@@ -6335,8 +6437,28 @@
     /* as tall as the avatar (its type keeps its own line), so its middle is the avatar's */
     padding-block: 4px;
   }
-  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av + .k2-record-name {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > :is(.k2-av, .k2-mk) + .k2-record-name {
     max-width: calc(100% - 32px - 12px);
+  }
+  /* `RecordHead wrap` (the visitor head's mockup): a name too long for one line takes a second, and the head grows to
+     73 px; after the second line it is cut with "…". It breaks between words, inside a word only where one word alone
+     is wider than the line. The avatar and the actions stand on the name's middle (the actions' place stretches with
+     the row). The row is never lower than the avatar's 32 px: the head's strut holds it, also without an avatar, and
+     the head's gap (12 px) after it is taken back. Plain selectors on what RecordHead writes, no `:has()`. */
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-record-strut {
+    display: block;
+    flex: none;
+    height: 32px;
+    margin-inline-end: -12px;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-record-name[data-wrap] {
+    padding-block: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-record-name) > .k2-bar-end {
     margin-block: calc((32px - var(--k2-h-control)) / 2);
@@ -7425,5 +7547,78 @@
   }
   .k2-ui .k2-pop.k2-fpop {
     width: calc(100vw - 16px);
+  }
+}
+
+/* ── Print: the column marked `Pane print` alone, at its full length, without its controls ─────────────────────────
+   While a pane prints, it marks the page (`data-k2-print` on the root) and its way up to it (`data-k2-print-path`), and
+   is the print region itself (`data-print-region`, the attribute v1's print.css knows too). The rules ask only these
+   marks, never what an element holds, and only on paper: the screen matches none of them. The page around the column
+   is hidden, also outside the v2 scope (a shell, toasts, a dialog); each box on the way becomes a plain block that
+   grows with the column (a workspace clips and a column scrolls on screen). */
+@media print {
+  html[data-k2-print] body :not([data-k2-print-path], [data-print-region], [data-print-region] *) {
+    display: none !important;
+  }
+  html[data-k2-print] [data-k2-print-path] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    contain: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  /* The column and its scroller at their full length, without the fade at the end. Paper is light: the dark theme is
+     for the screen only (see "Dark" above). */
+  html[data-k2-print] .k2-ui [data-print-region] {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    color: var(--k2-text);
+    background: var(--k2-surface);
+  }
+  html[data-k2-print] .k2-ui [data-print-region] .k2-scroll {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    animation: none !important;
+  }
+  /* Controls do not print: buttons and menus, fields, the way back, tabs, chips that only act, and the filter bar's
+     deeds (its filters stay, they say what the column shows); the head's title stays */
+  html[data-k2-print] .k2-ui [data-print-region] .k2-btn,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-pane-back,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-tabs-nav,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-chip[type="button"][data-kind="control"],
+  html[data-k2-print] .k2-ui [data-print-region] .k2-chip-x,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-input,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-fbar-add,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-fbar-reset,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-fbar-end,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-stmt-x {
+    display: none !important;
+  }
+  /* A row and a notice stay whole on a page */
+  html[data-k2-print] .k2-ui [data-print-region] .k2-row,
+  html[data-k2-print] .k2-ui [data-print-region] .k2-notice {
+    break-inside: avoid;
   }
 }
