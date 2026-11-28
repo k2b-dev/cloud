@@ -4743,11 +4743,10 @@
   box-shadow: inset 0 -1px 0 var(--k2-line);
 }
 /* beside a pane that starts with its status row (a list), the tabs take the status row's 52 px, so their line meets
-   the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px */
-@media (min-width: 768px) {
-  .k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
-    height: var(--k2-h-status);
-  }
+   the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px (in
+   the phone's query below) */
+.k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+  height: var(--k2-h-status);
 }
 .k2-ui .k2-tabs {
   display: flex;
@@ -6224,6 +6223,10 @@
   .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar,
   .k2-ui .k2-split > .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
     min-height: var(--k2-h-status);
+  }
+  /* one pane at a time: a pane's tabs keep their own 44 px, with no list beside them to meet */
+  .k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+    height: var(--k2-h-tabs);
   }
   /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way */
   /* one primitive: Pane.Split puts a seam after every pane */
