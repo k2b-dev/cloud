@@ -27,29 +27,19 @@ export const FONT_PRELOAD_LINKS = ["400", "500", "600"]
   .join("\n    ");
 
 /**
- * Every font stack of `@k2b/ui` and Cloud that names IBM Plex Sans, without it: what a page shows once the Sans faces
- * missed its first frame (`FONT_FALLBACK_HEAD`). Keep in step with the stacks (font-preloads.test.ts reads them).
- */
-export const FONT_FALLBACK_STACKS: Readonly<Record<string, string>> = {
-  "--k2b-font-sans": "ui-sans-serif, system-ui, sans-serif",
-  "--k2-font": "system-ui, sans-serif",
-  "--font-sans": 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-  "--font-condensed": '"IBM Plex Sans Condensed", system-ui, sans-serif',
-};
-
-/**
- * A page whose first frame missed a preloaded Plex Sans face keeps the fallback for good, in every engine.
+ * A page whose first frame missed a preloaded Plex Sans face keeps the fallback, in Chromium and in WebKit.
  *
  * With `font-display: optional` such a face never replaces the fallback in Chromium. WebKit finishes the download and
- * then sets text it lays out later in Plex (an island's first render, content that replaces the server's), beside the
- * server's text in the fallback, so the same words change their width (#4619). In the first frame, before it is
- * painted, this script measures a word in each preloaded weight: as wide as in the fallback means the face is missing,
- * and the page drops Plex Sans from its stacks. The faces that did make the frame give way in that same frame, so
- * nothing a person saw moves. The next page finds the faces in the cache.
+ * can then set text it lays out later in Plex (an island's first render, content that replaces the server's), beside
+ * the server's text in the fallback, so the same words change their width (#4619).
+ *
+ * In the first frame, before it is painted, this script measures a word in each preloaded face: Latin IBM Plex Sans at
+ * 400, 500 and 600, normal. A face is missing when the word is as wide with it as without it, against two fallbacks
+ * (a sans-serif and a monospace one), so a fallback of the same width cannot pass for Plex. When one is missing, the
+ * script takes the `@font-face` rules of IBM Plex Sans out of the page's sheets: every font stack then goes on to what
+ * follows it, an app's own font, a literal stack and the `@k2b/ui` tokens alike, and no later layout finds the face.
+ * The faces that did make the frame give way in that same frame, so nothing a person saw moves. `data-k2-fonts` on the
+ * root says it happened. Other faces (700, italic, Mono, Condensed, scripts outside Latin) are not measured. The next
+ * page finds the faces in the cache.
  */
-export const FONT_FALLBACK_HEAD = [
-  `<style>:root[data-k2-fonts="fallback"],:root[data-k2-fonts="fallback"] :is(.k2-ui,.k2b-ui){${Object.entries(FONT_FALLBACK_STACKS)
-    .map(([name, stack]) => `${name}:${stack}`)
-    .join(";")}}</style>`,
-  `<script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return Math.abs(w('"IBM Plex Sans",system-ui,sans-serif')-w("system-ui,sans-serif"))<0.5});r.removeChild(s);if(m)r.setAttribute("data-k2-fonts","fallback")})</script>`,
-].join("");
+export const FONT_FALLBACK_HEAD = `<script>requestAnimationFrame(function(){var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px;font-style:normal";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(f){s.style.fontFamily=f;return s.getBoundingClientRect().width},g=function(f){return Math.abs(w('"IBM Plex Sans",'+f)-w(f))<0.5},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return g("system-ui,sans-serif")&&g("monospace")});r.removeChild(s);if(!m)return;r.setAttribute("data-k2-fonts","fallback");var d=function(t){var l;try{l=t.cssRules}catch(e){return}for(var i=l.length-1;i>=0;i--){var x=l[i];if(x.styleSheet)d(x.styleSheet);else if(x.type===5&&x.style.getPropertyValue("font-family").replace(/["']/g,"").trim()==="IBM Plex Sans")t.deleteRule(i)}};for(var k=0;k<document.styleSheets.length;k++)d(document.styleSheets[k])})</script>`;
