@@ -204,7 +204,14 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                   <Button onClick={() => void cancel()} disabled={busy()}>
                     {t().cancel}
                   </Button>
-                  <Button variant="primary" icon="user-plus" busy={busy()} disabled={categories.length === 0} onClick={() => void create()}>
+                  <Button
+                    variant="primary"
+                    floats
+                    icon="user-plus"
+                    busy={busy()}
+                    disabled={categories.length === 0}
+                    onClick={() => void create()}
+                  >
                     {t().createAccount}
                   </Button>
                 </>
@@ -213,7 +220,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
               {(result) => (
                 <>
                   <Button href={USERS_PATH}>{t().close}</Button>
-                  <Button variant="primary" icon="user" href={`${USERS_PATH}/${result().data.id}`}>
+                  <Button variant="primary" floats icon="user" href={`${USERS_PATH}/${result().data.id}`}>
                     {t().viewAccount}
                   </Button>
                 </>

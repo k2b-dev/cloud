@@ -246,6 +246,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                 {(action) => (
                   <Button
                     variant="primary"
+                    floats
                     icon={action().icon}
                     busy={busy() === "finalize" || busy() === "retry"}
                     disabled={action().disabled}

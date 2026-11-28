@@ -333,18 +333,6 @@ export const accountsMessages = i18n.define({
       canManageHere: "You can manage members and managers here.",
       ipaDisabledMutations: "FreeIPA is currently disabled. This group remains visible, but directory-backed changes are unavailable.",
       matching: "matching",
-      memberCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching member", other: `${count} matching members` })
-          : i18n.plural(count, "en", { one: "1 member", other: `${count} members` }),
-      managerCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching manager", other: `${count} matching managers` })
-          : i18n.plural(count, "en", { one: "1 manager", other: `${count} managers` }),
-      parentGroupCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching parent group", other: `${count} matching parent groups` })
-          : i18n.plural(count, "en", { one: "1 parent group", other: `${count} parent groups` }),
       detail: "Detail",
       membershipDirectness: "Membership",
       indirect: "Indirect",
@@ -1262,18 +1250,6 @@ export const accountsMessages = i18n.define({
       ipaDisabledMutations:
         "FreeIPA ist derzeit deaktiviert. Die Gruppe bleibt sichtbar, Änderungen im Verzeichnis sind jedoch nicht verfügbar.",
       matching: "passende",
-      memberCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passendes Mitglied", other: `${count} passende Mitglieder` })
-          : i18n.plural(count, "de", { one: "1 Mitglied", other: `${count} Mitglieder` }),
-      managerCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passende verantwortliche Person", other: `${count} passende verantwortliche Personen` })
-          : i18n.plural(count, "de", { one: "1 verantwortliche Person", other: `${count} verantwortliche Personen` }),
-      parentGroupCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passende übergeordnete Gruppe", other: `${count} passende übergeordnete Gruppen` })
-          : i18n.plural(count, "de", { one: "1 übergeordnete Gruppe", other: `${count} übergeordnete Gruppen` }),
       detail: "Detail",
       membershipDirectness: "Mitgliedschaft",
       indirect: "Indirekt",

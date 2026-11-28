@@ -146,14 +146,6 @@ export default function GroupScreen(props: GroupScreenProps) {
   };
   const tabLabel = (tab: GroupTab) =>
     tab === "members" ? a().members : tab === "managers" ? a().managers : tab === "member-of" ? a().memberOf : relationsWords().relations;
-  const countText = () => {
-    const matching = Boolean(props.search);
-    return props.tab === "members"
-      ? a().memberCount({ count: props.total, matching })
-      : props.tab === "managers"
-        ? a().managerCount({ count: props.total, matching })
-        : a().parentGroupCount({ count: props.total, matching });
-  };
   const emptyText = () =>
     props.search
       ? a().noMatchingMembers
@@ -400,7 +392,6 @@ export default function GroupScreen(props: GroupScreenProps) {
         <Bar
           start={
             <>
-              <Button variant="ghost" icon="arrow-left" label={a().backToGroups} href={props.links.list} />
               <Mark icon={mark().icon} color={mark().color} />
               <RecordHead
                 name={props.group.name}
@@ -430,7 +421,7 @@ export default function GroupScreen(props: GroupScreenProps) {
               </Show>
               <Show when={add()}>
                 {(action) => (
-                  <Button variant="primary" icon={action().icon} onClick={action().onClick}>
+                  <Button variant="primary" floats icon={action().icon} onClick={action().onClick}>
                     {action().label}
                   </Button>
                 )}
@@ -491,17 +482,13 @@ export default function GroupScreen(props: GroupScreenProps) {
             end={
               <Show
                 when={props.tab === "relations" && props.relations}
+                // a search's result is counted once: by the tabs, the sections and the pager, so the tabs keep their room
                 fallback={
-                  <>
-                    <Show when={props.search}>
-                      <Text type="meta">{countText()}</Text>
-                    </Show>
-                    <Show when={showMenu().length > 0}>
-                      <Menu variant="ghost" icon="adjustments-horizontal" items={showMenu()}>
-                        {t().show}
-                      </Menu>
-                    </Show>
-                  </>
+                  <Show when={showMenu().length > 0}>
+                    <Menu variant="ghost" icon="adjustments-horizontal" items={showMenu()}>
+                      {t().show}
+                    </Menu>
+                  </Show>
                 }
               >
                 {(view) => <RelationsTools state={view().state} relations={view().data} context={view().context} />}

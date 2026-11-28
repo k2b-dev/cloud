@@ -379,7 +379,6 @@ test("the relations view draws the levels around the group and keeps its state a
     // the relations tab reads no members
     expect(calls.entity).toEqual([]);
     expect(html).toContain("Contained in · level 1");
-    expect(html).toContain("2 groups · No cycles");
     expect(html).toContain(
       `href="/app/accounts/groups/${groupId}?list_search=ops&amp;tab=relations&amp;sel=${all}&amp;depth=3&amp;managers=1&amp;expand=u1"`,
     );

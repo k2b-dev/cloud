@@ -81,7 +81,8 @@ suite("a group record's statements per tab (integration)", () => {
     for (const id of groups) await sql`DELETE FROM auth.groups WHERE id = ${id}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
     await sql`DELETE FROM auth.users WHERE uid LIKE ${`group-record-big-%-${tag}`}`;
-  });
+    // 5,000 people with their memberships take longer than a hook's 5 s default to remove
+  }, 60_000);
 
   test("an administrator and a manager read the same group with a known set of statements on every tab", async () => {
     const adminId = await person("Ada", true);

@@ -127,7 +127,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
               <Button avatar={me()} href="/me">
                 {t().profilePage}
               </Button>
-              <Button variant="primary" icon="user-plus" href="/app/accounts/users/new">
+              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
                 {t().newUser}
               </Button>
             </>

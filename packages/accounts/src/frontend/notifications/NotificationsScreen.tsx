@@ -131,7 +131,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
           // while the form is open, it stands for the deed; on the phone it is the page and keeps its own buttons
           end={
             props.creating ? undefined : (
-              <Button variant="primary" icon="plus" href={newHref()}>
+              <Button variant="primary" floats icon="plus" href={newHref()}>
                 {t().newNotification}
               </Button>
             )

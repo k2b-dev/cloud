@@ -62,7 +62,7 @@ export default function RequestsScreen(props: RequestsScreenProps) {
             />
           }
           end={
-            <Button variant="primary" icon="user-plus" href="/app/accounts/users/new">
+            <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
               {t().newUser}
             </Button>
           }

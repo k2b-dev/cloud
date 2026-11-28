@@ -230,22 +230,9 @@ export function RelationsTools(props: RelationsViewProps) {
     const now = parseRelationsUrl((name) => new URLSearchParams(window.location.search).get(name) ?? undefined);
     void openPage(relationsHref({ ...now, focus: props.state.focus }, change, props.context));
   };
-  const relations = () => (props.relations && props.relations !== "none" ? props.relations : null);
   return (
     <>
-      <Show when={relations()}>
-        {(shown) => (
-          <Text type="meta">
-            {`${t().groupCount({ count: shown().groupCount })} · ${
-              !shown().cyclesComplete
-                ? t().cyclesIncomplete
-                : shown().cycles.first
-                  ? t().cycles({ count: shown().cycles.count })
-                  : t().noCycles
-            }`}
-          </Text>
-        )}
-      </Show>
+      {/* the cycles and an incomplete search are said once, in the view's notices, so the tabs keep their room */}
       <Popover
         icon="search"
         label={t().searchLabel}
@@ -265,6 +252,7 @@ export function RelationsTools(props: RelationsViewProps) {
       />
       <Menu
         variant="ghost"
+        icon={props.state.view === "list" ? "list-tree" : "affiliate"}
         items={[
           {
             title: t().view,
