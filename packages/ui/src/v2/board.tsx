@@ -191,10 +191,20 @@ export function Board<T extends BoardTile>(props: BoardProps<T>) {
                       <Show
                         when={current().size !== "small"}
                         fallback={
-                          <Button icon="settings" label={t().settingsOf({ name: name() })} disabled={arrange().disabled} onClick={() => open()()} />
+                          <Button
+                            icon="settings"
+                            label={t().settingsOf({ name: name() })}
+                            disabled={arrange().disabled}
+                            onClick={() => open()()}
+                          />
                         }
                       >
-                        <Button icon="settings" label={t().settingsOf({ name: name() })} disabled={arrange().disabled} onClick={() => open()()}>
+                        <Button
+                          icon="settings"
+                          label={t().settingsOf({ name: name() })}
+                          disabled={arrange().disabled}
+                          onClick={() => open()()}
+                        >
                           {t().settings}
                         </Button>
                       </Show>

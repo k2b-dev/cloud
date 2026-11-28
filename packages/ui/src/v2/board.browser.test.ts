@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
-import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-board.client";
+import { bundleV2Entry } from "../../test/v2-bundle";
 import { describeV2 } from "./describe";
 import { measureV2Layout } from "./testing";
 
@@ -132,7 +132,12 @@ test("arranged: grip, sizes S M L with the current one chosen, Einstellen where 
     expect(await sizes.getByRole("radio").allTextContents()).toEqual(["S", "M", "L"]);
     expect(await sizes.getByRole("radio", { name: "Klein" }).getAttribute("aria-checked")).toBe("true");
     expect(await weather.getByRole("button", { name: "Einstellen: Wetter" }).count()).toBe(1);
-    expect(await page.locator('[data-k2-board-tile="shifts"]').getByRole("button", { name: /^Einstellen/ }).count()).toBe(0);
+    expect(
+      await page
+        .locator('[data-k2-board-tile="shifts"]')
+        .getByRole("button", { name: /^Einstellen/ })
+        .count(),
+    ).toBe(0);
     // a tile offers only its sizes
     expect(await page.locator('[data-k2-board-tile="recent"]').getByRole("radio").count()).toBe(2);
     expect(await weather.locator(".k2-board-body").evaluate((body) => (body as HTMLElement).inert)).toBe(true);

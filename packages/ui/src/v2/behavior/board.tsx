@@ -131,7 +131,9 @@ export type SizeChoiceParts = {
 };
 
 /** A few sizes, one chosen: one Tab stop, the arrows move and choose (a radio group). */
-export function useSizeChoice(options: () => { value: string; onValueChange: (value: string) => void; disabled?: boolean }): SizeChoiceParts {
+export function useSizeChoice(
+  options: () => { value: string; onValueChange: (value: string) => void; disabled?: boolean },
+): SizeChoiceParts {
   const handle = usePrimitive(segmentedControl, () => {
     const given = options();
     return {

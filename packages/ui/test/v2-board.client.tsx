@@ -36,7 +36,15 @@ const start: Tile[] = [
     body: "weather",
     onSettings: () => window.__k2Said?.push("settings weather"),
   },
-  { id: "health", title: "Plattform-Zustand", source: "Gateway", icon: "heart-rate-monitor", color: "#15803d", size: "small", body: "health" },
+  {
+    id: "health",
+    title: "Plattform-Zustand",
+    source: "Gateway",
+    icon: "heart-rate-monitor",
+    color: "#15803d",
+    size: "small",
+    body: "health",
+  },
   {
     id: "recent",
     title: "Zuletzt bearbeitet",
