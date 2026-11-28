@@ -12,7 +12,7 @@ import { createVirtualWindow } from "./virtual";
 export const NavWindow = (props: {
   items: readonly NavItem[];
   /** One entry, as the sidebar draws it. */
-  entry: (item: NavItem) => JSX.Element;
+  entry: (props: { item: NavItem }) => JSX.Element;
   /** Whether an entry is the current page or the fold that holds it. */
   holdsCurrent: (item: NavItem) => boolean;
 }) => {
@@ -41,7 +41,7 @@ export const NavWindow = (props: {
       <For each={view.shown()}>
         {(place) => {
           // each entry in a place of its own, so an open fold counts with its entries
-          const node = <div class="k2-nav-place">{props.entry(props.items[place.index]!)}</div>;
+          const node = <div class="k2-nav-place">{props.entry({ item: props.items[place.index]! })}</div>;
           if (typeof Element !== "undefined" && node instanceof Element) view.observe(node, place);
           return node;
         }}

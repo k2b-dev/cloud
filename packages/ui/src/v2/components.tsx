@@ -287,27 +287,21 @@ const showCurrent = (scroll: HTMLElement) => {
 };
 
 /**
- * The first window of a long group, as the window draws it before it has measured anything: the first entries, the
- * current one parked after them, and the room of the rest at the first estimate. The server sends it, and it stands
- * until the window's module has loaded (`nav-window.tsx`), so nothing moves when the window takes over.
+ * The first window of a long group: its first entries and the room of the rest at the first estimate. The server
+ * sends it, and it stands until the window's module has loaded (`nav-window.tsx`), which then shows the current entry
+ * wherever it stands.
  */
-const NavFirst = (props: { items: readonly NavItem[] }) => {
-  const current = () => props.items.findIndex(isOrHoldsCurrent);
-  const parked = () => (current() >= SERVER_ROWS ? [current()] : []);
-  const shown = () => [...props.items.slice(0, SERVER_ROWS).map((_, index) => index), ...parked()];
-  const after = () => Math.max(0, FIRST_ESTIMATE * (props.items.length - SERVER_ROWS - parked().length));
-  return (
-    <div class="k2-nav-window" style={custom({ "--k2-before": "0px", "--k2-after": `${after()}px` })}>
-      <For each={shown()}>
-        {(index) => (
-          <div class="k2-nav-place">
-            <NavEntry item={props.items[index]!} />
-          </div>
-        )}
-      </For>
-    </div>
-  );
-};
+const NavFirst = (props: { items: readonly NavItem[] }) => (
+  <div class="k2-nav-window" style={custom({ "--k2-after": `${FIRST_ESTIMATE * Math.max(0, props.items.length - SERVER_ROWS)}px` })}>
+    <For each={props.items.slice(0, SERVER_ROWS)}>
+      {(item) => (
+        <div class="k2-nav-place">
+          <NavEntry item={item} />
+        </div>
+      )}
+    </For>
+  </div>
+);
 
 type NavWindowPart = typeof import("./nav-window").NavWindow;
 
@@ -326,14 +320,7 @@ const NavLong = (props: { items: readonly NavItem[] }) => {
   });
   return (
     <Show when={NavWindow()} fallback={<NavFirst items={props.items} />}>
-      {(Window) => (
-        <Dynamic
-          component={Window()}
-          items={props.items}
-          entry={(item: NavItem) => <NavEntry item={item} />}
-          holdsCurrent={isOrHoldsCurrent}
-        />
-      )}
+      {(Window) => <Dynamic component={Window()} items={props.items} entry={NavEntry} holdsCurrent={isOrHoldsCurrent} />}
     </Show>
   );
 };
