@@ -26,7 +26,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import ToolsScreen from "../ToolsScreen";
-import { LiveStatus } from "../tools-status";
+import { useLiveStatus } from "../tools-status";
 import { IMAGE_ACCEPT } from "./image-intake/formats";
 import { disposeHeifDecoder, ImageIntakeError, type ImageIntakeFailure, type ImageIntakeStage, prepareImage } from "./image-intake/intake";
 import { imageIntakeMessages } from "./image-intake/messages";
@@ -1018,6 +1018,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
     if (load) return intakeT().loadingFile({ ...load, stage: intakeT()[load.stage] });
     return draggingFiles() ? t().dropToAdd : undefined;
   };
+  // what happens on the stage, said through the page's one live region
+  useLiveStatus(() => happening() ?? announcement());
   /** What the open photo is: its size, its file and where it stands among the open ones (the inspector's first facts). */
   const facts = (): Fact[] => {
     const image = activeImage();
@@ -1086,7 +1088,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
             {t().addImages}
           </Button>
           <Show when={hasImages()}>
-            <Button variant="primary" icon="download" onClick={openExport} disabled={cropActive() || cropBusy()}>
+            <Button variant="primary" floats icon="download" onClick={openExport} disabled={cropActive() || cropBusy()}>
               {t().exportAction}
             </Button>
             <Menu label={t().moreImageActions} items={imageDeeds(activeIndex())} />
@@ -1096,9 +1098,6 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
     >
       <Pane.Split>
         <Pane label={t().canvasLabel}>
-          <Canvas label={t().statusLabel}>
-            <LiveStatus text={happening() ?? announcement()} />
-          </Canvas>
           <Show
             when={hasImages()}
             fallback={

@@ -1,24 +1,17 @@
+import { announce } from "@k2b/ui/v2";
+import { createEffect, on } from "solid-js";
+
 /**
- * The one live region of a Tools screen: always in the page, so assistive technology hears each new sentence (a
- * region that appears together with its text is not announced). Visually hidden; the screen shows the same state in
- * its own place. Place it in a `Canvas` (k2b-ui gap: v2 has no live region of its own).
+ * Says each new sentence of a Tools screen to assistive technology, through the page's one live region (`announce`).
+ * The screen shows the same state in its own place; an empty sentence says nothing.
  */
-export const LiveStatus = (props: { text: string | undefined }) => (
-  <p
-    role="status"
-    aria-live="polite"
-    style={{
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      margin: "-1px",
-      padding: "0",
-      overflow: "hidden",
-      clip: "rect(0 0 0 0)",
-      "white-space": "nowrap",
-      border: "0",
-    }}
-  >
-    {props.text ?? ""}
-  </p>
-);
+export const useLiveStatus = (text: () => string | undefined) =>
+  createEffect(
+    on(
+      text,
+      (value) => {
+        if (value) announce(value);
+      },
+      { defer: true },
+    ),
+  );
