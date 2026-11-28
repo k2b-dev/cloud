@@ -306,7 +306,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               </Show>
               <Menu label={t.headSpaceMenu} items={spaceMenu()} />
               <Show when={state.canWrite}>
-                <Menu variant="primary" icon="plus" disabled={create.pending()} items={createEntries()}>
+                <Menu variant="primary" icon="plus" floats disabled={create.pending()} items={createEntries()}>
                   {primaryLabel}
                 </Menu>
               </Show>

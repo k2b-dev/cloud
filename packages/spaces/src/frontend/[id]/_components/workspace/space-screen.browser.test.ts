@@ -48,10 +48,21 @@ describe("a Space on v2", () => {
             await context.close();
           }
         }, 60_000);
-        // An open item on the phone is its own page without the list's floating action (coordinator, 26.11.); the v2
-        // outline still asks for a primary there. Waits for #4373, which teaches describe.ts that case; then a test again.
-        // The worst case also meets the phone gap named above: the shell's Back cuts a Space name near 100 characters.
-        test.todo(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 layout rules (waits for #4373${state === "worst" ? " and the shell's Back for a 100-character Space name" : ""})`, () => {});
+        // An open item on the phone is its own page without the list's floating action (coordinator, 26.11.); since
+        // #4373 the v2 outline knows that a detail on the phone is the page. The worst case still meets the phone gap
+        // named above: the shell's Back cuts a Space name near 100 characters ("Jahresinventur Nordlager mit …").
+        if (state === "worst")
+          test.todo(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 layout rules (waits for the shell's Back for a 100-character Space name)`, () => {});
+        else
+          test(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 layout rules`, async () => {
+            const { context, tab, errors } = await open(view, address, state);
+            try {
+              expect(await layoutProblems(tab)).toEqual([]);
+              expect(errors).toEqual([]);
+            } finally {
+              await context.close();
+            }
+          }, 60_000);
       } else
         test(`${view.name} ${address.split("?")[1]} ${state}: keeps the v2 rules and shows no loading on the first picture`, async () => {
           const { context, tab, errors } = await open(view, address, state);

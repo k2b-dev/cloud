@@ -308,7 +308,7 @@ export default function SpacesOverview(props: Props) {
             <>
               {/* On the phone the shell's bar holds the one search, so this one gives way there. */}
               <Button variant="ghost" icon="search" label={t().searchTitle} onClick={() => void openSearch()} />
-              <Button variant="primary" icon="plus" onClick={() => void composeTask()}>
+              <Button variant="primary" icon="plus" floats onClick={() => void composeTask()}>
                 {t().newTask}
               </Button>
             </>

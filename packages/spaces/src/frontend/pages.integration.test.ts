@@ -189,28 +189,30 @@ const paths = (fixture: Fixture) => ({
 
 /**
  * The pinned first-view cost of every page, the same for the usual and the worst fixture: no read per row, Space,
- * member or column. Every page pays the signed-in person and the shell's screen preferences; a Space page also its
+ * member or column. Every page pays the signed-in person and the shell's screen preferences, and once the ids of the
+ * Spaces the person reaches (1), which the overview's work, activity and sidebar filter by; a Space page also its
  * sidebar (2: the shown Spaces with the count for "+n more", and "My work"; before 4, with every Space), its pulse
- * (1), its permission, detail, projections and the people it can assign. The board reads all its columns in one
- * batch: one count, one windowed page read and one hydration of 6, so 8 lists cost what 1 does
- * (before: 8 per column, up to twice that filtered). A filter that leaves a list empty skips its hydration.
+ * (1, checking the Space's grants itself), its permission, detail, projections and the people it can assign. The
+ * board reads all its columns in one batch: one count, one windowed page read and one hydration of 6, so 8 lists
+ * cost what 1 does (before: 8 per column, up to twice that filtered). A filter that leaves a list empty skips its
+ * hydration.
  */
 const STATEMENTS = {
-  home: 9,
-  "home today": 8,
-  "home upcoming": 9,
-  list: 40,
-  table: 39,
-  kanban: 39,
-  "kanban filtered": 39,
-  "kanban one column": 36,
-  "kanban one column filtered": 27,
-  month: 35,
-  week: 35,
-  day: 47,
-  "list with item": 56,
-  settings: 26,
-  calendar: 18,
+  home: 10,
+  "home today": 9,
+  "home upcoming": 10,
+  list: 41,
+  table: 40,
+  kanban: 40,
+  "kanban filtered": 40,
+  "kanban one column": 37,
+  "kanban one column filtered": 28,
+  month: 36,
+  week: 36,
+  day: 48,
+  "list with item": 57,
+  settings: 27,
+  calendar: 19,
   admin: 16,
 };
 
@@ -300,7 +302,7 @@ suite("every Spaces page's first view (integration)", () => {
       const result = await measure(fixture, adminCookie);
       results[scale.name] = result;
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
-      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46 });
+      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 48 : 47 });
       // The props the browser parses before it hydrates; the worst month carries 680 entries of one Space.
       expect(Math.max(...Object.values(result.bytes))).toBeLessThan(scale === USUAL ? 100_000 : 800_000);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
