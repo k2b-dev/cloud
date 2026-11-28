@@ -5,14 +5,14 @@ import { type Context, Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { apiRoutes } from "./api";
 import { app, ssr } from "./config";
-import gatewayPage from "./frontend/page";
 import { gatewayOpsApiErrorMessage } from "./messages";
 import capabilitiesApiRoutes from "./observability/capabilities/api";
 import capabilitiesPage from "./observability/capabilities/page";
+import gatewayPage from "./observability/gateway/page";
+import { legacyRoutesHref } from "./observability/gateway/query";
 import infrastructureApiRoutes from "./observability/infrastructure/api";
 import { runScheduleNowAction } from "./observability/jobs/actions";
 import jobsApiRoutes from "./observability/jobs/api";
-import jobsPage from "./observability/jobs/page";
 import loggingApiRoutes from "./observability/logs/api";
 import logsPage from "./observability/logs/page";
 import loggingWidgetRoutes from "./observability/logs/widgets";
@@ -23,9 +23,13 @@ import natsApiRoutes from "./observability/nats/api";
 import natsPage from "./observability/nats/page";
 import notificationsApiRoutes from "./observability/notifications/api";
 import notificationsPage from "./observability/notifications/page";
+import { legacyNotificationsHref } from "./observability/notifications/query";
 import observabilityOverviewPage from "./observability/page";
 import postgresPage from "./observability/postgres/page";
 import redisPage from "./observability/redis/page";
+import runsApiRoutes from "./observability/runs/api";
+import { legacyDeliveriesHref, legacyJobsHref } from "./observability/runs/legacy";
+import runsPage from "./observability/runs/page";
 import { alertsPage, generalPage } from "./observability/settings/page";
 import syncApiRoutes from "./observability/sync/api";
 import syncPage from "./observability/sync/page";
@@ -57,6 +61,8 @@ const moved = (path: string) => (c: Context) => c.redirect(`${path}${new URL(c.r
 
 export const router = new Hono<AuthContext>()
   .use("*", (c, next) => (c.req.method === "GET" || c.req.method === "HEAD" ? withObservabilityRead(c.req.raw.signal, next) : next()))
+  .use("/admin/observability/runs", middleware.noTransform())
+  .use("/admin/observability/runs/*", middleware.noTransform())
   .use("/admin/observability/jobs", middleware.noTransform())
   .use("/admin/observability/jobs/*", middleware.noTransform())
   .use("/admin/observability/nats/sync", middleware.noTransform())
@@ -84,10 +90,24 @@ export const router = new Hono<AuthContext>()
   )
   // The apps table moved to Administration › Apps; the old address lands there with a short hint.
   .get("/admin/observability/gateway", auth.requireRole("admin", ssr.access), (c) => c.redirect("/admin/apps?moved=gateway", 302))
-  .get("/admin/observability/gateway/routes", auth.requireRole("admin", ssr.access), ...gatewayPage)
+  .get(
+    "/admin/observability/gateway/routes",
+    auth.requireRole("admin", ssr.access),
+    async (c, next) => {
+      // the search was named `search` before v2
+      const target = legacyRoutesHref(new URL(c.req.url).searchParams);
+      if (target) return c.redirect(target, 302);
+      await next();
+    },
+    ...gatewayPage,
+  )
   .get("/admin/observability", auth.requireRole("admin", ssr.access), ...observabilityOverviewPage)
   .get("/admin/observability/logs", auth.requireRole("admin", ssr.access), ...logsPage)
-  .get("/admin/observability/jobs", auth.requireRole("admin", ssr.access), ...jobsPage)
+  .get("/admin/observability/runs", auth.requireRole("admin", ssr.access), ...runsPage)
+  // Jobs became the runs list; its address keeps its filters there.
+  .get("/admin/observability/jobs", auth.requireRole("admin", ssr.access), (c) =>
+    c.redirect(legacyJobsHref(new URL(c.req.url).searchParams), 302),
+  )
   .post("/admin/observability/jobs/run-now", auth.requireRole("admin", ssr.access), runScheduleNowAction)
   .get("/admin/observability/telemetry", auth.requireRole("admin", ssr.access), ...telemetryPage)
   .get("/admin/observability/workflows", auth.requireRole("admin", ssr.access), ...workflowsPage)
@@ -105,7 +125,18 @@ export const router = new Hono<AuthContext>()
   .get("/admin/observability/nats", auth.requireRole("admin", ssr.access), moved("/admin/observability/infrastructure/nats"))
   .get("/admin/observability/nats/access", auth.requireRole("admin", ssr.access), moved("/admin/observability/infrastructure/nats-access"))
   .get("/admin/observability/nats/sync", auth.requireRole("admin", ssr.access), ...syncPage)
-  .get("/admin/observability/deliveries", auth.requireRole("admin", ssr.access), ...notificationsPage)
+  // Deliveries are runs now; the notification definitions and earlier notifications stay on this page.
+  .get(
+    "/admin/observability/deliveries",
+    auth.requireRole("admin", ssr.access),
+    async (c, next) => {
+      const params = new URL(c.req.url).searchParams;
+      const target = legacyDeliveriesHref(params) ?? legacyNotificationsHref(params);
+      if (target) return c.redirect(target, 302);
+      await next();
+    },
+    ...notificationsPage,
+  )
   .get("/admin/observability/settings", auth.requireRole("admin", ssr.access), ...alertsPage)
   .get("/admin/observability/settings/general", auth.requireRole("admin", ssr.access), ...generalPage)
   // Alerts became the first area of the settings record, the health check and retention its second one, in one form;
@@ -129,6 +160,7 @@ export const router = new Hono<AuthContext>()
   .route("/api/gateway/nats", natsApiRoutes)
   .route("/api/gateway/infrastructure", infrastructureApiRoutes)
   .route("/api/gateway/workflows", workflowsApiRoutes)
+  .route("/api/gateway/runs", runsApiRoutes)
   .route("/api/gateway/capabilities", capabilitiesApiRoutes)
   .route("/api/gateway", apiRoutes);
 
