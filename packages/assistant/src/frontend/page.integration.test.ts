@@ -116,8 +116,8 @@ suite("Gustav's page on the server", () => {
     } finally {
       await meter.close();
     }
-    // What the island carries to the browser: its props, as the page writes them.
-    const props = [...html.matchAll(/data-props="([^"]*)"/g)].reduce((sum, match) => sum + (match[1]?.length ?? 0), 0);
+    // What the islands carry to the browser: their props, as the page writes them (`<!--ssr-props:{…}-->`).
+    const props = [...html.matchAll(/<!--ssr-props:(.*?)-->/gs)].reduce((sum, match) => sum + (match[1]?.length ?? 0), 0);
     console.info(`assistant page: ${statements.length} statements, island props ${props} B\n${statements.join("\n")}`);
     expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
     expect(props).toBeLessThanOrEqual(PROPS_BYTES);
