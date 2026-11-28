@@ -22,19 +22,19 @@ export function PageFixture() {
     >
       <Pane.Split>
         <Pane label="Heute">
-          <Section icon="calendar" color={place.color} title="Heute">
+          <Section title="Heute">
             <List>
               <Row lines={["Repair-Café", "14:00–17:00 · Werkstatt"]} />
               <Row lines={["Chor am Wehr", "18:30–20:00 · Saal"]} />
               <Row lines={["Spieleabend", "20:00–22:00 · Café"]} />
             </List>
           </Section>
-          <Section icon="info-circle" color={place.color} title="Über uns">
+          <Section title="Über uns">
             <Text>Ein offenes Haus für alle im Viertel, getragen von einem Verein und vielen Ehrenamtlichen.</Text>
           </Section>
         </Pane>
         <Pane side label="Öffnungszeiten" width={{ fixed: 360 }}>
-          <Section icon="clock" color={place.color} title="Öffnungszeiten">
+          <Section title="Öffnungszeiten">
             <Facts
               items={[
                 { label: "Montag bis Freitag", value: "10:00–22:00" },
