@@ -158,7 +158,8 @@ const WORST: RequestRow[] = Array.from({ length: 24 }, (_, index) => ({
   email:
     index === 0 ? "maximiliane.theodora.vonhohensteinwartenbergschoenfeld@sehr-lange-domain-ohne-umbruch.example" : `p${index}@x.example`,
   status: "pending" as const,
-  requested: "20. Nov. 2026",
+  requested: index === 0 ? "3. Jan. 2025" : "20. Nov. 2026",
+  waited: index === 0 ? "695 Tage" : "8 Tage",
   comment:
     index === 0
       ? "Bitte mit Zugriff auf Lager, Verkauf, Werkstatt, Büro und die Ablage der Geschäftsführung ab dem ersten Dezember."
@@ -173,6 +174,7 @@ const HUGE: RequestRow[] = Array.from({ length: 1000 }, (_, index) => ({
   email: `anfrage${index + 1}@solberg-kramer.example`,
   status: "pending" as const,
   requested: "20. Nov. 2026",
+  waited: index % 4 === 0 ? "8 Tage" : null,
   comment: index % 3 === 0 ? "Neu im Lager" : null,
 }));
 

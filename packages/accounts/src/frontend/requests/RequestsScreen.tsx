@@ -16,6 +16,8 @@ export type RequestRow = {
   status: "pending" | "completed" | "denied";
   /** When it was requested, formatted by the server. */
   requested: string;
+  /** How long a pending request has waited, worded by the server, only where it waits longer than a week. */
+  waited: string | null;
   comment: string | null;
 };
 
@@ -86,20 +88,16 @@ export default function RequestsScreen(props: RequestsScreenProps) {
         scrollKey="accounts-requests"
         status={
           <StatusRow
+            // k2b-ui gap: the mockup sets the count as the hero figure of the statement; StatusRow has a lead line only.
             lead={r().lead({ count: props.total, status: props.status })}
             facts={props.oldest ? [{ before: r().oldestBefore, value: props.oldest }] : undefined}
-            // k2b-ui gap: a toned chip of the lead has no place of its own; in `filters` it leaves on the phone.
-            filters={
-              props.overdue > 0 ? (
-                <Chip status="warn" icon="clock-exclamation">
-                  {r().overdue({ count: props.overdue })}
-                </Chip>
-              ) : undefined
-            }
+            // the one exception of the queue belongs to the statement and stays on the phone
+            marks={props.overdue > 0 && <Chip status="warn">{r().overdue({ count: props.overdue })}</Chip>}
           />
         }
       >
         {/* k2b-ui gap: virtualized list (lane MW). Until it lands the page bounds the rows to 100 per page. */}
+        {/* k2b-ui gap: a table with column widths (data-grid) draws a line under its last row; the look rules want none. */}
         <Table
           label={t().requests}
           rows={props.requests}
@@ -114,7 +112,13 @@ export default function RequestsScreen(props: RequestsScreenProps) {
             lines: [request.name, `${request.email} · ${request.requested}`],
             avatar: { name: request.name },
             // one status view says the state already; only "Alle" names it per request
-            marks: props.status === "all" ? <Chip status={statusTone[request.status]}>{statusLabel(request.status)}</Chip> : undefined,
+            marks:
+              props.status === "all" || request.waited ? (
+                <>
+                  {props.status === "all" && <Chip status={statusTone[request.status]}>{statusLabel(request.status)}</Chip>}
+                  {request.waited && <Chip status="warn">{request.waited}</Chip>}
+                </>
+              ) : undefined,
           })}
           columns={[
             {
@@ -137,7 +141,18 @@ export default function RequestsScreen(props: RequestsScreenProps) {
                   },
                 ]
               : []),
-            { title: t().requested, width: { min: 100, default: 120 }, cell: (request) => request.requested, drop: true },
+            {
+              title: t().requested,
+              width: { min: 190, default: 200 },
+              // the date, and how long it has waited where that is longer than a week
+              cell: (request) => (
+                <Inline>
+                  <Text>{request.requested}</Text>
+                  <Show when={request.waited}>{(waited) => <Chip status="warn">{waited()}</Chip>}</Show>
+                </Inline>
+              ),
+              drop: true,
+            },
             { title: t().comment, width: { min: 140, default: 220 }, cell: (request) => request.comment || "–", drop: true },
             // only pending requests have deeds: the views of decided ones leave the column out
             ...(props.status === "pending" || props.status === "all"
