@@ -325,13 +325,26 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
-- `select: { selected, onChange }`: the row stands in a selection (pair it
-  with `StatusRow select` and `selection`). A box in the lead, named by the
-  title, takes the place of the symbol, person or dot; a selected row is
-  blue, also while it is `current`; `yours` and `selected` share that blue
-  tint on purpose. Give it to every row of the list while selecting, and to
-  none otherwise: turning selection on swaps the lead for the box, so the
-  text of a row with a symbol or person moves (intended).
+- `select: { selected, onChange(selected, { range }), active? }`: the row
+  can be chosen (pair it with `StatusRow select` and `selection`). Give it
+  to every row that can be chosen, always. A box named by the title stands
+  over the symbol, person or dot, in its place, so nothing moves when it
+  shows: under the pointer and with the keyboard's focus, on a chosen row
+  and beside one in the same list, and on every row while `active` (pass it
+  while anything is chosen); on a touch screen only then. The boxes of a
+  list stand on one line. Space on the row chooses it, Shift+Down or
+  Shift+Up chooses the next row too; `range` is true for a click on the box
+  with Shift and for Shift+arrow: set every row from the anchor (the last
+  one changed without Shift) up to this one to `selected`. Shift+arrow
+  reaches the next choosable row among the row's siblings, so keep the
+  rows of a list side by side (as `List` renders them). A selected row is
+  blue, also while it is
+  `current`; `yours` and `selected` share that blue tint on purpose.
+- `drag: { data, label }`: the row can be dragged with the mouse onto a
+  `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
+  meanwhile. For a chosen row pass the whole selection as `data`. Not on a
+  touch screen (a long press opens the row's menu); offer the same move in
+  the row's menu ("Verschieben") for the keyboard.
 - `href` (+ `onNavigate` to open in place) makes the whole row open its
   entry; `onOpen` only for what has no address.
 - `level` (1–6): the depth of the entry in a flat list, such as the
@@ -666,7 +679,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
-  its symbol becomes its `Mark`, the same as in its rows and on its card).
+  its symbol becomes its `Mark`, the same as in its rows and on its card),
+  `drop: navDrop({ accepts?, onDrop })` (the place takes a `Row drag`: while
+  a row it accepts is over it, it shows the blue of a selection with its
+  edge, and `onDrop` gets the row's `data`; a mail onto a folder; a place
+  that refuses stays as it is. `navDrop` brings its code along, as
+  `navTree` does, so a `Nav` that takes nothing loads none of it).
   `quota={<NavQuota label value of text />}` shows what the open place uses
   above the foot ("Werkstatt · 38,2 von 100 GB" over a bar; amber from
   75 %, red from 90 %); a part of its own, so a sidebar without one loads
@@ -697,7 +715,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   stands at the end and its `count` counts its own entries. A tab is never
   cut: one without room hides whole and joins that menu (and its count),
   opening from there as it does as a tab; without a menu tab a tab "Mehr"
-  holds them. A tab that holds the focus and hides hands it to the menu tab,
+  holds them. The first tab hides too where it has no room. The open tab
+  stays: where it would hide, it stands right after the tabs that leave it
+  room; only without room even for it does the menu tab stand for it, marked
+  as open. A tab that holds the focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
   gap of less than one tab may stand before the menu tab.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"

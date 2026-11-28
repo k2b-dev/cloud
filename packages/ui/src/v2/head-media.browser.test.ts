@@ -560,7 +560,7 @@ for (const [width, size] of [
   [1024, "32x32"],
   [390, "40x40"],
 ] as const)
-  test(`in rows of two lines a file keeps its thumbnail beside its box at ${width} px`, async () => {
+  test(`in rows of two lines a file's box stands over its thumbnail, in its place, at ${width} px`, async () => {
     await withPage(
       "list",
       async (page) => {
@@ -575,15 +575,16 @@ for (const [width, size] of [
           const mark = element.querySelector(".k2-mk")!.getBoundingClientRect();
           const text = row.querySelector(".k2-row-title")!.getBoundingClientRect();
           const edge = row.getBoundingClientRect();
+          const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
           return {
-            side: mark.left > box.right,
+            // the box stands over the thumbnail, in its place, so nothing moves when it shows (#4604)
+            over: middle.x >= mark.left && middle.x <= mark.right && middle.y >= mark.top && middle.y <= mark.bottom,
             mark: `${mark.width}x${mark.height}`,
-            middle: Math.abs(box.top + box.height / 2 - (mark.top + mark.height / 2)) < 1,
-            // box, mark and name stand in this order inside the row
-            order: box.left >= edge.left && text.left >= mark.right && text.right <= edge.right + 0.5,
+            // the name starts after the thumbnail, inside the row
+            order: mark.left >= edge.left && text.left >= mark.right && text.right <= edge.right + 0.5,
           };
         });
-        expect(lead).toEqual({ side: true, mark: size, middle: true, order: true });
+        expect(lead).toEqual({ over: true, mark: size, order: true });
       },
       width,
     );
