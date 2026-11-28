@@ -123,8 +123,8 @@ export const LayoutFixture = (props: { open?: boolean; back?: string }) =>
               end={
                 <>
                   <Button icon="check">Erledigt</Button>
-                  <Button variant="ghost" icon="dots" label="Weitere Aktionen" keep />
-                  <Button variant="ghost" icon="x" label="Schließen" href="#posteingang" />
+                  <Button variant="ghost" icon="dots" label="Weitere Aktionen" />
+                  <Button variant="ghost" icon="x" label="Schließen" href="#posteingang" closes />
                 </>
               }
             />
@@ -194,7 +194,7 @@ export const LayoutFixture = (props: { open?: boolean; back?: string }) =>
         />
       }
       end={
-        <Button variant="primary" icon="pencil">
+        <Button variant="primary" icon="pencil" floats>
           Neue Nachricht
         </Button>
       }
@@ -352,7 +352,7 @@ export const StructureFixture = () =>
         />
       }
       end={
-        <Button variant="primary" icon="plus" menu>
+        <Button variant="primary" icon="plus" menu floats>
           Neu
         </Button>
       }
@@ -646,6 +646,37 @@ export const fixtures = {
           <Prose
             markdown={
               "Zuschnitt Küchenfront bis Freitag. Eiche geölt, 19 mm.\n\nAufmaß am Dienstag mit Frau Lindqvist. Die Nische links ist 4 mm schmaler als im Plan.\n\n- Maße prüfen\n- Kanten bestellen\n- Arbeitsplatte Granit, 38 mm\n- Spüle als Unterbau\n- Sockel 100 mm\n- Lüftungsgitter unter dem Backofen\n- Topfbänder 110°\n- Montage am Donnerstag"
+            }
+          />
+        </Pane>
+      </Pane.Split>,
+    ),
+  // break-ui: a name without breaks far longer than the bar, after a way back of one long word, beside its list
+  namedBackLong: () =>
+    shell(
+      <Pane.Split>
+        <Pane label="Breite der Liste" width={{ min: 320, default: 432 }}>
+          <List label="Dateien">
+            {[
+              "Protokoll.md",
+              "Aufmaß Küche.pdf",
+              "Materialliste.xlsx",
+              "Angebot 2026-118.pdf",
+              "Ansicht Front.jpg",
+              "Budget 2027.xlsx",
+            ].map((name, index) => (
+              <Row lines={[name, `Geändert vor ${index + 2} Stunden · Mira Sommer`]} />
+            ))}
+          </List>
+        </Pane>
+        <Pane
+          detail
+          label={`${"Benachrichtigungseinstellungen-".repeat(4)}Protokoll.md`}
+          back={{ label: "Sehr-langer-Ordnername-ohne-Leerzeichen", href: "#ordner" }}
+        >
+          <Prose
+            markdown={
+              "Zuschnitt Küchenfront bis Freitag. Eiche geölt, 19 mm.\n\n- Maße prüfen\n- Kanten bestellen\n- Arbeitsplatte Granit, 38 mm\n- Spüle als Unterbau\n- Sockel 100 mm\n- Lüftungsgitter unter dem Backofen\n- Topfbänder 110°\n- Montage am Donnerstag"
             }
           />
         </Pane>
