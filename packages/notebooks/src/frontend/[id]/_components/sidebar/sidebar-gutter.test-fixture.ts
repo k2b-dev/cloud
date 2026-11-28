@@ -17,7 +17,9 @@ export type SidebarGutter = {
  */
 export const measureSidebarGutter = (page: Page): Promise<SidebarGutter> =>
   page.evaluate((gutter) => {
-    const side = document.querySelector<HTMLElement>("[data-k2-workspace] .k2-ws-side")!.getBoundingClientRect();
+    // the workspace's sidebar column, by its public attributes (its class is the primitive's own)
+    const column = "[data-k2-workspace] aside[data-k2-column]";
+    const side = document.querySelector<HTMLElement>(column)!.getBoundingClientRect();
     const shown = (element: Element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
     const place = (name: string, element: Element | null) => {
       if (!element || !shown(element)) return [];
@@ -25,13 +27,13 @@ export const measureSidebarGutter = (page: Page): Promise<SidebarGutter> =>
       return [{ name, left: Math.round(box.left - side.left), right: Math.round(side.right - box.right) }];
     };
     const starts = [
-      ...place("switcher", document.querySelector(".k2-ws-side .k2b-sidebar-switcher")),
-      ...place("search", document.querySelector(".k2-ws-side .notebook-sidebar-search")),
-      ...place("chips", document.querySelector(".k2-ws-side .notebook-sidebar-chips")),
-      ...place("first row", document.querySelector(".k2-ws-side .k2b-app-workspace__sidebar-body a[href]")),
-      ...place("foot row", document.querySelector(".k2-ws-side .k2b-app-workspace__sidebar-footer a[href]")),
+      ...place("switcher", document.querySelector(`${column} .k2b-sidebar-switcher`)),
+      ...place("search", document.querySelector(`${column} .notebook-sidebar-search`)),
+      ...place("chips", document.querySelector(`${column} .notebook-sidebar-chips`)),
+      ...place("first row", document.querySelector(`${column} .k2b-app-workspace__sidebar-body a[href]`)),
+      ...place("foot row", document.querySelector(`${column} .k2b-app-workspace__sidebar-footer a[href]`)),
     ];
-    const touching = [...document.querySelectorAll<HTMLElement>(".k2-ws-side a[href], .k2-ws-side button")]
+    const touching = [...document.querySelectorAll<HTMLElement>(`${column} a[href], ${column} button`)]
       .filter((element) => shown(element))
       .filter((element) => {
         const box = element.getBoundingClientRect();

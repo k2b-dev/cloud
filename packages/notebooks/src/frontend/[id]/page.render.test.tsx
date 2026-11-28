@@ -17,10 +17,9 @@ import * as routeState from "../../service/route-state";
 import { mockNoteTree } from "./page-tree.test-fixture";
 import "./_components/detail/ssr-test-plugin";
 
-const islandProps = (attribute: string | undefined) =>
-  fromJSON<Record<string, unknown>>(
-    JSON.parse((attribute ?? "").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")),
-  );
+/** The props the server sends the first wrapper `selector` matches, from its props comment. */
+const islandProps = async (html: string, selector: string) =>
+  fromJSON<Record<string, unknown>>(JSON.parse((await propsComments(html, selector))[0] ?? ""));
 
 const { default: handler } = await import("./page");
 const { default: attachmentsHandler } = await import("./attachments/page");
@@ -117,6 +116,20 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
 };
 
 /** Attributes and text of every element that matches a selector in the server-rendered page. */
+/** The props comments inside the wrappers `selector` matches; a wrapper's own one comes first. */
+const propsComments = async (html: string, selector: string) => {
+  const found: string[] = [];
+  await new HTMLRewriter()
+    .on(selector, {
+      comments(comment) {
+        if (comment.text.startsWith("ssr-props:")) found.push(comment.text.slice("ssr-props:".length));
+      },
+    })
+    .transform(new Response(html))
+    .text();
+  return found;
+};
+
 const select = async (html: string, selector: string) => {
   const found: { attributes: Record<string, string>; text: string }[] = [];
   await new HTMLRewriter()
@@ -148,8 +161,7 @@ test("an empty notebook shows its sidebar placeholder as one line directly below
 
 test("an empty notebook says so where the note would stand, in a v2 workspace", async () => {
   const html = await renderEmptyNotebook("write");
-  const [workspace] = await select(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]');
-  expect(islandProps(workspace?.attributes["data-props"]).note).toBeNull();
+  expect((await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')).note).toBeNull();
   const [empty, ...others] = await select(html, '[data-k2-part="Empty"]');
   expect(others).toEqual([]);
   expect(empty?.text).toBe("Noch keine Notizen");
@@ -269,10 +281,10 @@ test.each(["write", "book"] as const)(
   "a notebook shown in %s mode records itself as the notebook the Notebooks entry opens next",
   async (mode) => {
     const html = await renderEmptyNotebook(mode);
-    const [island, ...others] = await select(html, 'solid-island[data-file="RememberNotebook.island.tsx"]');
+    const [, ...others] = await select(html, 'solid-island[data-file="RememberNotebook.island.tsx"]');
 
     expect(others).toEqual([]);
-    expect(islandProps(island?.attributes["data-props"])).toEqual({ notebookId: "book01" });
+    expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
   },
 );
 
@@ -311,10 +323,10 @@ test.each([
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await select(html, 'solid-island[data-file="BookController.island.tsx"]')).toHaveLength(bookMode ? 1 : 0);
-  const [island, ...others] = await select(html, 'solid-island[data-file="RememberNotebook.island.tsx"]');
+  const [, ...others] = await select(html, 'solid-island[data-file="RememberNotebook.island.tsx"]');
 
   expect(others).toEqual([]);
-  expect(islandProps(island?.attributes["data-props"])).toEqual({ notebookId: "book01" });
+  expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
   const [links] = await select(html, ".notebook-sidebar-foot a");
   expect(links?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph${bookMode ? "&amp;from=book" : ""}&amp;back=${encodeURIComponent(path)}`,
@@ -404,6 +416,7 @@ const renderNotebookWithNotes = async (
         taskProgress: { done: 0, total: 0 },
         panelAttachments: [],
         backlinks: [],
+        backlinksTotal: 0,
         relations: { outgoing: [], tags: [] },
       }),
     );
@@ -514,6 +527,7 @@ const renderEditorPage = async (
       taskProgress: { done: 0, total: 0 },
       namedBlocks: [],
       backlinks: [],
+      backlinksTotal: 0,
       relations: { outgoing: [], tags: [] },
       panelAttachments: [],
     }),
@@ -634,13 +648,11 @@ test("write mode opens with the saved Markdown in the preview, as the editor ope
   }
 });
 
-const noteOf = async (html: string) => {
-  const [workspace] = await select(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]');
-  return islandProps(workspace?.attributes["data-props"]) as {
+const noteOf = async (html: string) =>
+  (await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')) as {
     ctx: { fullWidth: boolean };
     note: { editor: Record<string, unknown> & { initialDetail: Record<string, unknown> }; details: Record<string, unknown> | null };
   };
-};
 
 test("read-only without a snapshot starts from the saved Markdown", async () => {
   const html = await renderEditorPage({ mode: "readonly", snapshot: null });
@@ -687,8 +699,7 @@ for (const mode of ["write", "readonly"] as const) {
   test(`${mode}: the first HTML renders full width from the cookie`, async () => {
     for (const fullWidth of [false, true]) {
       const html = await renderNotebookWithNotes(fullWidth ? { fullWidth: true } : {}, mode);
-      const [presence] = await select(html, 'solid-island[data-file="WorkspaceEventBridge.island.tsx"]');
-      expect(islandProps(presence?.attributes["data-props"]).initialNoteId).toBe("note01");
+      expect((await islandProps(html, 'solid-island[data-file="WorkspaceEventBridge.island.tsx"]')).initialNoteId).toBe("note01");
       const surfaces = await select(html, ".notebook-document-surface");
       expect(surfaces).toHaveLength(1);
       expect(surfaces[0]?.attributes["data-full-width"]).toBe(fullWidth ? "" : undefined);
@@ -907,7 +918,7 @@ test.each(["note02", "other1"])(
     );
     const [island] = await select(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(island).toBeDefined();
-    const props = islandProps(island?.attributes["data-props"]);
+    const props = await islandProps(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(props.selectedNoteId).toBe(queryNote === "note02" ? "note02" : "note01");
     expect(props.view).toMatchObject({ display: "neighborhood", depth: 2, sort: null });
     expect(props.timeZone).toBe("UTC");

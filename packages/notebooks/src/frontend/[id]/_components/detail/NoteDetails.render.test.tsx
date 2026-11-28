@@ -32,6 +32,7 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           taskProgress: { done: 2, total: 4 },
           attachments: [],
           backlinks: [],
+          backlinksTotal: 0,
           relations: { outgoing: [], tags: [] },
           accessVisible: false,
           canManageAccess: false,
@@ -142,13 +143,17 @@ describe("the note's details on v2", () => {
           outgoing: [{ noteId: "n5", title: "Lagerplätze", notebookId: "book01", notebookName: "Handbuch", updatedAt: created }],
         },
         backlinks: [{ noteId: "n2", title: "Onboarding", notebookId: "book02", notebookName: "Handbuch Versand", updatedAt: created }],
+        backlinksTotal: 1,
       },
       (document) => {
         expect(document.querySelector('a[href="/app/notebooks/book01/notes?tag=k%C3%BChlkette"]')).not.toBeNull();
-        const links = titled(document, "Verknüpfungen");
-        expect(text(links)).toContain("Onboarding");
-        expect(text(links)).toContain("Handbuch Versand");
-        expect(links?.querySelector('a[href="/app/notebooks/book01/notes/n5"]')).not.toBeNull();
+        // each direction names itself once, in its head; its rows carry no direction of their own
+        const linkedBy = titled(document, "Verlinkt von");
+        expect(text(linkedBy)).toContain("Onboarding");
+        expect(text(linkedBy)).toContain("Handbuch Versand");
+        expect(text(linkedBy?.querySelector('[data-k2-part="Row"]') ?? null)).not.toContain("Verlinkt von");
+        expect(titled(document, "Verweist auf")?.querySelector('a[href="/app/notebooks/book01/notes/n5"]')).not.toBeNull();
+        expect(titled(document, "Verknüpfungen")).toBeNull();
       },
     );
     inspect({}, (document) => expect(text(titled(document, "Verknüpfungen"))).toContain("Noch keine"));

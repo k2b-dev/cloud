@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import type { VersionSample } from "./version-history.browser-harness";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
 const buildHarness = async (): Promise<string> => {
@@ -121,14 +122,27 @@ const pinPageDate = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 const listUrl = "/app/notebooks/Book01/notes/Note01?mode=versions";
-const open = async (options: BrowserContextOptions, locale: "en" | "de", locked = false, version: string | null = null) => {
+const open = async (
+  options: BrowserContextOptions,
+  locale: "en" | "de",
+  locked = false,
+  version: string | null = null,
+  sample: VersionSample = "normal",
+  errors?: (page: Page) => void,
+) => {
   const context = await browser.newContext(options);
   // relative times ("yesterday") read the clock, so the page's Date starts at a fixed instant
   await context.addInitScript(pinPageDate, Date.parse("2026-10-12T10:00:00.000Z"));
   const page = await context.newPage();
+  errors?.(page);
   await page.goto(new URL(version ? `${listUrl}&version=${version}` : listUrl, server.url).href);
   await page.waitForFunction(() => typeof window.mountVersionHistory === "function");
-  await page.evaluate(({ locale, locked, version }) => window.mountVersionHistory(locale, locked, version), { locale, locked, version });
+  await page.evaluate(({ locale, locked, version, sample }) => window.mountVersionHistory(locale, locked, version, sample), {
+    locale,
+    locked,
+    version,
+    sample,
+  });
   await page.locator('[data-k2-part="Pane.Split"]').waitFor();
   await page.evaluate(() => document.fonts.ready);
   return page;
@@ -237,3 +251,32 @@ for (const viewport of viewports) {
     });
   }
 }
+
+// break-ui: worst-case names (a title without breaks, a 45+ character person among twelve, one-letter names, emoji),
+// non-Latin text (Japanese, Chinese, Arabic, Vietnamese), no versions and 1,200 versions (the first page of 20) keep the
+// v2 rules at the phone's and a wide width, with the list alone and with a version open; the page never scrolls
+// sideways and throws nothing.
+describe("version history under worst-case data", () => {
+  for (const sample of ["normal", "worst", "intl", "empty", "huge"] as const)
+    for (const viewport of viewports)
+      for (const opened of sample === "empty" ? [false] : [false, true])
+        test(`${sample} ${viewport.name}${opened ? " with a version open" : ""}: the v2 rules hold and the page fits its width`, async () => {
+          let errors: string[] = [];
+          const page = await open(viewport.options, "de", false, opened ? "Version01" : null, sample, (tab) => {
+            errors = pageErrors(tab);
+          });
+          try {
+            if (opened) await article(page).waitFor();
+            else await page.locator('[data-k2-part="Row"], [data-k2-part="Empty"]').first().waitFor();
+            await settled(page);
+            // the head with the note's title and the panes; k2b-ui gap: Nav tree – the v1 sidebar body stands in the
+            // slot, so its inside is measured once v2 has the tree (the line it draws itself still counts)
+            const { problems } = await measureV2Layout(page, { root: "[data-k2-workspace]", skip: "[data-k2-canvas], .k2-ws-side" });
+            expect(problems).toEqual([]);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+            expect(errors).toEqual([]);
+          } finally {
+            await page.context().close();
+          }
+        }, 60_000);
+});

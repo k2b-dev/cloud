@@ -1,7 +1,8 @@
 /**
  * Data colours (a base, a tag, a person, a kind of thing) come from data, so a primitive validates one before it puts
- * it into a style, on the server and in the browser alike: a hex colour, an `oklch()` of plain numbers, or a custom
- * property of the page (`var(--name)`). Anything else is dropped and the primitive stays neutral.
+ * it into a style, on the server and in the browser alike: a hex colour, an `oklch()` of plain numbers, a custom
+ * property of the page (`var(--name)`), or `light-dark(a, b)` of two such colours, so a colour can keep its contrast in
+ * both themes. Anything else is dropped and the primitive stays neutral.
  *
  * For a hex colour the primitive also gets foregrounds that stay readable whatever the colour is: a symbol or a bar
  * keeps 3:1 against its tint (light and dark), and a surface under white type keeps 4.5:1.
@@ -11,27 +12,53 @@ const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const NUMBER = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const OKLCH = new RegExp(String.raw`^oklch\(\s*${NUMBER}%?\s+${NUMBER}%?\s+${NUMBER}(?:deg)?\s*(?:\/\s*${NUMBER}%?\s*)?\)$`, "i");
 const TOKEN = /^var\(--[a-z0-9][a-z0-9-]*\)$/i;
+/** `light-dark(` … `)` around exactly one top-level comma; both sides are checked as colours of their own. */
+const LIGHT_DARK = /^light-dark\((.*)\)$/i;
+
+const plainColor = (value: string) => HEX.test(value) || OKLCH.test(value) || TOKEN.test(value);
+
+/** The two sides of a `light-dark()`, split at its one comma outside parentheses; nothing when there is not exactly one. */
+const sides = (inner: string): [string, string] | undefined => {
+  let depth = 0;
+  let at = -1;
+  for (let index = 0; index < inner.length; index++) {
+    const sign = inner[index];
+    if (sign === "(") depth++;
+    else if (sign === ")") depth--;
+    else if (sign === "," && depth === 0) {
+      if (at !== -1) return undefined;
+      at = index;
+    }
+    if (depth < 0) return undefined;
+  }
+  return depth === 0 && at !== -1 ? [inner.slice(0, at).trim(), inner.slice(at + 1).trim()] : undefined;
+};
 
 /** The colour when it has one of the accepted forms, else nothing. */
 export const safeColor = (value: string | undefined): string | undefined => {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
-  return HEX.test(trimmed) || OKLCH.test(trimmed) || TOKEN.test(trimmed) ? trimmed : undefined;
+  if (plainColor(trimmed)) return trimmed;
+  // a colour for each theme: both sides must be plain colours themselves (no nesting, nothing else)
+  const both = LIGHT_DARK.exec(trimmed)?.[1];
+  const pair = both === undefined ? undefined : sides(both);
+  return pair && plainColor(pair[0]) && plainColor(pair[1]) ? `light-dark(${pair[0]}, ${pair[1]})` : undefined;
 };
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 
-const rgbOf = (hex: string): Rgb | undefined => {
+export const rgbOf = (hex: string): Rgb | undefined => {
   if (!HEX.test(hex)) return undefined;
   const digits = hex.slice(1);
   const full = digits.length <= 4 ? [...digits].map((digit) => digit + digit).join("") : digits;
   return [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16)) as unknown as Rgb;
 };
 
-const hexOf = (rgb: Rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
+export const hexOf = (rgb: Rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 
 /** `color-mix(in srgb, a share, b)`: the mix the stylesheet draws a tint with. */
-const mix = (a: Rgb, share: number, b: Rgb): Rgb => [0, 1, 2].map((index) => a[index]! * share + b[index]! * (1 - share)) as unknown as Rgb;
+export const mix = (a: Rgb, share: number, b: Rgb): Rgb =>
+  [0, 1, 2].map((index) => a[index]! * share + b[index]! * (1 - share)) as unknown as Rgb;
 
 const luminance = (rgb: Rgb) => {
   const [r, g, b] = rgb.map((channel) => {
@@ -71,11 +98,11 @@ const softest = (color: Rgb, surface: Rgb, away: Rgb, ratio: number): Rgb => {
   return soft;
 };
 
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
+export const WHITE: Rgb = [255, 255, 255];
+export const BLACK: Rgb = [0, 0, 0];
 /** The surfaces of v2 (`--k2-surface`), light and dark, which a tint is mixed with. */
-const SURFACE_LIGHT: Rgb = [255, 255, 255];
-const SURFACE_DARK: Rgb = [17, 21, 27];
+export const SURFACE_LIGHT: Rgb = [255, 255, 255];
+export const SURFACE_DARK: Rgb = [17, 21, 27];
 /** The share of the colour in the tint of a mark (`.k2-mk`). */
 const TINT = 0.13;
 
@@ -101,5 +128,9 @@ export const colorStyle = (value: string | undefined): Record<string, string> | 
   };
 };
 
+/** The shares of the app's tint (`--k2-app-tint-mix` in v2.css), light and dark; a test pins them to the stylesheet. */
+export const appTint = { light: 0.07, dark: 0.18 } as const;
+/** The blue tint of a chosen row (`--k2-blue-tint`), light and dark; a test pins them to the stylesheet. */
+export const selectedTint = { light: [239, 246, 255], dark: [23, 37, 84] } as const;
 /** A value for a custom property that cannot end its declaration or open another one. */
 export const safeValue = (value: string) => !/[;{}<>\\]/.test(value);

@@ -88,6 +88,7 @@ const catalogs = {
   V2Workspace: (await import("../v2/workspace-messages")).checkWorkspaceMessages,
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
   Setting: (await import("../v2/setting-messages")).checkSettingMessages,
+  V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
 };
 
