@@ -309,6 +309,37 @@ test("on the phone a chat with threads opens its threads first, and a thread ope
   }
 }, 60_000);
 
+// The info is the chat's context column: beside the chat wherever the split holds the chat (400 px) and the info (its
+// default 400 px), and under it only where it does not (Valentin's 1440 px picture had it under the chat: the chat's
+// 560 px and the info's 520 px did not fit the 1,033 px split).
+for (const [width, height] of [
+  [1024, 768],
+  [1440, 900],
+  [1920, 1080],
+] as const)
+  test(`the chat's info stands beside the chat where the split holds both, at ${width} px`, async () => {
+    const { page, errors, close } = await load(`/app/chat/c/${open}?panel=info`, width, height);
+    try {
+      const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
+      await info.locator('[data-k2-part="Row"]', { hasText: "Tobias Brandt" }).waitFor();
+      await settled(page);
+      const placed = await page.evaluate(() => {
+        const split = document.querySelector(".k2-ws-main .k2-split")!.getBoundingClientRect();
+        const panes = [...document.querySelectorAll(".k2-ws-main .k2-split > .k2-pane")].map((pane) => pane.getBoundingClientRect());
+        const [chat, side] = [panes[0]!, panes.at(-1)!];
+        return { split: split.width, beside: side.left >= chat.right - 1 && Math.abs(side.top - chat.top) <= 1, info: side.width };
+      });
+      // room for both at their defaults (400 + 400 px and the line between them) puts the info beside
+      expect({ width, beside: placed.beside }).toEqual({ width, beside: placed.split >= 801 });
+      if (width >= 1440) expect({ width, beside: placed.beside, info: placed.info >= 360 }).toEqual({ width, beside: true, info: true });
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]", skip: '[data-k2-part="Canvas"]' });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
 for (const [width, height] of [
   [1440, 900],
   [390, 844],
