@@ -61,15 +61,7 @@ import ChatSystemChats, { createSystemChatList } from "./ChatSystemChats";
 import { ThreadMenu, ThreadPicker } from "./ChatThreads";
 import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
-import {
-  openAddPeopleDialog,
-  openChannelDialog,
-  openChatDetailsDialog,
-  openLeaveChatDialog,
-  openMessageMutationDialog,
-  openNewChatDialog,
-  openThreadDialog,
-} from "./chat-dialog-openers";
+import * as v1Dialogs from "./chat-dialog-openers";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
 import { messageTime, sameDay } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
@@ -236,6 +228,16 @@ export function ChatWorkspaceView(
     v2?: ChatV2Parts;
   },
 ): JSX.Element {
+  // Each frame opens its own dialogs, with one signature for both.
+  const {
+    openAddPeopleDialog,
+    openChannelDialog,
+    openChatDetailsDialog,
+    openLeaveChatDialog,
+    openMessageMutationDialog,
+    openNewChatDialog,
+    openThreadDialog,
+  } = props.v2?.dialogs ?? v1Dialogs;
   let disposed = false;
   onCleanup(() => {
     disposed = true;

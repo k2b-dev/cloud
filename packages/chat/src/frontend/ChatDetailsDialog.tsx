@@ -6,17 +6,12 @@ export type DetailsProps = { store: ChatDialogStore; conversation: Conversation;
 
 /** Writers change the name, icon, and purpose; a system message in the chat records each change. */
 
-export function ChatDetailsDialog(
-  props: DetailsProps & { setDismissHandler: (handler: () => void) => void; close: () => void },
-): JSX.Element {
+export function createDetailsForm(props: DetailsProps & { close: () => void }) {
   const t = useChatMessages();
   const [name, setName] = createSignal(props.conversation.name ?? "");
   const [icon, setIcon] = createSignal(props.conversation.icon ?? "");
   const [purpose, setPurpose] = createSignal(props.conversation.purpose ?? "");
   const [busy, setBusy] = createSignal(false);
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const [error, setError] = createSignal("");
   // Only changed fields go out, so an unchanged save writes no system message.
   const changes = () => {
@@ -43,6 +38,16 @@ export function ChatDetailsDialog(
       setBusy(false);
     }
   };
+  return { t, name, setName, icon, setIcon, purpose, setPurpose, busy, error, save };
+}
+
+export function ChatDetailsDialog(
+  props: DetailsProps & { setDismissHandler: (handler: () => void) => void; close: () => void },
+): JSX.Element {
+  const { t, name, setName, icon, setIcon, purpose, setPurpose, busy, error, save } = createDetailsForm(props);
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <form

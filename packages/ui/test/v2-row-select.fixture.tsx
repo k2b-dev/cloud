@@ -64,7 +64,7 @@ export function Fixture() {
                   avatar={mail.avatar}
                   href={`#${mail.id}`}
                   current={mail.id === "brandt"}
-                  select={{ selected: chosen().includes(mail.id), onChange: (on) => toggle(mail.id, on) }}
+                  select={{ selected: chosen().includes(mail.id), onChange: (on) => toggle(mail.id, on), active: chosen().length > 0 }}
                 />
               )}
             </For>
