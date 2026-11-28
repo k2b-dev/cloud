@@ -374,7 +374,7 @@ export type RowProps = {
   marks?: JSX.Element;
   /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
   action?: Action;
-  /** At the end: a few icon buttons, such as "Reply" and "More". */
+  /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
   /**
    * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
