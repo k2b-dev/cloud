@@ -158,8 +158,10 @@ the primary), they are its first section; no second "…" stands beside it.
 An end made outside the `Bar` (a helper's JSX, an island of its own)
 cannot offer its "…": the bar then shows its own, "Mehr in dieser Leiste". The primary action, a
 closing ×, a `Menu`, a search and a button that opens a menu never fold.
-Only when nothing more can fold does the `start` shorten with "…", down
-to its least, never to nothing. The browser measures the fold once the
+People shown in the end (an `Avatar` that is no button) give way with the
+buttons, unlisted. Only when nothing more can fold does the `start` shorten
+with "…", down to its least, never to nothing; in a workspace's head its tabs
+go first, whole tab by whole tab into "Mehr", and its title last. The browser measures the fold once the
 page is alive; before that the bar stands as it does when nothing folds
 (the end whole, the start given way down to its least), so the server's
 page is the live one wherever nothing folds. Only an end that has to fold
@@ -315,7 +317,8 @@ content, a list and its detail, one section and the next. A `Row`:
   phone a finger hits 44 px of it, its look unchanged),
   `end` (a few icon buttons, or the state chip of a one- or two-line row).
   `endOnHover`: the end shows only under the pointer or with the focus in
-  the row, its place kept; a touch screen does not draw it, so give the
+  the row, its place kept; a touch screen does not draw it (the second
+  line then takes its column), so give the
   row the same deeds through `Menu.Context` (a long press). Use it for a
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
@@ -773,11 +776,21 @@ name wraps in a small table and ends with "…" in one with column widths.
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form.
-- `RecordHead`: `name`, `avatar`, `kinds`, `ids: { label?, value, icon?,
-  copy? }[]`. Put it in the head `Bar start`. When the head has no room, the
-  ids give way first (always on the phone), then the name is cut with "…";
-  the head's actions keep their place.
+  filter (the bar opens it) or in a form. An item may carry its `face`
+  (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
+  `unavailable` it stays in the list, dimmed, with the reason as its line.
+- `RecordHead`: `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
+  icon?, copy? }[]`, `wrap`. Put it in the head `Bar start`. A person leads
+  with `avatar` (round); a place or thing with `mark` (a `Mark` without
+  `label`: its symbol on its colour, or its picture such as a logo, square
+  with rounded corners), never both. When the head has no room, the ids give
+  way first (always on the phone), then the name is cut with "…"; the
+  head's actions keep their place. On the phone the head is one row of
+  57 px, and kinds without room beside the name leave it. With `wrap` (a
+  page whose name is its whole identity, such as a place's visitor page) a
+  name too long for one line takes a second line on the phone before it is
+  cut; the head grows from 57 to 73 px, so a rename from one line to two
+  moves the content below by 16 px.
 
 ## Overlays: Dialog, Menu, Popover, Toast
 
@@ -837,7 +850,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `title`, `content` (primitives such as `Check`, `Facts`, `Text`). Escape
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
-  which a swipe down also closes. With `tip` instead, a short hint on its one
+  which a swipe down also closes. `open` and `onOpenChange` let the caller
+  close it itself, such as after a pick. With `tip` instead, a short hint on its one
   child (a `Button`) after a moment on hover or focus.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
