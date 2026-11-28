@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 import type { Browser, ConsoleMessage } from "playwright";
-import { launchBrowser, launchHookMs } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
 
 // The shared document page as the server sends it and the browser takes it over: rendered with hydration keys on the
 // server, hydrated in the page, the same elements, texts and link, and no hydration error. The UI source is compiled
@@ -98,8 +98,7 @@ afterAll(async () => {
 
 test("the shared document page hydrates what the server sent: the same elements, texts and download link", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   page.on("console", (message: ConsoleMessage) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
   });

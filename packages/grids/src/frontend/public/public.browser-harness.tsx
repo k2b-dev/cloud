@@ -1,6 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { appColorStyle } from "../../../../cloud/src/ssr/app-color";
+import { appColorStyle } from "../../../../../tests/fixtures/app-color";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
 import { PublicFormScreen, PublicFormUnavailable } from "./forms/[token]/PublicFormScreen";
 
