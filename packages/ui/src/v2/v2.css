@@ -1878,32 +1878,25 @@
 .k2-ui .k2-row[data-dragging] {
   opacity: 0.5;
 }
-/* the boxes of a list stand on one line, at the start of the lead, also over a face that is wider */
+/* the boxes of a list stand on one line, at the start of the lead, also over a face that is wider; whether the box or
+   the lead shows is said on the row (`--k2-box`), where the selectors below end */
 .k2-ui .k2-row[data-select] > .k2-row-lead > .k2-mark {
   justify-self: start;
-  opacity: 0;
-  pointer-events: none;
+  opacity: var(--k2-box, 0);
+  pointer-events: var(--k2-box-press, none);
 }
-.k2-ui
-  :is(.k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)), .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select])
-  > .k2-row-lead
-  > .k2-mark {
-  opacity: 1;
-  pointer-events: auto;
+.k2-ui .k2-row[data-select] > .k2-row-lead > :not(.k2-mark) {
+  opacity: calc(1 - var(--k2-box, 0));
 }
-.k2-ui
-  :is(.k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)), .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select])
-  > .k2-row-lead
-  > :not(.k2-mark) {
-  opacity: 0;
+.k2-ui .k2-row[data-select]:is([data-selecting], [data-selected], :has(:focus-visible)),
+.k2-ui .k2-list:has(> .k2-row[data-selected]) > .k2-row[data-select] {
+  --k2-box: 1;
+  --k2-box-press: auto;
 }
 @media (hover: hover) {
-  .k2-ui .k2-row[data-select]:hover > .k2-row-lead > .k2-mark {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .k2-ui .k2-row[data-select]:hover > .k2-row-lead > :not(.k2-mark) {
-    opacity: 0;
+  .k2-ui .k2-row[data-select]:hover {
+    --k2-box: 1;
+    --k2-box-press: auto;
   }
 }
 /* the box of a row in a selection stands in the lead; its target reaches 12 px to the edge, 8 px towards the title

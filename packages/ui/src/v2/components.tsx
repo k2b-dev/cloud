@@ -222,14 +222,15 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
   );
 };
 
-// A place that takes a dragged row (`drop`): the row it accepts is over it while the place says so (`data-drop-over`).
-const dropOn = (drop: NavItem["drop"], event: DragEvent & { currentTarget: HTMLElement }, release?: boolean) => {
+// A place that takes a dragged row (`drop`) says so while a row it accepts is over it (`data-drop-over`), and receives
+// the row's data on release; a place that takes nothing ignores every drag.
+const dropOn = (item: NavItem, event: DragEvent & { currentTarget: HTMLElement }) => {
   const data = carrying()?.data;
-  const takes = !!drop && data !== undefined && (drop.accepts?.(data) ?? true);
-  event.currentTarget.toggleAttribute("data-drop-over", takes && !release);
+  const takes = !!item.drop && data !== undefined && (item.drop.accepts?.(data) ?? true);
+  event.currentTarget.toggleAttribute("data-drop-over", takes && (event.type === "dragenter" || event.type === "dragover"));
   if (!takes) return;
   event.preventDefault();
-  if (release) drop.onDrop(data);
+  if (event.type === "drop") item.drop?.onDrop(data);
 };
 
 const NavLink = (props: { item: NavItem; level: number }) => (
@@ -239,12 +240,10 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     href={props.item.href}
     onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
     onClick={() => props.item.onClick?.()}
-    onDragEnter={props.item.drop && ((event: DragEvent & { currentTarget: HTMLElement }) => dropOn(props.item.drop, event))}
-    onDragOver={props.item.drop && ((event: DragEvent & { currentTarget: HTMLElement }) => dropOn(props.item.drop, event))}
-    onDragLeave={
-      props.item.drop && ((event: DragEvent & { currentTarget: HTMLElement }) => event.currentTarget.removeAttribute("data-drop-over"))
-    }
-    onDrop={props.item.drop && ((event: DragEvent & { currentTarget: HTMLElement }) => dropOn(props.item.drop, event, true))}
+    onDragEnter={[dropOn, props.item]}
+    onDragOver={[dropOn, props.item]}
+    onDragLeave={[dropOn, props.item]}
+    onDrop={[dropOn, props.item]}
     class="k2-ni"
     data-k2-part="Nav.Item"
     aria-current={props.item.current ? "page" : undefined}
