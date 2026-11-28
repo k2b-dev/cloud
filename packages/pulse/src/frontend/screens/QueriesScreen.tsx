@@ -138,14 +138,14 @@ export default function QueriesScreen(props: QueriesScreenProps) {
                         disabled={props.offset === 0}
                         href={props.offset > 0 ? pageHref(Math.max(0, props.offset - QUERIES_PER_PAGE)) : undefined}
                       >
-                        {words().queriesBack}
+                        {words().previousPage}
                       </Button>
                       <Button
                         icon="chevron-right"
                         disabled={page().nextOffset === null}
                         href={page().nextOffset !== null ? pageHref(page().nextOffset ?? 0) : undefined}
                       >
-                        {words().queriesMore}
+                        {words().nextPage}
                       </Button>
                     </>
                   }

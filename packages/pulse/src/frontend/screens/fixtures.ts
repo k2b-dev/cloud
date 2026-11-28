@@ -460,7 +460,7 @@ export const fixtureNav = (bases: readonly PulseBase[] = fixtureBases): PulseNav
 });
 
 export const sourcesProps = (
-  options: { open?: string; sources?: PulseSource[]; alerts?: BaseAttention["alerts"]; storeDown?: boolean } = {},
+  options: { open?: string; sources?: PulseSource[]; alerts?: BaseAttention["alerts"]; storeDown?: boolean; offset?: number } = {},
 ): SourcesScreenProps => {
   const sources = options.sources ?? fixtureSources;
   const open = options.open ?? "";
@@ -468,9 +468,9 @@ export const sourcesProps = (
     initialNav: fixtureNav(),
     initialBase: fixtureBases[0]!,
     initialBaseId: fixtureBases[0]!.id,
-    initialRouteState: { view: "sources", sourceId: open },
-    // the server sends the first page of sources; the figures cover all of them
-    initialSources: sources.slice(0, SOURCES_PAGE),
+    initialRouteState: { view: "sources", sourceId: open, ...(options.offset ? { offset: options.offset } : {}) },
+    // the server sends the page of sources from the offset; the figures cover all of them
+    initialSources: sources.slice(options.offset ?? 0, (options.offset ?? 0) + SOURCES_PAGE),
     initialSettings: { maxRawRetentionDays: 365, admins: ["Jana Petersen"] },
     initialPermissions: { write: true, admin: true },
     initialAttention: {

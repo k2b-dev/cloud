@@ -35,6 +35,8 @@ export type OverviewScreenProps = {
   /** Bases the person administers whose deletion still runs or failed; they stay here until the deletion finishes. */
   deletingBases: PulseBase[];
   initialQuery: string;
+  /** Where the shown page of the list starts (`?offset=`), so reload and back show the same rows. */
+  initialOffset?: number;
 };
 
 /**
@@ -63,18 +65,30 @@ export default function OverviewScreen(props: OverviewScreenProps) {
   const troubled = (base: PulseBase) => storeState(base.store, store()).status !== "ok";
   const troubledBases = () => props.bases.filter(troubled);
   const bytes = (value: number) => text.pprintBytes(value, { locale: locale(), mode: "si" });
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const shown = createMemo(() => props.bases.filter((base) => matches(base, query())));
-  // k2b-ui gap: tables do not virtualize yet (lane MW); the table shows PAGE (30) rows at a time, so the page stays bounded.
-  const [visible, setVisible] = createSignal(PAGE);
+  // k2b-ui gap: tables do not virtualize yet (lane MW); the table shows one page of PAGE (30) rows, and the next page
+  // replaces it, so the DOM never holds more than one page. The page is the address's while its search stands.
+  const start = () => {
+    const offset = query().trim() === props.initialQuery.trim() ? (props.initialOffset ?? 0) : 0;
+    return offset < shown().length ? offset : 0;
+  };
+  const pageHref = (offset: number) => {
+    const params = new URLSearchParams();
+    if (query().trim()) params.set("q", query().trim());
+    if (offset > 0) params.set("offset", String(offset));
+    return `/app/pulse${params.size ? `?${params}` : ""}`;
+  };
 
   // The search filters the list as it is typed; the address keeps it for reload and back.
   const search = (value: string) => {
     setQuery(value);
-    setVisible(PAGE);
     if (isServer) return;
     const url = new URL(location.href);
     if (value.trim()) url.searchParams.set("q", value.trim());
     else url.searchParams.delete("q");
+    // a new search starts on its first page
+    url.searchParams.delete("offset");
     history.replaceState(history.state, "", `${url.pathname}${url.search}`);
   };
 
@@ -160,7 +174,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
             >
               <Table
                 label={t().yourBases}
-                rows={shown().slice(0, visible())}
+                rows={shown().slice(start(), start() + PAGE)}
                 rowKey={(base) => base.id}
                 open={(base) => ({ href: baseHref(base) })}
                 phone={(base) => ({
@@ -219,17 +233,34 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                 ]}
               />
             </Show>
-            <Show when={shown().length > visible()}>
+            <Show when={shown().length > PAGE}>
               <Bar
                 start={
                   <Text type="meta" muted>
-                    {words().rowsShown({ shown: String(visible()), total: String(shown().length) })}
+                    {words().rowsOf({
+                      from: number(start() + 1),
+                      to: number(Math.min(start() + PAGE, shown().length)),
+                      total: number(shown().length),
+                    })}
                   </Text>
                 }
                 end={
-                  <Button icon="chevrons-down" onClick={() => setVisible(visible() + PAGE)}>
-                    {words().showMore({ count: Math.min(PAGE, shown().length - visible()) })}
-                  </Button>
+                  <>
+                    <Button
+                      icon="chevron-left"
+                      disabled={start() === 0}
+                      href={start() > 0 ? pageHref(Math.max(0, start() - PAGE)) : undefined}
+                    >
+                      {words().previousPage}
+                    </Button>
+                    <Button
+                      icon="chevron-right"
+                      disabled={start() + PAGE >= shown().length}
+                      href={start() + PAGE < shown().length ? pageHref(start() + PAGE) : undefined}
+                    >
+                      {words().nextPage}
+                    </Button>
+                  </>
                 }
               />
             </Show>

@@ -61,6 +61,7 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
         await pulseService.source.list(baseId, user, {
           signal: c.req.raw.signal,
           limit: SOURCES_PAGE,
+          offset: route.offset ?? 0,
           query: url.searchParams.get("q")?.trim() || null,
         })
       : { ok: true as const, data: noSources };
@@ -120,8 +121,12 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
   }
   if (route.view === "sources" && route.sourceId) {
     const sourceId = await resolveBasePublicId("sources", baseId, route.sourceId);
-    const source = sources.data.find((source) => source.id === sourceId);
+    // the open source mostly stands on the shown page; one opened from a link may stand on another, then it is read alone
+    const onPage = sources.data.find((source) => source.id === sourceId);
+    const alone = onPage || !sourceId ? null : await pulseService.source.get(sourceId, user);
+    const source = onPage ?? (alone?.ok && alone.data.baseId === baseId ? alone.data : null);
     if (!source) return { kind: "error", status: 404 };
+    if (!onPage) props.initialOpenSource = (await projectSources([source]))[0];
     const [scrapes, keys, minutes, alerts, history] = await Promise.all([
       pulseService.source.scrapes({ baseId, sourceId: source.id, user }),
       source.kind === "http_ingest"

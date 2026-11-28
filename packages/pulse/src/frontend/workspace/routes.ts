@@ -11,6 +11,8 @@ export type WorkspaceRouteState = {
   queryId?: string;
   /** On `sources`: the fired alert the list marks. On `sql`: the alert whose SQL the console opens. */
   alertId?: string;
+  /** On `sources`: where the shown page of the list starts (`?offset=`), so reload and back show the same rows. */
+  offset?: number;
   sql?: string;
   params?: Record<string, string>;
   settings?: PulseSettingsTab;
@@ -51,6 +53,8 @@ export const readWorkspacePathState = (path: string, baseId: string): WorkspaceR
   if (!view || view === "sources") {
     state = { view: "sources", sourceId: decode(id ?? "") };
     if (!state.sourceId && validAlert) state.alertId = validAlert;
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (Number.isSafeInteger(offset) && offset > 0) state.offset = offset;
   } else if (view === "sql") {
     state = { view: "sql", sourceId: "", queryId: decode(id ?? ""), sql: undefined, params: {} };
     if (!state.queryId && validAlert) state.alertId = validAlert;

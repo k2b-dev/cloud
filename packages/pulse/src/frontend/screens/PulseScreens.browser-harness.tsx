@@ -60,7 +60,14 @@ const screen = (): JSX.Element => {
     );
   }
   if (path === "/app/pulse")
-    return <OverviewScreen bases={bases} deletingBases={fixtureDeletingBases} initialQuery={params.get("q") ?? ""} />;
+    return (
+      <OverviewScreen
+        bases={bases}
+        deletingBases={fixtureDeletingBases}
+        initialQuery={params.get("q") ?? ""}
+        initialOffset={Math.max(0, Number(params.get("offset") ?? 0) || 0)}
+      />
+    );
   const [, , , , view, id] = path.split("/");
   const frame = {
     nav: fixtureNav(),
@@ -99,7 +106,17 @@ const screen = (): JSX.Element => {
       />
     );
   }
-  return <SourcesScreen {...sourcesProps({ open: view === "sources" ? (id ?? "") : "", sources })} initialSearch={params.get("q") ?? ""} />;
+  const offset = Number(params.get("offset") ?? 0);
+  return (
+    <SourcesScreen
+      {...sourcesProps({
+        open: view === "sources" ? (id ?? "") : "",
+        sources,
+        offset: Number.isSafeInteger(offset) && offset > 0 ? offset : 0,
+      })}
+      initialSearch={params.get("q") ?? ""}
+    />
+  );
 };
 
 render(() => <LocaleProvider locale="de">{screen()}</LocaleProvider>, host);

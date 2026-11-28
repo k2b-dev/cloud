@@ -44,6 +44,7 @@ import { launchPulseOverviewAssistant, launchPulseSqlAssistant } from "../worksp
 import { buildPulseWorkspaceHref } from "../workspace/routes";
 import { createSourceController } from "../workspace/source-controller";
 import { sourceStatus } from "../workspace/source-helpers";
+import { SOURCES_PAGE } from "../workspace/source-page";
 import { installStoreRecheck } from "../workspace/store-recheck";
 import type { PulseWorkspaceProps } from "../workspace/types";
 import { BaseGone, createPulseWorkspaceQueries } from "../workspace/workspace-queries";
@@ -163,15 +164,23 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const [settled, setSettled] = createSignal(props.initialSearch ?? "");
   let settle: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(settle));
-  const queries = createPulseWorkspaceQueries(props, selectedSourceId, () => true, settled);
+  // where the shown page starts: the address's page while its search stands, the first page of a new search
+  const pageOffset = () => (settled().trim() === (props.initialSearch ?? "").trim() ? (props.initialRouteState.offset ?? 0) : 0);
+  const queries = createPulseWorkspaceQueries(props, selectedSourceId, () => true, settled, pageOffset);
   const sources = () => queries.baseData.data() ?? props.initialSources;
   // the figures of all sources, read with their own aggregate; the list below is one page of them
   const figures = () => queries.figures.data() ?? props.initialFigures ?? null;
   const base = () => queries.base.data() ?? props.initialBase;
   const baseName = () => base()?.name ?? t().appName;
-  const selected = () => sources().find((source) => source.id === selectedSourceId()) ?? null;
-  // k2b-ui gap: tables do not virtualize yet (lane MW); the server sends SOURCES_PAGE rows at a time, more on request.
+  const selected = () =>
+    sources().find((source) => source.id === selectedSourceId()) ??
+    (props.initialOpenSource?.id === selectedSourceId() ? props.initialOpenSource : null);
+  // k2b-ui gap: tables do not virtualize yet (lane MW); the list shows one page of SOURCES_PAGE rows, and the next page
+  // replaces it, so the DOM never holds more than one page.
   const shown = sources;
+  // a full page may have one after it; without a search the figures know how many there are
+  const hasNext = () =>
+    search().trim() || !figures() ? shown().length === SOURCES_PAGE : pageOffset() + shown().length < (figures()?.total ?? 0);
   const readQueries = () =>
     // the figures belong to the page's reads, so a failed refresh of them shows like any other
     selectedSourceId()
@@ -246,9 +255,16 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       });
     });
 
-  const listHref = () => `${baseHref(baseId)}${search().trim() ? `?q=${encodeURIComponent(search().trim())}` : ""}`;
+  // the list's search and page in the address, so reload, back and an opened source return to the same rows
+  const listQuery = (offset = pageOffset()) => {
+    const params = new URLSearchParams();
+    if (search().trim()) params.set("q", search().trim());
+    if (offset > 0) params.set("offset", String(offset));
+    return params.size ? `?${params}` : "";
+  };
+  const listHref = (offset?: number) => `${baseHref(baseId)}${listQuery(offset)}`;
   const sourceHref = (source: Pick<PulseSource, "id">) =>
-    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${search().trim() ? `?q=${encodeURIComponent(search().trim())}` : ""}`;
+    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${listQuery()}`;
   const controller = createSourceController({
     selectedBaseId: () => baseId,
     notify: (text, status) => toast(text, { status }),
@@ -278,6 +294,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     const url = new URL(location.href);
     if (value.trim()) url.searchParams.set("q", value.trim());
     else url.searchParams.delete("q");
+    // a new search starts on its first page
+    url.searchParams.delete("offset");
     history.replaceState(history.state, "", `${url.pathname}${url.search}`);
   };
   const dismissRemovedNotice = () => {
@@ -337,7 +355,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
             search().trim() ? (
               <StatusRow
                 // while new words are asked for, the old count stands as loading, not as the answer
-                lead={words().matchesFound({ count: shown().length, more: queries.baseData.hasMore() })}
+                lead={words().matchesFound({ count: shown().length, more: hasNext() })}
                 loading={refreshing() || queries.baseData.stale()}
               />
             ) : undefined
@@ -476,19 +494,32 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               },
             ]}
           />
-          <Show when={queries.baseData.hasMore()}>
+          <Show when={pageOffset() > 0 || hasNext()}>
             <Bar
               start={
                 <Text type="meta" muted>
                   {search().trim()
-                    ? words().matchesFound({ count: shown().length, more: true })
-                    : words().rowsShown({ shown: number(shown().length), total: number(figures()?.total ?? shown().length) })}
+                    ? `${number(pageOffset() + 1)}–${number(pageOffset() + shown().length)}`
+                    : words().rowsOf({
+                        from: number(pageOffset() + 1),
+                        to: number(pageOffset() + shown().length),
+                        total: number(figures()?.total ?? shown().length),
+                      })}
                 </Text>
               }
               end={
-                <Button icon="chevrons-down" busy={queries.baseData.loadingMore()} onClick={() => void queries.baseData.loadMore()}>
-                  {words().loadMore}
-                </Button>
+                <>
+                  <Button
+                    icon="chevron-left"
+                    disabled={pageOffset() === 0}
+                    href={pageOffset() > 0 ? listHref(Math.max(0, pageOffset() - SOURCES_PAGE)) : undefined}
+                  >
+                    {words().previousPage}
+                  </Button>
+                  <Button icon="chevron-right" disabled={!hasNext()} href={hasNext() ? listHref(pageOffset() + SOURCES_PAGE) : undefined}>
+                    {words().nextPage}
+                  </Button>
+                </>
               }
             />
           </Show>

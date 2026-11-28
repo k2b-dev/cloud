@@ -36,6 +36,8 @@ export type PulseWorkspaceProps = {
   initialBaseId: string;
   initialRouteState: WorkspaceRouteState;
   initialSources: PulseSource[];
+  /** The open source when it is not on the shown page of the list, such as from a link; read alone on the server. */
+  initialOpenSource?: PulseSource;
   initialSettings?: { maxRawRetentionDays: number; admins: string[] };
   initialPermissions?: { write: boolean; admin: boolean };
   /** On Sources: fired alerts and the data store state, read on the server. */

@@ -121,4 +121,23 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
     expect((ten.result as { workspaceProps: { initialSources: unknown[] } }).workspaceProps.initialSources).toHaveLength(10);
     expect(ten.statements.length).toBe(three.statements.length);
   }, 60_000);
+
+  test("the list reads the page from the address, and a source on another page opens beside it, read alone", async () => {
+    type Props = { workspaceProps: { initialSources: { id: string }[]; initialOpenSource?: { id: string } } };
+    const later = await measure("/app/pulse/:baseId", `/app/pulse/${base}?offset=2`, loadPulseWorkspacePageData);
+    const all = await measure("/app/pulse/:baseId", `/app/pulse/${base}`, loadPulseWorkspacePageData);
+    const firstIds = (all.result as Props).workspaceProps.initialSources.map((source) => source.id);
+    expect((later.result as Props).workspaceProps.initialSources.map((source) => source.id)).toEqual(firstIds.slice(2));
+    const open = await measure(
+      "/app/pulse/:baseId/sources/:sourceId",
+      `/app/pulse/${base}/sources/${server}?offset=500`,
+      loadPulseWorkspacePageData,
+    );
+    const props = (open.result as Props & { kind: string }).workspaceProps;
+    expect({ kind: (open.result as { kind: string }).kind, rows: props.initialSources.length, open: props.initialOpenSource?.id }).toEqual({
+      kind: "ok",
+      rows: 0,
+      open: server,
+    });
+  }, 60_000);
 });

@@ -283,17 +283,34 @@ const shoot = async (tab: Page, name: string) => {
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 
 describe("Pulse on v2", () => {
-  test("a base with more sources than a page loads the next page by offset and counts all of them", async () => {
-    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
+  test("a base with more sources than a page shows one page at a time, the next page replaces it and the address keeps it", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
     try {
-      expect(await tab.getByText(`${SOURCES_PAGE} von 1.000 Zeilen sichtbar`).isVisible()).toBe(true);
-      await tab.getByRole("button", { name: "Weitere laden" }).click();
-      await tab
-        .locator('[data-k2-part="Table"]')
-        .getByText(`Quelle ${2 * SOURCES_PAGE}`, { exact: true })
-        .waitFor();
-      expect(calls.some((call) => call.path.endsWith("/sources") && call.query?.get("offset") === String(SOURCES_PAGE))).toBe(true);
-      expect(await tab.getByText(`${2 * SOURCES_PAGE} von 1.000 Zeilen sichtbar`).isVisible()).toBe(true);
+      const rows = tab.locator('[data-k2-part="Table"] tbody tr');
+      expect(await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).isVisible()).toBe(true);
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.getByRole("link", { name: "Nächste Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await tab.waitForSelector('body[data-ready="true"]');
+      const table = tab.locator('[data-k2-part="Table"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      // the next page replaces the rows: the DOM holds one page, not two
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      expect(await table.getByText("Quelle 1", { exact: true }).count()).toBe(0);
+      expect(await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).isVisible()).toBe(true);
+      // an opened source keeps its page in the address, so the list beside it, reload and back show the same rows
+      await table.getByText(`Quelle ${SOURCES_PAGE + 2}`, { exact: true }).click();
+      await tab.waitForURL((url) => url.pathname.includes("/sources/") && url.searchParams.get("offset") === String(SOURCES_PAGE));
+      await tab.waitForSelector('body[data-ready="true"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.goBack();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      await tab.getByRole("link", { name: "Vorige Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      await table.getByText("Quelle 1", { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -589,8 +606,10 @@ describe("Pulse on v2", () => {
       const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
       try {
         const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
-        // k2b-ui gap: v2 Table does not virtualize yet (lane MW), so the DOM grows with the rows; the time budget holds.
-        console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements`);
+        // k2b-ui gap: v2 Table does not virtualize yet (lane MW); the list shows one page, so the DOM holds that page only
+        const rows = await tab.locator('[data-k2-part="Table"] tbody tr').count();
+        console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements, ${rows} rows`);
+        expect(rows).toBeLessThanOrEqual(SOURCES_PAGE);
         expect(ready).toBeLessThan(1500);
         await tab.mouse.move(700, 500);
         await tab.mouse.wheel(0, 20_000);
