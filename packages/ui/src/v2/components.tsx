@@ -25,6 +25,7 @@ import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import type { NavDrop } from "./nav-drop";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
@@ -72,6 +73,11 @@ export type NavItem = NavEntryBase &
         /** A deed instead of a page, for what has no address. */
         onClick?: () => void;
         /**
+         * The place takes a row dragged onto it (`Row drag`), such as a mail onto a folder: `navDrop({ accepts, onDrop })`,
+         * which brings its code along, so a `Nav` that takes nothing loads none of it.
+         */
+        drop?: NavDrop;
+        /**
          * The deeds of this entry, such as "Anheften" and "Ausblenden" of a mailbox: a "…" at its end that shows
          * under the pointer and with the keyboard's focus, always reached by Tab.
          */
@@ -87,6 +93,7 @@ export type NavItem = NavEntryBase &
         onNavigate?: undefined;
         onClick?: undefined;
         menu?: undefined;
+        drop?: undefined;
       }
   );
 
@@ -221,6 +228,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     href={props.item.href}
     onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
     onClick={() => props.item.onClick?.()}
+    ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
     aria-current={props.item.current ? "page" : undefined}
