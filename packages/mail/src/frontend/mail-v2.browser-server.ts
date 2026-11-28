@@ -214,7 +214,9 @@ document.documentElement.dataset.mailV2Ready='true';
         return Response.json(
           owner === "Box001"
             ? [
-                sender("Send01", "Kontakt", "kontakt@solberg-kramer.example", true),
+                // the mailbox's own sender, the same the workspace's data brings (mail-shell fixture), so a draft from
+                // New message names it in its window
+                sender("00000000-0000-4000-8000-0000000000a1", "Kontakt", "kontakt@solberg-kramer.example", true),
                 sender("Send02", "Mira Solberg", "mira@solberg-kramer.example", false),
               ]
             : owner === "Box002"
@@ -237,7 +239,11 @@ document.documentElement.dataset.mailV2Ready='true';
             senderIdentityId: input.senderIdentityId,
             signatureTemplateId: MAIL_V2_SIGNATURE.id,
             quoteSource: input.quoteSource ?? null,
-            to: [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
+            // a new message takes the recipients it brings (an email link); a reply answers Holzwerk Brandt
+            to:
+              Array.isArray(input.to) && input.to.length > 0
+                ? input.to
+                : [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
             cc: [],
             bcc: [],
             subject: input.subject,

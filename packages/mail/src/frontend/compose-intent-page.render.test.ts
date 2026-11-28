@@ -236,7 +236,7 @@ test("on UI v2 an asked mailbox takes the dialog, and without any mailbox Mail's
   expect(await redirect("?command=mail.compose")).toBe("/app/mail");
 });
 
-test("the dialog over a mailbox starts there when it can send from it; an asked mailbox comes first, a read-only one never", async () => {
+test("over a mailbox New message starts there when it can send from it, an asked mailbox first, else the first it can write in", async () => {
   listMailboxes.mockResolvedValue(ok([mailbox(1), mailbox(2), mailbox(3, "read")]));
   const start = async (query: string, current: string) => {
     const app = composeApp();
@@ -245,10 +245,15 @@ test("the dialog over a mailbox starts there when it can send from it; an asked 
         await loadMailComposeIntent(c, { actor: c.get("actor"), accessSubject: c.get("accessSubject"), requestId: null }, user, current),
       ),
     );
-    const intent: { initialMailboxId: string } = await (await app.request(`https://cloud.example.test/${query}`)).json();
-    return intent.initialMailboxId;
+    const intent: { initialMailboxId: string; autoStart: boolean } = await (
+      await app.request(`https://cloud.example.test/${query}`)
+    ).json();
+    return [intent.initialMailboxId, intent.autoStart];
   };
-  expect(await start("", "Box002")).toBe("Box002");
-  expect(await start("?mailbox=Box001", "Box002")).toBe("Box001");
-  expect(await start("", "Box003")).toBe("");
+  // it always starts by itself, also from an email link: nothing is chosen first
+  expect(await start("", "Box002")).toEqual(["Box002", true]);
+  expect(await start("?mailbox=Box001", "Box002")).toEqual(["Box001", true]);
+  expect(await start(`?mailto=${encodeURIComponent("mailto:ada@example.test")}`, "Box002")).toEqual(["Box002", true]);
+  // a mailbox the person may only read: the draft opens in the first one they may write in
+  expect(await start("", "Box003")).toEqual(["Box001", true]);
 });
