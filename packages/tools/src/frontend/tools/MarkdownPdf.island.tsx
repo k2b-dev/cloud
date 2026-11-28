@@ -197,7 +197,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
       tool="markdown-pdf"
       primary={{ label: t().generatePdf, icon: "file-type-pdf", onClick: () => void generate() }}
       end={
-        <Button variant="primary" icon="file-type-pdf" busy={busy()} onClick={() => void generate()}>
+        <Button variant="primary" floats icon="file-type-pdf" busy={busy()} onClick={() => void generate()}>
           {t().generatePdf}
         </Button>
       }

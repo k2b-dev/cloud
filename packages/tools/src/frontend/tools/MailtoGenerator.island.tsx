@@ -2,7 +2,7 @@ import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Button, Facts, Field, Input, Notice, Section, TagsInput } from "@k2b/ui/v2";
 import { createMemo, createSignal } from "solid-js";
-import ToolsScreen, { ToolPanes } from "../ToolsScreen";
+import ToolsScreen, { ToolPane } from "../ToolsScreen";
 import { toolsWorkspaceMessages } from "../tools-messages";
 
 export const mailtoMessages = i18n.define({
@@ -52,7 +52,6 @@ export const mailtoMessages = i18n.define({
   },
 });
 
-/** Addresses typed into one field, separated by commas, semicolons or spaces. */
 /**
  * Email links on v2: the recipients, subject and text as fields, the link with its Markdown and HTML forms below as
  * values to copy, and "Im Mailprogramm öffnen" as the page's main deed. The Reply-To limit of `mailto:` is a note
@@ -72,6 +71,9 @@ export default function MailtoGenerator() {
     const toAddr = to().trim();
     if (!toAddr) return "";
     const params: string[] = [];
+    // k2b-ui gap: `addressOf` (packages/ui/src/v2/addresses.ts) is not exported from @k2b/ui/v2; a tag in display
+    // form ("Berg, Anna" <anna@example.org>) should go into the link as its bare address. Until the export, the tags
+    // are joined as typed; no local copy of the rule.
     if (cc().length > 0) params.push(`cc=${encodeURIComponent(cc().join(","))}`);
     if (bcc().length > 0) params.push(`bcc=${encodeURIComponent(bcc().join(","))}`);
     if (subject().trim()) params.push(`subject=${encodeURIComponent(subject().trim())}`);
@@ -86,21 +88,22 @@ export default function MailtoGenerator() {
       tool="mailto"
       primary={{ label: t().openInMailClient, icon: "external-link", href: mailto() || undefined, disabled: !mailto() }}
       end={
-        <Button variant="primary" icon="external-link" href={mailto() || undefined} disabled={!mailto()}>
+        <Button variant="primary" icon="external-link" floats href={mailto() || undefined} disabled={!mailto()}>
           {t().openInMailClient}
         </Button>
       }
     >
-      <ToolPanes
-        kind="converter"
+      <ToolPane
+        lead="input"
         scrollKey="tools-mailto"
-        input={{
-          label: w().input,
-          children: (
-            <>
-              <Notice tone="warn" title="mailto:">
-                {`mailto: ${t().noticeReplyTo}`}
-              </Notice>
+        label={w().result}
+        input={
+          <>
+            {/* a notice is a band from edge to edge, so it stands before the measured section */}
+            <Notice tone="warn" title="mailto:">
+              {`mailto: ${t().noticeReplyTo}`}
+            </Notice>
+            <Section icon="cursor-text" title={w().input} measure>
               <Field label={t().toLabel} hint={t().toDescription}>
                 <Input type="email" icon="mail" placeholder={t().toPlaceholder} value={to()} onInput={setTo} />
               </Field>
@@ -116,25 +119,22 @@ export default function MailtoGenerator() {
               <Field label={t().bodyLabel} hint={t().bodyDescription} optional={w().optional}>
                 <Input multiline placeholder={t().bodyPlaceholder} value={body()} onInput={setBody} />
               </Field>
-            </>
-          ),
-        }}
-        result={{
-          label: w().result,
-          children: (
-            <>
-              <Section icon="link" title={w().result} summary={mailto() ? undefined : w().nothingYet}>
-                <Facts
-                  items={[
-                    { label: t().mailtoLink, value: mailto() || "–", mono: true, copy: mailto() || undefined },
-                    { label: "Markdown", value: mailto() ? markdownLink() : "–", mono: true, copy: mailto() ? markdownLink() : undefined },
-                    { label: "HTML", value: mailto() ? htmlLink() : "–", mono: true, copy: mailto() ? htmlLink() : undefined },
-                  ]}
-                />
-              </Section>
-            </>
-          ),
-        }}
+            </Section>
+          </>
+        }
+        result={
+          <>
+            <Section icon="link" title={w().result} summary={mailto() ? undefined : w().nothingYet} measure>
+              <Facts
+                items={[
+                  { label: t().mailtoLink, value: mailto() || "–", mono: true, copy: mailto() || undefined },
+                  { label: "Markdown", value: mailto() ? markdownLink() : "–", mono: true, copy: mailto() ? markdownLink() : undefined },
+                  { label: "HTML", value: mailto() ? htmlLink() : "–", mono: true, copy: mailto() ? htmlLink() : undefined },
+                ]}
+              />
+            </Section>
+          </>
+        }
       />
     </ToolsScreen>
   );

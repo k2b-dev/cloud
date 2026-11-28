@@ -1,12 +1,13 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "../intl/locale";
 
-/** The words of the v2 form controls (tags, image, colour), resolved from the inherited render locale. */
+/** The words of the v2 form controls (tags, image, colour, rating), resolved from the inherited render locale. */
 const controlMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
       removeValue: ({ label }: { label: string }) => `Remove ${label}`,
+      chooseOne: "Choose at least one option.",
       notAnAddress: ({ text }: { text: string }) => `“${text}” is not an e-mail address.`,
       tooManyAddresses: ({ max, left }: { max: number; left: number }) =>
         `This field takes ${max} addresses at most; ${left === 1 ? "1 was" : `${left} were`} not added.`,
@@ -28,9 +29,11 @@ const controlMessages = i18n.define({
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Saturation ${saturation} %, brightness ${brightness} %`,
       imageChosen: "Image chosen",
+      stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
     },
     de: {
       removeValue: ({ label }: { label: string }) => `${label} entfernen`,
+      chooseOne: "Wähle mindestens eine Option.",
       notAnAddress: ({ text }: { text: string }) => `„${text}“ ist keine E-Mail-Adresse.`,
       tooManyAddresses: ({ max, left }: { max: number; left: number }) =>
         `Dieses Feld nimmt höchstens ${max} Adressen; ${left === 1 ? "1 wurde" : `${left} wurden`} nicht übernommen.`,
@@ -52,6 +55,7 @@ const controlMessages = i18n.define({
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Sättigung ${saturation} %, Helligkeit ${brightness} %`,
       imageChosen: "Bild gewählt",
+      stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
     },
   },
 });

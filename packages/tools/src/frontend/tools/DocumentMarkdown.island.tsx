@@ -227,7 +227,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
               {t().cancel}
             </Button>
           </Show>
-          <Button variant="primary" icon="file-upload" busy={busy()} onClick={choose}>
+          <Button variant="primary" floats icon="file-upload" busy={busy()} onClick={choose}>
             {t().chooseDocument}
           </Button>
         </>

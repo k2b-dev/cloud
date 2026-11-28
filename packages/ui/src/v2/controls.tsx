@@ -1,14 +1,17 @@
 import {
   createContext,
+  createEffect,
   createRenderEffect,
   createSignal,
   createUniqueId,
   For,
   type JSX,
+  on,
   onCleanup,
   onMount,
   children as resolveChildren,
   Show,
+  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
@@ -17,6 +20,7 @@ import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { useLocale } from "../intl/locale";
 import { addressKey, scanAddresses } from "./addresses";
 import { useCode } from "./behavior/code";
+import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
@@ -25,9 +29,9 @@ import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
-import { Icon } from "./marks";
+import { Avatar, custom, Icon } from "./marks";
 import { textEdge } from "./tokens";
-import type { Action } from "./types";
+import type { Action, Person } from "./types";
 
 type FieldIds = {
   /** The id of the one control the label names. */
@@ -70,7 +74,7 @@ export type FieldProps = {
    * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
+  /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
   children: JSX.Element;
 };
 
@@ -191,10 +195,11 @@ type InputBase = {
   /** A quiet example while the field is empty. */
   placeholder?: string;
   /**
-   * The kind of text, which picks the phone's keyboard; `text` when not set. A `search` in the head of a workspace
-   * or pane stays on the phone as its symbol (36 px, like an icon button), where the other head actions hide: a tap
-   * goes into the field, which opens over the head while it has the focus and folds back, its words kept, when the
-   * focus leaves or on Escape (unless `onKeyDown` takes Escape itself with `preventDefault`). Where a host offers the
+   * The kind of text, which picks the phone's keyboard; `text` when not set. The search of a head is `HeadSearch`,
+   * which brings its symbol, "/" and its words along. A plain `search` in a head keeps its field from 768 px; on the
+   * phone, where the other head actions hide, it stands as its symbol, and a tap goes into the field, which opens over
+   * the head while it has the focus and folds back, its words kept, when the focus leaves or on Escape (unless
+   * `onKeyDown` takes Escape itself with `preventDefault`). Where a host offers the
    * page's search in a bar of its own (`data-k2-host-search` on the v2 scope, as the Cloud shell's phone bar does),
    * the folded search leaves the head and the order of the Tab key on the phone, and the host focuses it; a head with
    * a path then opens it over the content's first row.
@@ -202,8 +207,10 @@ type InputBase = {
   type?: "text" | "email" | "number" | "search" | "tel" | "url" | "password";
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
-  /** A text of several lines (80 px). */
+  /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
   multiline?: boolean;
+  /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
+  rows?: number;
   /** The smallest number a `number` field takes. */
   min?: number;
   /** The largest number a `number` field takes. */
@@ -242,6 +249,53 @@ type InputBase = {
   spellcheck?: boolean;
   /** Whether a phone's keyboard starts words or sentences with a capital; `off` for names, codes and keys. */
   autocapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters";
+};
+
+/**
+ * The rows a text of several lines asks for: the lines of its value, at least its `rows` (3) and at most ten. Where
+ * the browser cannot size it to its words, these rows give it its height from the server's page on, so a long value
+ * does not make it grow when the page comes alive; lines that wrap are added by `followText` then.
+ */
+const rowsFor = (value: string | undefined, rows = 3) => Math.max(rows, Math.min(10, (value ?? "").split("\n").length));
+
+/** Whether the browser sizes a text of several lines to its words itself (CSS `field-sizing`, as v2.css asks). */
+const sizesToText = () => typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
+
+/**
+ * Where the browser cannot, the height of a text of several lines follows its words: as you type, when its value
+ * changes and when its width does (the way core's textarea does it). v2.css bounds it between `rows` and ten lines.
+ */
+const followText = (area: HTMLTextAreaElement, value: () => string | undefined) => {
+  let disposed = false;
+  const fit = () => {
+    // a fit queued before the field left (a dialog that closes on save) has nothing to measure any more
+    if (disposed || !area.isConnected) return;
+    // For the moment of measuring, the field is at its least height, and a browser would pull every scroll above it
+    // back to fit; each keeps where it was (the page too).
+    const scrolls: [Element, number][] = [];
+    for (let node = area.parentElement; node; node = node.parentElement) if (node.scrollTop > 0) scrolls.push([node, node.scrollTop]);
+    const page = document.scrollingElement;
+    if (page && page.scrollTop > 0 && !scrolls.some(([node]) => node === page)) scrolls.push([page, page.scrollTop]);
+    // measured from its minimum (v2.css: `rows` lines), not from its height now: `auto` would keep the rows the
+    // server asked for its first value, and a field emptied later would stay that high
+    area.style.height = "0px";
+    area.style.height = `${area.scrollHeight}px`;
+    for (const [node, top] of scrolls) node.scrollTop = top;
+  };
+  createEffect(on(value, () => queueMicrotask(fit)));
+  area.addEventListener("input", fit);
+  let width = -1;
+  const sizes = new ResizeObserver(([entry]) => {
+    if (!entry || entry.contentRect.width === width) return;
+    width = entry.contentRect.width;
+    fit();
+  });
+  sizes.observe(area);
+  onCleanup(() => {
+    disposed = true;
+    area.removeEventListener("input", fit);
+    sizes.disconnect();
+  });
 };
 
 /** Where a search sends its text (see `InputProps.send`). */
@@ -309,6 +363,14 @@ const useHostedHeadSearch = (input: () => HTMLInputElement | undefined, search: 
   return hosted;
 };
 
+/**
+ * What `HeadSearch` adds to the `Input` it places (`head-search.tsx`): the marks, handlers and `ref` of the field's
+ * box, for the head's search as its symbol, its overlay, "/", its words and its held menu. It comes through this
+ * context, so an `Input` elsewhere carries none of its code.
+ */
+export type HeadSearchKit = (props: InputProps, end: () => unknown) => JSX.HTMLAttributes<HTMLElement> | undefined;
+export const HeadSearchContext = createContext<HeadSearchKit>();
+
 /** A round text field: 36 px, 1 px edge, a blue ring on focus. In a field it takes its name and error. */
 export const Input = (props: InputProps) => {
   const field = useField();
@@ -317,6 +379,8 @@ export const Input = (props: InputProps) => {
     () => input,
     () => props.type === "search",
   );
+  // a head's search takes its kit before its end is made, so a search inside that end finds it taken
+  const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
   const shared = () => ({
@@ -344,6 +408,7 @@ export const Input = (props: InputProps) => {
   };
   return (
     <Dynamic
+      {...head}
       component={send() ? "form" : "span"}
       method={send() ? "get" : undefined}
       action={send()?.action}
@@ -362,6 +427,7 @@ export const Input = (props: InputProps) => {
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
+      style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
       <For each={kept()}>{([name, value]) => <input type="hidden" name={name} value={value} />}</For>
@@ -391,7 +457,11 @@ export const Input = (props: InputProps) => {
             one before the value: a value that starts with a blank line keeps it. */}
         <textarea
           {...shared()}
-          ref={(element) => forwardRef(props.ref, element)}
+          rows={rowsFor(props.value, props.rows)}
+          ref={(element) => {
+            forwardRef(props.ref, element);
+            if (!sizesToText()) followText(element, () => props.value);
+          }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
           onKeyDown={(event) => props.onKeyDown?.(event)}
         >
@@ -441,6 +511,30 @@ export type SelectProps = {
  * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
  * field is required, put back by the form's reset, with a `change` event.
  */
+/**
+ * A value in one line that keeps what tells it apart: an address like `Anna Berg <anna@werkstatt.example>` shows its
+ * start and its domain, and gives way in its middle (`Anna Be…@werkstatt.example>`); any other value gives way at its
+ * end. The whole value is its hint, and its words stay whole for assistive technology.
+ */
+const Ends = (props: { text: string }) => {
+  const at = () => props.text.lastIndexOf("@");
+  return (
+    <Show when={at() > 0} fallback={props.text}>
+      {/* `dir="auto"`: an address keeps its own order (name, then domain) also in a right-to-left page */}
+      <span class="k2-ends" title={props.text} dir="auto">
+        {/* the two parts are boxes, which assistive technology would read with a space between: it reads the whole */}
+        <span class="k2-ends-start" data-start="" aria-hidden="true">
+          {props.text.slice(0, at())}
+        </span>
+        <span class="k2-ends-end" data-end="" aria-hidden="true">
+          {props.text.slice(at())}
+        </span>
+        <span class="k2-hidden-text">{props.text}</span>
+      </span>
+    </Show>
+  );
+};
+
 export const Select = (props: SelectProps) => {
   const field = useField();
   let trigger: HTMLElement | undefined;
@@ -480,7 +574,12 @@ export const Select = (props: SelectProps) => {
         aria-invalid={field?.invalid ? "true" : undefined}
       >
         <span class="k2-input-value" data-placeholder={value() === null ? "" : undefined}>
-          <select.Value placeholder={props.placeholder ?? ""} />
+          {/* the value part of core, with the chosen label in a form that keeps its start and its domain */}
+          <select.Value placeholder={props.placeholder ?? ""}>
+            <Show when={items().find((item) => item.value === value())} fallback={props.placeholder ?? ""}>
+              {(item) => <Ends text={item().label} />}
+            </Show>
+          </select.Value>
         </span>
         <Icon name="chevron-down" />
       </select.Trigger>
@@ -493,7 +592,9 @@ export const Select = (props: SelectProps) => {
         collisionPadding={8}
         option={(item: ChoiceItem) => (
           <select.Item class="k2-mi" value={item.value} label={item.label} disabled={item.disabled}>
-            {item.label}
+            <span class="k2-mi-label">
+              <Ends text={item.label} />
+            </span>
             <select.ItemIndicator item={item.value} class="k2-mi-meta">
               <Icon name="check" />
             </select.ItemIndicator>
@@ -956,6 +1057,8 @@ export type SliderProps = {
   step?: number;
   /** How the number reads at the end and for assistive technology, such as `{ style: "percent" }` or a unit. */
   format?: Intl.NumberFormatOptions;
+  /** A unit the number format has no word for, such as `px`: it reads after the number, also for assistive technology. */
+  unit?: string;
   /** The name the number is sent under in a form; the field's name by default. */
   name?: string;
   /** A name when the slider stands without a Field. */
@@ -973,6 +1076,7 @@ export const Slider = (props: SliderProps) => {
   const field = useField();
   const locale = useLocale();
   const initial = props.value ?? props.min ?? 0;
+  const withUnit = (text: string) => (props.unit && text ? `${text} ${props.unit}` : text);
   const range = useRange(() => ({
     ...(props.onChange ? { value: props.value ?? props.min ?? 0 } : { defaultValue: props.value ?? props.min ?? 0 }),
     onValueChange: (next: number) => props.onChange?.(next),
@@ -1002,6 +1106,7 @@ export const Slider = (props: SliderProps) => {
         <range.Thumb
           class="k2-slider-thumb"
           input={{
+            valueText: (attrs: Record<string, unknown>) => withUnit(String(attrs["aria-valuetext"] ?? attrs["aria-valuenow"] ?? "")),
             get "aria-describedby"() {
               return field?.described;
             },
@@ -1016,7 +1121,7 @@ export const Slider = (props: SliderProps) => {
           }}
         />
       </range.Control>
-      <range.Value class="k2-slider-value">{(state: { text?: string }) => state.text ?? ""}</range.Value>
+      <range.Value class="k2-slider-value">{(state: { text?: string }) => withUnit(state.text ?? "")}</range.Value>
       <range.Input />
     </range.Root>
   );
@@ -1049,6 +1154,8 @@ export const ColorInput = (props: ColorInputProps) => {
   field?.group();
   const t = useControlMessages();
   const picker = usePopover(() => ({}));
+  // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
+  const code = field?.control ?? createUniqueId();
   const color = useColor(() => ({
     ...(props.onChange ? { value: props.value ?? "#000000" } : { defaultValue: props.value ?? "#000000" }),
     onValueChange: (next: string) => props.onChange?.(next),
@@ -1065,11 +1172,11 @@ export const ColorInput = (props: ColorInputProps) => {
     >
       <span class="k2-color-head">
         {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
-        <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor}>
+        <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
           <color.Swatch class="k2-color-fill" aria-hidden="true" />
         </picker.Trigger>
         <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
-          <color.Input id={field?.control} aria-label={t().colorCode} aria-describedby={field?.described} />
+          <color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />
         </span>
       </span>
       <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
@@ -1257,6 +1364,8 @@ export type CheckProps = {
   disabled?: boolean;
   /** Called with the new state when a person changes it. */
   onChange?: (checked: boolean) => void;
+  /** A quiet line under the words, such as what turning it on does; assistive technology reads it with the box. */
+  description?: string;
 };
 
 /**
@@ -1270,6 +1379,9 @@ export const Check = (props: CheckProps) => {
   // With `onChange` the caller holds the state; without, the box keeps it, so the mark always shows what is set.
   const checked = () => (props.onChange ? props.checked : own());
   const set = () => checked() === true || checked() === "mixed";
+  const id = createUniqueId();
+  const described = `${id}-description`;
+  const named = `${id}-label`;
   return (
     <label
       class="k2-choice"
@@ -1285,7 +1397,9 @@ export const Check = (props: CheckProps) => {
           name={props.name ?? field?.name}
           checked={checked() === true}
           ref={(input) => mixed(input, () => checked() === "mixed")}
-          aria-describedby={field?.described}
+          // with a description inside the label, the box takes its name from its words alone: the line describes it
+          aria-labelledby={props.description ? named : undefined}
+          aria-describedby={[field?.described, props.description ? described : undefined].filter(Boolean).join(" ") || undefined}
           required={field?.required || undefined}
           disabled={props.disabled}
           onChange={(event) => {
@@ -1306,7 +1420,18 @@ export const Check = (props: CheckProps) => {
           <span class="k2-switch" data-checked={checked() === true ? "" : undefined} data-k2-mark="" />
         </Show>
       </span>
-      <span class="k2-choice-text">{props.label}</span>
+      <span class="k2-choice-text">
+        <Show when={props.description} fallback={props.label}>
+          {(text) => (
+            <>
+              <span id={named}>{props.label}</span>
+              <span class="k2-choice-description" id={described}>
+                {text()}
+              </span>
+            </>
+          )}
+        </Show>
+      </span>
     </label>
   );
 };
@@ -1329,6 +1454,8 @@ export const MarkCheck = (
   props: ({ label: string; labelledBy?: undefined } | { label?: undefined; labelledBy: string }) & {
     checked?: boolean | "mixed";
     onChange?: (checked: boolean) => void;
+    /** `false`: out of the tab order, where the thing around it takes the focus and Space (a tile of a grid). */
+    focusable?: false;
   },
 ) => (
   <span class="k2-mark">
@@ -1337,6 +1464,7 @@ export const MarkCheck = (
       type="checkbox"
       aria-label={props.label}
       aria-labelledby={props.labelledBy}
+      tabindex={props.focusable === false ? -1 : undefined}
       checked={props.checked === true}
       ref={(input) => mixed(input, () => props.checked === "mixed")}
       onChange={(event) => props.onChange?.(event.currentTarget.checked)}
@@ -1349,24 +1477,41 @@ export const MarkCheck = (
   </span>
 );
 
+/** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
+export type ChoiceOption = string | { value: string; label: string; person?: Person };
+
 export type ChoiceProps = {
   /** The name the choice is sent under in a form. */
   name: string;
-  /** The few options, all visible: words, or a value with its words. */
-  options: readonly (string | { value: string; label: string })[];
-  /** The chosen value. */
-  value?: string;
+  /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
+  options: readonly ChoiceOption[];
   /** The question of the choice when it stands without a Field: shown as the label line of a field of its own. */
   label?: string;
-  /** Called with the value a person chose. */
-  onChange?: (value: string) => void;
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;
-};
+} & (
+  | {
+      multiple?: false;
+      /** The chosen value. */
+      value?: string;
+      /** Called with the value a person chose. */
+      onChange?: (value: string) => void;
+    }
+  | {
+      /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
+      multiple: true;
+      /** The chosen values. */
+      value?: readonly string[];
+      /** Called with all chosen values after each change. */
+      onChange?: (values: string[]) => void;
+    }
+);
 
 /**
- * A few visible options, one of which is chosen: round points, each on one 20 px text line. With a `label` and no
- * Field around it, it stands in a field of its own, so its question is visible and names the group.
+ * A few visible options, one of which is chosen: round points, each on one 20 px text line; with `multiple` boxes,
+ * several of which are chosen. An option for a person leads with their face (20 px), and is named by its words alone.
+ * With a `label` and no Field around it, it stands in a field of its own, so its question is visible and names the
+ * group.
  */
 export const Choice = (props: ChoiceProps) => {
   if (!useField() && props.label !== undefined)
@@ -1381,42 +1526,198 @@ export const Choice = (props: ChoiceProps) => {
 const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
+  const t = useControlMessages();
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
-  const [own, setOwn] = createSignal(props.value);
-  const value = () => (props.onChange ? props.value : own());
+  const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
+  // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
+  const initial = untrack(given);
+  const [own, setOwn] = createSignal<readonly string[]>(initial);
+  const chosen = () => (props.onChange ? given() : own());
+  const choose = (value: string, on: boolean) => {
+    if (props.multiple) {
+      const next = on ? [...chosen().filter((each) => each !== value), value] : chosen().filter((each) => each !== value);
+      const ordered = options()
+        .map((option) => option.value)
+        .filter((each) => next.includes(each));
+      setOwn(ordered);
+      props.onChange?.(ordered);
+    } else {
+      setOwn([value]);
+      props.onChange?.(value);
+    }
+  };
+  let group: HTMLDivElement | undefined;
+  const onReset = (event: Event) => {
+    if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
+    setOwn(initial);
+    // A choice the page holds stays as the page holds it: the reset puts the inputs back to their defaults, so one
+    // task later they show the page's choice again, and the form sends what the page holds.
+    const inputs = group;
+    if (props.onChange)
+      setTimeout(() => {
+        // a group that left before the task (a dialog that closes on reset) has no inputs to set any more
+        if (!inputs.isConnected) return;
+        for (const input of inputs.querySelectorAll<HTMLInputElement>("input.k2-mark-input"))
+          input.checked = chosen().includes(input.value);
+      });
+  };
+  onMount(() => {
+    document.addEventListener("reset", onReset);
+    onCleanup(() => document.removeEventListener("reset", onReset));
+  });
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
+      ref={group}
       class="k2-choices"
       data-k2-part="Choice"
-      role="radiogroup"
+      role={props.multiple ? "group" : "radiogroup"}
       aria-label={field ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
     >
       <For each={options()}>
-        {(option) => (
-          <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-            <span class="k2-mark">
-              <input
-                class="k2-mark-input"
-                type="radio"
-                name={props.name}
-                value={option.value}
-                checked={option.value === value()}
-                required={field?.required || undefined}
-                disabled={props.disabled}
-                onChange={() => {
-                  setOwn(option.value);
-                  props.onChange?.(option.value);
-                }}
-              />
-              <span class="k2-radio" data-checked={option.value === value() ? "" : undefined} data-k2-mark="" />
-            </span>
-            <span class="k2-choice-text">{option.label}</span>
-          </label>
-        )}
+        {(option, index) => {
+          const on = () => chosen().includes(option.value);
+          return (
+            <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+              <span class="k2-mark">
+                <input
+                  class="k2-mark-input"
+                  type={props.multiple ? "checkbox" : "radio"}
+                  name={props.name}
+                  value={option.value}
+                  checked={on()}
+                  // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+                  // so the form asks for one, and no box sounds mandatory on its own
+                  required={(field?.required && !props.multiple) || undefined}
+                  ref={(input: HTMLInputElement) => {
+                    input.defaultChecked = initial.includes(option.value);
+                    // the box that is first now: options that change their order hand the sentence on
+                    if (props.multiple)
+                      createRenderEffect(() =>
+                        input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                      );
+                  }}
+                  disabled={props.disabled}
+                  onChange={(event) => choose(option.value, event.currentTarget.checked)}
+                />
+                <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
+                  <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
+                    <Show when={on()}>
+                      <Icon name="check" />
+                    </Show>
+                  </span>
+                </Show>
+              </span>
+              <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+              <span class="k2-choice-text">{option.label}</span>
+            </label>
+          );
+        }}
       </For>
     </div>
+  );
+};
+
+export type RatingProps =
+  | {
+      /** The chosen stars, 1 to 5; leave out while nobody has rated. */
+      value?: number;
+      /** Called with the stars a person chose. Without it the rating keeps the choice itself. */
+      onChange?: (value: number) => void;
+      /** The name the stars are sent under in a form; the field's name by default. */
+      name?: string;
+      /** The question of the rating when it stands without a Field: shown as the label line of a field of its own. */
+      label?: string;
+      /** The rating cannot be changed now: every star dimmed, the chosen ones still shown. */
+      disabled?: boolean;
+      readOnly?: false;
+    }
+  | {
+      /**
+       * Shows a given rating, such as the stars a person sent or an average of 4.2 (part of a star fills), as one
+       * small picture with its words ("4,2 von 5 Sternen"); it cannot be changed.
+       */
+      readOnly: true;
+      /** The rating shown, 0 to 5. */
+      value: number;
+    };
+
+const STARS = [1, 2, 3, 4, 5] as const;
+/**
+ * The star of Tabler's `star` icon (MIT), drawn by the rating itself: the icon font carries outline glyphs only, so a
+ * filled star is this same path with a fill, never a font glyph that may be missing.
+ */
+const STAR_PATH = "M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z";
+
+/**
+ * Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group (one Tab stop, the arrows
+ * move and choose, Space and Enter choose), each 56 px high and at least 44 px wide, in one row on the phone too. Each
+ * star is named by its value ("3 von 5 Sternen"); a Field gives the question, `required`, the hint and the error. With
+ * `readOnly` it shows a given rating as small stars in a line, part of a star filled for an average.
+ */
+export const Rating = (props: RatingProps) => {
+  if (!props.readOnly && !useField() && props.label !== undefined)
+    return (
+      <Field label={props.label}>
+        <RatingStars {...props} />
+      </Field>
+    );
+  return <RatingStars {...props} />;
+};
+
+const RatingStars = (props: RatingProps) => {
+  const field = props.readOnly ? undefined : useField();
+  field?.group();
+  const t = useControlMessages();
+  const locale = useLocale();
+  const words = (value: number) =>
+    t().stars({ value: new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(value), max: 5 });
+  const editable = () => (props.readOnly ? undefined : props);
+  // a given rating stays on the scale: never more than 5 stars, never less than none
+  const given = () => (props.readOnly ? (Number.isFinite(props.value) ? Math.max(0, Math.min(5, props.value)) : 0) : props.value);
+  const rating = useRating(() => {
+    const own = editable();
+    return {
+      ...(props.readOnly || own?.onChange ? { value: given() ?? null } : { defaultValue: given() ?? null }),
+      onValueChange: (next: number | null) => {
+        if (next !== null) own?.onChange?.(next);
+      },
+      readOnly: props.readOnly,
+      disabled: own?.disabled,
+      required: field?.required,
+      name: own?.name ?? field?.name,
+      getValueLabel: words,
+    };
+  });
+  return (
+    <rating.Root
+      class="k2-rating"
+      data-k2-part="Rating"
+      aria-labelledby={field?.label}
+      aria-describedby={field?.described}
+      aria-invalid={field?.invalid ? "true" : undefined}
+      data-preview={rating.preview() === null ? undefined : ""}
+    >
+      <For each={STARS}>
+        {(index) => (
+          // the stars up to the choice, whatever a pointer previews (core's own fill follows the preview)
+          <rating.Item class="k2-star" index={index} data-chosen={index <= (rating.chosen() ?? 0) ? "" : undefined}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={STAR_PATH} />
+            </svg>
+            <svg class="k2-star-fill" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={STAR_PATH} />
+            </svg>
+            <Show when={!props.readOnly}>
+              <rating.Radio class="k2-star-hit" value={String(index)} />
+              <rating.Input value={String(index)} />
+            </Show>
+          </rating.Item>
+        )}
+      </For>
+    </rating.Root>
   );
 };
