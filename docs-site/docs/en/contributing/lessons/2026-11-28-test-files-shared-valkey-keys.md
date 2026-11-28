@@ -1,0 +1,6 @@
+### Test files shared their cache keys across their own databases
+
+- **What happened:** The AI admin statement pin counted 29 instead of 17 statements now and then (#4629). Its settings had been cached by an earlier test file from that file's database. The entry expired in the middle of the test, and the next load read every setting from Postgres again.
+- **Root cause:** Each integration file binds a database of its own, but every test process of a run used the same Valkey under the same keys. Cache entries such as `settings:<key>` hold no database name. A file could read another file's cached values, see them expire at a moment it did not control, or empty them with a write.
+- **Error class:** Test isolation for one store (a database per file) without isolation for its cache (one shared key space), so a test sees another test's state through the cache.
+- **Guard:** `scripts/fixtures/test-valkey.ts` gives each test process a numbered Valkey database of its own, emptied when taken. The platform's clients, the tests' own clients and the processes a test starts all use it. `scripts/fixtures/test-valkey.integration.test.ts` checks that two test contexts do not see each other's keys and that a started process inherits the database. `testing.md` names the rule.

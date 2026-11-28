@@ -51,6 +51,7 @@ import {
   readTestTarget,
 } from "./test-infra-env";
 import { connectTestNats } from "./test-nats";
+import { isolateValkey } from "./test-valkey";
 import { cancellingTestWork, finishTestWork, observeTestWork } from "./test-work";
 
 export type { InfraKind } from "./test-infra-env";
@@ -131,8 +132,12 @@ const applyMappings = (): Record<InfraKind, string | undefined> => {
   return resolved;
 };
 
-/** Resolved `CLOUD_TEST_*` targets; `undefined` means the suite must skip. */
-export const testInfra: Readonly<Record<InfraKind, string | undefined>> = applyMappings();
+const resolvedInfra = applyMappings();
+// Each test process uses a Valkey database of its own, so caches never share keys across test databases (#4629).
+if (resolvedInfra.valkey) resolvedInfra.valkey = await isolateValkey(resolvedInfra.valkey, process.env, mappings.valkey.runtime);
+
+/** Resolved `CLOUD_TEST_*` targets; `undefined` means the suite must skip. Valkey points at this process's database. */
+export const testInfra: Readonly<Record<InfraKind, string | undefined>> = resolvedInfra;
 if (Object.values(testInfra).some(Boolean)) await initializeTestPlatform();
 
 const tcpReachable = async (url: string): Promise<void> => {
