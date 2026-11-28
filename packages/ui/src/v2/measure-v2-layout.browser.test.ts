@@ -238,6 +238,25 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
+    async () => {
+      const row = (inset: string) =>
+        `<div class="k2-row" data-k2-part="Row" data-lines="1" style="position: relative; border-bottom: 0"><span class="k2-row-lead" style="width: 32px"><i class="k2-icon"></i></span><span class="k2-row-l1"><span class="k2-row-title">Nora Weber</span></span><span style="position: absolute; left: ${inset}; right: 0; bottom: 0; height: 1px; background: var(--k2-line)"></span></div>`;
+      // the line at the text column (edge 20 px + face 32 px + gap 8 px) is the row's own; 30 px is nobody's
+      const page = await open(columns(`${row("60px")}${row("30px")}`));
+      try {
+        const { edge } = await measureV2Layout(page);
+        expect(edge).toEqual([
+          expect.stringMatching(/^line span box at y \d+ stops 30 px short of the left and 0 px short of the right edge/),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: two lines on top of each other, also when a pseudo-element under display: contents draws one",
     async () => {
       const page = await open(
@@ -538,6 +557,53 @@ describe("measureV2Layout", () => {
         expect((await measureV2Layout(page)).cut).toEqual([
           'control [data-probe="remind"] cuts its label "Mahnung senden"; it needs the room of its whole label',
         ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A control that sticks out of its bar or pane: the actions of a head squeezed by a long subject ran over the card's
+  // edge (break-ui of Mail's admin), and neither the cut rule nor any other saw it.
+  const outPage = (bar: string, extra = "") =>
+    columns(
+      `<div class="k2-bar" style="${bar}"><div class="k2-bar-start"><span class="k2-text k2-t-body">Rückfrage</span></div>` +
+        `<div class="k2-bar-end"><button type="button" class="k2-btn" data-probe="done" style="width:240px">Erledigt</button></div></div>${extra}`,
+    );
+
+  test(
+    "red: a control that sticks out of its bar",
+    async () => {
+      const page = await open(outPage("width:200px"));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.out).toEqual([
+          expect.stringMatching(
+            /^control \[data-probe="done"\] "Erledigt" sticks \d+(\.\d+)? px out of div\.k2-bar; the bar gives it its room$/,
+          ),
+        ]);
+        expect(result.problems).toContain(result.out[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a control with room in its bar, one in a scroller of the bar, one in a layer of its own",
+    async () => {
+      const page = await open(
+        outPage(
+          "width:400px",
+          `<div class="k2-bar" style="width:200px"><div style="overflow-x:auto;min-width:0;flex:1"><button type="button" class="k2-btn" style="width:320px">Weiterleiten</button></div></div>` +
+            `<div class="k2-bar" style="width:200px"><div popover="manual" data-probe="layer" style="margin:0;inset:auto;position:fixed;left:0;top:0;width:300px"><button type="button" class="k2-btn" style="width:280px">Löschen</button></div></div>`,
+        ),
+      );
+      try {
+        await page.evaluate(() => document.querySelector<HTMLElement>('[data-probe="layer"]')?.showPopover());
+        expect((await measureV2Layout(page)).out).toEqual([]);
       } finally {
         await page.close();
       }

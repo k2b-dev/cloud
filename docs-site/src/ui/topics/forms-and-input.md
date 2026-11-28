@@ -61,7 +61,7 @@ Names one control with a label, a hint or an error, and "optional" or a unit, or
 
 ### Input
 
-A text field of one line or several (`multiline`), a number, an address or a search.
+A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls.
 
 <Props of="Input" />
 
@@ -115,7 +115,7 @@ One month of days to pick from, inside a popover or a sheet: the arrows by day a
 
 ### Check
 
-One thing on or off; `switch` when it acts at once.
+One thing on or off; `switch` when it acts at once. A `description` says under its words what turning it on does.
 
 <Props of="Check" />
 
@@ -125,13 +125,18 @@ One choice from a few options, all visible.
 
 <Props of="Choice" />
 
+### Rating
+
+Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
+
+<Props of="Rating" />
+
 ## Not in v2 yet
 
 - A time field: a time is an `Input` with a placeholder such as "09:00".
 - `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
-- A multiline `Input` with a `value` shows empty in the server's page until the page comes alive ([#4148](https://github.com/k2b-dev/cloud/issues/4148)).
 
 Until they ship, use the nearest part and write `// k2b-ui gap: …` at that place.
 
