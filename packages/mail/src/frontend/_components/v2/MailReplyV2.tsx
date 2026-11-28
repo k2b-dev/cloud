@@ -21,6 +21,8 @@ export type MailV2Session = {
   currentUserEmail: string | null;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
+  /** The server's clock for the first render, so the server and the first browser picture name the same day. */
+  now?: string;
 };
 
 /**

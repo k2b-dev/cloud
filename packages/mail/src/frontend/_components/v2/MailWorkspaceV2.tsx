@@ -37,6 +37,7 @@ import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import MailDraftsListV2 from "./MailDraftsListV2";
+import MailEventsListV2, { MailEventsFiltersV2 } from "./MailEventsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
@@ -474,7 +475,8 @@ export default function MailWorkspaceV2(props: {
             }
             end={
               <>
-                <Show when={!ownList()}>
+                {/* the search filters conversations: Drafts, the Outbox and Events offer none (as v1) */}
+                <Show when={!ownList() && !c().data.eventsMode}>
                   <Input
                     type="search"
                     icon="search"
@@ -506,7 +508,11 @@ export default function MailWorkspaceV2(props: {
             status={
               <StatusRow
                 select={
-                  c().canWrite() && !c().data.draftsMode && !c().data.scheduledMode && items().some((item) => item.conversationId)
+                  c().canWrite() &&
+                  !c().data.draftsMode &&
+                  !c().data.scheduledMode &&
+                  !c().data.eventsMode &&
+                  items().some((item) => item.conversationId)
                     ? {
                         label: c().t().selectAllConversations,
                         checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
@@ -514,20 +520,34 @@ export default function MailWorkspaceV2(props: {
                       }
                     : undefined
                 }
+                loading={c().data.eventsMode ? c().eventsLoading() : undefined}
+                filters={
+                  c().data.eventsMode ? (
+                    <MailEventsFiltersV2
+                      requestPath={c().requestPath()}
+                      filter={c().eventsFilter()}
+                      page={c().data.eventsPage}
+                      currentUserId={props.session.currentUserId}
+                      onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                    />
+                  ) : undefined
+                }
                 lead={
-                  // Drafts and the Outbox count their own entries, as v1's list head does
-                  c().data.draftsMode
-                    ? c()
-                        .conversationText()
-                        .draftCount({ count: c().data.draftsPage?.total ?? 0 })
-                    : c().data.scheduledMode
+                  // Drafts and the Outbox count their own entries, as v1's list head does; Events names itself
+                  c().data.eventsMode
+                    ? c().data.listTitle
+                    : c().data.draftsMode
                       ? c()
                           .conversationText()
-                          .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
-                      : text().unread({ count: formatCount(unreadCount()) })
+                          .draftCount({ count: c().data.draftsPage?.total ?? 0 })
+                      : c().data.scheduledMode
+                        ? c()
+                            .conversationText()
+                            .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                        : text().unread({ count: formatCount(unreadCount()) })
                 }
                 facts={
-                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode
+                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode
                     ? [
                         {
                           before: text().today,
@@ -594,6 +614,25 @@ export default function MailWorkspaceV2(props: {
                   onRefresh={c().requireWorkspaceReconcile}
                   onRetry={() => void c().refreshList()}
                   onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
+              </Match>
+              <Match when={c().data.eventsMode}>
+                <MailEventsListV2
+                  requestPath={c().requestPath()}
+                  feed={c().eventsFeed}
+                  page={c().data.eventsPage}
+                  filter={c().eventsFilter()}
+                  error={c().data.eventsError}
+                  loading={c().eventsLoading()}
+                  selectedConversationId={c().data.selectedConversationId}
+                  currentUserId={props.session.currentUserId}
+                  dateConfig={props.dateConfig}
+                  now={props.session.now}
+                  localTags={c().data.localTags}
+                  text={text()}
+                  onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                  onOpenConversation={(href, conversationId, subject) => void c().openEventConversation(href, conversationId, subject)}
+                  onRetry={() => void c().reconcileWorkspace()}
                 />
               </Match>
               <Match when={c().data.scheduledMode}>
