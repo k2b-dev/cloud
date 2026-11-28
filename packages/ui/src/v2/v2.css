@@ -4445,7 +4445,13 @@
   height: 100%;
 }
 .k2-ui .k2-tabs-nav > .k2-tabs > .k2-tab[data-overflow] {
+  order: 2;
   visibility: hidden;
+}
+/* the open tab that stays where it would hide stands right after the tabs before it that show; the hidden tabs between
+   them wrap after it, where nothing shows (the order of the document, and with it the Tab key, stays) */
+.k2-ui .k2-tabs-nav > .k2-tabs > .k2-tab[data-kept] {
+  order: 1;
 }
 .k2-ui .k2-ni {
   display: flex;
