@@ -275,8 +275,10 @@ a rolling upgrade. An application on this `@k2b/cloud` that finds an older
 Core in the registry, which does not declare `/public/v2.css`, keeps linking
 that Core's `global.css`. That sheet has neither the v2 frame of a visitor page
 nor its v2 footer, so such a page shows the v1 footer and brings its frame
-inline; it stays usable until Core is upgraded. Nothing else changes: no
-environment variable, no external service.
+inline; it stays usable until Core is upgraded. The centered card of a page
+with `measure` is a rule of the same sheet: until Core serves it, such a page
+spans the window. Nothing else changes: no environment variable, no external
+service.
 This fallback is removed once the oldest supported Core is the release that
 serves `v2.css`.
 
@@ -446,7 +448,7 @@ Ensure the normal browser sign-in methods remain available for confirmation.
 
 People must create personal API keys and passkeys in the browser. Automation
 that created personal API keys using OAuth tokens or API keys now receives
-`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/developer` instead.
+`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/security` instead.
 An older browser sign-in receives `403 REAUTHENTICATE` and requires signing in
 again. Resource and standalone service-account keys are unchanged.
 SSH public key changes of FreeIPA accounts follow the same rule: OAuth tokens,
@@ -971,7 +973,7 @@ or mutate real data without approval.
 | [Mail](/en/apps/mail) (`mail`) | Baseline; an unconnected mailbox is not proof of provider readiness | Mailbox synchronization and delivery require configured IMAP/SMTP endpoints, TLS, credentials and network-policy approval. Users connect their own mailboxes through IMAP/SMTP; managed Google/Microsoft browser authorization is not available. Incoming automations need Mail's workload credential and mandates; AI steps need AI configuration, Spaces actions need Spaces. Recipient suggestions and participant contacts need the contact-directory app, Contacts by default (**Administration → Mail → Contact directory** or `cld mail admin contact-directory`). | Verify a test mailbox connection and synchronization; send only to an approved test recipient. Exercise one permitted automation if enabled. |
 | [Notebooks](/en/apps/notebooks) (`notebooks`) | Baseline | Live collaboration requires WebSockets. Notes and attachments use Postgres. PDF export requires Gotenberg. External images additionally require outbound HTTPS from the Notebooks container to a public image address without redirects. An export reveals the server's egress address and the export time to the image host. S3 snapshots need per-notebook endpoint, region, bucket and credentials; they are optional. `notebooks.reindex_cron` and `notebooks.snapshot_cron` schedule maintenance. BM25 ranking is optional; see [Optional BM25 search ranking](#optional-bm25-search-ranking). | Edit a test note from two sessions; reload it and download an attachment. If snapshots are enabled, run and inspect one snapshot. |
 | [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Mail-backed invitations require Mail and an authorized sender/mailbox. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload; test invitations only if configured. |
-| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. | Create a test venue and verify its public status page and intended staff-only access. |
+| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. Menu images need the platform [object store](/en/docs/operations/object-store); without it, a save with a new menu image answers 503 `storage_not_configured` and everything else works. Image addresses are public to anyone who has them. | Create a test venue and verify its public status page and intended staff-only access. With an object store, save a menu item with an image and open its address without signing in. |
 
 ### Directory and utility applications
 

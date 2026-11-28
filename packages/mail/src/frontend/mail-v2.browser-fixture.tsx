@@ -6,6 +6,7 @@ import { mailTestRow } from "./_components/mail-list-test-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
+import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspacePilot from "./MailWorkspaceV2.island";
 import { mailboxData, sidebar } from "./mail-shell.browser-fixture";
 
@@ -157,6 +158,21 @@ const message = (
   delivery: null,
   attachments,
 });
+
+/** The message as an organization's deny rule leaves it, when the address asks for that state. */
+const quarantine = (url: URL, now: number, shown: MailWorkspaceMessage): MailWorkspaceMessage =>
+  url.searchParams.get("quarantined") === "1"
+    ? {
+        ...shown,
+        security: {
+          risk: "danger",
+          verdict: "quarantined",
+          findings: [{ code: "admin_deny_policy", title: "", explanation: "" }],
+          linksDisabled: true,
+          evaluatedAt: new Date(now).toISOString(),
+        },
+      }
+    : shown;
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
@@ -378,24 +394,29 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       ? [
           message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
           message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
-          message(now, "DemoMsg3", 18, body, [
-            {
-              id: "DemoAtt1",
-              filename: "Angebot-4471.pdf",
-              contentType: "application/pdf",
-              sizeBytes: 217_088,
-              contentId: null,
-              checksum: null,
-            },
-            {
-              id: "DemoAtt2",
-              filename: "Lieferbedingungen.pdf",
-              contentType: "application/pdf",
-              sizeBytes: 98_304,
-              contentId: null,
-              checksum: null,
-            },
-          ]),
+          // `?quarantined=1`: an organization's deny rule has blocked the latest message (links and attachments closed)
+          quarantine(
+            url,
+            now,
+            message(now, "DemoMsg3", 18, body, [
+              {
+                id: "DemoAtt1",
+                filename: "Angebot-4471.pdf",
+                contentType: "application/pdf",
+                sizeBytes: 217_088,
+                contentId: null,
+                checksum: null,
+              },
+              {
+                id: "DemoAtt2",
+                filename: "Lieferbedingungen.pdf",
+                contentType: "application/pdf",
+                sizeBytes: 98_304,
+                contentId: null,
+                checksum: null,
+              },
+            ]),
+          ),
         ]
       : data.detailMessages,
     conversationSummary: open
@@ -455,6 +476,19 @@ export default function MailV2Fixture(props: {
 }) {
   const url = new URL(props.source, "http://mail.example.test");
   const locale = props.locale ?? "de";
+  // `?landing=empty|failed`: /app/mail when it opens no mailbox (none yet, or the read failed)
+  const landing = url.searchParams.get("landing");
+  if (landing === "empty" || landing === "failed")
+    return (
+      <LocaleProvider locale={locale}>
+        <MailLandingV2
+          error={landing === "failed" ? "Die Datenbank ist gerade nicht erreichbar." : null}
+          retryHref={props.source}
+          currentUserEmail="mira@solberg-kramer.example"
+          contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
+        />
+      </LocaleProvider>
+    );
   const data = mailV2Data(url, props.now);
   return (
     <LocaleProvider locale={locale}>
