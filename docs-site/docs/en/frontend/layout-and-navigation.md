@@ -549,15 +549,38 @@ Set `ui="v2"` (provisional, like `@k2b/ui/v2`) when the page is built with
 `@k2b/ui/v2`, such as a venue's public programme, a public form, a share or a
 kiosk screen. The layout then puts the content in the `main` landmark as the
 v2 scope in the application's colours, as `Layout ui="v2"` does, with no Cloud
-chrome. The content fills the window above the footer: return one `Workspace`
+chrome. Such a page links Core's `/public/v2.css` in place of `global.css`: v2
+and Cloud's v2 additions without v1, Tailwind and the shell (about 17 KB instead
+of about 165 KB with Brotli). Its footer keeps the legal links, and the language
+and theme choices become v2 menus. The page still loads the fonts, the icons and
+the application's own `app.css`, for drawings inside a `Canvas`. The content fills the window above the footer: return one `Workspace`
 without a sidebar, with the brand and the one task in its head. With
 `preferences={false}`, a kiosk screen takes the whole window and its `Pane`
 scrolls inside. The k2b-ui recipe `public-page` shows such a page and its kiosk
-state.
+state. Beside a Core from before `v2.css` the page keeps that Core's
+`global.css` and the v1 footer, and its content stays v2; see
+[Upgrade Core before v2 visitor pages](/en/docs/operations/deployment-requirements#upgrade-core-before-v2-visitor-pages).
 
 ```tsx
 <MinimalLayout c={c} ui="v2">
   <VenueProgramme />
+</MinimalLayout>
+```
+
+By default the content spans the window. Set `measure` to stand it in one
+centered card instead: `measure="page"` for a page such as a programme, at
+most 1200 px wide, and `measure="task"` for one task such as a feedback form,
+at most 560 px wide. From 768 px the card stands on the page's canvas, 48 px
+below the top of the window, and ends with its content; the `Workspace` is the
+card, with its thin edge and rounded corners, so no second box surrounds it.
+Below 768 px the content keeps the full width and the normal text edge, as
+without a measure. The measure is a rule of Core's `v2.css` on the server's
+markup, so nothing moves while the page loads. Beside a Core from before
+`v2.css` the content spans the window.
+
+```tsx
+<MinimalLayout c={c} ui="v2" measure="task">
+  <FeedbackForm />
 </MinimalLayout>
 ```
 
