@@ -282,7 +282,7 @@ export default function BasesOverview(props: BasesOverviewProps) {
                   }}
                 />
               </Show>
-              <Button variant="primary" icon="plus" href={newBase.href} onNavigate={newBase.onNavigate}>
+              <Button variant="primary" icon="plus" href={newBase.href} onNavigate={newBase.onNavigate} floats>
                 {t().newBase}
               </Button>
             </>
