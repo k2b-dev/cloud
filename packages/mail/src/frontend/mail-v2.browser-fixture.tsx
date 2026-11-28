@@ -1,10 +1,12 @@
 import { LocaleProvider } from "@k2b/ui";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
+import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
 import { mailTestRow } from "./_components/mail-list-test-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
+import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspacePilot from "./MailWorkspaceV2.island";
 import { mailboxData, sidebar } from "./mail-shell.browser-fixture";
 
@@ -209,6 +211,48 @@ export const mailV2ReceivedPerDay = (url: URL, now: number): NonNullable<Mailbox
 };
 
 /** The fixture's mailbox as the v2 mockup shows it: "Kontakt" with its folders, ten conversations, the first one open. */
+/**
+ * The open conversation's summary: the rule's text, or with `?summary=writing|failed|limited|new` one being written, one
+ * that failed, one the daily limit stopped, or a text with two new messages since and a next step with a date.
+ */
+const v2Summary = (url: URL, now: number) => {
+  const text = "Brandt liefert 14 Eichenplatten in KW 49, wenn bis Freitag bestellt wird. Offen ist nur, ob die Kanten geölt kommen.";
+  const written = {
+    summary: text,
+    source: "workflow" as const,
+    author: { kind: "workflow" as const, id: "Rule01", name: "Angebote" },
+    ai: true,
+    canGenerate: true,
+  };
+  switch (url.searchParams.get("summary")) {
+    case "writing":
+      return summaryState({ status: "writing", canGenerate: true });
+    case "failed":
+      return summaryState({
+        status: "failed",
+        canGenerate: true,
+        failure: { code: "timeout", attempts: 3, lastAttemptAt: minutesAgo(now, 12), workflow: { id: "Rule01", name: "Angebote" } },
+      });
+    case "limited":
+      return summaryState({
+        status: "limited",
+        canGenerate: true,
+        limit: { scope: "mailbox", limit: 200, workflow: null, resetsAt: minutesAgo(now, -9 * 60) },
+        allowance: { unlimited: false, usedPercent: 64, resetsAt: null },
+      });
+    case "new":
+      return summaryState({
+        ...written,
+        generatedAt: minutesAgo(now, 95),
+        coveredMessageCount: 3,
+        newMessagesSince: 2,
+        nextStep: { text: "Kantenart bis Freitag bestätigen", due: minutesAgo(now, -2 * DAY) },
+      });
+    default:
+      return summaryState({ ...written, generatedAt: minutesAgo(now, 25), coveredMessageCount: 3 });
+  }
+};
+
 export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   // The mailbox sends as "Kontakt", so the reply names its sender.
   const source = new URL(url);
@@ -297,13 +341,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           ),
         ]
       : data.detailMessages,
-    conversationSummary: open
-      ? summaryState({
-          summary: "Brandt liefert 14 Eichenplatten in KW 49, wenn bis Freitag bestellt wird. Offen ist nur, ob die Kanten geölt kommen.",
-          source: "workflow",
-          ai: true,
-        })
-      : data.conversationSummary,
+    conversationSummary: open ? v2Summary(url, now) : data.conversationSummary,
     collaborationState: open
       ? {
           conversationId: "Demo01",
@@ -344,6 +382,29 @@ const v2Sidebar = {
   pinnedMailboxIds: ["Box001"],
 };
 
+/**
+ * `?compose=choose|nosender|failed`: New message's dialog over the mailbox, choosing the mailbox and its sender; with a
+ * mailbox without a verified sender; with one whose senders do not load.
+ */
+const composeIntent = (state: string | null): MailComposeIntentProps | undefined =>
+  state === "choose" || state === "nosender" || state === "failed"
+    ? {
+        mailboxes: [
+          { id: "Box001", name: "Kontakt", description: null, canManage: true },
+          { id: "Box002", name: "Rechnungen", description: null, canManage: false },
+          { id: "Box003", name: "Personal", description: null, canManage: true },
+          { id: "Box005", name: "Archiv 2024", description: null, canManage: true },
+        ],
+        initialMailboxId: { choose: "Box001", nosender: "Box003", failed: "Box005" }[state],
+        autoStart: false,
+        mailto: state === "choose" ? "mailto:petra.lindqvist@example.org?subject=Termin%20K%C3%BCche" : null,
+        returnHref: null,
+        contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
+        currentUserEmail: "mira@solberg-kramer.example",
+        currentUserId: "user-mira",
+      }
+    : undefined;
+
 export default function MailV2Fixture(props: {
   source: string;
   locale?: "en" | "de";
@@ -354,6 +415,19 @@ export default function MailV2Fixture(props: {
 }) {
   const url = new URL(props.source, "http://mail.example.test");
   const locale = props.locale ?? "de";
+  // `?landing=empty|failed`: /app/mail when it opens no mailbox (none yet, or the read failed)
+  const landing = url.searchParams.get("landing");
+  if (landing === "empty" || landing === "failed")
+    return (
+      <LocaleProvider locale={locale}>
+        <MailLandingV2
+          error={landing === "failed" ? "Die Datenbank ist gerade nicht erreichbar." : null}
+          retryHref={props.source}
+          currentUserEmail="mira@solberg-kramer.example"
+          contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
+        />
+      </LocaleProvider>
+    );
   const data = mailV2Data(url, props.now);
   return (
     <LocaleProvider locale={locale}>
@@ -371,6 +445,7 @@ export default function MailV2Fixture(props: {
         initialTheme="light"
         calendarIntegrationAvailable={false}
         sidebar={v2Sidebar}
+        compose={composeIntent(url.searchParams.get("compose"))}
       />
     </LocaleProvider>
   );
