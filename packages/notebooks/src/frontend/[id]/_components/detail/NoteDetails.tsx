@@ -1164,50 +1164,50 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
         </Section>
 
-        {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
-        <Section
-          icon="link"
-          title={t().noteLinks}
-          count={backlinksTotal() + relations().outgoing.length || undefined}
-          more={
-            backlinksHasNext() && !backlinksFailed()
-              ? {
-                  label: t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) }),
-                  disabled: backlinksLoading(),
-                  onClick: () => void loadMoreBacklinks(),
-                }
-              : undefined
-          }
-        >
-          <Show
-            when={backlinks().length > 0 || relations().outgoing.length > 0}
-            fallback={
+        {/* Each direction names itself once in its head; without any link one section says so. */}
+        <Show
+          when={backlinksTotal() > 0 || relations().outgoing.length > 0}
+          fallback={
+            <Section icon="link" title={t().noteLinks}>
               <Text type="meta" muted>
                 {t().noneYet}
               </Text>
-            }
-          >
-            <For each={backlinks().map(linkItem)}>
-              {(link) => (
-                <Row
-                  icon="arrow-back-up"
-                  lines={link.trailing ? [link.title, link.trailing] : [link.title]}
-                  meta={t().linkedBy}
-                  href={link.href}
-                />
-              )}
-            </For>
-            <For each={relations().outgoing.map(linkItem)}>
-              {(link) => (
-                <Row icon="arrow-forward-up" lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />
-              )}
-            </For>
+            </Section>
+          }
+        >
+          {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
+          <Show when={backlinksTotal() > 0}>
+            <Section
+              icon="arrow-back-up"
+              title={t().linkedBy}
+              count={backlinksTotal()}
+              more={
+                backlinksHasNext() && !backlinksFailed()
+                  ? {
+                      label: t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) }),
+                      disabled: backlinksLoading(),
+                      onClick: () => void loadMoreBacklinks(),
+                    }
+                  : undefined
+              }
+            >
+              <For each={backlinks().map(linkItem)}>
+                {(link) => <Row lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />}
+              </For>
+              {/* A failed page keeps the loaded rows and says so with Retry. */}
+              <Show when={backlinksFailed()}>
+                <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
+              </Show>
+            </Section>
           </Show>
-          {/* A failed page keeps the loaded rows and says so with Retry. */}
-          <Show when={backlinksFailed()}>
-            <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
+          <Show when={relations().outgoing.length > 0}>
+            <Section icon="arrow-forward-up" title={t().linksTo} count={relations().outgoing.length}>
+              <For each={relations().outgoing.map(linkItem)}>
+                {(link) => <Row lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />}
+              </For>
+            </Section>
           </Show>
-        </Section>
+        </Show>
 
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
           <Section icon="paperclip" title={t().attachments} count={visibleAttachments().length || undefined}>

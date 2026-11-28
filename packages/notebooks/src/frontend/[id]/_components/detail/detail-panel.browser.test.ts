@@ -188,14 +188,14 @@ const box = async (page: Page, selector: string) =>
       return { x, y, width, height };
     });
 
-/** The way to more backlinks at the end of the links section. */
+/** The way to more backlinks at the end of the "Verlinkt von" section. */
 const moreBacklinks = async (page: Page) => {
-  const more = page.locator(section("Verknüpfungen")).getByRole("button", { name: /^Weitere Verweise laden/ });
+  const more = page.locator(section("Verlinkt von")).getByRole("button", { name: /^Weitere Verweise laden/ });
   await more.waitFor();
   return more;
 };
-/** The count in the links section's head. */
-const linksCount = (page: Page) => page.locator(section("Verknüpfungen")).locator(".k2-sh-count").textContent();
+/** The count in the "Verlinkt von" section's head: every backlink, also those not loaded. */
+const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator(".k2-sh-count").textContent();
 const loadedBacklinks = (page: Page) => page.getByText(/^Lieferschein \d+$/).count();
 /** Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes, `shift` moving them. */
 const backlinksPage = (page: number, perPage: number, shift = 0) => {
@@ -271,7 +271,7 @@ test("a backlinks page that fails keeps the loaded ones and says so with Retry",
     });
     const more = await moreBacklinks(page);
     await more.click();
-    const alert = page.locator(section("Verknüpfungen")).getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
+    const alert = page.locator(section("Verlinkt von")).getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
     await alert.waitFor();
     expect(await loadedBacklinks(page)).toBe(100);
     fail = false;
