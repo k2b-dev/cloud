@@ -13,7 +13,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-board-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { Board } = await import("./index");
+const { Board, BoardSizes } = await import("./index");
 type Props = Parameters<typeof Board>[0];
 const tiles: Props["tiles"] = [
   { id: "today", title: "Heute", source: "Spaces", icon: "calendar", size: "large", href: "/spaces" },
@@ -45,4 +45,13 @@ test("without tiles the empty board's room stands in its place", () => {
   expect(html).toContain("k2-board-empty");
   expect(html).toContain("Dein Start ist noch leer");
   expect(html).not.toContain("k2-board-grid");
+});
+
+test("BoardSizes offers the sizes as a radio group, the chosen one checked", () => {
+  const html = renderToString(() =>
+    createComponent(BoardSizes, { label: "Größe von Wetter", value: "medium", offered: ["small", "medium"], onChange: () => {} }),
+  );
+  expect(html).toContain('role="radiogroup"');
+  expect(html.match(/role="radio"/g)?.length).toBe(2);
+  expect(html).toMatch(/aria-checked="true"[^>]*>M</);
 });

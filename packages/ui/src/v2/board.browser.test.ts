@@ -100,6 +100,13 @@ test("390: 16 px around, medium and large the whole width, two small side by sid
     expect(tiles.weather![1]).toBe(tiles.health![1]);
     expect(tiles.weather![2] + tiles.health![2] + 12).toBe(width);
     expect(tiles.weather![3]).toBeGreaterThanOrEqual(150);
+    // the foot (legal links) stands under the tiles at their edge
+    const foot = await page.evaluate(() => {
+      const grid = document.querySelector(".k2-board-grid")!.getBoundingClientRect();
+      const box = document.querySelector(".k2-board-foot")!.getBoundingClientRect();
+      return { left: box.left - grid.left, below: box.top >= grid.bottom };
+    });
+    expect(foot).toEqual({ left: 0, below: true });
     // the small tile leaves its source out, so its name keeps its room
     expect(await page.locator('[data-k2-board-tile="weather"] .k2-board-source').isVisible()).toBe(false);
     expect((await measureV2Layout(page)).problems).toEqual([]);

@@ -7862,11 +7862,28 @@
 .k2-ui .k2-board-empty > .k2-btn {
   margin-top: 4px;
 }
+/* quiet things under the tiles (legal links), on the board's ground at its edge */
+.k2-ui .k2-board-foot {
+  margin: -4px 32px 24px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-board-foot a {
+  color: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-board-foot a:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
 /* the phone: 16 px around, a medium or large tile the whole width, two small ones side by side, each as high as
    its content */
 @container k2-board (max-width: 559px) {
   .k2-ui .k2-board > :is(.k2-board-grid, .k2-board-empty) {
     margin: 16px;
+  }
+  .k2-ui .k2-board-foot {
+    margin: 0 16px 16px;
   }
   .k2-ui .k2-board-grid {
     grid-auto-rows: auto;

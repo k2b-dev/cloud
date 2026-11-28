@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Board, type BoardSize, type BoardTile, Button, Facts, List, Loading, Pane, Row, Text, Workspace } from "../src/v2";
+import { Bar, Board, type BoardSize, type BoardTile, Button, Facts, Inline, List, Loading, Pane, Row, Text, Workspace } from "../src/v2";
 
 // A start page: the widgets of the person's apps on one board (w8-rest). The test reads the grid at 1440 and 390, the
 // arranged board (grip, sizes, ← → ×), the order after a drag and after the keyboard, a removed tile, a long press,
@@ -148,6 +148,12 @@ render(
             text: "Leg dir Widgets aus deinen Apps hierher: deine Termine, deine Schichten, das Wetter.",
             action: { label: "Widget hinzufügen", icon: "plus", onClick: () => window.__k2Said?.push("add") },
           }}
+          foot={
+            <Inline>
+              <a href="/legal/imprint">Impressum</a>
+              <a href="/legal/privacy">Datenschutz</a>
+            </Inline>
+          }
         >
           {(tile) => <Body tile={tile} />}
         </Board>
