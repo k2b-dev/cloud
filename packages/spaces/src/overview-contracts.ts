@@ -24,16 +24,11 @@ export const OverviewWorkSchema = z.object({
     .min(0)
     .nullable()
     .describe("Pass it as `offset` for the view's next page; null when the items hold every row the view's count counts"),
-  /** What counts today, for the first row and the agenda of the web overview; only when the caller asks for the day. */
+  /** What the web overview groups by; only when the caller asks for the day. */
   day: z
     .object({
-      at: z.string().describe("The moment the day was read (ISO); how long until the next entry counts from it"),
-      agenda: z.array(OverviewWorkItemSchema).describe("Today's first events and due items across the reader's Spaces"),
-      next: OverviewWorkItemSchema.nullable().describe("The first entry of today that starts after now"),
+      at: z.string().describe("The moment the day was read (ISO): its groups (overdue, today, this week) count from it"),
       overdue: z.number().describe("Open tasks assigned to the reader whose due day has passed"),
-      done: z
-        .array(z.number())
-        .describe("Tasks assigned to the reader that were completed on each of the last 14 days, oldest first, today last"),
     })
     .optional(),
   counts: z.object({ mine: z.number(), today: z.number(), upcoming: z.number() }),

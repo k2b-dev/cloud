@@ -196,11 +196,13 @@ const paths = (fixture: Fixture) => ({
  * count, one windowed page read and one hydration of 6, so 8 lists cost what 1 does (before: 8 per column, up to twice
  * that filtered). A filter that leaves a list empty skips its hydration. A Space page no longer reads a pulse (1 less
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
+ * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
+ * rides the counts statement.
  */
 const STATEMENTS = {
-  home: 10,
-  "home today": 9,
-  "home upcoming": 10,
+  home: 8,
+  "home today": 8,
+  "home upcoming": 8,
   list: 40,
   table: 39,
   kanban: 39,

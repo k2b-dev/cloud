@@ -7,7 +7,6 @@ import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
-  Cells,
   Chip,
   Digest,
   Empty,
@@ -244,35 +243,42 @@ export default function SpacesOverview(props: Props) {
     return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " "), space: entry.space.name });
   };
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  /** "15 min", "2 h": how long until something starts, in the reader's words. */
-  const duration = (minutes: number) =>
-    minutes < 60
-      ? new Intl.NumberFormat(locale(), { style: "unit", unit: "minute", unitDisplay: "short" }).format(minutes)
-      : new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short", maximumFractionDigits: 1 }).format(
-          minutes / 60,
-        );
-  /** What counts today comes with every view from the server, so the first row and the agenda stand from the first paint. */
+  /** The day comes with every first page from the server, so the groups stand from the first paint and count from then. */
   const day = () => firstPage()?.day ?? props.initialWork.day;
-  const agenda = () => day()?.agenda ?? [];
-  /** Each thing once per screen: what the list below already shows leaves the agenda. */
-  const agendaOnly = () =>
-    agenda().filter(
-      (entry) => !activeWork()?.items.some((row) => row.shortId === entry.shortId && row.spaceShortId === entry.spaceShortId),
-    );
-  const overdueCount = () => day()?.overdue ?? 0;
-  const nextUp = () => day()?.next ?? undefined;
-  /** Tasks this person finished per day over the last 14 days, today last: the hero figure and its trend. */
-  const done = () => day()?.done ?? [];
-  const doneTotal = () => done().reduce((sum, value) => sum + value, 0);
-  /** "in 15 min" counts from the moment the day was read: the page's time for the SSR day, the answer's for a later one. */
-  const untilNext = (startsAt: string) =>
-    t().inTime({ duration: duration(Math.round((Date.parse(startsAt) - Date.parse(day()?.at ?? props.now)) / 60_000)) });
-  const agendaTime = (item: WorkItem) =>
+  /** The day an entry belongs to: an all-day due date as it is, else its start or due moment in the reader's zone. */
+  const dayOf = (item: WorkItem) => {
+    const when = item.startsAt ?? item.deadline;
+    if (!when) return undefined;
+    return /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : dates.formatDateKey(when, props.dateConfig);
+  };
+  /** Overdue, Today, This week (to the week's end), Later; an entry without a date stands under Later. */
+  const groups = (items: WorkItem[]) => {
+    const now = new Date(day()?.at ?? props.now);
+    const todayKey = dates.formatDateKey(now, props.dateConfig);
+    const weekEnd = dates.formatDateKey(dates.addDays(dates.startOfWeek(now, props.dateConfig), 7, props.dateConfig), props.dateConfig);
+    const order = ["overdue", "today", "week", "later"] as const;
+    const of = (item: WorkItem): (typeof order)[number] => {
+      const key = dayOf(item);
+      return !key ? "later" : key < todayKey ? "overdue" : key === todayKey ? "today" : key < weekEnd ? "week" : "later";
+    };
+    // Today is a time line: its entries in the order of their time; the other groups keep the server's order.
+    const moment = (item: WorkItem) => Date.parse(item.startsAt ?? item.deadline ?? "") || 0;
+    return order
+      .map((id) => {
+        const rows = items.filter((item) => of(item) === id);
+        return { id, rows: id === "today" ? [...rows].sort((a, b) => moment(a) - moment(b)) : rows };
+      })
+      .filter((group) => group.rows.length > 0);
+  };
+  const groupTitle = (id: "overdue" | "today" | "week" | "later") =>
+    ({ overdue: t().overdueGroup, today: t().today, week: t().thisWeek, later: t().later })[id];
+  /** Today's rows show their time of day (a span for an event); the other groups their day. */
+  const timeOfDay = (item: WorkItem) =>
     item.startsAt
       ? `${dates.formatTime(item.startsAt, props.dateConfig)}${item.endsAt ? `–${dates.formatTime(item.endsAt, props.dateConfig)}` : ""}`
       : item.deadline && !item.deadlineAllDay && item.deadline.includes("T")
         ? dates.formatTime(item.deadline, props.dateConfig)
-        : t().today;
+        : undefined;
   /** What someone did, as one sentence: who, then the deed with the thing's mark and name, quiet place and time. */
   const activitySentence = (entry: ActivityItem) => {
     const title = entry.item?.title ?? String(entry.metadata.itemTitle ?? "");
@@ -346,55 +352,12 @@ export default function SpacesOverview(props: Props) {
     >
       <Pane.Split>
         <Pane label={t().myWork} scrollKey="spaces-overview-work">
-          {/* The one hero of the screen (identity B): how much this person got done, with its real trend, what is late,
-              and what comes next. The tab already counts the open work, so the band does not.
-              k2b-ui gap (DP, hero band): the study's band (oauth-b) sets the figure in --t-figure 600 30/34 in the
-              owner's ink, its label 500 14/20 under it, the chart 56 px high beside it with a 12 px caption, and the
-              exceptions as one line "● 1 overdue" under a 1 px n100 rule, padding 18 20 14, gaps 14/32; Cells set
-              the value in 600 18/24 and the spark 20 px high at the value's end. */}
-          <Show when={day()}>
-            <Cells>
-              <Cells.Cell
-                icon="circle-check"
-                label={t().doneLabel}
-                value={number(doneTotal())}
-                trend={{
-                  values: done(),
-                  label: t().doneTrend({ total: number(doneTotal()), today: number(done().at(-1) ?? 0) }),
-                }}
-                meta={overdueCount() > 0 ? <Chip status="bad">{`${number(overdueCount())} ${t().overdue}`}</Chip> : undefined}
-              />
-              <Cells.Cell
-                icon="clock"
-                label={t().nextLabel}
-                value={(() => {
-                  const next = nextUp();
-                  return next?.startsAt ? `${next.title} · ${dates.formatTime(next.startsAt, props.dateConfig)}` : t().nothingNext;
-                })()}
-                meta={(() => {
-                  const next = nextUp();
-                  return next?.startsAt ? `${untilNext(next.startsAt)} · ${next.spaceName}` : undefined;
-                })()}
-              />
-            </Cells>
-          </Show>
-          {/* Today's entries in the page's one row form (symbol, title, "time · Space"), full width like the work under
-              them, each once: what the list below already shows leaves the agenda. */}
-          <Show when={view() === "mine" && agendaOnly().length > 0}>
-            <Section title={t().agenda} count={number(agendaOnly().length)}>
-              <List label={t().agenda}>
-                <For each={agendaOnly()}>
-                  {(item) => (
-                    <Row
-                      mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
-                      lines={[item.title, `${agendaTime(item)} · ${item.spaceName}`]}
-                      href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
-                    />
-                  )}
-                </For>
-              </List>
-            </Section>
-          </Show>
+          {/* No figure above the work (approved mockup v6, frame "home"): the question is "what now", and the list
+              answers it, in groups by when. One row form for tasks and events.
+              k2b-ui gap (UP): row columns – a fixed time column on the left and the Space as mark + name in its own
+              column; until then the time stands at the row's end and the Space in its second line.
+              k2b-ui gap (UP): task tick – the round "complete" control at the start of a task row, and "I'm on it" in the row.
+              k2b-ui gap (UP): now-line – today's time line marks the present between two rows. */}
           <Show
             when={activeWork()}
             fallback={
@@ -405,30 +368,40 @@ export default function SpacesOverview(props: Props) {
           >
             {(current) => (
               <Show when={current().items.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
-                <List label={viewLabel(view())}>
-                  <For each={current().items}>
-                    {(item) => (
-                      <Row
-                        // The item's kind on the colour of its Space.
-                        mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
-                        lines={[item.title, item.spaceName]}
-                        time={formatEntryTime(item, props.dateConfig)}
-                        end={
-                          item.priority ? (
-                            item.priority === "urgent" || item.priority === "high" ? (
-                              <Chip status={priorityStatus[item.priority]}>{priorityLabel(item.priority)}</Chip>
-                            ) : (
-                              <Chip>{priorityLabel(item.priority)}</Chip>
-                            )
-                          ) : undefined
-                        }
-                        href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
-                      />
-                    )}
-                  </For>
-                  {/* The list's last row: how much of the count it shows, and the next page. As a row it ends the list
-                      without a line, also where the activity stands under it. */}
-                  <Show when={work.hasMore() && !workPageError()}>
+                <For each={groups(current().items)}>
+                  {(group) => (
+                    <Section
+                      title={groupTitle(group.id)}
+                      // For me counts every overdue task of the reader, also those on a later page.
+                      count={number(
+                        group.id === "overdue" && view() === "mine" ? Math.max(day()?.overdue ?? 0, group.rows.length) : group.rows.length,
+                      )}
+                    >
+                      <List label={groupTitle(group.id)}>
+                        <For each={group.rows}>
+                          {(item) => (
+                            <Row
+                              // The item's kind on the colour of its Space.
+                              mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
+                              lines={[item.title, item.spaceName]}
+                              time={group.id === "today" ? timeOfDay(item) : formatEntryTime(item, props.dateConfig)}
+                              // Urgency only where it asks for attention: High and Urgent, as dot and word.
+                              end={
+                                item.priority === "urgent" || item.priority === "high" ? (
+                                  <Chip status={priorityStatus[item.priority]}>{priorityLabel(item.priority)}</Chip>
+                                ) : undefined
+                              }
+                              href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
+                            />
+                          )}
+                        </For>
+                      </List>
+                    </Section>
+                  )}
+                </For>
+                {/* The work's last row: how much of the count it shows, and the next page. */}
+                <Show when={work.hasMore() && !workPageError()}>
+                  <List label={viewLabel(view())}>
                     <Row
                       lines={[t().shownOf({ shown: number(current().items.length), total: number(counts()[view()]) })]}
                       action={{
@@ -438,55 +411,51 @@ export default function SpacesOverview(props: Props) {
                         onClick: () => void loadMoreWork(),
                       }}
                     />
-                  </Show>
-                </List>
+                  </List>
+                </Show>
                 <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
               </Show>
             )}
           </Show>
         </Pane>
-        <Pane side label={t().activity} width={{ min: 300, default: 380 }} scrollKey="spaces-overview-activity">
-          <Section title={t().activity}>
-            <Show
-              when={activityItems().length > 0}
-              fallback={
-                <Show
-                  when={activityError()}
-                  fallback={
-                    <Show when={activity.loading()} fallback={<Empty icon="history" text={t().noActivityDescription} />}>
-                      <Loading rows={6} lines={2} />
-                    </Show>
-                  }
-                >
+        {/* Others' activity is secondary: a side column only while it has something to show (a failure included). */}
+        <Show when={activityItems().length > 0 || activityError() || activity.loading()}>
+          <Pane side label={t().activity} width={{ min: 300, default: 380 }} scrollKey="spaces-overview-activity">
+            <Section title={t().activity}>
+              <Show
+                when={activityItems().length > 0}
+                fallback={
+                  <Show when={activityError()} fallback={<Loading rows={6} lines={2} />}>
+                    {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                  </Show>
+                }
+              >
+                <Show when={activityError()}>
                   {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
                 </Show>
-              }
-            >
-              <Show when={activityError()}>
-                {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
-              </Show>
-              <Digest
-                label={t().activity}
-                activity={activityItems().map((entry) => ({
-                  person: { name: entry.actor.displayName, image: avatarSrc(entry) },
-                  text: activitySentence(entry),
-                  time: dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now }),
-                  href: activityHref(entry),
-                }))}
-              />
-              <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
-              <Show when={activity.hasMore() && !pageError()}>
-                <Bar
-                  end={
-                    <Button busy={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
-                      {t().loadMore}
-                    </Button>
-                  }
+                <Digest
+                  label={t().activity}
+                  activity={activityItems().map((entry) => ({
+                    person: { name: entry.actor.displayName, image: avatarSrc(entry) },
+                    text: activitySentence(entry),
+                    time: dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now }),
+                    href: activityHref(entry),
+                  }))}
                 />
+                <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
+                <Show when={activity.hasMore() && !pageError()}>
+                  <Bar
+                    end={
+                      <Button busy={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
+                        {t().loadMore}
+                      </Button>
+                    }
+                  />
+                </Show>
               </Show>
-            </Show>
-          </Section>
-        </Pane>
+            </Section>
+          </Pane>
+        </Show>
       </Pane.Split>
     </Workspace>
   );

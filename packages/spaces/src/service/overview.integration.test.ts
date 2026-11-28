@@ -48,18 +48,12 @@ testFor("database")("selected overview views preserve counts, filters and access
           (view === "today" ? full.events : full.todos).map((item) => item.shortId),
         );
       // Only a caller that asks for the day gets it (the PWA's "My work" does not); then every view carries the same day:
-      // today's agenda as the Today view reads it, and the overdue tasks of the reader, both without the private Space.
+      // its moment and the overdue tasks of the reader, without the private Space.
       expect(selected.day).toBeUndefined();
       const withDay = await loadOverviewWork({ ...params, view, day: { now: new Date() } });
       expect(withDay.items).toEqual(selected.items);
-      expect(withDay.day?.agenda.map((item) => item.shortId)).toEqual(full.events.map((item) => item.shortId));
-      expect(withDay.day?.agenda.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
-      expect(withDay.day?.agenda.some((item) => item.spaceName === "Private overview fixture")).toBe(false);
       expect(withDay.day?.overdue).toBe(1);
-      // Done per day: 14 days, today last, plain numbers as the contract says (a typed array would reach JSON as an
-      // object); the private Space's finished task never counts.
       expect(OverviewWorkSchema.safeParse(JSON.parse(JSON.stringify(withDay))).success).toBe(true);
-      expect(withDay.day?.done).toEqual([...Array(13).fill(0), 1]);
       expect(selected.items.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
     }
     // The Cloud app's summary counts the same work without loading any list.
@@ -86,55 +80,12 @@ testFor("database")("selected overview views preserve counts, filters and access
     for (const view of ["mine", "today", "upcoming"] as const) {
       const selected = await loadOverviewWork({ ...params, view, day: { now: new Date() } });
       expect(selected.items.some((item) => item.spaceName.endsWith("overview fixture"))).toBe(false);
-      // A revoked grant takes the day with it: no agenda, nothing next, nothing overdue.
-      expect(selected.day).toEqual({ at: expect.any(String), agenda: [], next: null, overdue: 0, done: Array(14).fill(0) });
+      // A revoked grant takes the day with it: nothing overdue.
+      expect(selected.day).toEqual({ at: expect.any(String), overdue: 0 });
     }
   } finally {
     for (const id of spaceIds) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
     if (accessId) await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
-    await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
-  }
-});
-
-// The agenda holds today's first five entries; the next entry is read on its own, so five earlier ones never hide it.
-testFor("database")("the day finds the next entry behind five earlier ones, only in the reader's Spaces", async () => {
-  const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
-    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview next fixture') RETURNING id`;
-  const spaceIds: string[] = [];
-  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
-    VALUES (${user!.id}::uuid, 'read') RETURNING id`;
-  try {
-    // Hours of today in UTC, the reader's zone here; the day's moment is noon, so every entry stays inside today.
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const at = (hours: number) => new Date(today.getTime() + hours * 3_600_000).toISOString();
-    for (const name of ["Next fixture", "Private next fixture"]) {
-      const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
-        VALUES (${newShortId()}, ${name}) RETURNING id`;
-      spaceIds.push(space!.id);
-      const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
-        VALUES (${newShortId()}, ${space!.id}::uuid, 'Open') RETURNING id`;
-      const entries = name === "Next fixture" ? [1, 2, 3, 4, 5, 15] : [13];
-      for (const hour of entries)
-        await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
-          VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, ${`${name} ${hour}h`}, ${at(hour)}::timestamptz,
-            ${at(hour + 0.5)}::timestamptz)`;
-    }
-    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceIds[0]!}::uuid, ${access!.id}::uuid)`;
-    const work = await loadOverviewWork({
-      userId: user!.id,
-      view: "mine",
-      dateConfig: { locale: "en", timeZone: "UTC" },
-      day: { now: new Date(at(12)) },
-    });
-    expect(work.day?.agenda.map((item) => item.title)).toEqual([1, 2, 3, 4, 5].map((hour) => `Next fixture ${hour}h`));
-    // The private Space's 13:00 comes earlier, but the reader may not see it.
-    expect(work.day?.next?.title).toBe("Next fixture 15h");
-    expect(work.day?.at).toBe(at(12));
-    expect(work.day?.next?.startsAt && Date.parse(work.day.next.startsAt)).toBe(Date.parse(at(15)));
-  } finally {
-    for (const id of spaceIds) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
-    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
   }
 });
@@ -203,8 +154,8 @@ testFor("database")("every view counts exactly the rows it pages through", async
   }
 });
 
-// Each overview view costs a known number of statements: the PWA loads "My work" on every page and never shows the
-// day's agenda, so only a caller that asks for the day pays for its reads.
+// Each overview view costs a known number of statements: the PWA loads "My work" on every page and never asks for the
+// day; the web overview's day rides the counts statement, so it costs nothing more.
 testFor("database")("each overview view reads a pinned number of statements", async () => {
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
     VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview meter fixture') RETURNING id`;
@@ -227,23 +178,21 @@ testFor("database")("each overview view reads a pinned number of statements", as
       const day = { now: new Date() };
       cost[`${view} with day`] = (await meter.during(() => loadOverviewWork({ ...params, view, day }))).length;
     }
-    // Without the day: the reachable Spaces' ids, the counts, the view's list and the writable Spaces. The day adds
-    // the next entry, and today's agenda where the view does not read it already. A page that resolved the ids
-    // already passes them and saves the first statement.
-    // The trend of done tasks rides the counts statement, so the day costs what it did before it carried a trend.
-    // Today's page holds the agenda's first entries, so the day reads no list of its own there. A later page of a view
+    // The reachable Spaces' ids, the counts, the view's list and the writable Spaces. The day (its moment and the
+    // overdue count) rides the counts statement (before 28.11. it read the next entry and today's agenda: 6, 5, 6).
+    // A page that resolved the ids already passes them and saves the first statement. A later page of a view
     // reads what its first page reads without the day: its counts say whether another page follows.
     for (const view of ["mine", "today", "upcoming"] as const)
       cost[`${view} later page`] = (await meter.during(() => loadOverviewWork({ ...params, view, offset: 1 }))).length;
     expect(cost).toEqual({
       mine: 4,
-      "mine with day": 6,
+      "mine with day": 4,
       "mine later page": 4,
       today: 4,
-      "today with day": 5,
+      "today with day": 4,
       "today later page": 4,
       upcoming: 4,
-      "upcoming with day": 6,
+      "upcoming with day": 4,
       "upcoming later page": 4,
     });
     // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for

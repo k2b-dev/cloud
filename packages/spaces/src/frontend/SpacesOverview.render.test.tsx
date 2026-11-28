@@ -33,6 +33,7 @@ type Extra = {
   activitySpace?: string;
   initialView?: "mine" | "today";
   day?: OverviewWork["day"];
+  items?: OverviewWork["items"];
   spaceColor?: string;
 };
 const render = (initialActivityError: string | null = null, locale = "en", extra: Extra = {}) =>
@@ -62,7 +63,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
           initialWork: {
             view: extra.initialView ?? "mine",
             nextOffset: null,
-            items: [
+            items: extra.items ?? [
               {
                 shortId: "Item01",
                 spaceShortId: "Space1",
@@ -169,93 +170,62 @@ describe("Spaces overview", () => {
     expect(html.match(/<input[^>]*type="search"[^>]*>/)?.[0]).toContain("Search Spaces");
   });
 
-  test("the hero is the work done in 14 days with its real trend, and a good day stays neutral", () => {
-    const done = [0, 1, 0, 2, 3, 0, 0, 1, 2, 0, 1, 0, 2, 3];
-    const html = render(null, "en", { day: { at: "2026-08-20T12:00:00.000Z", agenda: [], next: null, overdue: 0, done } });
-    const text = textOf(html);
-    // One figure: the sum of the 14 days the server counted, and the spark draws exactly those days.
-    expect(text).toContain("Done in 14 days");
-    expect(text).toContain("15");
-    expect(html).toContain('aria-label="Tasks you finished per day over 14 days: 15 in all, 3 today"');
-    expect(html.match(/data-k2-part="Spark"[^>]*>(.*?)<\/span>/s)?.[1]?.match(/<i /g)).toHaveLength(14);
-    // Nothing overdue is no exception: no red, no "0 overdue"; nothing next says so in plain words.
-    expect(text).not.toContain("overdue");
-    expect(text).toContain("Nothing else today");
-    expect(html).not.toContain('data-k2-part="StatusRow"');
+  // Approved mockup v6 (frame "home"): the question is "what now", and the list answers it; no figure band above it.
+  test("My work has no figure: no stat strip, no spark, no next entry", () => {
+    const html = render(null, "en", { day: { at: "2026-08-20T12:00:00.000Z", overdue: 0 } });
+    expect(html).not.toContain('data-k2-part="Cells"');
+    expect(html).not.toContain('data-k2-part="Spark"');
+    expect(textOf(html)).not.toMatch(/Done in 14 days|Next today|Nothing else today/);
   });
 
-  test("today's entries stand as full-width rows above the work, each once, in the server's order", () => {
-    const entry = (shortId: string, title: string, startsAt: string, endsAt: string | null) => ({
+  test("the work stands in groups by when, each with its count: Overdue, Today, This week, Later", () => {
+    const item = (
+      shortId: string,
+      title: string,
+      when: Partial<OverviewWork["items"][number]>,
+      priority: OverviewWork["items"][number]["priority"] = null,
+    ) => ({
       shortId,
       spaceShortId: "Space1",
       spaceName: "Launch",
       spaceColor: "#3b82f6",
       title,
-      priority: null,
-      startsAt,
-      endsAt,
-      deadline: null,
-      deadlineAllDay: false,
-      canWrite: true,
-    });
-    const agenda = [
-      entry("Event1", "Stand-up at the ramp", "2026-08-20T07:15:00.000Z", "2026-08-20T07:30:00.000Z"),
-      // The list below already holds this one: the agenda leaves it out.
-      { ...entry("Item01", "Ship overview", "2026-08-20T08:00:00.000Z", null), startsAt: null, deadline: "2026-08-21T08:00:00.000Z" },
-      entry("Event2", "Review with purchasing", "2026-08-20T09:00:00.000Z", "2026-08-20T10:00:00.000Z"),
-    ];
-    const html = render(null, "en", { day: { at: "2026-08-20T06:00:00.000Z", agenda, next: null, overdue: 0, done: Array(14).fill(0) } });
-    const text = textOf(html);
-    // Rows of the page's one row form, no boxed tiles beside full-width rows.
-    expect(html).not.toContain('data-k2-part="Tiles"');
-    expect(html).not.toContain('data-k2-part="Band"');
-    const section = html.match(/<section[^>]*aria-label="Today in your Spaces"[^>]*>(.*?)<\/section>/s)?.[1] ?? "";
-    expect(section).toContain('data-k2-part="List"');
-    expect(section.match(/data-k2-part="Row"/g)).toHaveLength(2);
-    // symbol, title, "time · Space"
-    expect(textOf(section)).toContain("Stand-up at the ramp09:15–09:30 · Launch");
-    expect(textOf(section)).toContain("Review with purchasing11:00–12:00 · Launch");
-    expect(section.indexOf("Stand-up at the ramp")).toBeLessThan(section.indexOf("Review with purchasing"));
-    expect(section).not.toContain("Ship overview");
-    // Each thing once on the screen: the task stays in the list, the events stand only in the agenda.
-    expect(text.split("Stand-up at the ramp")).toHaveLength(2);
-    expect(html.indexOf("Today in your Spaces")).toBeLessThan(html.indexOf("Ship overview"));
-  });
-
-  test("reads what counts today from the server in every view: overdue and the next entry", () => {
-    const next = {
-      shortId: "Event9",
-      spaceShortId: "Space1",
-      spaceName: "Launch",
-      spaceColor: "#3b82f6",
-      title: "Late review",
-      priority: null,
-      startsAt: "2026-08-20T15:00:00.000Z",
+      priority,
+      startsAt: null,
       endsAt: null,
       deadline: null,
       deadlineAllDay: false,
       canWrite: true,
-    };
-    // Opened on Today, whose rows hold no assigned task: the overdue count still comes from the day.
-    const text = textOf(
-      render(null, "en", {
-        initialView: "today",
-        day: { at: "2026-08-20T12:00:00.000Z", agenda: [], next, overdue: 2, done: Array(14).fill(0) },
-      }),
-    );
-    // The tab already counts the work for this person ("For me 1"); the row says only what to act on.
-    expect(text).toContain("2 overdue");
-    expect(text).not.toContain("for you");
-    expect(text).toContain("Late review");
-    expect(text).toContain("in 3 hr");
-    // A day read later (after a view switch) counts from its own moment, not from when the page loaded.
-    const later = textOf(
-      render(null, "en", {
-        initialView: "today",
-        day: { at: "2026-08-20T14:30:00.000Z", agenda: [], next, overdue: 2, done: Array(14).fill(0) },
-      }),
-    );
-    expect(later).toContain("in 30 min");
+      ...when,
+    });
+    // Thursday 20 August 2026, 14:00 in Berlin; the week ends on Sunday 23 August.
+    const html = render(null, "en", {
+      day: { at: "2026-08-20T12:00:00.000Z", overdue: 2 },
+      items: [
+        item("Late01", "Sign the venue contract", { deadline: "2026-08-17", deadlineAllDay: true }, "urgent"),
+        item("Late02", "Send the guest list", { deadline: "2026-08-19T08:00:00.000Z" }),
+        item("Today1", "Weekly planning", { startsAt: "2026-08-20T07:30:00.000Z", endsAt: "2026-08-20T08:00:00.000Z" }),
+        item("Today2", "Order name badges", { deadline: "2026-08-20T15:00:00.000Z" }, "medium"),
+        item("Week01", "Book rooms for the offsite", { deadline: "2026-08-22", deadlineAllDay: true }, "high"),
+        item("Later1", "Prepare the yearly report", { deadline: "2026-09-14", deadlineAllDay: true }),
+      ],
+    });
+    const sections = [...html.matchAll(/<section[^>]*data-k2-part="Section"[^>]*aria-label="([^"]+)"[^>]*>(.*?)<\/section>/gs)];
+    const groups = sections.filter(([, label]) => label !== "Activity");
+    expect(groups.map(([, label]) => label)).toEqual(["Overdue", "Today", "This week", "Later"]);
+    const titles = (body: string) => [...body.matchAll(/class="k2-row-title"[^>]*>([^<]+)</g)].map((match) => match[1]);
+    expect(groups.map(([, , body]) => titles(body ?? ""))).toEqual([
+      ["Sign the venue contract", "Send the guest list"],
+      ["Weekly planning", "Order name badges"],
+      ["Book rooms for the offsite"],
+      ["Prepare the yearly report"],
+    ]);
+    expect(groups.map(([, , body]) => body?.match(/class="k2-sh-count">([^<]+)</)?.[1])).toEqual(["2", "2", "1", "1"]);
+    // Today's rows carry their time of day; urgency shows only for High and Urgent.
+    expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
+    expect(textOf(html)).toContain("Urgent");
+    expect(textOf(html)).toContain("High");
+    expect(textOf(html)).not.toContain("Medium");
   });
 });
 

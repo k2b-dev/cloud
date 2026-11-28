@@ -10,12 +10,9 @@ import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } fro
 
 /** Rows per page of each view's list; For me keeps the PWA's whole first page. */
 const OVERVIEW_PAGE: Record<OverviewView, number> = { mine: 100, today: 30, upcoming: 30 };
-/** The agenda strip shows today's first entries. */
-const AGENDA_SIZE = 5;
-
 /**
- * Both SSR and view navigation use the same permission-filtered reads and limits. `day` also reads what counts today
- * (the agenda, the next entry, the overdue count) for the web overview's first row; the PWA does not ask for it.
+ * Both SSR and view navigation use the same permission-filtered reads and limits. `day` also says when the day was read and
+ * how many assigned tasks are overdue, for the web overview's groups; the PWA does not ask for it.
  * A view lists one bounded page; `nextOffset` names the next one while the view's count holds more rows, so a tab
  * lists exactly what it counts once every page is loaded.
  */
@@ -31,21 +28,19 @@ export async function loadOverviewWork(params: {
   spaceIds?: ReachableSpaceIds;
 }): Promise<OverviewWork> {
   const spaceIds = params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId: params.userId }));
-  // The agenda is the Today view's statement; the day adds it to the other views and asks for the next entry.
   const day = params.offset ? undefined : params.day;
   const offset = params.offset ?? 0;
   const limit = OVERVIEW_PAGE[params.view];
-  const dashboardView = day ? (params.view === "upcoming" ? undefined : "today") : params.view === "mine" ? "counts" : params.view;
+  // The overdue count of the day comes with the counts, so the day adds no read.
+  const dashboardView = params.view === "mine" ? "counts" : params.view;
   const [dashboard, mine, writable] = await Promise.all([
     dashboardSnapshot({
       ...params,
       spaceIds,
       view: dashboardView,
       todoLimit: OVERVIEW_PAGE.upcoming,
-      // The Today view's page holds the agenda's first entries; the other views read the agenda alone.
-      eventLimit: params.view === "today" ? limit : AGENDA_SIZE,
+      eventLimit: limit,
       offset,
-      nextAfter: day?.now,
     }),
     params.view === "mine"
       ? listMyTasks({ userId: params.userId, limit, offset, dateConfig: params.dateConfig, spaceIds })
@@ -56,7 +51,7 @@ export async function loadOverviewWork(params: {
       .then((page) => new Set(page.items.map((space) => space.id))),
   ]);
   const items = params.view === "mine" ? mine : params.view === "today" ? dashboard.events : dashboard.todos;
-  const row = (item: (typeof items)[number] | (typeof dashboard.events)[number]) => ({
+  const row = (item: (typeof items)[number]) => ({
     shortId: item.shortId,
     spaceShortId: item.spaceShortId,
     spaceName: item.spaceName,
@@ -80,10 +75,7 @@ export async function loadOverviewWork(params: {
       ? {
           day: {
             at: day.now.toISOString(),
-            agenda: dashboard.events.slice(0, AGENDA_SIZE).map(row),
-            next: dashboard.next ? row(dashboard.next) : null,
             overdue: dashboard.assignedOverdueCount,
-            done: dashboard.myDoneByDay,
           },
         }
       : {}),

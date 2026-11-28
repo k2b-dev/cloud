@@ -78,23 +78,17 @@ describe("the Spaces home on v2", () => {
     }
   }, 60_000);
 
-  // Each view lists its own rows, and its count says how many: Today is not For me without the agenda.
+  // Each view lists its own rows, and its count says how many; the rows stand in groups by when, each row once.
   for (const view of ["mine", "today", "upcoming"] as const)
     test(`the address ?view=${view} shows the rows of that view and a count that matches them`, async () => {
       const { context, tab, errors } = await open(wide, view === "mine" ? "/app/spaces" : `/app/spaces?view=${view}`);
       try {
-        const label = { mine: "For me", today: "Today", upcoming: "Upcoming" }[view];
-        const rows = tab.locator(
-          `[data-k2-part="Pane"]:not([data-side]) [data-k2-part="List"][aria-label="${label}"] [data-k2-part="Row"]`,
+        const rows = tab.locator('[data-k2-part="Pane"]:not([data-side]) [data-k2-part="List"] [data-k2-part="Row"]:has(a[href*="item="])');
+        const titles = await rows.evaluateAll((elements) =>
+          elements.map((element) => element.querySelector(".k2-row-title")?.textContent ?? ""),
         );
-        const titles = await rows.evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
         const expected = overviewWorkFor(view).items.map((item) => item.title);
-        expect(titles.length).toBe(expected.length);
-        expected.forEach((title, index) => expect(titles[index]).toContain(title));
-        // Every row of the work pane is the view's own or one of today's entries; nothing else lists work.
-        const allRows = tab.locator('[data-k2-part="Pane"]:not([data-side]) [data-k2-part="List"] [data-k2-part="Row"]');
-        const agenda = tab.locator('[data-k2-part="List"][aria-label="Today in your Spaces"] [data-k2-part="Row"]');
-        expect(await allRows.count()).toBe(expected.length + (await agenda.count()));
+        expect([...titles].sort()).toEqual([...expected].sort());
         const current = tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count');
         expect(await current.first().textContent()).toBe(String(expected.length));
         expect(errors).toEqual([]);
@@ -103,27 +97,23 @@ describe("the Spaces home on v2", () => {
       }
     }, 60_000);
 
-  // Today's entries are rows of the same form and width as the work under them, each once and in the server's order.
+  // Approved mockup v6 (frame "home"): no figure above the work, its groups in the order of time, every row full width.
   for (const view of [wide, phone])
-    test(`${view.name}: For me shows today's entries as full-width rows above the work, each once`, async () => {
+    test(`${view.name}: For me stands in groups by when, without a figure, each row full width and once`, async () => {
       const { context, tab, errors } = await open(view);
       try {
-        const work = overviewWorkFor("mine");
-        const listed = new Set(work.items.map((item) => item.shortId));
-        const expected = (work.day?.agenda ?? []).filter((item) => !listed.has(item.shortId)).map((item) => item.title);
-        expect(expected.length).toBeGreaterThan(0);
         const pane = tab.locator('[data-k2-part="Pane"]:not([data-side])');
-        expect(await pane.locator('[data-k2-part="Tiles"]').count()).toBe(0);
-        const agenda = pane.locator('[data-k2-part="List"][aria-label="Today in your Spaces"] [data-k2-part="Row"]');
-        const titles = await agenda.evaluateAll((rows) => rows.map((row) => row.querySelector(".k2-row-title")?.textContent ?? ""));
-        expect(titles).toEqual(expected);
-        // each entry once on the screen
-        for (const title of [...expected, ...work.items.map((item) => item.title)])
-          expect(await pane.getByText(title, { exact: true }).count()).toBe(1);
-        // one width: the entries reach from edge to edge of the pane like the work's rows
+        expect(await pane.locator('[data-k2-part="Cells"], [data-k2-part="Tiles"], [data-k2-part="Spark"]').count()).toBe(0);
+        const groups = await pane
+          .locator('[data-k2-part="Section"]')
+          .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label")));
+        const order = ["Overdue", "Today", "This week", "Later"];
+        expect(groups.length).toBeGreaterThan(1);
+        expect(groups).toEqual(order.filter((name) => groups.includes(name)));
+        for (const item of overviewWorkFor("mine").items) expect(await pane.getByText(item.title, { exact: true }).count()).toBe(1);
         const widths = await pane
           .locator('[data-k2-part="List"] [data-k2-part="Row"]')
-          .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().width)));
+          .evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().width)));
         expect(new Set(widths).size).toBe(1);
         expect(widths[0]).toBe(Math.round((await pane.boundingBox())?.width ?? 0));
         expect(errors).toEqual([]);

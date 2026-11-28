@@ -949,9 +949,6 @@ export type DashboardItem = {
   deadlineAllDay: boolean;
 };
 
-/** How many days the overview's "done per day" trend spans, today included. */
-export const DONE_TREND_DAYS = 14;
-
 export const dashboardSnapshot = async (params: {
   userId: string;
   todoLimit: number;
@@ -960,8 +957,6 @@ export const dashboardSnapshot = async (params: {
   dateConfig?: DateContext;
   /** Omit for the dashboard widget; overview routes load only their selected list. */
   view?: "today" | "upcoming" | "counts";
-  /** Also read the first entry of today that starts after this moment, however many entries came before it. */
-  nextAfter?: Date;
   /** How many of today's entries to read; the dashboard widget shows the first five. */
   eventLimit?: number;
   /** Skip this many rows of the lists read, for the next page of one view. */
@@ -979,12 +974,8 @@ export const dashboardSnapshot = async (params: {
   urgentCount: number;
   todayCount: number;
   upcomingCount: number;
-  /** Tasks assigned to the reader completed per day of the last 14 days, today last, in the caller's time zone. */
-  myDoneByDay: number[];
   events: DashboardItem[];
   todos: DashboardItem[];
-  /** Only with `nextAfter`; null when nothing starts later today. */
-  next: DashboardItem | null;
 }> => {
   const subject = { type: "user" as const, userId: params.userId };
   // A read across Spaces filters by the reachable ids, so it stays on the space_id indexes. A read of one Space (a
@@ -998,23 +989,6 @@ export const dashboardSnapshot = async (params: {
       : sql`i.space_id = ANY(${toPgUuidArray(reachableIdsForSql(params.spaceIds ?? (await listReachableSpaceIds(subject))))}::uuid[])`;
   const { todayStart, tomorrowStart } = deadlineWindow(params.dateConfig);
   const spaceFilter = params.spaceId ? sql`AND i.space_id = ${params.spaceId}::uuid` : sql``;
-  const assignedToReader = sql`EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)`;
-  // A task has no time span (an event has both ends); the trend counts finished tasks only.
-  const isTask = sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`;
-  // The days of the trend as 15 boundaries in the caller's zone: one aggregate per day in the same statement, so the
-  // trend adds no read and stays bounded at 14 values whatever the Space holds.
-  const dayStarts = Array.from({ length: DONE_TREND_DAYS + 1 }, (_, index) =>
-    dates.addDays(dates.today(params.dateConfig), index - DONE_TREND_DAYS + 1, params.dateConfig).toISOString(),
-  );
-  const doneDays = (scope: typeof isTask) =>
-    dayStarts
-      .slice(0, -1)
-      .map(
-        (start, index) =>
-          sql`COUNT(*) FILTER (WHERE ${isTask} AND ${scope} AND i.completed_at >= ${start}::timestamptz AND i.completed_at < ${dayStarts[index + 1]!}::timestamptz)::int`,
-      )
-      .reduce((acc, count) => sql`${acc}, ${count}`);
-
   // Counts and lists keep to the reachable Spaces, also when limited to one Space.
   const [agg] = await sql<
     {
@@ -1024,7 +998,6 @@ export const dashboardSnapshot = async (params: {
       urgent_count: number;
       today_count: number;
       upcoming_count: number;
-      my_done_by_day: number[];
     }[]
   >`
     SELECT
@@ -1041,8 +1014,7 @@ export const dashboardSnapshot = async (params: {
           OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
         )
       )::int AS today_count,
-      COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${upcomingMatch(params.dateConfig)})::int AS upcoming_count,
-      ARRAY[${doneDays(assignedToReader)}] AS my_done_by_day
+      COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${upcomingMatch(params.dateConfig)})::int AS upcoming_count
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1086,23 +1058,6 @@ export const dashboardSnapshot = async (params: {
     ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC, i.id ASC
     LIMIT ${params.eventLimit ?? 5} OFFSET ${params.offset ?? 0}
   `;
-
-  // The next entry of today: a list of today's first entries may end before it, so it has its own read.
-  const [nextRow] = params.nextAfter
-    ? await sql<DbWidget[]>`
-    SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
-           i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date
-    FROM spaces.items i
-    JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE i.completed_at IS NULL
-      ${spaceFilter}
-      AND i.starts_at > ${params.nextAfter.toISOString()}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz
-      AND ${reach}
-    ORDER BY i.starts_at ASC, i.id ASC
-    LIMIT 1
-  `
-    : [];
 
   // Next-up todos: open, not in is_done columns, ordered by deadline.
   const todoRows =
@@ -1148,10 +1103,8 @@ export const dashboardSnapshot = async (params: {
     todayCount: agg?.today_count ?? 0,
     upcomingCount: agg?.upcoming_count ?? 0,
     // Postgres arrays arrive as typed arrays, which JSON would write as objects; the contract carries plain numbers.
-    myDoneByDay: Array.from(agg?.my_done_by_day ?? Array(DONE_TREND_DAYS).fill(0), Number),
     events: eventRows.map(map),
     todos: todoRows.map(map),
-    next: nextRow ? map(nextRow) : null,
   };
 };
 
