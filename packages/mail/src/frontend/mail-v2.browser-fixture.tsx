@@ -211,6 +211,48 @@ export const mailV2ReceivedPerDay = (url: URL, now: number): NonNullable<Mailbox
 };
 
 /** The fixture's mailbox as the v2 mockup shows it: "Kontakt" with its folders, ten conversations, the first one open. */
+/**
+ * The open conversation's summary: the rule's text, or with `?summary=writing|failed|limited|new` one being written, one
+ * that failed, one the daily limit stopped, or a text with two new messages since and a next step with a date.
+ */
+const v2Summary = (url: URL, now: number) => {
+  const text = "Brandt liefert 14 Eichenplatten in KW 49, wenn bis Freitag bestellt wird. Offen ist nur, ob die Kanten geölt kommen.";
+  const written = {
+    summary: text,
+    source: "workflow" as const,
+    author: { kind: "workflow" as const, id: "Rule01", name: "Angebote" },
+    ai: true,
+    canGenerate: true,
+  };
+  switch (url.searchParams.get("summary")) {
+    case "writing":
+      return summaryState({ status: "writing", canGenerate: true });
+    case "failed":
+      return summaryState({
+        status: "failed",
+        canGenerate: true,
+        failure: { code: "timeout", attempts: 3, lastAttemptAt: minutesAgo(now, 12), workflow: { id: "Rule01", name: "Angebote" } },
+      });
+    case "limited":
+      return summaryState({
+        status: "limited",
+        canGenerate: true,
+        limit: { scope: "mailbox", limit: 200, workflow: null, resetsAt: minutesAgo(now, -9 * 60) },
+        allowance: { unlimited: false, usedPercent: 64, resetsAt: null },
+      });
+    case "new":
+      return summaryState({
+        ...written,
+        generatedAt: minutesAgo(now, 95),
+        coveredMessageCount: 3,
+        newMessagesSince: 2,
+        nextStep: { text: "Kantenart bis Freitag bestätigen", due: minutesAgo(now, -2 * DAY) },
+      });
+    default:
+      return summaryState({ ...written, generatedAt: minutesAgo(now, 25), coveredMessageCount: 3 });
+  }
+};
+
 export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   // The mailbox sends as "Kontakt", so the reply names its sender.
   const source = new URL(url);
@@ -299,13 +341,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
           ),
         ]
       : data.detailMessages,
-    conversationSummary: open
-      ? summaryState({
-          summary: "Brandt liefert 14 Eichenplatten in KW 49, wenn bis Freitag bestellt wird. Offen ist nur, ob die Kanten geölt kommen.",
-          source: "workflow",
-          ai: true,
-        })
-      : data.conversationSummary,
+    conversationSummary: open ? v2Summary(url, now) : data.conversationSummary,
     collaborationState: open
       ? {
           conversationId: "Demo01",
