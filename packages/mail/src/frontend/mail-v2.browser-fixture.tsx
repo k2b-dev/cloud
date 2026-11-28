@@ -331,8 +331,39 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
             createdAt: minutesAgo(now, DAY - 6 * 60 + 2),
             updatedAt: minutesAgo(now, DAY - 6 * 60 + 2),
           },
+          // Mira's own note, which she may edit and delete, and one that was deleted
+          {
+            id: "DemoNote2",
+            conversationId: "Demo01",
+            body: "Ich rufe Brandt morgen früh an und frage nach den Kanten.",
+            author: { kind: "user" as const, id: "user-mira", displayName: "Mira Solberg", avatarHash: null },
+            referencedMessageId: null,
+            revision: 2,
+            canEdit: true,
+            canDelete: true,
+            editedAt: null,
+            deletedAt: null,
+            createdAt: minutesAgo(now, 2 * 60),
+            updatedAt: minutesAgo(now, 2 * 60),
+          },
+          {
+            id: "DemoNote3",
+            conversationId: "Demo01",
+            body: null,
+            author: { kind: "user" as const, id: "user-jonas", displayName: "Jonas Weber", avatarHash: null },
+            referencedMessageId: null,
+            revision: 3,
+            canEdit: false,
+            canDelete: false,
+            editedAt: null,
+            deletedAt: minutesAgo(now, 3 * 60),
+            createdAt: minutesAgo(now, 2 * DAY),
+            updatedAt: minutesAgo(now, 3 * 60),
+          },
         ]
       : data.comments,
+    // `?notes=more`: earlier notes wait behind "Frühere Notizen laden"
+    commentsCursor: open && url.searchParams.get("notes") === "more" ? "notes-earlier" : data.commentsCursor,
   };
 };
 
