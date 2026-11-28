@@ -24,6 +24,14 @@ export const mailConversationHref = (mailboxId: string, conversationId: string, 
   return `${target.pathname}${target.search}`;
 };
 
+/**
+ * Whether "In own window" opens an untouched seed in a window of its own (`mailDraftSeedHref`) instead of saving it as a
+ * draft first. Only on v1: the v2 pilot (a reply box drawn in the v2 frame) has no seed page, so its seed is saved and
+ * opens as a draft, in the draft's normal window.
+ */
+export const ownWindowOpensSeed = (state: { seed: boolean; draft: boolean; unsaved: boolean; v2: boolean }): boolean =>
+  state.seed && !state.draft && !state.unsaved && !state.v2;
+
 export const mailDraftSeedHref = (mailboxId: string, seedId: string, returnHref: string, options: { popout?: boolean } = {}): string => {
   const query = new URLSearchParams({ return: mailDraftReturnHref(returnHref, mailboxId) });
   if (options.popout) query.set("window", "1");

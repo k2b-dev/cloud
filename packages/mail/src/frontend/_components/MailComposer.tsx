@@ -84,7 +84,7 @@ import MailSenderUnavailableNotice from "./MailSenderUnavailableNotice";
 import { readMailUserPreferences, writeMailComposerPanes } from "./MailSettingsStore";
 import type { MailTextEditorActions } from "./MailTextEditor";
 import { createComposeFit } from "./mail-compose-fit";
-import { mailConversationHref, mailDraftHref, mailDraftSeedHref } from "./mail-compose-route";
+import { mailConversationHref, mailDraftHref, mailDraftSeedHref, ownWindowOpensSeed } from "./mail-compose-route";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import type { DraftTextSelection } from "./mail-compose-windows";
 import { createMailComposerAttachmentManager, type UnfinishedDraftUpload } from "./mail-composer-attachment-manager";
@@ -1816,8 +1816,12 @@ export default function MailComposer(props: {
   const openWindow = () => {
     const popup = window.open("about:blank", "", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
     if (!popup) return void prompts.error(t().allowPopups);
-    if (!draft() && !hasUnsavedChanges() && props.initialSeed) {
-      popup.location.replace(mailDraftSeedHref(props.mailboxId, props.initialSeed.id, props.returnHref, { popout: true }));
+    const seed = props.initialSeed;
+    if (
+      seed &&
+      ownWindowOpensSeed({ seed: true, draft: Boolean(draft()), unsaved: hasUnsavedChanges(), v2: Boolean(props.host?.box?.frame) })
+    ) {
+      popup.location.replace(mailDraftSeedHref(props.mailboxId, seed.id, props.returnHref, { popout: true }));
       leaveBack("moved");
       return;
     }

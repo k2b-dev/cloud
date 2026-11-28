@@ -5,10 +5,21 @@ import {
   mailDraftReturnHref,
   mailDraftSeedHref,
   mailtoHandlerTemplate,
+  ownWindowOpensSeed,
   registerMailtoHandler,
 } from "./mail-compose-route";
 
 describe("Mail compose routes", () => {
+  test("an untouched seed opens a window of its own only on v1; on v2 it is saved and opens as a draft", () => {
+    const untouched = { seed: true, draft: false, unsaved: false };
+    expect(ownWindowOpensSeed({ ...untouched, v2: false })).toBe(true);
+    expect(ownWindowOpensSeed({ ...untouched, v2: true })).toBe(false);
+    // typed text, or a draft already saved, always goes through the draft
+    expect(ownWindowOpensSeed({ ...untouched, unsaved: true, v2: false })).toBe(false);
+    expect(ownWindowOpensSeed({ ...untouched, draft: true, v2: false })).toBe(false);
+    expect(ownWindowOpensSeed({ seed: false, draft: false, unsaved: false, v2: false })).toBe(false);
+  });
+
   test("keeps explicit internal return destinations and rejects external destinations", () => {
     const mailboxId = "Box001";
     expect(mailDraftReturnHref(`/app/mail/${mailboxId}?conversation=one#message`, mailboxId)).toBe(
