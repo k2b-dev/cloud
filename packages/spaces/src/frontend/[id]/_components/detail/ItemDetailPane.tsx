@@ -1133,7 +1133,23 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       <Show
         when={!isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)}
       >
-        <Section title={t.blockedBy} count={props.detail.blockedBy.length + hiddenBlockers()}>
+        {/* The section's deeds draw no second line (Valentin v5: "doppelte Border"): the way to more blockers is the
+            section's own, and the add follows the section in a Bar, as a form's buttons do. A Bar inside a Section draws
+            its line on the Section's end line or between its rows. k2b-ui gap: Section actions take no Popover, so the
+            add cannot stand in the head. */}
+        <Section
+          title={t.blockedBy}
+          count={props.detail.blockedBy.length + hiddenBlockers()}
+          more={
+            orderedBlockers().length > 3
+              ? {
+                  label: blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 }),
+                  icon: blockersOpen() ? "chevron-up" : undefined,
+                  onClick: () => setBlockersOpen(!blockersOpen()),
+                }
+              : undefined
+          }
+        >
           <Show when={hiddenBlockers() > 0}>
             <Text type="meta">{t.hiddenBlockers({ count: hiddenBlockers() })}</Text>
           </Show>
@@ -1158,47 +1174,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               />
             )}
           </For>
-          <Show when={orderedBlockers().length > 3}>
-            <Bar
-              end={
-                <Button variant="text" onClick={() => setBlockersOpen(!blockersOpen())}>
-                  {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
-                </Button>
-              }
-            />
-          </Show>
-          <Show when={canEditItem()}>
-            {/* k2b-ui gap: a Bar that ends a Section draws its line on the Section's end line (two lines at one edge), and
-                Section actions take no Popover; the add stays a Bar until Section has a foot place. */}
-            <Bar
-              end={
-                <Popover
-                  icon="plus"
-                  title={t.addTaskBlocker}
-                  content={
-                    <Lookup
-                      label={t.blockerSearchPlaceholder}
-                      value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
-                      known={props.detail.blockedBy.map((dependency) => ({
-                        value: dependency.blocker.id,
-                        label: dependency.blocker.title,
-                      }))}
-                      load={loadBlockers}
-                      onChange={(ids) => {
-                        const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
-                        const added = ids.find((id) => !before.includes(id));
-                        const removed = before.find((id) => !ids.includes(id));
-                        if (added) void blockerMutation.mutate({ add: true, id: added });
-                        else if (removed) void blockerMutation.mutate({ add: false, id: removed });
-                      }}
-                    />
-                  }
-                >
-                  {t.addBlockerShort}
-                </Popover>
-              }
-            />
-          </Show>
           <For each={props.detail.blocks}>
             {(dependency) => (
               <Row
@@ -1210,6 +1185,36 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             )}
           </For>
         </Section>
+        <Show when={canEditItem()}>
+          <Bar
+            end={
+              <Popover
+                icon="plus"
+                title={t.addTaskBlocker}
+                content={
+                  <Lookup
+                    label={t.blockerSearchPlaceholder}
+                    value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
+                    known={props.detail.blockedBy.map((dependency) => ({
+                      value: dependency.blocker.id,
+                      label: dependency.blocker.title,
+                    }))}
+                    load={loadBlockers}
+                    onChange={(ids) => {
+                      const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
+                      const added = ids.find((id) => !before.includes(id));
+                      const removed = before.find((id) => !ids.includes(id));
+                      if (added) void blockerMutation.mutate({ add: true, id: added });
+                      else if (removed) void blockerMutation.mutate({ add: false, id: removed });
+                    }}
+                  />
+                }
+              >
+                {t.addBlockerShort}
+              </Popover>
+            }
+          />
+        </Show>
       </Show>
 
       <Show when={item().description}>

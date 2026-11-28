@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Bar, Button, Failed, Loading, Row, Section } from "@k2b/ui/v2";
+import { Failed, Loading, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
@@ -60,7 +60,16 @@ export default function ItemHistorySection(props: Props) {
   };
 
   return (
-    <Section title={t.history} actions={shown() ? undefined : [{ label: t.historyShow, icon: "history", onClick: () => setShown(true) }]}>
+    <Section
+      title={t.history}
+      actions={shown() ? undefined : [{ label: t.historyShow, icon: "history", onClick: () => setShown(true) }]}
+      // The way to older entries is the section's own: a Bar as its last part would draw a second end line.
+      more={
+        shown() && (history.pages().length || !history.loading()) && more() && !history.error()
+          ? { label: t.historyOlder, disabled: history.loadingMore(), onClick: showOlder }
+          : undefined
+      }
+    >
       <Show when={shown()}>
         <Show when={history.pages().length || !history.loading()} fallback={<Loading rows={2} lines={2} />}>
           <For each={visible()}>
@@ -75,15 +84,6 @@ export default function ItemHistorySection(props: Props) {
           </For>
           <Show when={history.error()}>
             <Failed text={t.historyFailed} onRetry={() => void history.refresh()} />
-          </Show>
-          <Show when={more() && !history.error()}>
-            <Bar
-              end={
-                <Button variant="ghost" busy={history.loadingMore()} onClick={showOlder}>
-                  {t.historyOlder}
-                </Button>
-              }
-            />
           </Show>
         </Show>
       </Show>

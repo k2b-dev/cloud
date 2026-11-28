@@ -112,77 +112,101 @@ export default function CommentsSection(props: Props) {
   };
   const sortedComments = () => [...props.comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
+  // The section's deeds stand where they draw no second line: earlier comments load from its head, and the composer's
+  // button follows the section (a Bar inside a Section draws a line on its head or on its end line).
   return (
-    <Section title={props.recurrenceId ? t.occurrenceComments : t.comments} count={props.total}>
-      <Show when={props.hasMore}>
-        <Bar
-          end={
-            <Button variant="ghost" busy={props.loadingMore} onClick={() => void props.onLoadMore()}>
-              {t.loadEarlierComments}
-            </Button>
-          }
-        />
-      </Show>
-      <Show when={props.loadError}>{(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}</Show>
-      <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
-        <For each={sortedComments()}>
-          {(comment) => (
-            <>
-              <Row
-                avatar={{
-                  name: comment.userName ?? t.unknownUser,
-                  image: comment.userId && comment.userAvatarHash ? cloudAvatarSource(comment.userId, comment.userAvatarHash) : undefined,
-                }}
-                lines={[comment.userName ?? t.unknownUser, dates.formatDateTimeRelative(comment.createdAt, props.dateConfig)]}
-                end={
-                  props.canWrite && (comment.canEdit || comment.canDelete) ? (
-                    <Menu
-                      label={t.moreActionsFor({ label: comment.userName ?? t.unknownUser })}
-                      items={[
-                        ...(comment.canEdit
-                          ? [
-                              {
-                                label: t.editComment,
-                                icon: "pencil",
-                                onClick: () => {
-                                  setEdited(comment.content);
-                                  setEditing(comment);
+    <>
+      <Section
+        title={props.recurrenceId ? t.occurrenceComments : t.comments}
+        count={props.total}
+        actions={
+          props.hasMore
+            ? [{ label: t.loadEarlierComments, icon: "chevron-up", disabled: props.loadingMore, onClick: () => void props.onLoadMore() }]
+            : undefined
+        }
+      >
+        <Show when={props.loadError}>{(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}</Show>
+        <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
+          <For each={sortedComments()}>
+            {(comment) => (
+              <>
+                <Row
+                  avatar={{
+                    name: comment.userName ?? t.unknownUser,
+                    image: comment.userId && comment.userAvatarHash ? cloudAvatarSource(comment.userId, comment.userAvatarHash) : undefined,
+                  }}
+                  lines={[comment.userName ?? t.unknownUser, dates.formatDateTimeRelative(comment.createdAt, props.dateConfig)]}
+                  end={
+                    props.canWrite && (comment.canEdit || comment.canDelete) ? (
+                      <Menu
+                        label={t.moreActionsFor({ label: comment.userName ?? t.unknownUser })}
+                        items={[
+                          ...(comment.canEdit
+                            ? [
+                                {
+                                  label: t.editComment,
+                                  icon: "pencil",
+                                  onClick: () => {
+                                    setEdited(comment.content);
+                                    setEditing(comment);
+                                  },
                                 },
-                              },
-                            ]
-                          : []),
-                        ...(comment.canDelete
-                          ? [{ label: t.deleteComment, icon: "trash", danger: true, onClick: () => void deleteComment(comment.id) }]
-                          : []),
-                      ]}
-                    />
-                  ) : undefined
-                }
-              />
-              <Prose markdown={comment.content} />
-            </>
-          )}
-        </For>
-      </Show>
-      <Show when={props.canWrite}>
-        {/* main's composer: the Markdown editor of @k2b/ui, as v1's Discussion.Composer embedded it. Ctrl or Cmd with Enter
+                              ]
+                            : []),
+                          ...(comment.canDelete
+                            ? [{ label: t.deleteComment, icon: "trash", danger: true, onClick: () => void deleteComment(comment.id) }]
+                            : []),
+                        ]}
+                      />
+                    ) : undefined
+                  }
+                />
+                <Prose markdown={comment.content} />
+              </>
+            )}
+          </For>
+        </Show>
+        <Show when={props.canWrite}>
+          {/* main's composer: the Markdown editor of @k2b/ui, as v1's Discussion.Composer embedded it. Ctrl or Cmd with Enter
             sends, Enter starts a new line or the next list entry, and the formatting keys format.
             k2b-ui gap: v2 has no message composer of its own yet, so the rich editor stands in a Canvas as it is. */}
-        <Canvas label={t.addComment}>
-          <MarkdownEditor
-            aria-label={t.addComment}
-            value={draft}
-            onValueChange={setDraft}
-            placeholder={t.commentPlaceholder}
-            lines={4}
-            noToolbar
-            showStats={false}
-            font="sans"
-            disabled={createCommentMutation.loading()}
-            error={createCommentMutation.error()?.message}
-            onSubmit={() => void post()}
-          />
-        </Canvas>
+          <Canvas label={t.addComment}>
+            <MarkdownEditor
+              aria-label={t.addComment}
+              value={draft}
+              onValueChange={setDraft}
+              placeholder={t.commentPlaceholder}
+              lines={4}
+              noToolbar
+              showStats={false}
+              font="sans"
+              disabled={createCommentMutation.loading()}
+              error={createCommentMutation.error()?.message}
+              onSubmit={() => void post()}
+            />
+          </Canvas>
+        </Show>
+        <Show when={editing()}>
+          <Dialog
+            title={t.editComment}
+            open
+            onOpenChange={(open) => !open && setEditing(null)}
+            foot={
+              <>
+                <Button onClick={() => setEditing(null)}>{t.cancel}</Button>
+                <Button variant="primary" disabled={!edited().trim()} onClick={() => void saveEdit()}>
+                  {t.saveComment}
+                </Button>
+              </>
+            }
+          >
+            <Field label={t.comment} name="comment-edit" required>
+              <Input multiline value={edited()} onInput={setEdited} />
+            </Field>
+          </Dialog>
+        </Show>
+      </Section>
+      <Show when={props.canWrite}>
         <Bar
           end={
             <Button busy={createCommentMutation.loading()} disabled={!draft().trim()} onClick={() => void post()}>
@@ -191,25 +215,6 @@ export default function CommentsSection(props: Props) {
           }
         />
       </Show>
-      <Show when={editing()}>
-        <Dialog
-          title={t.editComment}
-          open
-          onOpenChange={(open) => !open && setEditing(null)}
-          foot={
-            <>
-              <Button onClick={() => setEditing(null)}>{t.cancel}</Button>
-              <Button variant="primary" disabled={!edited().trim()} onClick={() => void saveEdit()}>
-                {t.saveComment}
-              </Button>
-            </>
-          }
-        >
-          <Field label={t.comment} name="comment-edit" required>
-            <Input multiline value={edited()} onInput={setEdited} />
-          </Field>
-        </Dialog>
-      </Show>
-    </Section>
+    </>
   );
 }

@@ -150,6 +150,21 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // A Section draws its own end line; a Bar inside it draws another (two lines at one edge, Valentin v5: "doppelte
+  // Border"). The open item's deeds inside a section are buttons on its text edge, never a bar.
+  for (const state of ["usual", "worst"] as const)
+    test(`${state}: the open item's sections hold no bar, so each edge has one line`, async () => {
+      const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item01", state);
+      try {
+        const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+        await detail.getByRole("button", { name: /Task/ }).first().waitFor();
+        expect(await detail.locator('[data-k2-part="Section"] [data-k2-part="Bar"]').count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // The views start with their work: no stat strip and no "About this Space" above them (Valentin, v5: "diese beiden
   // Container nehmen viel Platz weg"); the description lives in the settings.
   for (const view of [wide, phone])
