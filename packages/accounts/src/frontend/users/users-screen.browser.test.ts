@@ -442,6 +442,7 @@ describe("the account list on v2", () => {
           const groups = tab.locator("[data-k2-part=Table] tbody tr").filter({ hasText: "Waldenburg" }).locator("td").nth(3);
           const chip = groups.locator('[data-k2-part="Avatar.Stack"]');
           expect(await chip.textContent()).toContain("+9");
+          await settled(tab);
           const cell = await groups.boundingBox();
           const mark = await chip.boundingBox();
           expect(mark!.x + mark!.width).toBeLessThanOrEqual(cell!.x + cell!.width);
