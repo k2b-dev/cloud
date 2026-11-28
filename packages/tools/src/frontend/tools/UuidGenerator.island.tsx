@@ -1,8 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Field, Input, List, Pane, Row, StatusRow } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onMount } from "solid-js";
-import ToolsScreen from "../ToolsScreen";
+import { Button, Facts, Field, Section, Slider } from "@k2b/ui/v2";
+import { createMemo, createSignal, onMount } from "solid-js";
+import ToolsScreen, { ToolPane } from "../ToolsScreen";
 import { useToolCopy } from "../tool-copy";
 import { toolsWorkspaceMessages } from "../tools-messages";
 
@@ -12,7 +12,6 @@ export const uuidMessages = i18n.define({
     en: {
       count: "Count",
       countDescription: "Number of UUIDs to generate at once",
-      uuidCount: ({ count }: { count: number }) => (count === 1 ? "1 UUID" : `${count} UUIDs`),
       copied: "Copied",
       copyAll: "Copy all",
       regenerate: "Generate again",
@@ -20,7 +19,6 @@ export const uuidMessages = i18n.define({
     de: {
       count: "Anzahl",
       countDescription: "UUIDs pro Durchlauf",
-      uuidCount: ({ count }) => (count === 1 ? "1 UUID" : `${count} UUIDs`),
       copied: "Kopiert",
       copyAll: "Alle kopieren",
       regenerate: "Neu erzeugen",
@@ -57,33 +55,30 @@ export default function UuidGenerator() {
           <Button icon="refresh" onClick={() => setNonce((value) => value + 1)}>
             {t().regenerate}
           </Button>
-          <Button variant="primary" icon="copy" onClick={copyAll.onClick}>
+          <Button variant="primary" icon="copy" floats onClick={copyAll.onClick}>
             {t().copyAll}
           </Button>
         </>
       }
     >
-      <Pane label={w().result} scrollKey="tools-uuid" status={<StatusRow lead={t().uuidCount({ count: uuids().length })} />}>
-        <Band label={w().settings}>
-          <Field label={t().count} hint={t().countDescription} optional="1–100">
-            <Input
-              type="number"
-              min={1}
-              max={100}
-              value={String(count())}
-              onInput={(value) => {
-                const next = Number.parseInt(value, 10);
-                if (Number.isFinite(next)) setCount(Math.min(100, Math.max(1, next)));
-              }}
-            />
-          </Field>
-        </Band>
-        <List label={w().result}>
-          <For each={uuids()}>
-            {(uuid) => <Row lines={[uuid]} end={<Button variant="ghost" icon="copy" label={w().copy} onClick={() => void copy(uuid)} />} />}
-          </For>
-        </List>
-      </Pane>
+      <ToolPane
+        lead="result"
+        scrollKey="tools-uuid"
+        label={w().result}
+        result={
+          // technical values in monospace, each with its copy; the count is a quiet number at the head
+          <Section icon="fingerprint" title={w().result} count={uuids().length || undefined} measure>
+            <Facts items={uuids().map((uuid, index) => ({ label: String(index + 1), value: uuid, mono: true, copy: uuid }))} />
+          </Section>
+        }
+        input={
+          <Section icon="adjustments-horizontal" title={w().settings} measure>
+            <Field label={t().count} hint={t().countDescription} optional="1–100">
+              <Slider min={1} max={100} value={count()} onChange={setCount} />
+            </Field>
+          </Section>
+        }
+      />
     </ToolsScreen>
   );
 }

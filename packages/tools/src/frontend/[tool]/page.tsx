@@ -31,13 +31,13 @@ const toolComponents: Record<
 > = {
   "document-markdown": () => <DocumentMarkdown />,
   "markdown-pdf": () => <MarkdownPdf />,
+  "image-converter": () => <ImageConverter />,
   speedtest: (props) => <SpeedTest server={props.speedtestConfig?.server} enabled={props.speedtestConfig?.enabled} />,
   webhooks: (props) => <WebhookTester initialState={props.webhookState} baseHref={props.baseHref} />,
 };
 
 /** The tools on v2; each island renders the whole Tools screen with its own panes. */
 const v2Tools: Partial<Record<string, () => JSX.Element>> = {
-  "image-converter": () => <ImageConverter />,
   image: () => <ImageProcessor />,
   password: () => <PasswordGenerator />,
   uuid: () => <UuidGenerator />,

@@ -14,6 +14,8 @@ declare global {
     __cloudAppLaunchpad?: AppLaunchpadContext;
     cloud?: {
       openAppLaunchpad?: () => void;
+      /** The global search, as the phone bar's search button opens it (set while that button is on the page). */
+      openGlobalSearch?: () => void;
     };
   }
 }
@@ -28,7 +30,7 @@ const readEmbeddedContext = (): AppLaunchpadContext | undefined => {
           userId: data.profile.userId,
           name: data.profile.name,
           theme: data.theme,
-          ...(data.profile.appHref === "/me/app" ? { appHref: data.profile.appHref } : {}),
+          ...(data.profile.appHref === "/me/security" ? { appHref: data.profile.appHref } : {}),
         }
       : undefined,
     legalLinks: data.legalLinks,

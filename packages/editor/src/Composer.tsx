@@ -3,7 +3,10 @@ import { type JSX, Show } from "solid-js";
 export type ComposerProps = {
   /** What the composer writes, for assistive technology, such as "Reply to Holzwerk Brandt". */
   label: string;
-  /** The line above the text: to whom. */
+  /**
+   * The line above the text: to whom, such as a symbol, the quiet word "An" and the recipient. Its parts keep their
+   * width; only the last one (the recipient) gives way and is cut with "…" where the line is short.
+   */
   head?: JSX.Element;
   /** The end of that line: the sender, Cc and Bcc. */
   headEnd?: JSX.Element;
@@ -29,7 +32,7 @@ export function Composer(props: ComposerProps) {
     <section class="k2-composer" data-k2-part="Composer" aria-label={props.label}>
       <Show when={props.head !== undefined || props.headEnd !== undefined}>
         <div class="k2-composer-head">
-          <div class="k2-composer-to">{props.head}</div>
+          {props.head}
           <Show when={props.headEnd !== undefined}>
             <div class="k2-composer-head-end">{props.headEnd}</div>
           </Show>
