@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,4 +121,23 @@ test("a pending request offers create (with FreeIPA) and deny; the head creates 
     expect(html).not.toContain("/app/accounts/users/new?request=");
     expect(html).toContain(">Deny<");
   });
+});
+
+test("the queue says how many wait and since when, and a request waiting over a week says how long, from a frozen clock", async () => {
+  setSystemTime(new Date("2026-11-28T12:00:00.000Z"));
+  try {
+    await withRequests(true, async (app) => {
+      const html = await (await app.request("/app/accounts/requests", { headers: { "Accept-Language": "de" } })).text();
+      const status = html.match(/<[^>]*data-status-row[\s\S]*?<\/div><\/div>/)?.[0] ?? html;
+      expect(status).toContain("1 wartet");
+      expect(status).toContain("1 wartet über eine Woche");
+      // created on 20 Nov, eight days before the frozen day
+      expect(html).toContain(">8 Tage<");
+      const all = await (await app.request("/app/accounts/requests?status=all", { headers: { "Accept-Language": "de" } })).text();
+      // a denied request waits for nothing: only the pending one says how long
+      expect(all.match(/>8 Tage</g)?.length).toBe(html.match(/>8 Tage</g)?.length);
+    });
+  } finally {
+    setSystemTime();
+  }
 });

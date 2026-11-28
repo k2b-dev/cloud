@@ -8,7 +8,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import "../../../../ui/test/solid-ssr-preload";
-import { REQUESTS } from "./overview-requests.fixture-data";
+import { REQUESTS, REQUESTS_OLDEST, REQUESTS_OVERDUE } from "./overview-requests.fixture-data";
 
 // The Accounts overview and the request list on v2: both keep the v2 rules at every width, the overview links to the
 // places that replaced the old pages, and a request is denied in a v2 dialog. The test stands in for the server.
@@ -213,6 +213,14 @@ describe("the request list on v2", () => {
         const { context, tab, errors } = await open(view, address, state);
         try {
           await expectClean(tab);
+          if (name === "requests") {
+            // one statement with the queue's one exception, and how long a request has waited where it is over a week
+            const status = (await tab.locator("[data-status-row]").first().textContent()) ?? "";
+            expect(status).toContain("8 warten");
+            expect(status).toContain(`die älteste seit ${REQUESTS_OLDEST}`);
+            expect(status).toContain(`${REQUESTS_OVERDUE} warten über eine Woche`);
+            expect(await tab.locator("#root").textContent()).toContain("19 Tage");
+          }
           await shoot(tab, `${name}-light-${view.name}`);
           expect(errors).toEqual([]);
         } finally {

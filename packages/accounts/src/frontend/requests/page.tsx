@@ -7,11 +7,13 @@ import { ssr } from "../../config";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
 import { accountsMessages } from "../messages";
+import { requestMessages } from "./messages";
 import RequestsScreen from "./RequestsScreen.island";
 import { parseRequestStatus, parseRequestsPage, REQUESTS_PER_PAGE } from "./requests-url";
 
-/** A request that waits longer than this is named in the status row. */
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A request that waits longer than this is named in the status row and in its own row. */
+const WEEK_MS = 7 * DAY_MS;
 
 /** Account requests on v2: the status is a view in the address (`status`, pending by default), paged with `page`. */
 export default ssr<AuthContext>(async (c) => {
@@ -36,15 +38,21 @@ export default ssr<AuthContext>(async (c) => {
   const pending = requestsPage.items.filter((request) => request.status === "pending").map((request) => Date.parse(request.createdAt));
   const oldest = pending.length > 0 ? dates.formatDate(new Date(Math.min(...pending)), { locale, timeZone }) : null;
   const overdue = pending.filter((time) => now - time > WEEK_MS).length;
-  const requests = requestsPage.items.map((request) => ({
-    id: request.id,
-    name: request.displayName || `${request.firstName} ${request.lastName}`,
-    firstName: request.firstName,
-    email: request.email,
-    status: request.status,
-    requested: dates.formatDate(request.createdAt, { locale, timeZone }),
-    comment: request.comment || null,
-  }));
+  const r = requestMessages.resolve([locale]).t;
+  const requests = requestsPage.items.map((request) => {
+    const waited = now - Date.parse(request.createdAt);
+    return {
+      id: request.id,
+      name: request.displayName || `${request.firstName} ${request.lastName}`,
+      firstName: request.firstName,
+      email: request.email,
+      status: request.status,
+      requested: dates.formatDate(request.createdAt, { locale, timeZone }),
+      // only a pending request that waits longer than a week says how long, as the one exception of the row
+      waited: request.status === "pending" && waited > WEEK_MS ? r.waited({ days: Math.floor(waited / DAY_MS) }) : null,
+      comment: request.comment || null,
+    };
+  });
 
   return () => (
     <Layout
