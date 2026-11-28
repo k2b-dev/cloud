@@ -346,6 +346,30 @@ describe("Mail on the v2 pilot", () => {
       }
     }, 60_000);
 
+  // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
+  test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
+    for (const [state, button, mode] of [
+      ["new", "Fortschreiben", "rolling"],
+      ["failed", "Erneut versuchen", "replace"],
+    ] as const) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
+      try {
+        const asked: unknown[] = [];
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
+          asked.push(route.request().postDataJSON());
+          await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
+        });
+        const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
+        await summary.getByRole("button", { name: button }).click();
+        await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
+        expect(asked).toEqual([expect.objectContaining({ mode })]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
   test("a failed summary save offers Retry, which sends the same text again", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
