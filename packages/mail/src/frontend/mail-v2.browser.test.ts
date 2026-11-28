@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
@@ -283,11 +283,14 @@ describe("Mail on the v2 pilot", () => {
       await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).click();
       await acted;
       expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
-      // the same menu from the keyboard, for another row: Shift+F10 on its link
+      expect(errorsOf.get(page)).toEqual([]);
+      // the same menu from the keyboard, for another row: Shift+F10 on its link. Safari (WebKit) fires no context menu
+      // event for Shift+F10, a key macOS does not know (as the ui's own menu test says); there the row's "…" is the
+      // way with the keys, which comes with the Row's end (see the PR).
+      if (browserName === "webkit") return;
       await rowLink(page, "Jonas Hartwig").focus();
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
-      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
