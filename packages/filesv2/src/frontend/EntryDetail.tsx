@@ -170,8 +170,9 @@ export default function EntryDetail(props: EntryDetailProps) {
         // as the mockup: the name with its star, then "…" and close
         <Bar
           start={
-            <Inline>
-              {/* the name as the Files recipe's detail head: the record's title, with its star */}
+            // the name as the Files recipe's detail head: the record's title, with its star, both parts of the bar's
+            // start, so the title gives way with "…" and the star keeps its place (the bar's rule for its start)
+            <>
               {/* cut at its end for now: `Cut` cuts a name twice and scrambles right-to-left names (reported) */}
               <Text type="lead">{head()?.name ?? props.path.split("/").at(-1)}</Text>
               {/* the star and "…" keep their place while the entry reads again; they wait until it is there */}
@@ -186,7 +187,7 @@ export default function EntryDetail(props: EntryDetailProps) {
                   if (item) void toggleFavorite(item, !favorite());
                 }}
               />
-            </Inline>
+            </>
           }
           end={
             <>

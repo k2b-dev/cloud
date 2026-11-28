@@ -15,7 +15,6 @@ import {
   FilterBar,
   HeadSearch,
   Icon,
-  Inline,
   List,
   ListOrder,
   Loading,
@@ -1049,13 +1048,14 @@ export default function FilesScreen(props: {
    */
   const paneHead = () => (screen() === "folder" && !snapshot().moved) || screen() === "activity";
   const headStart = () => {
-    // a folder says who reaches it beside its path, as the mockup's "Team + 1 Link"
+    // a folder says who reaches it beside its path, as the mockup's "Team + 1 Link"; both are parts of the bar's start,
+    // so the path gives way and folds before the chip or the head's deeds do (the bar's rule for a path in its start)
     if (screen() === "folder" && !snapshot().moved && selected())
       return (
-        <Inline>
+        <>
           <Path label={b().v2Where} items={pathItems()} />
           <Chip icon={selected()?.kind === "groups" ? "users" : "lock"}>{folderSharing()}</Chip>
-        </Inline>
+        </>
       );
     return pathItems().length > 0 ? <Path label={b().v2Where} items={pathItems()} /> : undefined;
   };

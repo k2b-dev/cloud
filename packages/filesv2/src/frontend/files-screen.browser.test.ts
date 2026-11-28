@@ -141,9 +141,13 @@ const shell =
   `<nav class="shell-rail" aria-hidden="true"><b>C</b>${SHELL_APPS.map((app) => `<i class="ti ti-${app}${app === "folders" ? " on" : ""}"></i>`).join("")}<span></span><i class="ti ti-help-circle"></i><em>MS</em></nav>` +
   `<div class="shell-bar" aria-hidden="true"><i class="ti ti-menu-2"></i><span data-shell-title>Dateien</span><i class="ti ti-chevron-down"></i></div>` +
   // the shell's phone bar names the page as the app's workspace navigation says it ("Name ⌄"), and follows it
-  `<script>(()=>{const read=()=>{const own=document.querySelector("script[data-cloud-workspace-navigation]");` +
-  `const title=document.querySelector("[data-shell-title]");if(!own||!title)return;` +
-  `try{const label=JSON.parse(own.textContent).label;if(title.textContent!==label)title.textContent=label}catch{}};` +
+  // as the shell reads it: the live navigation once the island runs (its snapshot is the server page's only), else the
+  // snapshot the server sent
+  `<script>(()=>{const read=()=>{const title=document.querySelector("[data-shell-title]");if(!title)return;` +
+  `let label=window.__cloudWorkspaceNavigation?.label;` +
+  `if(label===undefined){const own=document.querySelector("script[data-cloud-workspace-navigation]");try{label=JSON.parse(own?.textContent??"").label}catch{}}` +
+  `if(typeof label==="string"&&title.textContent!==label)title.textContent=label};` +
+  `addEventListener("cloud:workspace-navigation",read);` +
   `new MutationObserver(read).observe(document.documentElement,{subtree:true,childList:true,characterData:true});read()})()</script>`;
 const page = (fixture: FixtureCase) =>
   `<!doctype html><html lang="de" class="light" data-fixture="${fixture}"><head><meta charset="utf-8">` +
@@ -649,9 +653,22 @@ describe("a folder of Files on v2", () => {
       const { context, tab, errors } = await open(view, `/app/filesv2?base=demo&path=${encodeURIComponent(deep)}`);
       try {
         const path = tab.locator("[data-slot=head] [data-k2-part=Path]");
-        await path.getByText("Alte Stände").waitFor();
-        // the places between fold into one "…" menu; the first place and the last two stand
-        if (view !== phone) expect(await path.getByRole("button", { name: "Übergeordnete Ebenen" }).count()).toBe(1);
+        if (view !== phone) {
+          // the first place and the page stand; places between fold into "…" only where the head has no room (the
+          // path's own fold, pinned in @k2b/ui), and the head's deeds keep their place beside it
+          await path.getByText("Alte Stände").waitFor();
+          expect(
+            await path
+              .getByText("Projekte")
+              .or(path.getByRole("button", { name: "Weitere Orte" }))
+              .first()
+              .isVisible(),
+          ).toBe(true);
+          expect(await tab.locator("[data-slot=head] .k2-bar-end [aria-haspopup]").first().isVisible()).toBe(true);
+        } else {
+          // on the phone the shell's bar names the place, and the path leaves the head (#4373)
+          await tab.waitForFunction(() => document.querySelector("[data-shell-title]")?.textContent === "Alte Stände");
+        }
         // the empty folder says it once and offers no button of its own: "+" is the one create action; with nothing in it
         // there is nothing to filter, sort or show otherwise, so no filter row stands over it
         await tab.locator("[data-k2-part=Empty]").waitFor();
