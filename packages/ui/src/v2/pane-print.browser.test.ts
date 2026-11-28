@@ -53,20 +53,20 @@ const paper = (page: Page) =>
       const element = document.querySelector(selector);
       return element ? getComputedStyle(element).display !== "none" && element.getClientRects().length > 0 : null;
     };
-    const reader = document.querySelector<HTMLElement>('.k2-pane[data-detail]')!;
+    const reader = document.querySelector<HTMLElement>(".k2-pane[data-detail]")!;
     const rows = reader.querySelectorAll('[data-k2-part="Row"]');
     const last = rows[rows.length - 1]!.getBoundingClientRect();
     const scroll = reader.querySelector<HTMLElement>(".k2-scroll")!;
     const style = getComputedStyle(reader);
     return {
       shell: shown("#shell"),
-      list: shown('.k2-pane:not([data-detail])'),
+      list: shown(".k2-pane:not([data-detail])"),
       reader: shown(".k2-pane[data-detail]"),
       title: shown('.k2-pane[data-detail] [data-slot="head"] .k2-text'),
       buttons: [...reader.querySelectorAll(".k2-btn")].filter((button) => getComputedStyle(button).display !== "none").length,
       way: shown(".k2-pane[data-detail] .k2-pane-back"),
-      actingChip: shown('.k2-pane[data-detail] button.k2-chip'),
-      stateChip: shown('.k2-pane[data-detail] span.k2-chip'),
+      actingChip: shown(".k2-pane[data-detail] button.k2-chip"),
+      stateChip: shown(".k2-pane[data-detail] span.k2-chip"),
       notice: shown('.k2-pane[data-detail] [data-k2-part="Notice"]'),
       // the whole column flows: nothing scrolls inside it, and the last row stands below the screen
       scrolls: scroll.scrollHeight > scroll.clientHeight + 1,
@@ -81,6 +81,7 @@ test("a pane set to print prints alone, at its full length, with its title and w
   await withPage("light", async (page) => {
     await setPrint(page, true);
     await page.emulateMedia({ media: "print" });
+    await settled(page);
     expect(await paper(page)).toEqual({
       shell: false,
       list: false,
@@ -104,10 +105,12 @@ test("a dark page prints its pane as dark ink on light paper", async () => {
   await withPage("dark", async (page) => {
     await setPrint(page, true);
     await page.emulateMedia({ media: "print" });
+    await settled(page);
     const { ink, background } = await paper(page);
     expect({ ink, background }).toEqual({ ink: "rgb(9, 9, 11)", background: "rgb(255, 255, 255)" });
     // on screen the dark theme stays
     await page.emulateMedia({ media: "screen" });
+    await settled(page);
     expect((await paper(page)).background).not.toBe("rgb(255, 255, 255)");
   });
 }, 30_000);
@@ -128,6 +131,7 @@ test("on screen print changes nothing, and its marks go with it", async () => {
     ).toEqual({ page: false, way: 0, region: 0 });
     // without the marks, paper shows the page as it is
     await page.emulateMedia({ media: "print" });
+    await settled(page);
     expect((await paper(page)).list).toBe(true);
   });
 }, 30_000);
