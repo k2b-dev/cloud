@@ -1,4 +1,5 @@
 import {
+  batch,
   type ChildrenReturn,
   createComputed,
   createEffect,
@@ -23,12 +24,13 @@ import { ActionButton } from "./button";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark } from "./marks";
+import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { SERVER_ROWS } from "./window-size";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -228,7 +230,7 @@ const NavRunning = (props: { label: string }) => (
   </span>
 );
 
-const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
+export const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
   <Show when={props.item.items} fallback={<NavPlace item={props.item} level={levelOf(props.item, props.level)} />}>
     {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} />}
   </Show>
@@ -270,10 +272,13 @@ const NavLink = (props: { item: NavItem; level: number }) => (
   </Dynamic>
 );
 
+/** Whether an entry is the current page, or a fold that holds it at any depth. */
+export const isOrHoldsCurrent = (item: NavItem): boolean => !!item.current || !!item.items?.some(isOrHoldsCurrent);
+
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
 const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
   const id = createUniqueId();
-  const holdsCurrent = () => props.items.some((item) => item.current);
+  const holdsCurrent = () => props.items.some(isOrHoldsCurrent);
   const [open, setOpen] = createSignal(untrack(holdsCurrent));
   // an entry inside that becomes the open one shows itself
   createComputed(() => {
@@ -309,12 +314,40 @@ const groupMenu = (action: NavGroup["action"]) => (action && "items" in action ?
 const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action) ? action : undefined);
 
 /**
+ * The entries of a group. A group longer than a screen (a base with 1,000 tables) keeps only the entries in view in
+ * the page: its window comes with its own module (`nav-window.tsx`), loaded once such a group stands in the page, so
+ * a page whose groups are short never loads it. Until it stands, and on the server, the group shows its first entries;
+ * the window then holds the room of the rest (inside the groups' own scroll, so nothing in sight moves). A load that
+ * fails keeps the first entries.
+ */
+const NavItems = (props: { items: readonly NavItem[] }) => {
+  const [Window, setWindow] = createSignal<typeof import("./nav-window").NavWindow>();
+  onMount(
+    () =>
+      props.items.length > SERVER_ROWS &&
+      import("./nav-window").then(
+        (part) => setWindow(() => part.NavWindow),
+        () => {},
+      ),
+  );
+  return (
+    <Show when={Window()} fallback={<Index each={props.items.slice(0, SERVER_ROWS)}>{(item) => <NavEntry item={item()} />}</Index>}>
+      {(Window) => <Dynamic component={Window()} items={props.items} />}
+    </Show>
+  );
+};
+
+/**
  * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and
- * entries at the foot.
+ * entries at the foot. The groups scroll between the head and the foot; a group longer than a screen keeps only the
+ * entries in view in the page.
  */
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  let scroll: HTMLDivElement | undefined;
+  // the current page shows on load, after the first render settles (a long group shows its own once its window stands)
+  onMount(() => queueMicrotask(() => scroll?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" })));
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -344,7 +377,7 @@ export const Nav = (props: NavProps) => {
         )}
       </Show>
       {/* the groups scroll between the head and the foot, so many places never push the foot out of the sidebar */}
-      <div class="k2-nav-groups">
+      <div class="k2-nav-groups" ref={scroll}>
         <Index each={props.groups}>
           {(group) => (
             <>
@@ -355,7 +388,8 @@ export const Nav = (props: NavProps) => {
                   <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
                 </div>
               </Show>
-              <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
+              {/* a tree of places draws itself; a group longer than a screen keeps only the entries in view */}
+              <Show when={group().tree} fallback={<NavItems items={group().items ?? []} />}>
                 {(tree) => <Dynamic component={tree().view} {...tree()} />}
               </Show>
             </>
@@ -415,7 +449,7 @@ const TabFace = (props: { tab: Tab }) => {
   return (
     <>
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
-      {props.tab.label}
+      <span class="k2-tab-label">{props.tab.label}</span>
       <Show when={props.tab.count !== undefined}>
         <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
       </Show>
@@ -451,6 +485,8 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * tab is a link or a button the Tab key reaches; a tab with `menu` is the button of a menu of further views and
  * stands at the end. A tab is never cut: one that has no room hides whole and is an entry of that menu (without a
  * menu tab a tab "More" opens them), opened from there as its tab opens it, and the menu tab itself always stays whole.
+ * Only the open tab never hides (break-ui 25.11.): when it has no room, it takes the place after the tabs that fit,
+ * cut with "…" (its whole name on hover), and the tabs between join the menu.
  * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
  * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
  * after the page loads).
@@ -463,14 +499,20 @@ export const Tabs = (props: TabsProps) => {
   // How many plain tabs have room, from the start; the rest wrap below the line of the tabs, where nothing shows.
   // Measured in the browser; the server sends every tab, and the stylesheet already hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
+  // The open tab, when it would hide: it stands after the tabs that fit, at most this wide.
+  const [kept, setKept] = createSignal<{ index: number; room: number }>();
   let row: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
   // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
   // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
-  const place = (next: number) => {
+  // The focus is read before either count changes: a kept open tab can empty "Mehr" as well (review of #4210).
+  const place = (next: number, keep?: { index: number; room: number }) => {
     const held = document.activeElement;
     const fromMore = held !== null && nav?.querySelector(":scope > .k2-tab[data-k2-more]")?.contains(held) === true;
-    setFit(next);
+    batch(() => {
+      setKept(keep);
+      setFit(next);
+    });
     if (!row || !nav || !held) return;
     if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
       [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
@@ -480,21 +522,44 @@ export const Tabs = (props: TabsProps) => {
     if (!row) return;
     const measure = () => {
       const tabs = [...(row?.children ?? [])].filter((child): child is HTMLElement => child instanceof HTMLElement);
-      const first = tabs[0]?.offsetTop ?? 0;
-      const index = tabs.findIndex((tab) => tab.offsetTop > first + 1);
+      if (!row || tabs.length === 0) return;
+      // each tab's own width, also of a tab cut now: its name's whole width in place of the cut one
+      const widths = tabs.map((tab) => {
+        const label = tab.querySelector<HTMLElement>(".k2-tab-label");
+        return tab.getBoundingClientRect().width + (label ? label.scrollWidth - label.clientWidth : 0);
+      });
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const room = row.clientWidth;
+      const until = (count: number) => widths.slice(0, count).reduce((sum, width, index) => sum + width + (index > 0 ? gap : 0), 0);
       // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
       // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
-      const more = row?.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
-      if (index >= 0 && more && row) {
-        const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+      if (more && until(tabs.length) > room + 0.5) {
         const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-        const need = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) + gap * (tabs.length - 1);
-        if (need <= row.getBoundingClientRect().width + navGap + more.getBoundingClientRect().width) {
+        if (until(tabs.length) <= room + navGap + more.getBoundingClientRect().width + 0.5) {
           place(Number.POSITIVE_INFINITY);
           return;
         }
       }
-      place(index < 0 ? Number.POSITIVE_INFINITY : index);
+      // the first tab always stands in the line (a wrapping line holds at least one), as the server sent it
+      let fits = 1;
+      while (fits < tabs.length && until(fits + 1) <= room + 0.5) fits += 1;
+      const open = plain().findIndex((tab) => tab.current);
+      if (open < 0 || open < fits) {
+        place(fits >= tabs.length ? Number.POSITIVE_INFINITY : fits);
+        return;
+      }
+      // the open tab keeps at least the room of a short name, or its whole width when that is less
+      const least = Math.min(widths[open]!, 96);
+      let before = Math.min(fits, open);
+      while (before > 0 && until(before) + gap + least > room + 0.5) before -= 1;
+      const left = Math.floor(room - until(before) - (before > 0 ? gap : 0));
+      // without room even for a short name the open tab hides like the others (a cut to nothing says nothing)
+      if (left < least) {
+        place(fits);
+        return;
+      }
+      place(before, { index: open, room: left });
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -519,13 +584,16 @@ export const Tabs = (props: TabsProps) => {
     });
     watchAll();
     parts.observe(row, { childList: true });
+    // Another tab becoming the open one changes no size: the place of the open tab is measured again for it.
+    createEffect(on(() => plain().findIndex((tab) => tab.current), later, { defer: true }));
     onCleanup(() => {
       cancelAnimationFrame(frame);
       sizes.disconnect();
       parts.disconnect();
     });
   });
-  const hidden = () => plain().slice(fit());
+  const isKept = (index: number) => kept()?.index === index;
+  const hidden = () => plain().filter((_, index) => index >= fit() && !isKept(index));
   const more = () => hidden().map((tab) => asEntry(tab, locale()));
   return (
     <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
@@ -540,7 +608,10 @@ export const Tabs = (props: TabsProps) => {
               onNavigate={tab().href !== undefined ? tab().onNavigate : undefined}
               onClick={() => tab().onClick?.()}
               aria-current={tab().current ? "page" : undefined}
-              data-overflow={index >= fit() ? "" : undefined}
+              data-overflow={index >= fit() && !isKept(index) ? "" : undefined}
+              data-kept={isKept(index) ? "" : undefined}
+              title={isKept(index) ? tab().label : undefined}
+              style={isKept(index) ? custom({ "--k2-tab-room": `${kept()?.room ?? 0}px` }) : undefined}
             >
               <TabFace tab={tab()} />
             </Dynamic>
@@ -744,7 +815,7 @@ export const Path = (props: PathProps) => {
 export type StatusFact = {
   /** Words before the value, such as "Summe". */
   before?: string;
-  /** The value itself, in 600. */
+  /** The value itself, in 600; a number is written in the language of the page (12.847). */
   value?: string | number;
   /** Words after the value, such as "überfällig". */
   after?: string;
@@ -811,6 +882,9 @@ const holdsContent = (resolved: ChildrenReturn) =>
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
+  const locale = useLocale();
+  // a count is said in the reader's language: 12.847 in German, 12,847 in English
+  const said = (value: string | number) => (typeof value === "number" ? value.toLocaleString(locale()) : value);
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
   // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
@@ -873,7 +947,7 @@ export const StatusRow = (props: StatusRowProps) => {
                         {fact.before ?? ""}
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
-                          <b>{fact.value}</b>
+                          <b>{said(fact.value!)}</b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}
                       </span>
@@ -964,34 +1038,72 @@ export type NoticeProps = NoticeBase &
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
-/** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
-export const Notice = (props: NoticeProps) => (
-  <div
-    class="k2-notice"
-    data-k2-part="Notice"
-    data-tone={props.tone}
-    data-title={props.title ? "" : undefined}
-    role={props.tone === "bad" ? "alert" : "note"}
-  >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
-    <Show when={props.title}>
-      <span class="k2-notice-title">
-        {props.title}
-        <Show when={props.meta}>
-          {" "}
-          <span class="k2-notice-meta">· {props.meta}</span>
-        </Show>
+/** The tones whose long text shows its first lines and "Show more" (the stylesheet: a summary 4, a note 8). */
+const clampedTones: ReadonlySet<NoticeProps["tone"]> = new Set(["ai", "note"]);
+
+/**
+ * A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. A person's note
+ * and an AI summary keep their line breaks; a long one shows its first lines (a summary 4, a note 8) and "Show more"
+ * over the end of the last one, so nothing moves when the page comes alive.
+ */
+export const Notice = (props: NoticeProps) => {
+  const t = useUiMessages();
+  const clamped = () => clampedTones.has(props.tone);
+  const [long, setLong] = createSignal(false);
+  const [open, setOpen] = createSignal(false);
+  let text: HTMLSpanElement | undefined;
+  onMount(() => {
+    if (!text || !clamped() || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      if (text && !open()) setLong(text.scrollHeight > text.clientHeight + 1);
+    };
+    // its box keeps the height of its lines while new words come in (a summary that grows): what it holds is watched too
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(text);
+    const words = new MutationObserver(measure);
+    words.observe(text, { childList: true, subtree: true, characterData: true });
+    measure();
+    onCleanup(() => {
+      sizes.disconnect();
+      words.disconnect();
+    });
+  });
+  return (
+    <div
+      class="k2-notice"
+      data-k2-part="Notice"
+      data-tone={props.tone}
+      data-title={props.title ? "" : undefined}
+      data-open={open() ? "" : undefined}
+      role={props.tone === "bad" ? "alert" : "note"}
+    >
+      <Icon name={props.icon ?? toneIcon[props.tone]} />
+      <Show when={props.title}>
+        <span class="k2-notice-title">
+          {props.title}
+          <Show when={props.meta}>
+            {" "}
+            <span class="k2-notice-meta">· {props.meta}</span>
+          </Show>
+        </span>
+      </Show>
+      <span class="k2-notice-text" ref={text}>
+        {props.children}
       </span>
-    </Show>
-    <span class="k2-notice-text">{props.children}</span>
-    <Show when={props.actions?.length || props.primary}>
-      <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
-        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+      <Show when={long()}>
+        <button type="button" class="k2-notice-more" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
+          {open() ? t().showLess : t().showMore}
+        </button>
+      </Show>
+      <Show when={props.actions?.length || props.primary}>
+        <span class="k2-notice-end">
+          <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
+          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // ── Digest ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1188,10 +1300,15 @@ export type RecordId = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. */
+  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
-  /** The picture or initials before the name. */
-  avatar?: Person;
+  /**
+   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
+   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
+   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
+   * keeps one line. From 768 px the name keeps one line either way.
+   */
+  wrap?: boolean;
   /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
@@ -1202,13 +1319,32 @@ export type RecordHeadProps = {
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
-};
+} & (
+  | {
+      /** A person's picture or initials before the name, round. */
+      avatar?: Person;
+      mark?: never;
+    }
+  | {
+      avatar?: never;
+      /**
+       * A place's or thing's sign before the name, square with rounded corners: its symbol on a tint of its colour, or
+       * its picture (a logo), as `Mark` draws it. The name beside it names it.
+       */
+      mark?: Omit<MarkProps, "label">;
+    }
+);
 
-/** The identity of a record in its head: avatar, name, kinds, identifiers. Put it in the start of the head `Bar`. */
+/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
 export const RecordHead = (props: RecordHeadProps) => (
   <>
+    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+    <Show when={props.wrap}>
+      <span class="k2-record-strut" aria-hidden="true" />
+    </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead">
+    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
       {props.name}
     </h1>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>

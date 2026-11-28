@@ -97,6 +97,27 @@ describe("Mail on the v2 pilot", () => {
       }
     }, 60_000);
 
+  test("a message an organization's rule blocked says so and offers no attachment to open", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&quarantined=1`);
+    try {
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("In Mail blockiert");
+      expect(await notice.textContent()).toContain("Links und Anhänge sind hier deaktiviert");
+      expect(await page.locator('a[href*="/attachments/"]').count()).toBe(0);
+      expect(await page.getByText("Angebot-4471.pdf").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+    // the same conversation without the rule keeps its attachments
+    const clear = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      expect(await clear.locator('a[href*="/attachments/"]').count()).toBeGreaterThan(0);
+    } finally {
+      await clear.close();
+    }
+  });
+
   test("a failed list says what failed in words; a search that is not valid offers to clear it", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
     try {
@@ -246,6 +267,46 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
+  test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      await status.getByRole("checkbox").click();
+      await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
+      const shown = (await status.getByRole("button").allTextContents()).map((label) => label.trim()).filter(Boolean);
+      await status
+        .getByRole("button", { name: /^(Weitere|Mehr|…|\+\d)/ })
+        .last()
+        .click();
+      const folded = (await page.getByRole("menuitem").allTextContents()).map((label) => label.trim());
+      const offered = [...shown, ...folded].join(" | ");
+      for (const label of [
+        "Erledigt",
+        "Archivieren",
+        "Löschen",
+        "Ungelesen",
+        "Später: Morgen früh",
+        "Später: Montag früh",
+        "Zuweisen",
+        "Verschieben",
+        "Tags hinzufügen",
+        "Als Spam markieren",
+        "Kennzeichnen",
+        "Als gelesen markieren",
+      ])
+        expect(offered).toContain(label);
+      const acted = page.waitForRequest(
+        (request) => request.method() === "POST" && /\/mailboxes\/Box001\/.*actions/.test(new URL(request.url()).pathname),
+      );
+      await page.getByRole("menuitem", { name: "Als gelesen markieren" }).click();
+      await acted;
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
@@ -325,6 +386,30 @@ describe("Mail on the v2 pilot", () => {
       }
     }, 60_000);
 
+  // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
+  test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
+    for (const [state, button, mode] of [
+      ["new", "Fortschreiben", "rolling"],
+      ["failed", "Erneut versuchen", "replace"],
+    ] as const) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
+      try {
+        const asked: unknown[] = [];
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
+          asked.push(route.request().postDataJSON());
+          await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
+        });
+        const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
+        await summary.getByRole("button", { name: button }).click();
+        await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
+        expect(asked).toEqual([expect.objectContaining({ mode })]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
   test("a failed summary save offers Retry, which sends the same text again", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
@@ -349,6 +434,24 @@ describe("Mail on the v2 pilot", () => {
       expect(puts.length).toBe(2);
       expect(puts[1]).toEqual(puts[0]);
       expect((puts[0] as { summary: string }).summary).toContain("Eichenplatten");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
+  // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
+  test("`?compose` opens New message's dialog over the mailbox; Cancel closes it and the URL drops its parameters", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=choose`);
+    try {
+      const dialog = page.getByRole("dialog", { name: "Neue Nachricht" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("combobox").count()).toBe(2);
+      expect(await row(page, "Holzwerk Brandt").count()).toBe(1);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).search).toBe("");
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
@@ -650,7 +753,7 @@ describe("Mail on the v2 pilot", () => {
           const composer = Array.from(document.querySelectorAll('[data-k2-part="Composer"]')).at(-1)!;
           const head = composer.querySelector(".k2-composer-head")!;
           const x = (element: Element | null | undefined) => (element ? Math.round(element.getBoundingClientRect().x * 10) / 10 : null);
-          const name = head.querySelector(".mail-recipient-pill") ?? head.querySelector(":scope > .k2-text:not(.k2-t-meta)");
+          const name = head.querySelector(".mail-recipient-pill") ?? head.querySelector(".k2-composer-to > .k2-text:not(.k2-t-meta)");
           const from = Array.from(head.querySelectorAll('[data-k2-part="Button"]')).find((button) =>
             button.textContent?.startsWith("von "),
           );
@@ -659,8 +762,8 @@ describe("Mail on the v2 pilot", () => {
             composer.querySelector('[data-k2-part="Composer"] .k2-composer-start, .k2-composer-start');
           const style = words ? getComputedStyle(words) : null;
           return {
-            mode: x(head.querySelector(":scope > .k2-icon")),
-            to: x(head.querySelector(":scope > .k2-t-meta")),
+            mode: x(head.querySelector(".k2-composer-to > .k2-icon")),
+            to: x(head.querySelector(".k2-composer-to > .k2-t-meta")),
             name: x(name),
             nameText: name?.textContent?.trim(),
             from: x(from),

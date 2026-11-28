@@ -114,10 +114,11 @@ export default function BasesOverview(props: Props) {
         status={
           props.empty ? undefined : (
             <StatusRow
-              // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
-              // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
+              // what asks for a deed today, named in the statement itself (CLEAR AND DENSE); the count of the bases stands
+              // once, at the section; a chip that says something belongs to the statement (`marks`), `filters` holds
+              // controls, which fold on the phone
               lead="3 Anträge warten auf dich"
-              filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
+              marks={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
         }

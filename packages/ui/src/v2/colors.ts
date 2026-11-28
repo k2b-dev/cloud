@@ -45,19 +45,20 @@ export const safeColor = (value: string | undefined): string | undefined => {
   return pair && plainColor(pair[0]) && plainColor(pair[1]) ? `light-dark(${pair[0]}, ${pair[1]})` : undefined;
 };
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 
-const rgbOf = (hex: string): Rgb | undefined => {
+export const rgbOf = (hex: string): Rgb | undefined => {
   if (!HEX.test(hex)) return undefined;
   const digits = hex.slice(1);
   const full = digits.length <= 4 ? [...digits].map((digit) => digit + digit).join("") : digits;
   return [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16)) as unknown as Rgb;
 };
 
-const hexOf = (rgb: Rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
+export const hexOf = (rgb: Rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 
 /** `color-mix(in srgb, a share, b)`: the mix the stylesheet draws a tint with. */
-const mix = (a: Rgb, share: number, b: Rgb): Rgb => [0, 1, 2].map((index) => a[index]! * share + b[index]! * (1 - share)) as unknown as Rgb;
+export const mix = (a: Rgb, share: number, b: Rgb): Rgb =>
+  [0, 1, 2].map((index) => a[index]! * share + b[index]! * (1 - share)) as unknown as Rgb;
 
 const luminance = (rgb: Rgb) => {
   const [r, g, b] = rgb.map((channel) => {
@@ -97,11 +98,11 @@ const softest = (color: Rgb, surface: Rgb, away: Rgb, ratio: number): Rgb => {
   return soft;
 };
 
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
+export const WHITE: Rgb = [255, 255, 255];
+export const BLACK: Rgb = [0, 0, 0];
 /** The surfaces of v2 (`--k2-surface`), light and dark, which a tint is mixed with. */
-const SURFACE_LIGHT: Rgb = [255, 255, 255];
-const SURFACE_DARK: Rgb = [17, 21, 27];
+export const SURFACE_LIGHT: Rgb = [255, 255, 255];
+export const SURFACE_DARK: Rgb = [17, 21, 27];
 /** The share of the colour in the tint of a mark (`.k2-mk`). */
 const TINT = 0.13;
 
@@ -127,5 +128,9 @@ export const colorStyle = (value: string | undefined): Record<string, string> | 
   };
 };
 
+/** The shares of the app's tint (`--k2-app-tint-mix` in v2.css), light and dark; a test pins them to the stylesheet. */
+export const appTint = { light: 0.07, dark: 0.18 } as const;
+/** The blue tint of a chosen row (`--k2-blue-tint`), light and dark; a test pins them to the stylesheet. */
+export const selectedTint = { light: [239, 246, 255], dark: [23, 37, 84] } as const;
 /** A value for a custom property that cannot end its declaration or open another one. */
 export const safeValue = (value: string) => !/[;{}<>\\]/.test(value);

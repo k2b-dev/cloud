@@ -13,9 +13,37 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
-const { List, Row, Text } = await import("./content");
+const { List, Row, Table, Text } = await import("./content");
+const { SERVER_ROWS } = await import("./virtual");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+
+// A list of any length sends its first rows and holds the place of the rest, so the server's work stays bounded and
+// the browser's first render is the same page (break-ui 25.11.: 1,000 conversations took 7.3 s and 10.6k nodes).
+test("a list of items sends only its first rows, each saying where it stands, and holds the place of the rest", () => {
+  const items = Array.from({ length: 1000 }, (_, index) => ({ id: `c${index}`, title: `Gespräch ${index + 1}` }));
+  const markup = renderToString(() =>
+    createComponent(List<(typeof items)[number]>, {
+      label: "Gespräche",
+      items,
+      rowKey: (item) => item.id,
+      row: (item) => createComponent(Row, { lines: [item().title] }),
+    }),
+  );
+  expect(markup.match(/data-k2-part="Row"/g)?.length).toBe(SERVER_ROWS);
+  expect(markup).toContain('aria-setsize="1000"');
+  expect(markup).toContain('aria-posinset="1"');
+  expect(markup).toContain(`--k2-after:${(1000 - SERVER_ROWS) * 40}px`);
+  const table = renderToString(() =>
+    createComponent(Table<(typeof items)[number]>, {
+      label: "Gespräche",
+      rows: items,
+      columns: [{ title: "Titel", cell: (item) => item.title }],
+    }),
+  );
+  expect(table.match(/<tr aria-rowindex/g)?.length).toBe(SERVER_ROWS);
+  expect(table).toContain('aria-rowcount="1001"');
+});
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -406,4 +434,36 @@ test("a heat sends every day of its 53 weeks, today marked, in the server's mark
   expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
   // one day with a count is the strongest tone
   expect(markup).toMatch(/data-tone="4" aria-label="Fri, Nov 27 · 3 Mails" aria-current="date"/);
+});
+
+// A record head leads with a person's round avatar or a place's square mark, drawn whole by the server: the mark's
+// symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
+test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
+  const { RecordHead } = await import("./components");
+  const place = renderToString(() =>
+    createComponent(RecordHead, {
+      name: "Stadtteilcafé Lindenhof",
+      mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
+    }),
+  );
+  const mark = place.match(/<span class="k2-mk"[^>]*>/)?.[0] ?? "";
+  for (const part of ['data-k2-part="Mark"', 'aria-hidden="true"', "--k2-c:#9a3412"]) expect(mark).toContain(part);
+  expect(mark).not.toContain("aria-label");
+  expect(place).toContain('class="ti ti-coffee k2-icon"');
+  expect(place).toContain('src="https://example.org/lindenhof.png"');
+  expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
+  expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
+  expect(place).not.toContain("k2-av");
+  const person = renderToString(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
+  expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
+  expect(person).not.toContain("k2-mk");
+  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  expect(person).not.toContain("data-wrap");
+  const wrapped = renderToString(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
+  expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
+  expect(person).not.toContain("k2-record-strut");
+  expect(mark).toContain('data-record=""');
 });
