@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Cut, Input, List, Menu, Notice, Pane, Row, Table, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Cells, Chip, Cut, Input, List, Menu, Notice, Pane, Row, Select, Table, Tabs, Text, Workspace } from "../src/v2";
 
 // Worst-case states of v2 primitives that change after the page is live (break-ui 25.11., review of #4210): a note that
 // grows, a tab that becomes the open one, words cut in the middle in a narrow box, an amount among a row's marks.
@@ -119,6 +119,54 @@ else if (scenario === "deeds")
             />
           </List>
         </Pane>
+      </Workspace>
+    ),
+    root,
+  );
+// `<body data-case="setting">`: a setting as a row of two lines with its control at the end and a long hint (Core's
+// profile, merge of #4210 with #4173), and key numbers with their history in cells narrower than the history (the
+// operations overview beside its second pane)
+else if (scenario === "setting")
+  render(
+    () => (
+      <Workspace>
+        <Pane.Split>
+          <Pane label="Spalte">
+            <Cells>
+              <Cells.Cell
+                icon="alert-circle"
+                label="Serverfehler"
+                value={<Text tone="bad">311</Text>}
+                meta="0,68 % von 45.530 Anfragen"
+                trend={{ values: Array.from({ length: 48 }, (_, hour) => (hour * 7) % 13), label: "Serverfehler je halbe Stunde" }}
+              />
+              <Cells.Cell icon="apps" label="Apps online" value="11/12" />
+              <Cells.Cell icon="player-play" label="Läufe" value="3.482" />
+              <Cells.Cell icon="clock" label="Antwortzeit" value="182 ms" />
+            </Cells>
+            <List label="Bildschirm">
+              <Row
+                lines={["Sichtschutz", "Verdeckt den Bildschirm nach dieser Zeit ohne Eingabe, auch während einer Freigabe."]}
+                end={
+                  <Select
+                    label="Sichtschutz"
+                    options={[
+                      { value: "300", label: "Nach 5 Minuten" },
+                      { value: "0", label: "Aus" },
+                    ]}
+                    value="300"
+                    onChange={() => undefined}
+                  />
+                }
+              />
+            </List>
+          </Pane>
+          <Pane side label="Infrastruktur">
+            <List label="Dienste">
+              <Row icon="database" lines={["Postgres", "erreichbar"]} />
+            </List>
+          </Pane>
+        </Pane.Split>
       </Workspace>
     ),
     root,

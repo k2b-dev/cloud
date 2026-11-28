@@ -1072,8 +1072,19 @@
   align-items: flex-end;
   gap: 8px;
 }
+/* a narrow cell keeps its value: the history gives way first (its oldest bars leave at the start), then the value is
+   cut with "…" */
 .k2-ui .k2-cell-value > .k2-spark {
   margin-left: auto;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-end;
+}
+.k2-ui .k2-cell-value:has(> .k2-spark) > .k2-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* while the value loads its history keeps its place unseen: no old bars beside the bar of the new value */
 .k2-ui .k2-cell[aria-busy="true"] > .k2-cell-value > .k2-spark {
@@ -1828,11 +1839,13 @@
   grid-area: l2;
 }
 /* Line 2 reaches the end of the row while nothing stands beside it: only an end beside line 2 (a row with a time and
-   two or three lines), or the marks of a row of two lines, keep it in its column. */
+   two or three lines), an end that reaches into it (its button, 6 px into the line under it, see below), or the marks
+   of a row of two lines keep it in its column, so it ends with "…" before them. */
 .k2-ui .k2-row > .k2-row-l2 {
   grid-column-end: -1;
 }
 .k2-ui .k2-row[data-time]:not([data-lines="1"]):has(> .k2-row-end) > .k2-row-l2,
+.k2-ui .k2-row:not([data-lines="1"], [data-action]):has(> .k2-row-end) > .k2-row-l2,
 .k2-ui .k2-row[data-lines="2"]:has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-l2 {
   grid-column-end: auto;
 }
@@ -2041,7 +2054,7 @@
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
-  .k2-ui .k2-row[data-end-hover][data-time]:not([data-lines="1"]):has(> .k2-row-end) > .k2-row-l2 {
+  .k2-ui .k2-row[data-end-hover]:not([data-lines="1"]):has(> .k2-row-end) > .k2-row-l2 {
     grid-column-end: -1;
   }
 }

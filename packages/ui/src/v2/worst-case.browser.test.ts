@@ -267,6 +267,29 @@ for (const width of [1024, 390])
     );
   });
 
+// Merge of #4210 with #4173 and the operations overview: a setting's control reached 6 px into its long hint, which ran
+// on under it; a key number in a cell narrower than its history was pressed to 0 px beside it.
+for (const width of [1440, 390])
+  test(`a setting's hint ends before its control, and a narrow cell keeps its number before its history at ${width} px`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        const parts = await page.evaluate(() => {
+          const width = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().width ?? -1;
+          const hint = document.querySelector(".k2-row > .k2-row-l2")?.getBoundingClientRect();
+          const end = document.querySelector(".k2-row > .k2-row-end")?.getBoundingClientRect();
+          return {
+            hintBeforeEnd: !!hint && !!end && hint.right <= end.left + 0.5,
+            number: width(".k2-cell-value > .k2-text") > 10,
+          };
+        });
+        expect(parts).toEqual({ hintBeforeEnd: true, number: true });
+        expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+      },
+      "setting",
+    );
+  });
+
 test("a phone row of a large table cuts its second line before its marks", async () => {
   await withPage(
     390,
