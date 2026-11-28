@@ -2,6 +2,7 @@ import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { Button, Choice, Dialog, Field, Input, List, Menu, type MenuEntry, Notice, Row, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../../service/contracts";
 import { type AddPeopleProps, createAddPeople, DISCOVERABLE_FROM, QUIET_FROM } from "../AddPeopleDialog";
 import { createChannelForm, type EditProps } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
@@ -14,7 +15,6 @@ import {
   MemberSearch,
   removeChosen,
 } from "../MemberPicker";
-import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../../service/contracts";
 import { createNewChat, type NewChatProps } from "../NewChatDialog";
 import { chatV2Messages } from "./chat-v2-messages";
 import { type Shown, show } from "./chat-v2-show";
@@ -63,30 +63,39 @@ function MembersV2(props: MemberPickerProps): JSX.Element {
       display: { displayName: member.displayName, ...(member.serviceAccountKind ? { serviceAccountKind: member.serviceAccountKind } : {}) },
     }));
   return (
-    <Show when={props.guest} fallback={
-      <Field label={t().people}>
-        <PrincipalPicker
-          label={t().people}
-          value={picked()}
-          onChange={(value) =>
-            props.onChange(
-              value
-                .flatMap(({ principal, display }) =>
-                  isMember(principal)
-                    ? [{ principal, displayName: display.displayName, ...(display.serviceAccountKind ? { serviceAccountKind: display.serviceAccountKind } : {}) }]
-                    : [],
-                )
-                .slice(0, MEMBER_PAGE_SIZE),
-            )
-          }
-          existing={[...props.excluded]}
-          allowServiceAccounts
-          serviceAccountFilter={chatAccountFilter(props.conversationId)}
-          allowAuthenticated={false}
-          disabled={props.disabled}
-        />
-      </Field>
-    }>
+    <Show
+      when={props.guest}
+      fallback={
+        <Field label={t().people}>
+          <PrincipalPicker
+            label={t().people}
+            value={picked()}
+            onChange={(value) =>
+              props.onChange(
+                value
+                  .flatMap(({ principal, display }) =>
+                    isMember(principal)
+                      ? [
+                          {
+                            principal,
+                            displayName: display.displayName,
+                            ...(display.serviceAccountKind ? { serviceAccountKind: display.serviceAccountKind } : {}),
+                          },
+                        ]
+                      : [],
+                  )
+                  .slice(0, MEMBER_PAGE_SIZE),
+              )
+            }
+            existing={[...props.excluded]}
+            allowServiceAccounts
+            serviceAccountFilter={chatAccountFilter(props.conversationId)}
+            allowAuthenticated={false}
+            disabled={props.disabled}
+          />
+        </Field>
+      }
+    >
       <GuestMembersV2 {...props} />
     </Show>
   );
