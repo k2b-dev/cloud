@@ -16,6 +16,20 @@ export const mailLaterPresets = (now: Date): { tomorrow: string; monday: string 
   return { tomorrow: at8(1), monday: at8(untilMonday) };
 };
 
+/** What an action on the selected conversations is called in the selection's bar; v1's and v2's bars share it. */
+export const mailBulkActionLabel = (messages: ReturnType<typeof mailMailboxViewMessages.resolve>["t"], actionId: MailActionId): string =>
+  ({
+    archive: messages.archive,
+    mark_read: messages.markRead,
+    flag: messages.flagAction,
+    move: messages.move,
+    trash: messages.bulkDelete,
+    mark_unread: messages.bulkUnread,
+    unflag: messages.unflag,
+    junk: messages.junk,
+    not_spam: messages.notSpam,
+  })[actionId];
+
 /**
  * The bulk actions take the tab row's place with the first selection, at the same height: Done, Archive, Delete ·
  * Unread, Later, Assign · Move, Tags, and "…" with Junk and Flag.
@@ -37,20 +51,7 @@ export default function MailBulkActionBar(props: {
 }) {
   const locale = useLocale();
   const messages = createMemo(() => mailMailboxViewMessages.resolve([locale()]).t);
-  const actionLabel = (actionId: MailActionId): string => {
-    const labels: Record<MailActionId, string> = {
-      archive: messages().archive,
-      mark_read: messages().markRead,
-      flag: messages().flagAction,
-      move: messages().move,
-      trash: messages().bulkDelete,
-      mark_unread: messages().bulkUnread,
-      unflag: messages().unflag,
-      junk: messages().junk,
-      not_spam: messages().notSpam,
-    };
-    return labels[actionId];
-  };
+  const actionLabel = (actionId: MailActionId): string => mailBulkActionLabel(messages(), actionId);
   const button = (label: string, icon: string, run: () => void | Promise<void>, sectionStart = false): JSX.Element => (
     <Button
       type="button"
