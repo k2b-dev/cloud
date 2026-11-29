@@ -18,7 +18,6 @@ import {
   type NavProps,
   Notice,
   Pane,
-  Path,
   Row,
   Section,
   StatusRow,
@@ -35,7 +34,6 @@ import { openSkillAccess, readError } from "./content-access";
 import type { AiSkillRow, AiSkillsData } from "./content-data";
 import { aiContentMessages } from "./content-messages";
 import { type ContentAddress, ContentPager, ContentSearch, contentHref } from "./content-parts";
-import { aiAreaLink, aiSectionLabel } from "./frame";
 import SkillDiff from "./SkillDiff";
 
 /**
@@ -148,7 +146,13 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
             { value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter },
             ...(pages() > 1 ? [{ value: t().pageOf({ page: data().page, pages: pages() }) }] : []),
           ]}
-          filters={<ContentPager address={address()} pages={pages()} t={t()} />}
+          // head rule: the admin bar names the place; the list's search ends its status row, before the pager
+          filters={
+            <>
+              <ContentSearch address={address()} label={s().searchAiSkills} placeholder={t().searchPlaceholder} />
+              <ContentPager address={address()} pages={pages()} t={t()} />
+            </>
+          }
         />
       }
     >
@@ -288,12 +292,6 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
       nav={props.nav}
       // a detail column only while a Skill is open: no empty half (identity rule 5)
       detail={open() ? 440 : undefined}
-      head={
-        <Bar
-          start={<Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "skills") }]} />}
-          end={<ContentSearch address={address()} label={s().searchAiSkills} placeholder={t().searchPlaceholder} />}
-        />
-      }
     >
       <Show when={open()} fallback={listPane(false)}>
         {(skill) => (

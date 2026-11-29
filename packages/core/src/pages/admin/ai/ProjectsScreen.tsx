@@ -10,7 +10,6 @@ import {
   type NavProps,
   Notice,
   Pane,
-  Path,
   Section,
   StatusRow,
   Table,
@@ -25,7 +24,6 @@ import { openProjectAccess, readError } from "./content-access";
 import type { AiProjectRow, AiProjectsData } from "./content-data";
 import { aiContentMessages } from "./content-messages";
 import { type ContentAddress, ContentPager, ContentSearch, contentHref } from "./content-parts";
-import { aiAreaLink, aiSectionLabel } from "./frame";
 
 /**
  * Projects on v2: the shared AI Projects as a table with search and pages, the open Project beside it with its facts
@@ -99,7 +97,13 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
             { value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter },
             ...(pages() > 1 ? [{ value: t().pageOf({ page: data().page, pages: pages() }) }] : []),
           ]}
-          filters={<ContentPager address={address()} pages={pages()} t={t()} />}
+          // head rule: the admin bar names the place; the list's search ends its status row, before the pager
+          filters={
+            <>
+              <ContentSearch address={address()} label={s().searchAiProjects} placeholder={t().searchPlaceholder} />
+              <ContentPager address={address()} pages={pages()} t={t()} />
+            </>
+          }
         />
       }
     >
@@ -217,14 +221,6 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
       nav={props.nav}
       // a detail column only while a Project is open: no empty half (identity rule 5)
       detail={open() ? 440 : undefined}
-      head={
-        <Bar
-          start={
-            <Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "projects") }]} />
-          }
-          end={<ContentSearch address={address()} label={s().searchAiProjects} placeholder={t().searchPlaceholder} />}
-        />
-      }
     >
       <Show when={open()} fallback={listPane(false)}>
         {(project) => (

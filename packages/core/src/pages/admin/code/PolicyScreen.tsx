@@ -175,7 +175,19 @@ export default function PolicyScreen(props: PolicyScreenProps) {
         label={t().groups}
         width={open ? { min: 320, default: 420 } : undefined}
         scrollKey="admin-code-groups"
-        status={policy ? <StatusRow lead={t().groupsSub({ n: policy.groups.length })} /> : undefined}
+        status={
+          policy ? (
+            <StatusRow
+              lead={t().groupsSub({ n: policy.groups.length })}
+              // head rule: the admin bar names the place; the list's main deed ends its status row (the phone floats it)
+              filters={
+                <Button variant="text" icon="plus" onClick={() => setPicking(true)}>
+                  {t().addGroup}
+                </Button>
+              }
+            />
+          ) : undefined
+        }
       >
         <Show when={policy} fallback={<LoadFailed />}>
           {(current) => (
@@ -275,6 +287,12 @@ export default function PolicyScreen(props: PolicyScreenProps) {
             <StatusRow
               lead={effective.person.name}
               facts={[{ value: effective.groups.length, after: t().groupsWord({ n: effective.groups.length }) }]}
+              // another person, at the end of the status row of the one shown; without one the empty state offers it
+              filters={
+                <Button variant="text" icon="search" onClick={() => setPicking(true)}>
+                  {t().choosePersonTitle}
+                </Button>
+              }
             />
           ) : undefined
         }
@@ -421,26 +439,19 @@ export default function PolicyScreen(props: PolicyScreenProps) {
             }
           : undefined
       }
+      // only the policy keeps a head: its path with the way to its history; the other places are named by the admin bar
+      // (head rule), and the deed of groups and effective rights ends their status row
       head={
-        <CodeHead
-          section={props.section}
-          end={
-            <>
-              <Show when={props.section === "policy"}>
-                <Button variant="text" icon="history" href={codeAreaHref({ sec: "history" })}>
-                  {t().history}
-                </Button>
-              </Show>
-              <Show when={pick}>
-                {(kind) => (
-                  <Button variant="primary" icon={kind() === "group" ? "plus" : "search"} onClick={() => setPicking(true)}>
-                    {kind() === "group" ? t().addGroup : t().choosePersonTitle}
-                  </Button>
-                )}
-              </Show>
-            </>
-          }
-        />
+        props.section === "policy" ? (
+          <CodeHead
+            section="policy"
+            end={
+              <Button variant="text" icon="history" href={codeAreaHref({ sec: "history" })}>
+                {t().history}
+              </Button>
+            }
+          />
+        ) : undefined
       }
     >
       {props.section === "policy"

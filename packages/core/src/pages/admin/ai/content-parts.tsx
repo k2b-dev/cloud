@@ -17,7 +17,7 @@ export const contentHref = (address: ContentAddress): string => {
 };
 
 /**
- * The list's search in the head. Enter sends `search` with the section also without JavaScript (a GET form); where the
+ * The list's search, at the end of its status row beside the pager. Enter sends `search` with the section also without JavaScript (a GET form); where the
  * island runs it loads the first page of the matches. Escape in a filled field shows everything again.
  */
 export const ContentSearch = (props: { address: ContentAddress; label: string; placeholder: string }) => {

@@ -14,7 +14,6 @@ import {
   type NavProps,
   Notice,
   Pane,
-  Path,
   Row,
   Section,
   Select,
@@ -30,7 +29,7 @@ import { aiAreaHref } from "./area";
 import type { AiBudgetConfig, AiBudgetsData } from "./catalog-data";
 import { type AiAdminConflict, asAiConflict, assertAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
-import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
+import { AI_COLOR, aiSectionLabel } from "./frame";
 import { aiMoney } from "./ModelDetail";
 import { aiAreaMessages } from "./messages";
 import type { AiAreaMessages } from "./presentation";
@@ -98,21 +97,6 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
     <AdminWorkspace
       nav={props.nav}
       detail={open() ? 520 : undefined}
-      head={
-        <Bar
-          start={
-            <Path
-              label={aiSectionLabel(locale(), "budgets")}
-              items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "budgets") }]}
-            />
-          }
-          end={
-            <Button variant={open() ? undefined : "primary"} icon="plus" href={aiAreaHref({ sec: "budgets", rule: "new" })}>
-              {t().addRule}
-            </Button>
-          }
-        />
-      }
       primary={open() ? undefined : { label: t().addRule, icon: "plus", href: aiAreaHref({ sec: "budgets", rule: "new" }) }}
     >
       <Pane.Split>
@@ -169,6 +153,8 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
             title={t().rules}
             count={config().rules.length}
             summary={t().unitLine({ p: unit() })}
+            // the section's deed at the end of its head: the admin bar is shared, so no head names the place (head rule)
+            actions={[{ label: t().addRule, icon: "plus", href: aiAreaHref({ sec: "budgets", rule: "new" }) }]}
             more={{ label: t().peopleUsage, href: aiAreaHref({ sec: "budgets", rule: "people" }), forward: true }}
           >
             {/* every rule on or off at once; it stands with the rules, so the phone keeps it too */}

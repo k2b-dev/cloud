@@ -211,7 +211,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       detailEmpty={{ icon: "speakerphone", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={props.open && (creating() || entry()) ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
@@ -226,6 +225,12 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 { value: String(count("active")), after: t().activeLower },
                 { value: String(count("scheduled")), after: t().scheduledLower },
               ]}
+              // head rule: the admin bar names the place; the list's main deed ends its status row (the phone floats it)
+              filters={
+                <Button variant="text" icon="plus" href={newAction.href}>
+                  {t().newAnnouncement}
+                </Button>
+              }
             />
           }
         >

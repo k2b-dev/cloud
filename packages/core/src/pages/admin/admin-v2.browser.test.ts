@@ -3,6 +3,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { adminV2BrowserFixture } from "./admin-v2.browser-fixture";
+import { paneStartsAtTop } from "./head-rule.test-fixture";
 
 // Announcements and Apps › Navigation on v2: each keeps the layout rules at every width, an announcement
 // is created and deleted from its form beside the list, and a shortcut moves and saves the whole bar.
@@ -50,6 +51,8 @@ test("each screen keeps the v2 rules at every width, with no loader in the first
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // head rule: the admin bar names the place, so no head stands above the list
+      if (width !== 1024) expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
   expect(errors).toEqual([]);
 }, 120_000);
