@@ -445,7 +445,7 @@ export type PaneProps = {
   /**
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
-   * one block: no line between them, close together; from 1200 px of the pane, or under a head of actions only, it
+   * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row.
    */
   status?: JSX.Element;

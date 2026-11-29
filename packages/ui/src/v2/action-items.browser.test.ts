@@ -50,7 +50,7 @@ const deeds = (page: Page) => page.evaluate(() => window.__k2Deeds ?? []);
 test('1200 px: every deed stands; "Später" is a menu button with its chevron and opens its times', async () => {
   await withPage(1440, 1200, async (page) => {
     const later = page.locator(bar).getByRole("button", { name: "Später" });
-    expect(await later.isVisible()).toBe(true);
+    await later.waitFor({ state: "visible" });
     expect(await later.getAttribute("aria-haspopup")).toBe("menu");
     expect(await later.locator('.k2-icon[data-name="chevron-down"]').count()).toBe(1);
     // nothing folded, so the bar has no "…"
@@ -66,7 +66,7 @@ test('1200 px: every deed stands; "Später" is a menu button with its chevron an
 
 test('320 px: "Später" folds into the bar\'s "…" as a submenu with its times', async () => {
   await withPage(1440, 320, async (page) => {
-    expect(await page.locator(bar).getByRole("button", { name: "Später" }).isVisible()).toBe(false);
+    await page.locator(bar).getByRole("button", { name: "Später" }).waitFor({ state: "hidden" });
     const more = page.locator(`${bar} .k2-bar-fold`).getByRole("button");
     await more.click();
     const menu = page.locator('[data-k2-part="Menu"]:visible').first();
