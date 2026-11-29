@@ -16,6 +16,7 @@ export const bookMessages = i18n.define({
       retry: "Retry",
       navigationFailed: "The pages could not be loaded.",
       notes: "Pages",
+      chapters: "Chapters",
       tags: "Tags",
       empty: "No pages yet",
       morePages: ({ count }: { count: number }) =>
@@ -26,6 +27,10 @@ export const bookMessages = i18n.define({
       selectNote: "Select a page",
       diagramError: "The diagram could not be displayed. Its source is shown below.",
       lastChanged: ({ name, when }: { name: string; when: string }) => `last changed by ${name} · ${when}`,
+      chapterOf: ({ chapter, chapters }: { chapter: number; chapters: number }) => `Chapter ${chapter} of ${chapters}`,
+      pager: "Before and after this page",
+      previousPage: "Back",
+      nextPage: "Next",
     },
     de: {
       book: "Buch",
@@ -40,6 +45,7 @@ export const bookMessages = i18n.define({
       retry: "Erneut versuchen",
       navigationFailed: "Die Seiten konnten nicht geladen werden.",
       notes: "Seiten",
+      chapters: "Kapitel",
       tags: "Tags",
       empty: "Noch keine Seiten",
       morePages: ({ count }) => i18n.plural(count, "de", { one: "1 weitere Seite", other: `${count.toLocaleString("de")} weitere Seiten` }),
@@ -49,6 +55,10 @@ export const bookMessages = i18n.define({
       selectNote: "Wähle eine Seite",
       diagramError: "Das Diagramm konnte nicht angezeigt werden. Der Quelltext steht unten.",
       lastChanged: ({ name, when }) => `zuletzt ${name} · ${when}`,
+      chapterOf: ({ chapter, chapters }) => `Kapitel ${chapter} von ${chapters}`,
+      pager: "Vor und nach dieser Seite",
+      previousPage: "Zurück",
+      nextPage: "Weiter",
     },
   },
 });

@@ -5,6 +5,7 @@ import BookHead from "./BookHead.island";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
 import BookSidebar from "./BookSidebar.island";
+import { bookPager } from "./book-pager";
 import type { BookMetadata } from "./book-state";
 import { bookMessages } from "./messages";
 
@@ -48,6 +49,7 @@ export default function BookPage(props: BookPageProps) {
     openComments: props.openComments,
     authors: props.authors ?? null,
     updatedAt: props.updatedAt ?? null,
+    pager: bookPager(props.navigation, props.selectedNoteId),
   };
   const navigator: BookNavigatorProps = {
     userId: props.userId,

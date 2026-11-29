@@ -107,26 +107,32 @@ describe("Book on v2", () => {
   test("the frame and the article are server markup; only the navigation, the head and the live parts are islands", async () => {
     const html = render(true);
     expect(await selectHtml(html, "solid-island #notebook-book-content")).toHaveLength(0);
+    // the page stands in the ported column, between its chapter line and its way on
+    expect(await selectHtml(html, ".nb-book .nb-book-col > #notebook-book-content")).toHaveLength(1);
     expect(await selectHtml(html, "solid-island [data-k2-workspace]")).toHaveLength(0);
     const islands = (await selectHtml(html, "solid-island")).map((island) => island.attributes["data-file"]);
     expect(islands.filter((file) => file?.startsWith("Book"))).toEqual([
       "BookSidebar.island.tsx",
       "BookHead.island.tsx",
       "BookController.island.tsx",
+      // the chapter line above the article and the way on below it (cloud-dev/notebooks-v2-mockup v1, screen 6)
+      "BookPager.island.tsx",
+      "BookPager.island.tsx",
       "BookMermaid.island.tsx",
       "BookCharts.island.tsx",
     ]);
     // the notebook is named once, by the sidebar (on the phone by the shell's title row); the head names the note's
-    // people from the server on: a reader's in words beside the face, a writer's (whose row the views take) by the face
-    // alone, named to assistive technology
+    // people from the server on: a reader's in words beside the face; a writer's (whose row the views take) by the face,
+    // named to assistive technology, and in words where the head is wide (they stand in their own wrapper, which
+    // book.port.css hides below 80rem)
     for (const [page, writer] of [
       [render(), false],
       [html, true],
     ] as const) {
       const [head] = await selectHtml(page, '[data-slot="head"]');
       expect(head?.text).not.toContain("Company handbook");
-      if (writer) expect(head?.text).not.toContain("last changed by");
-      else expect(head?.text).toContain("last changed by Lena Hartwig · ");
+      expect(head?.text).toContain("last changed by Lena Hartwig · ");
+      if (writer) expect((await selectHtml(page, '[data-slot="head"] [data-nb-book-changed]'))[0]?.text).toContain("Lena Hartwig");
       const faces = await selectHtml(page, '[data-slot="head"] [data-k2-part="Avatar"]');
       expect(faces).toHaveLength(1);
       if (writer) expect(faces[0]?.attributes["aria-label"]).toBe("Lena Hartwig");

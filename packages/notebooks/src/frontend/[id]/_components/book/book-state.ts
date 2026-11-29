@@ -1,4 +1,5 @@
 import type { NoteAuthors } from "../../../../lib/activity-actions";
+import type { BookPager } from "./book-pager";
 
 export type BookSnapshot = {
   href: string;
@@ -19,6 +20,8 @@ export type BookSnapshot = {
   updatedAt?: string | null;
   /** Open inline comments of the selected note; Book shows only their number. */
   openComments?: number;
+  /** The page's chapter and the pages to read before and after it, when the navigation holds them. */
+  pager?: BookPager | null;
 };
 
 export type BookMetadata = Omit<BookSnapshot, "html">;

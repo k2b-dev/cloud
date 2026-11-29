@@ -7,6 +7,7 @@ import BookCharts from "./BookCharts";
 import BookController from "./BookController";
 import BookHead from "./BookHead";
 import BookMermaid from "./BookMermaid";
+import BookPager from "./BookPager";
 import BookSidebar from "./BookSidebar";
 
 declare global {
@@ -29,6 +30,7 @@ mount(BookHead, island("BookHead"));
 mount(BookController, island("BookController"));
 mount(BookMermaid, island("BookMermaid"));
 mount(BookCharts, island("BookCharts"));
+mount(BookPager, island("BookPager"));
 attachWorkspaces({
   onSidebarCollapsedChange: (collapsed) => {
     document.cookie = `book-sidebar=${collapsed ? "hidden" : "shown"}; path=/`;

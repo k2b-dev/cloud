@@ -70,9 +70,21 @@ export default function BookHead(props: BookHeadProps) {
       <Show when={lastChanged()}>{(line) => <Text type="meta">{line()}</Text>}</Show>
     </>
   );
-  // A writer's head gives its row to the views: the last change is its face alone, named on hover and to assistive
-  // technology, which gives way with the buttons where the row is short (the bar's fold) and is never cut.
-  const changedFace = () => <Show when={editor()}>{(one) => <Avatar {...person(one())} />}</Show>;
+  // A writer's head gives its row to the views: the last change is its face, named on hover and to assistive technology,
+  // which gives way with the buttons where the row is short (the bar's fold) and is never cut. Where the head is wide
+  // (book.port.css, from 80rem), its words stand beside it as the mockup shows them.
+  const changedFace = () => (
+    <>
+      <Show when={editor()}>{(one) => <Avatar {...person(one())} />}</Show>
+      <Show when={lastChanged()}>
+        {(line) => (
+          <span data-nb-book-changed="">
+            <Text type="meta">{line()}</Text>
+          </span>
+        )}
+      </Show>
+    </>
+  );
   return (
     <Bar
       start={

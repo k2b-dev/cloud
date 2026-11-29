@@ -1,0 +1,125 @@
+/* Book's reading surface, ported from cloud-dev/notebooks-v2-mockup v1, screen 6 ("Buch"): the mockup's `.bookart`,
+   `.crumb`, `.pn` and article type, scoped under `.nb-book` (BookReader.tsx, BookPager.tsx). Values map to @k2b/ui v2
+   tokens where one exists; the mockup's own numbers stay where none does:
+   - column 680 px, padding 44/48/32 px (phone 22/16 px), title 30/38 (phone 26/33) with -0.01em, body 16/1.7,
+     heading 19 px with 28/8 px around it, chapter line 12.5 px, choice cards radius 10 px, padding 10/14 px, gap 12 px,
+     line above them 28/20 px. */
+
+.nb-book .nb-book-col {
+  width: 100%;
+  max-width: calc(680px + 2 * 48px);
+  margin-inline: auto;
+  padding: 44px 48px 32px;
+}
+/* Full width lets the page take the pane, as before the port. */
+.nb-book[data-full-width] .nb-book-col {
+  max-width: none;
+}
+/* The column holds the measure and the air; the article inside it holds only the page. */
+.nb-book .nb-book-col > .notebook-book-content {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.nb-book .nb-book-crumb {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--k2-n500);
+}
+.nb-book .notebook-book-content > h1:first-child {
+  margin-top: 0;
+}
+.nb-book .notebook-book-content h1 {
+  margin-bottom: 16px;
+  font-size: 30px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--k2-n950);
+}
+.nb-book .notebook-book-content h2 {
+  margin: 28px 0 8px;
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.nb-book .notebook-book-content p {
+  margin-block: 0 14px;
+  color: var(--k2-n800);
+}
+
+/* The way on at the page's end: two choice cards under a line (the mockup's `.pn`). */
+.nb-book .nb-book-pn {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: var(--k2-hairline);
+}
+.nb-book .nb-book-pn > a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 10px;
+  color: var(--k2-n950);
+  text-decoration: none;
+}
+.nb-book .nb-book-pn > a:hover {
+  background: var(--k2-n50);
+}
+.nb-book .nb-book-pn > a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.nb-book .nb-book-pn > a > small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.nb-book .nb-book-pn > a > b {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-book .nb-book-pn > .nb-book-pn-next {
+  grid-column: 2;
+  text-align: right;
+}
+
+@container k2b-app-area (max-width: 47.99rem) {
+  .nb-book .nb-book-col {
+    padding: 22px 16px;
+  }
+  .nb-book .notebook-book-content h1 {
+    font-size: 26px;
+    line-height: 33px;
+  }
+}
+
+/* A writer's head: who changed the page last, in words, only where the head has room for them beside the views. */
+@container k2b-app-area (max-width: 79.99rem) {
+  [data-nb-book-changed] {
+    display: none;
+  }
+}
+
+@media print {
+  .nb-book .nb-book-crumb,
+  .nb-book .nb-book-pn {
+    display: none;
+  }
+  .nb-book .nb-book-col {
+    max-width: none;
+    padding: 0;
+  }
+}

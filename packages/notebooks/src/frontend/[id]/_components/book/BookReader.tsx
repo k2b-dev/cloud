@@ -3,6 +3,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import BookCharts from "./BookCharts.island";
 import BookController from "./BookController.island";
 import BookMermaid from "./BookMermaid.island";
+import BookPager from "./BookPager.island";
 import type { BookMetadata } from "./book-state";
 import { bookMessages } from "./messages";
 
@@ -26,7 +27,8 @@ export default function BookReader(props: BookReaderProps) {
   const t = () => bookMessages.resolve([locale()]).t;
   const noteText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
-    <div class="notebook-document-surface notebook-book-document" data-full-width={props.fullWidth ? "" : undefined}>
+    // .nb-book: the reading surface as ported from cloud-dev/notebooks-v2-mockup v1 (book.port.css)
+    <div class="notebook-document-surface notebook-book-document nb-book" data-full-width={props.fullWidth ? "" : undefined}>
       <div class="notebook-book-main" data-scroll-preserve="notebook-book">
         {/* the live refresh says here when it fails, above the note */}
         <BookController notebookId={props.notebookId} initial={props.initial} />
@@ -38,20 +40,25 @@ export default function BookReader(props: BookReaderProps) {
         >
           <NoticeCard tone="warning" title={noteText().historyIncompleteTitle} detail={noteText().historyIncompleteDetail} />
         </div>
-        {props.html !== null ? (
-          <article
-            data-print-region=""
-            id="notebook-book-content"
-            aria-label={props.initial.title ?? undefined}
-            tabIndex={-1}
-            class="notebook-book-content"
-            innerHTML={props.html}
-          />
-        ) : (
-          <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
-            <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
-          </article>
-        )}
+        {/* the page at reading measure: its chapter above, the article, the way on at its end (the mockup's column) */}
+        <div class="nb-book-col">
+          <BookPager notebookId={props.notebookId} initial={props.initial} part="chapter" />
+          {props.html !== null ? (
+            <article
+              data-print-region=""
+              id="notebook-book-content"
+              aria-label={props.initial.title ?? undefined}
+              tabIndex={-1}
+              class="notebook-book-content"
+              innerHTML={props.html}
+            />
+          ) : (
+            <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
+              <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
+            </article>
+          )}
+          <BookPager notebookId={props.notebookId} initial={props.initial} part="pager" />
+        </div>
         {/* each finds the server's article when it mounts */}
         <BookMermaid rootId="notebook-book-content" />
         <BookCharts rootId="notebook-book-content" />

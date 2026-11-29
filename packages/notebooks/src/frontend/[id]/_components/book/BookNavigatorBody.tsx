@@ -74,7 +74,6 @@ function BookTreeLevel(props: { parentId: string | null; tree: SidebarTree; note
           <AppWorkspace.NavTree.Item
             id={node.id}
             label={node.title}
-            icon="ti ti-file-text"
             href={withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")}
             hasChildren={node.hasChildren}
           >
@@ -168,7 +167,8 @@ export function useBookNavigator(props: BookNavigatorProps) {
           </AppWorkspace.SidebarItem>
         )}
       </Show>
-      <AppWorkspace.SidebarSection title={t().notes}>
+      {/* the reading order as the mockup names it: chapters, by name alone (cloud-dev/notebooks-v2-mockup v1, screen 6) */}
+      <AppWorkspace.SidebarSection title={t().chapters}>
         {/* A level that could not load says so, and Retry reads every open level again. */}
         <Show when={tree.error()}>
           <NoticeCard role="alert" tone="danger" title={t().navigationFailed}>
@@ -182,7 +182,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
           fallback={<Placeholder variant="inline" align="left" icon="ti ti-file-text" description={t().empty} />}
         >
           <AppWorkspace.NavTree
-            ariaLabel={t().notes}
+            ariaLabel={t().chapters}
             selectedId={currentNoteId()}
             expandedIds={tree.expandedIds()}
             onExpandedIdsChange={(ids) => {
@@ -255,8 +255,8 @@ export function useBookNavigator(props: BookNavigatorProps) {
   };
   const noteEntry = (node: { id: string; title: string; hasChildren: boolean }): NavigationItem => ({
     id: `note:${node.id}`,
+    // the reading order lists its chapters by name alone, as the mockup does (cloud-dev/notebooks-v2-mockup v1, screen 6)
     label: node.title,
-    icon: "ti ti-file-text",
     ...readingPage(withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")),
     active: currentNoteId() === node.id,
     // The sheet shows the same folds as the sidebar tree and hands its toggles back to this island.
@@ -278,7 +278,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
       ...(tree.error()
         ? [{ id: "retry", label: t().retry, description: t().navigationFailed, icon: "ti ti-refresh", action: "retry" }]
         : []),
-      { id: "notes", label: t().notes, children: levelEntries(null) },
+      { id: "notes", label: t().chapters, children: levelEntries(null) },
       ...(state().tags.length
         ? [
             {
