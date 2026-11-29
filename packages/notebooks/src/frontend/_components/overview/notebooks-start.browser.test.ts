@@ -148,7 +148,7 @@ for (const width of [1440, 1920, 1024, 390]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // no sidebar, no switcher, no head: only the line and the ways to start
       expect(await page.locator(".k2-ws-side, [data-k2-part='Nav'], .k2-ws-main > [data-slot='head'], .k2-fab").count()).toBe(0);
-      expect(await page.getByText("Leg dein erstes Notizbuch an").isVisible()).toBe(true);
+      await page.getByText("Leg dein erstes Notizbuch an").waitFor({ state: "visible" });
       // the blank notebook, then three templates; each with how many pages it makes and the first of them
       const cards = page.locator('[data-k2-part="Tiles"] .k2-tile');
       expect(await cards.allInnerTexts()).toEqual([
@@ -267,7 +267,7 @@ test("a template's card opens the dialog on that template with its name filled i
   try {
     await start(page, "Rezepte und Vorräte");
     const dialog = dialogOf(page);
-    expect(await dialog.getByText("Rezepte, Vorratsbestand, Einkaufsliste und Anregungen für den Einstieg.").isVisible()).toBe(true);
+    await dialog.getByText("Rezepte, Vorratsbestand, Einkaufsliste und Anregungen für den Einstieg.").waitFor({ state: "visible" });
     expect(await dialog.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Rezepte und Vorräte");
     await dialog.getByRole("button", { name: "Anlegen" }).click();
     await page.waitForURL((url) => url.pathname === "/app/notebooks/fromtemplate");
@@ -379,7 +379,7 @@ test("the switcher of a page that is not v2 opens the same dialog, which loads t
     await dialog.waitFor();
     // a v2 dialog in a v2 scope of its own: it is drawn, not a bare element
     expect(await dialog.evaluate((element) => getComputedStyle(element).borderRadius !== "0px")).toBe(true);
-    expect(await dialog.getByText("Protokolle mit Aufgaben und Beschlüssen").isVisible()).toBe(true);
+    await dialog.getByText("Protokolle mit Aufgaben und Beschlüssen").waitFor({ state: "visible" });
     await dialog.getByRole("button", { name: "Anlegen" }).click();
     await page.waitForURL((url) => url.pathname === "/app/notebooks/fromtemplate");
     expect(created).toEqual([{ path: "/api/notebooks/templates/meeting", body: { name: "Besprechungen" } }]);
