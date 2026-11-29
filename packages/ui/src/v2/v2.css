@@ -3695,6 +3695,17 @@
 .k2-ui .k2-btn[data-menu] {
   padding-right: 8px;
 }
+/* a menu named by its chosen value: every option lies in the label's one place, only the chosen one shows, so the
+   button is as wide as the longest and a new choice moves nothing beside it */
+.k2-ui .k2-btn-label[data-reserve] {
+  display: inline-grid;
+}
+.k2-ui .k2-btn-label[data-reserve] > * {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-btn-label[data-reserve] > [aria-hidden] {
+  visibility: hidden;
+}
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line) .k2-btn:not([data-variant="text"]) {
