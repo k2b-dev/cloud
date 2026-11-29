@@ -1402,6 +1402,11 @@ export default function KanbanBoard(props: Props) {
               const cardDropDisabled = () =>
                 !props.canWrite || (!canDropInBucket && !virtual) || moveMutation.loading() || transferMutation.loading();
               const refuseDrop = () => boardDnd.isDragging() && refusingBucketKey() === key;
+              /** What "Show n more" loads: the cards of the next page, at most a page. */
+              const moreLabel = () =>
+                bucket().total > bucket().items.length
+                  ? t.showMoreCount({ count: Math.min(bucket().total - bucket().items.length, props.pageSize) })
+                  : t.loadMore;
               const registerColumn = (element: HTMLElement, draggable: boolean) => {
                 columnDnd.droppable(element, () => ({
                   id: `drop:board-column:${key}`,
@@ -1919,18 +1924,17 @@ export default function KanbanBoard(props: Props) {
                         </Show>
 
                         <Show when={bucketQuery(key)?.hasMore()}>
-                          {/* What the column holds beyond its loaded cards, as a quiet link under them (mockup v6). */}
+                          {/* The next page, as a quiet link under the cards (mockup v6): it names the cards it loads, at most
+                              a page, and its name starts with what it shows, then its column. */}
                           <button
                             type="button"
                             class="sp-colmore"
-                            aria-label={t.loadMoreIn({ group: bucket().label })}
+                            aria-label={t.moreInColumn({ more: moreLabel(), group: bucket().label })}
                             onClick={() => void bucketQuery(key)?.loadMore()}
                             disabled={bucketQuery(key)?.loadingMore()}
                             aria-busy={bucketQuery(key)?.loadingMore() ? "true" : undefined}
                           >
-                            {bucket().total > bucket().items.length
-                              ? t.showMoreCount({ count: bucket().total - bucket().items.length })
-                              : t.loadMore}
+                            {moreLabel()}
                           </button>
                         </Show>
 

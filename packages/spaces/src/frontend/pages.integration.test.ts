@@ -24,7 +24,7 @@ import * as calendarView from "../service/calendar-view";
 import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
-import { kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
+import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
 
 // Every Spaces page on its real path: the route, the page loader, the Cloud layout and the islands' props in the HTML.
 // Each first view costs a pinned number of statements, the same for a small and a large fixture (no read per row,
@@ -232,8 +232,9 @@ const STATEMENTS = {
  * them: exact, because the clock is frozen at NOW and every seeded date is unique, so a change of the payload shows
  * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
  * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
- * and each Space's colour once, for the port of the mockup, #4711), and a Space's settings what
- * deleting it takes away. A Space view carries no weather any more (the calendar shows none): 60 to 62 B less on each.
+ * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
+ * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). A Space view
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -242,8 +243,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 10_681,
     list: 67_135,
     table: 66_560,
-    kanban: 83_646,
-    "kanban filtered": 38_821,
+    kanban: 55_067,
+    "kanban filtered": 34_208,
     "kanban one column": 8_810,
     "kanban one column filtered": 5_925,
     month: 45_914,
@@ -260,8 +261,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 20_044,
     list: 86_078,
     table: 89_489,
-    kanban: 344_488,
-    "kanban filtered": 213_243,
+    kanban: 77_996,
+    "kanban filtered": 63_532,
     "kanban one column": 12_609,
     "kanban one column filtered": 9_421,
     month: 717_648,
@@ -291,6 +292,8 @@ const measure = async (fixture: Fixture, admin: string) => {
   const statements: Record<string, number> = {};
   const bytes: Record<string, number> = {};
   const loading: Record<string, number> = {};
+  /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
+  const firstPages: Record<string, [number, number][]> = {};
   const meter = await meterSql();
   try {
     for (const target of targets) {
@@ -302,11 +305,18 @@ const measure = async (fixture: Fixture, admin: string) => {
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      if (target.name.startsWith("kanban")) {
+        type Board = { state?: { kanbanBuckets?: { items: unknown[]; total: number }[] } };
+        const board = islandProps(html)
+          .islands.map((island) => island.props as Board)
+          .find((props) => props?.state?.kanbanBuckets);
+        firstPages[target.name] = (board?.state?.kanbanBuckets ?? []).map((bucket) => [bucket.items.length, bucket.total]);
+      }
     }
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading };
+  return { statements, bytes, loading, firstPages };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -366,6 +376,12 @@ suite("every Spaces page's first view (integration)", () => {
       // Every page's islands carry exactly their pinned props.
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
+      // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").
+      expect(Object.keys(result.firstPages).length).toBeGreaterThan(0);
+      for (const [name, columns] of Object.entries(result.firstPages)) {
+        expect({ name, columns }).toEqual({ name, columns: columns.map(([, total]) => [Math.min(total, KANBAN_PAGE_SIZE), total]) });
+        if (name === "kanban") expect(columns.some(([, total]) => total > KANBAN_PAGE_SIZE)).toBe(true);
+      }
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,
       // filtered or not, automatic columns included.
@@ -386,7 +402,7 @@ suite("every Spaces page's first view (integration)", () => {
       };
       for (const filter of [defaultFilter, { ...defaultFilter, assignedTo: "me" as const }])
         for (const page of [1, 2]) {
-          const lists = buckets.map((bucket) => kanbanBucketFilter({ bucket, virtualKinds, filter, page, pageSize: 30 }));
+          const lists = buckets.map((bucket) => kanbanBucketFilter({ bucket, virtualKinds, filter, page, pageSize: KANBAN_PAGE_SIZE }));
           const batch = await spacesService.item.listFilteredBatch({ ...context, lists: lists.map((list) => ({ filter: list })) });
           const single = await Promise.all(lists.map((list) => spacesService.item.listFiltered({ ...context, filter: list })));
           expect(batch.map((entry) => entry.result)).toEqual(single);

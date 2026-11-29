@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
+import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 
 // Keep the Cloud and Spaces service fixtures inside their own process so
 // package-wide test runs never replace the real modules used by other suites.
@@ -453,7 +454,8 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           search: "ship",
           columnIds: [COLUMN_ID],
           sort: "column",
-          pageSize: 30,
+          // each column's first page is the approved frame's (spaces-v2-mockup v6, "kanban")
+          pageSize: KANBAN_PAGE_SIZE,
         }),
         expect.objectContaining({
           status: "active",
