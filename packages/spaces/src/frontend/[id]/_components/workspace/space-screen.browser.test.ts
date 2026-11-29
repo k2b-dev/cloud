@@ -80,7 +80,8 @@ describe("a Space on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&groupBy=none", "huge");
     try {
       expect(performance.now() - started).toBeLessThan(5_000);
-      expect(await tab.locator('[data-k2-part="Row"]').count()).toBe(50);
+      // the list's rows (ported from the mockup, space-list.port.css)
+      expect(await tab.locator(".sl-it").count()).toBe(50);
       expect(await tab.getByText("Page 1 of 20").count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {

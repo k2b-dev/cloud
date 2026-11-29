@@ -1,5 +1,4 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { List, NowLine, nowIndex, Section } from "@k2b/ui/v2";
 import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
@@ -53,11 +52,10 @@ export default function ItemList(props: ItemListProps) {
   });
   const todayKey = () => `date:${dates.formatDateKey(new Date(now()), props.dateConfig)}`;
   /** Where the line stands among the rows: before the first one after now (a date-only task counts as its day's start). */
-  const nowAt = (items: SpaceItem[]) =>
-    nowIndex(
-      items.map((item) => Date.parse(getEffectiveSchedule(item) ?? "") || 0),
-      now(),
-    );
+  const nowAt = (items: SpaceItem[]) => {
+    const after = items.findIndex((item) => (Date.parse(getEffectiveSchedule(item) ?? "") || 0) > now());
+    return after === -1 ? items.length : after;
+  };
 
   const Rows = (rowsProps: { items: SpaceItem[] }) => (
     <For each={rowsProps.items}>
@@ -81,24 +79,34 @@ export default function ItemList(props: ItemListProps) {
     </For>
   );
 
+  const nowTime = () => dates.formatTime(new Date(now()), props.dateConfig);
+  const NowRow = () => (
+    <li class="sl-now" aria-label={`${t.now} ${nowTime()}`}>
+      <b aria-hidden="true">{nowTime()}</b>
+    </li>
+  );
+
   return (
-    // k2b-ui gap: v2 has no virtualized list yet; a page holds at most 50 rows (the list pages on the server).
-    <>
+    // Ported from the approved mockup v6 (frame "list", styles in space-list.port.css): a head per group (title, count,
+    // the day quietly), the rows in columns, and today's now line between them. With an item open the people column
+    // leaves (the mockup's list beside an item). k2b-ui gap: v2 has no virtualized list yet; a page holds at most 50
+    // rows (the list pages on the server).
+    <div class="sl-port" classList={{ "sl-detail": !!props.selectedItemId }}>
       {props.groupBy === "none" ? (
-        <List label={t.list}>
+        <ul class="sl-lst" aria-label={t.list}>
           <Rows items={rows} />
-        </List>
+        </ul>
       ) : (
         <For each={groups()}>
           {(group) => (
-            <Section
-              title={group.label}
-              // the day's date after the count, quietly (mockup v6, #4698 `meta`)
-              meta={group.meta}
-              count={groupCount(group.key, props.groupCounts, props.dateConfig) ?? (grouped().itemsByGroup[group.key] ?? []).length}
-            >
+            <section class="sl-grp" aria-label={group.label}>
+              <h3 class="sl-gh" classList={{ "sl-bad": group.key === "overdue" }}>
+                {group.label}
+                <em>{groupCount(group.key, props.groupCounts, props.dateConfig) ?? (grouped().itemsByGroup[group.key] ?? []).length}</em>
+                <Show when={group.meta}>{(meta) => <span class="sl-d">{meta()}</span>}</Show>
+              </h3>
               {/* the rows of a group are a list, so today's "now" is an entry among them */}
-              <List label={group.label}>
+              <ul class="sl-lst" aria-label={group.label}>
                 <Show
                   when={props.groupBy === "deadline" && group.key === todayKey()}
                   fallback={<Rows items={grouped().itemsByGroup[group.key] ?? []} />}
@@ -108,17 +116,17 @@ export default function ItemList(props: ItemListProps) {
                     return (
                       <>
                         <Rows items={items().slice(0, nowAt(items()))} />
-                        <NowLine time={dates.formatTime(new Date(now()), props.dateConfig)} datetime={new Date(now()).toISOString()} />
+                        <NowRow />
                         <Rows items={items().slice(nowAt(items()))} />
                       </>
                     );
                   })()}
                 </Show>
-              </List>
-            </Section>
+              </ul>
+            </section>
           )}
         </For>
       )}
-    </>
+    </div>
   );
 }

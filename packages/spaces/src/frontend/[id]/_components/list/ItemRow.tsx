@@ -1,19 +1,19 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Chip, Row, Text } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
-import { formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
+import { deadlineDayKey, isDateOnlyDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import type { RetryToast } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import { type ClaimFields, resolveCompletionClaim } from "../shared/claim/claim";
+import { type ClaimFields, claimTask, resolveCompletionClaim } from "../shared/claim/claim";
 import { setItemCompleted, showCompletion } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { isLaterItem } from "./item-list-groups";
+import { RowButton, RowMenu, RowStack } from "./row-parts";
 
 type ItemRowProps = {
   item: SpaceItem;
@@ -57,8 +57,10 @@ export const itemPeople = (item: SpaceItem, onIt?: (values: { name: string }) =>
 ];
 
 /**
- * One task or event of the list: its status, when, how urgent, and who; the row opens the item beside the list. A
- * task is ticked off at the end of the row; a row the filters then hide stays a moment, done, and Undo puts it back.
+ * One task or event of the list, ported from the approved mockup v6 (frame "list", styles in space-list.port.css): when,
+ * the tick or the event's mark, the title with its quiet note, who, how urgent, and the row's deeds on hover and focus.
+ * The title opens the item beside the list. A row the filters hide after its tick stays a moment, done, and Undo puts
+ * it back.
  */
 export default function ItemRow(props: ItemRowProps) {
   const t = useSpaceMessages();
@@ -117,15 +119,15 @@ export default function ItemRow(props: ItemRowProps) {
   onMount(() =>
     onCleanup(() => {
       const list = props.list();
-      const rows = () => [...(list?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+      const rows = () => [...(list?.querySelectorAll<HTMLElement>(".sl-it") ?? [])];
       const row = [...(list?.querySelectorAll("a[href]") ?? [])]
         .find((link) => link.getAttribute("href") === itemUrl())
-        ?.closest<HTMLElement>('[data-k2-part="Row"]');
+        ?.closest<HTMLElement>(".sl-it");
       const focused = document.activeElement;
       if (!list || !row || !focused || !row.contains(focused)) return;
       const position = rows().indexOf(row);
       // the tick hands focus to the next row's tick, the link to its link
-      const control = focused.matches('input[type="checkbox"]') ? 'input[type="checkbox"]' : "a";
+      const control = focused.matches('input[type="checkbox"]') ? 'input[type="checkbox"]' : "a.sl-t";
       queueMicrotask(() => {
         if (!list.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
         const remaining = rows();
@@ -138,29 +140,53 @@ export default function ItemRow(props: ItemRowProps) {
   const status = () => props.columns.find((column) => column.id === props.item.columnId) ?? null;
   const priorityLabel = () =>
     props.item.priority ? { urgent: t.urgent, high: t.high, medium: t.medium, low: t.low }[props.item.priority] : null;
-  const when = () => {
-    if (isEvent()) {
-      const time = props.item.allDay
-        ? t.allDay
-        : `${dates.formatTime(props.item.startsAt!, props.dateConfig)}–${dates.formatTime(props.item.endsAt!, props.dateConfig)}`;
-      // "Later" holds many days, so its rows say their day too.
-      return props.agenda && !isLaterItem(props.item, props.dateConfig)
-        ? time
-        : `${dates.formatDateRelative(props.item.startsAt!, props.dateConfig)}, ${time}`;
-    }
-    const deadline = props.item.deadline;
-    if (!deadline) return undefined;
-    // Grouped by day, the group names the day: a timed task shows its time of day, a date-only one nothing. The Overdue
-    // and Later groups hold many days, so their rows say their day.
-    if (props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig)) return formatDeadline(deadline, props.dateConfig);
-    if (props.agenda && isLaterItem(props.item, props.dateConfig)) return formatDeadline(deadline, props.dateConfig);
-    if (props.agenda) return isDateOnlyDeadline(deadline) ? undefined : dates.formatTime(deadline, props.dateConfig);
-    return formatDeadline(deadline, props.dateConfig);
+  /** The day the item belongs to, in the reader's zone; null without one. */
+  const dayKey = () =>
+    props.item.startsAt
+      ? dates.formatDateKey(props.item.startsAt, props.dateConfig)
+      : props.item.deadline
+        ? deadlineDayKey(props.item.deadline, props.dateConfig)
+        : null;
+  const isLate = () => !isCompleted() && isTaskOverdue(props.item, props.dateConfig);
+  /** "Thu 26" for a day within two weeks, else "14 Dec" (with the year when it is another one), as the mockup's column. */
+  const shortDay = (key: string) => {
+    const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
+    const noon = new Date(Date.UTC(year, month - 1, day, 12));
+    const today = dates.formatDateKey(new Date(), props.dateConfig);
+    const [ty = 1970, tm = 1, td = 1] = today.split("-").map(Number);
+    const distance = Math.abs(Date.UTC(year, month - 1, day) - Date.UTC(ty, tm - 1, td)) / 86_400_000;
+    const format = (options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", { ...options, timeZone: "UTC" }).format(noon);
+    if (distance <= 14) return `${format({ weekday: "short" })} ${format({ day: "numeric" })}`;
+    // "14 Dec" as the mockup and My work write a later day (day before month also in English)
+    const locale = props.dateConfig?.locale ?? "en";
+    return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+      ...(year !== ty ? { year: "numeric" as const } : {}),
+    }).format(noon);
   };
-  /** The second line: what the row says about the item besides its title, who and how urgent, in one quiet sentence. */
+  /** In a day's group (today, tomorrow, a weekday) the group names the day: the row says its time, a date-only task none. */
+  const inDayGroup = () => props.agenda && !isLate() && !isLaterItem(props.item, props.dateConfig);
+  const when = () => {
+    const key = dayKey();
+    if (!key) return "–";
+    if (!inDayGroup()) return shortDay(key);
+    if (isEvent()) return props.item.allDay ? t.allDay : dates.formatTime(props.item.startsAt!, props.dateConfig);
+    const deadline = props.item.deadline!;
+    return isDateOnlyDeadline(deadline) || props.item.deadlineAllDay ? "" : dates.formatTime(deadline, props.dateConfig);
+  };
+  /** The quiet note after the title: an event's end and place, then the status and what else the item says. */
   const details = () => {
     const tags = props.item.tags ?? [];
     return [
+      isEvent() && !props.item.allDay && inDayGroup()
+        ? t.untilTime({ time: dates.formatTime(props.item.endsAt!, props.dateConfig) })
+        : isEvent() && !props.item.allDay
+          ? `${dates.formatTime(props.item.startsAt!, props.dateConfig)}–${dates.formatTime(props.item.endsAt!, props.dateConfig)}`
+          : undefined,
+      props.item.location ?? undefined,
       status()?.name,
       // Grouped by day, the "Overdue" group already says it.
       !props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig) ? t.overdue : undefined,
@@ -190,39 +216,119 @@ export default function ItemRow(props: ItemRowProps) {
     return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
   };
   const urgent = () => (props.item.priority === "urgent" || props.item.priority === "high" ? props.item.priority : undefined);
+  const titleId = createUniqueId();
+  /** "I'm on it": the reader claims the task, as the open item's button does. */
+  const claim = async () => {
+    try {
+      await claimTask({ spaceId: props.spaceId, itemId: props.item.id }, t);
+      await invalidateSpacesData();
+    } catch (error) {
+      props.retryToast(error instanceof Error ? error.message : t.claimFailed, t.retry, () => void claim());
+    }
+  };
+  const canTick = () => !isEvent() && props.canWrite && !blocked();
   return (
-    <Row
-      // One row form with My work (approved mockup v6): a task's round tick leads (#4656), an event its bare mark; who
-      // and how urgent stand at the end. k2b-ui gap (UP): row leading mark without tile in a colour – Row `icon` takes
-      // no colour (packages/ui/src/v2/content.tsx:344); the mockup's event mark is green.
-      icon={isEvent() ? "calendar-event" : undefined}
-      // The tick ticks the task off or reopens it, named by its title; a reader or a blocked task sees it, closed.
-      tick={
-        isEvent()
-          ? undefined
-          : {
-              done: isCompleted(),
-              onChange: (completed) => void toggleCompleted(completed),
-              disabled: !props.canWrite || blocked(),
-              saving: busy(),
-            }
-      }
-      lines={details() ? [props.item.title, details()] : [props.item.title]}
-      time={when()}
-      current={props.isSelected}
-      href={itemUrl()}
-      onNavigate={() => requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" })}
-      end={
-        <>
-          {/* Nobody on it reads "Nobody", quiet, where the people stand (mockup v6); the phone drops it with the people
-              column of #4655. Row hover actions ("I'm on it", "Due", "…" in `end` with `endOnHover`) come with #4655:
-              the people and the urgency must leave `end` for its cells first. */}
-          <Show when={people().length > 0} fallback={<Text type="meta">{t.nobodyAssigned}</Text>}>
-            <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
+    <li class="sl-it" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected }}>
+      <span class="sl-when" classList={{ "sl-bad": isLate() }}>
+        {when()}
+      </span>
+      <Show
+        when={!isEvent()}
+        fallback={
+          <span class="sl-evm">
+            <i class="ti ti-calendar-event" aria-hidden="true" />
+          </span>
+        }
+      >
+        {/* The tick ticks the task off or reopens it, named by its title; a reader or a blocked task sees it, closed. */}
+        <label
+          class="sl-tick"
+          data-checked={isCompleted() ? "" : undefined}
+          data-disabled={!props.canWrite || blocked() ? "" : undefined}
+          data-busy={busy() ? "" : undefined}
+        >
+          <input
+            type="checkbox"
+            checked={isCompleted()}
+            disabled={!props.canWrite || blocked()}
+            aria-labelledby={titleId}
+            aria-busy={busy() ? "true" : undefined}
+            onChange={(event) => {
+              const box = event.currentTarget;
+              // while a change is on its way a second one waits
+              if (!busy()) void toggleCompleted(box.checked);
+              // the row shows what the list holds: a change it did not take (yet) springs back
+              box.checked = isCompleted();
+            }}
+          />
+          <i class="ti ti-check sl-check" aria-hidden="true" />
+        </label>
+      </Show>
+      <div class="sl-tm">
+        <a
+          class="sl-t"
+          id={titleId}
+          href={itemUrl()}
+          aria-current={props.isSelected ? "true" : undefined}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" });
+          }}
+        >
+          {props.item.title}
+        </a>
+        <span class="sl-meta">
+          <Show when={when()}>
+            <span class="sl-show-p">{`${when()}${details() ? " · " : ""}`}</span>
           </Show>
-          <Show when={urgent()}>{(priority) => <Chip status={priority() === "urgent" ? "bad" : "warn"}>{priorityLabel()}</Chip>}</Show>
-        </>
-      }
-    />
+          {details()}
+        </span>
+      </div>
+      <span class="sl-people">
+        {/* nobody on it reads "Nobody", quiet, where the people stand (mockup v6) */}
+        <Show when={people().length > 0} fallback={<span class="sl-nob">{t.nobodyAssigned}</span>}>
+          <RowStack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
+        </Show>
+      </span>
+      <span class="sl-urg">
+        <Show when={urgent()}>
+          {(priority) => (
+            <span class="sl-state" classList={{ "sl-bad": priority() === "urgent", "sl-warn": priority() === "high" }}>
+              <span class="sl-dot" />
+              {priorityLabel()}
+            </span>
+          )}
+        </Show>
+      </span>
+      {/* the row's deeds show on hover and focus in the place of the people and the urgency (the mockup's hover row) */}
+      <span class="sl-acts">
+        <Show when={canTick() && !isCompleted() && !props.item.claim}>
+          <RowButton icon="player-play" onClick={() => void claim()}>
+            {t.imOnIt}
+          </RowButton>
+        </Show>
+        <RowMenu
+          label={t.rowActions({ title: props.item.title })}
+          items={[
+            {
+              label: t.openItem,
+              icon: "arrow-up-right",
+              href: itemUrl(),
+              onNavigate: () => requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" }),
+            },
+            ...(canTick()
+              ? [
+                  {
+                    label: isCompleted() ? t.markIncomplete : t.markComplete,
+                    icon: isCompleted() ? "arrow-back-up" : "check",
+                    onClick: () => void toggleCompleted(!isCompleted()),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </span>
+    </li>
   );
 }

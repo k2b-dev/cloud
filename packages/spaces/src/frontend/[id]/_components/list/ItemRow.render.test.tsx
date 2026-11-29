@@ -45,15 +45,10 @@ const task = (overrides: Partial<SpaceItem> = {}): SpaceItem => ({
   ...overrides,
 });
 
-// A row's parts found by what they are, not by the Row's inner classes: its title is what names its link, the lead
-// stands between the link and the title, and the quiet line follows the title's line.
-const titleId = (html: string) => /aria-labelledby="([^"]+)"/.exec(html)?.[1] ?? "";
-const leadOf = (html: string) => {
-  const id = titleId(html);
-  return html.slice(html.indexOf(`aria-labelledby="${id}"`), html.search(new RegExp(`\\sid="${id}"`)));
-};
-const quietLineOf = (html: string) =>
-  new RegExp(`\\sid="${titleId(html)}"[^>]*>[^<]*</span>(?:<span[^>]*>[^<]*</span>)?</span><span[^>]*>([^<]*)<`).exec(html)?.[1] ?? "";
+// A row's parts by the port's cells (space-list.port.css): the lead is the tick or the event's mark before the title,
+// the quiet note follows the title (on the phone it starts with the row's when, which the wide row shows in its column).
+const leadOf = (html: string) => html.slice(html.indexOf('class="sl-when'), html.indexOf('class="sl-tm"'));
+const quietLineOf = (html: string) => /class="sl-meta"[^>]*>(?:<span class="sl-show-p"[^>]*>[^<]*<\/span>)?([^<]*)</.exec(html)?.[1] ?? "";
 
 const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor: string | null = null, agenda = false) =>
   renderToString(() =>
@@ -99,7 +94,7 @@ test("names a read-only task's toggle by the task alone, so an open task is not 
   const html = renderRow(task(), false);
 
   // the tick (#4656) is named by the title it points to, closed for a reader
-  const title = /id="([^"]+)">Confirm room booking</.exec(html)?.[1];
+  const title = /id="([^"]+)"[^>]*>Confirm room booking</.exec(html)?.[1];
   expect(html).toMatch(new RegExp(`<input(?=[^>]*type="checkbox")(?=[^>]*aria-labelledby="${title}")(?=[^>]*disabled)[^>]*>`));
   expect(html).not.toContain("Completed:");
 });
@@ -118,9 +113,9 @@ test.each([
   }
 });
 
-// Approved mockup v6 (frame "list"): the row form of My work without the Space – the kind's mark, the title and under
-// it the status and tags, at the end the people and urgency only for High and Urgent, then the tick.
-test("a list row has the row form of My work: mark, status and tags, people and urgency at the end", () => {
+// Approved mockup v6 (frame "list"): the row form of My work without the Space – the tick, the title and after it the
+// status and tags, then the people and urgency only for High and Urgent.
+test("a list row has the row form of My work: tick, status and tags, people and urgency at the end", () => {
   const html = renderRow(
     task({
       priority: "urgent",
@@ -134,8 +129,8 @@ test("a list row has the row form of My work: mark, status and tags, people and 
   const lead = leadOf(html);
   // A task leads with its round tick (#4656) and nothing else: its one symbol is the tick's check.
   expect(lead).toContain('type="checkbox"');
-  expect(lead.match(/data-k2-part="Icon"/g)).toHaveLength(1);
-  expect(lead).toContain('data-name="check"');
+  expect(lead.match(/class="ti ti-/g)).toHaveLength(1);
+  expect(lead).toContain('class="ti ti-check sl-check"');
   expect(lead).not.toContain('data-k2-part="Mark"');
   expect(lead).not.toContain('data-k2-part="Avatar"');
   const line = quietLineOf(html);
@@ -145,21 +140,74 @@ test("a list row has the row form of My work: mark, status and tags, people and 
   // No source comment ever reaches the row as text.
   expect(html).not.toMatch(/k2b-ui gap|\/\/ /);
   expect(html).toContain('data-k2-part="Avatar.Stack"');
-  expect(html).toMatch(/data-k2-part="Chip" data-status="bad"[^>]*>.*?Urgent/s);
+  expect(html).toMatch(/class="sl-state sl-bad[^"]*"[^>]*>.*?Urgent/s);
+});
+
+// Ported from the approved mockup v6 (frame "list", space-list.port.css): one row in columns, in this order: when · the
+// tick or the event's mark · the title with its quiet note after it · the people or "Nobody" · urgency (High and Urgent
+// only, a dot and a word) · the row's deeds.
+test("a list row is the mockup's row: when, tick, title and note, people or Nobody, urgency, deeds", () => {
+  setSystemTime(new Date("2026-11-30T09:40:00Z"));
+  try {
+    const html = renderRow(
+      task({
+        priority: "urgent",
+        deadline: "2026-11-26",
+        deadlineAllDay: true,
+        tags: [{ id: "Tag001", spaceId: "Space1", name: "venue", color: "#6366f1" }],
+        assignees: [{ id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null }],
+        createdAt: "2026-11-29T10:00:00.000Z",
+        updatedAt: "2026-11-29T10:00:00.000Z",
+      }),
+      true,
+      "en",
+      null,
+      true,
+    );
+    const cells = [...html.matchAll(/class="(sl-[a-z]+)(?: [^"]*)?"/g)].map(([, name]) => name ?? "");
+    expect(cells.filter((name) => ["sl-it", "sl-when", "sl-tick", "sl-tm", "sl-people", "sl-urg", "sl-acts"].includes(name))).toEqual([
+      "sl-it",
+      "sl-when",
+      "sl-tick",
+      "sl-tm",
+      "sl-people",
+      "sl-urg",
+      "sl-acts",
+    ]);
+    // a late day in the colour of what is wrong; the title opens the item; the note says status and tags
+    expect(html).toMatch(/class="sl-when sl-bad"[^>]*>Thu 26</);
+    expect(html).toMatch(/<a[^>]*class="sl-t"[^>]*href="\/app\/spaces\/Space1\?item=Item01"[^>]*>Confirm room booking</);
+    expect(html).toMatch(/class="sl-meta"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?To Do · venue</);
+    expect(html).toMatch(/class="sl-state sl-bad\s*"[^>]*><span class="sl-dot"[^>]*><\/span>Urgent</);
+    expect(html).toContain('aria-label="More actions for “Confirm room booking”"');
+    // nobody on it reads "Nobody", quiet, where the people stand
+    expect(renderRow(task(), true, "en", null, true)).toMatch(/class="sl-people"[^>]*><span class="sl-nob"[^>]*>Nobody</);
+  } finally {
+    setSystemTime();
+  }
 });
 
 // Grouped by day, the group names the day and a timed task shows its time of day, as an event does (mockup v6, "12:00").
 test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
   const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
-  expect(timed).toMatch(/>12:00</);
+  expect(timed).toMatch(/class="sl-when[^"]*"[^>]*>12:00</);
   // An event keeps its bare calendar mark.
   const event = renderRow(task({ startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" }), true, "en", null, true);
-  expect(leadOf(event)).toContain('data-name="calendar-event"');
+  expect(leadOf(event)).toContain('class="ti ti-calendar-event"');
   const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
   expect(dateOnly).not.toMatch(/>\d{1,2}:\d{2}</);
-  // The Overdue group holds many days: an overdue row says its day.
-  const late = renderRow(task({ deadline: "2026-08-17T15:00:00.000Z" }), true, "en", null, true);
-  expect(late).toMatch(/>Mon, Aug 17(, \d{2}:\d{2})?</);
+  // The Overdue group holds many days: an overdue row says its day, short as the mockup's column ("Thu 26", "17 Aug").
+  setSystemTime(new Date("2026-11-30T09:40:00Z"));
+  try {
+    expect(renderRow(task({ deadline: "2026-11-26T15:00:00.000Z" }), true, "en", null, true)).toMatch(
+      /class="sl-when sl-bad"[^>]*>Thu 26</,
+    );
+    expect(renderRow(task({ deadline: "2026-08-17T15:00:00.000Z" }), true, "en", null, true)).toMatch(
+      /class="sl-when sl-bad"[^>]*>17 Aug</,
+    );
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("shows whoever works on the task once, first, as on it, with their picture", () => {
@@ -209,7 +257,8 @@ test("SSR renders a German all-day deadline as the same calendar day", () => {
   try {
     const item = task({ deadline: "2025-10-24", deadlineAllDay: true });
     const html = renderRow(item, true, "de");
-    expect(html).toContain("Fr., 24. Okt.");
+    // the day in the row's narrow column, short ("Fr 24"), never the next day or the deadline's moment in UTC
+    expect(html).toMatch(/class="sl-when[^"]*"[^>]*>Fr\.? 24</);
     expect(html).not.toContain("17:00");
     expect(renderRow(item, true, "de")).toBe(html);
   } finally {
