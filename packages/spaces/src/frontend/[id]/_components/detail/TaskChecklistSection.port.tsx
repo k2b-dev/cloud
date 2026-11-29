@@ -1,5 +1,5 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Bar, Button, Check, Field, Input, Popover, Row, Section, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Check, Field, Input, Popover, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceTaskChecklistEntry } from "@/contracts";
@@ -14,6 +14,11 @@ type Props = {
   onChanged: () => void;
 };
 
+/**
+ * The checklist of an open task, ported from the approved mockup v6 (frame "task", styles in item.port.css): its head
+ * says done of all with a bar of its progress, each subtask a row with its box and its words, a writer edits a row in
+ * its panel and adds one in the field under them. It stands in the open item's Canvas (port markup).
+ */
 export default function TaskChecklistSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
@@ -92,76 +97,83 @@ export default function TaskChecklistSection(props: Props) {
   const done = () => entries().filter((entry) => entry.completed).length;
 
   return (
-    <Section title={t.checklist} count={entries().length ? `${done()}/${entries().length}` : undefined}>
-      <Show when={entries().length > 0 || props.canWrite} fallback={<Text type="meta">{t.noChecklistEntries}</Text>}>
+    <section class="it-sec" aria-label={t.checklist}>
+      <h3 class="it-sh">
+        {t.checklist}
+        <Show when={entries().length > 0}>
+          <em>{`${done()}/${entries().length}`}</em>
+          <span class="it-kmeter" aria-hidden="true">
+            <i style={{ width: `${Math.round((done() / entries().length) * 100)}%` }} />
+          </span>
+        </Show>
+      </h3>
+      <Show when={entries().length > 0 || props.canWrite} fallback={<p class="it-quiet">{t.noChecklistEntries}</p>}>
         <For each={entries()}>
           {(entry) => (
-            <Row
-              // The box leads and carries the subtask's own words (mockup v6): one label, its state says done or open.
-              lines={[
-                <Check
-                  label={entry.label}
-                  checked={entry.completed}
-                  disabled={!props.canWrite || busy()}
-                  onChange={(completed) => updateEntry.mutate({ id: entry.id, completed })}
-                />,
-              ]}
-              end={
-                <>
-                  <Show when={props.canWrite}>
-                    <Popover
-                      variant="ghost"
-                      icon="pencil"
-                      label={t.checklistEntryLabel}
-                      title={t.checklistEntryLabel}
-                      content={
-                        <>
-                          <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
-                            <Input
-                              value={draft()[entry.id] ?? entry.label}
-                              disabled={busy()}
-                              onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter" && !event.isComposing) commitLabel(entry, draft()[entry.id] ?? entry.label);
-                              }}
-                            />
-                          </Field>
-                          <Bar
-                            end={
-                              <>
-                                <Button icon="trash" disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
-                                  {t.deleteChecklistEntry({ label: entry.label })}
-                                </Button>
-                                <Button busy={updateEntry.loading()} onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}>
-                                  {t.save}
-                                </Button>
-                              </>
-                            }
+            // The box leads and carries the subtask's own words (mockup v6): one label, its state says done or open.
+            <div class="it-drow it-chk" classList={{ "it-on": entry.completed }}>
+              <Check
+                label={entry.label}
+                checked={entry.completed}
+                disabled={!props.canWrite || busy()}
+                onChange={(completed) => updateEntry.mutate({ id: entry.id, completed })}
+              />
+              <Show when={props.canWrite}>
+                <span class="it-end">
+                  <Popover
+                    variant="ghost"
+                    icon="pencil"
+                    label={t.checklistEntryLabel}
+                    title={t.checklistEntryLabel}
+                    content={
+                      <>
+                        <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
+                          <Input
+                            value={draft()[entry.id] ?? entry.label}
+                            disabled={busy()}
+                            onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" && !event.isComposing) commitLabel(entry, draft()[entry.id] ?? entry.label);
+                            }}
                           />
-                        </>
-                      }
-                    />
-                  </Show>
-                </>
-              }
-            />
+                        </Field>
+                        <Bar
+                          end={
+                            <>
+                              <Button icon="trash" disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
+                                {t.deleteChecklistEntry({ label: entry.label })}
+                              </Button>
+                              <Button busy={updateEntry.loading()} onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}>
+                                {t.save}
+                              </Button>
+                            </>
+                          }
+                        />
+                      </>
+                    }
+                  />
+                </span>
+              </Show>
+            </div>
           )}
         </For>
         <Show when={props.canWrite}>
           {/* The words stand once, as the field's hint and name, not again as a label above it. */}
-          <Input
-            label={t.addChecklistEntry}
-            name="checklist-new"
-            value={newLabel()}
-            placeholder={t.addChecklistEntry}
-            disabled={createEntry.loading()}
-            onInput={setNewLabel}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) add(newLabel());
-            }}
-          />
+          <div class="it-add">
+            <Input
+              label={t.addChecklistEntry}
+              name="checklist-new"
+              value={newLabel()}
+              placeholder={t.addChecklistEntry}
+              disabled={createEntry.loading()}
+              onInput={setNewLabel}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.isComposing) add(newLabel());
+              }}
+            />
+          </div>
         </Show>
       </Show>
-    </Section>
+    </section>
   );
 }

@@ -66,7 +66,7 @@ import ItemHistorySection from "./ItemHistorySection";
 import ItemLinksSection from "./ItemLinksSection";
 import type { useItemDetailRoute } from "./item-detail-route";
 import TaskAttachmentsSection from "./TaskAttachmentsSection";
-import TaskChecklistSection from "./TaskChecklistSection";
+import TaskChecklistSection from "./TaskChecklistSection.port";
 import { useItemComments } from "./use-item-comments";
 
 type Shared = {
@@ -1275,17 +1275,17 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             </section>
           )}
         </Show>
-      </Canvas>
 
-      <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
-        <TaskChecklistSection
-          spaceId={spaceId}
-          itemId={item().id}
-          entries={props.detail.checklist}
-          canWrite={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
+        <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
+          <TaskChecklistSection
+            spaceId={spaceId}
+            itemId={item().id}
+            entries={props.detail.checklist}
+            canWrite={canEditItem()}
+            onChanged={reconcileAfterWrite}
+          />
+        </Show>
+      </Canvas>
 
       <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
         <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
