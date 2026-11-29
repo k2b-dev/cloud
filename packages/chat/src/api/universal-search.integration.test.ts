@@ -65,10 +65,9 @@ suiteFor(
     expect(byTitle).toHaveLength(3);
 
     const byName = await searchFor(reader, `Nora Weber ${mark}`);
-    expect(byName.map((view) => [view.ref.id, view.title])).toEqual([
-      [direct.shortId, `Nora Weber ${mark}`],
-      [group.shortId, `Nora Weber ${mark}, Sam ${mark}`],
-    ]);
+    // the group's title lists its people in their own order; only the direct message's title is her name alone
+    expect(byName.map((view) => view.ref.id)).toEqual([direct.shortId, group.shortId]);
+    expect(byName[0]?.title).toBe(`Nora Weber ${mark}`);
 
     // the outsider reads only their own chat
     expect((await searchFor(outsider, `Lieferung ${mark}`)).map((view) => view.ref.id)).toEqual([hidden]);
