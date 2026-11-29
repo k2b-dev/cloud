@@ -133,7 +133,7 @@ Stars from 1 to 5 to rate something, such as a visit: five large stars as one ra
 
 ### DangerZone
 
-The deeds of a settings page that cannot be taken back, at its end: deleting, handing over, archiving for good. A frame with a thin edge in the colour of wrong, a row per deed with its title, a sentence of what it removes and that it cannot be undone, and its button at the end in the colour of wrong. Ask with `Dialog.confirm` before the deed acts.
+The deeds of a settings page that cannot be taken back, at its end: deleting, handing over, archiving for good. A frame with a thin edge in the colour of wrong, a row per deed with its title, a sentence of what it removes and that it cannot be undone, and its button at the end in the colour of wrong. Its frame ends the section it closes, so that section draws no line under it. Ask with `Dialog.confirm` before the deed acts.
 
 <Props of="DangerZone DangerItem" />
 
