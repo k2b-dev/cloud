@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
+import { toWorkPage } from "../src/frontend/overview-rows";
 
 // Thirty invented Spaces as the server lists them, by name: "Space 01" … "Space 30".
 const spaces = Array.from({ length: 30 }, (_, index) => {
@@ -29,7 +30,7 @@ describe("Spaces sidebar", () => {
           initialPinnedSpaceIds: ["Spc029"],
           recentSpaceIds: ["Spc030"],
           unlistedSpaceCount: 0,
-          initialWork: { view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 } },
+          initialWork: toWorkPage({ view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 }, nextOffset: null }),
           initialActivity: { items: [], nextCursor: null },
           initialActivityError: null,
           dateConfig: { locale: "en", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
@@ -60,7 +61,7 @@ describe("Spaces sidebar", () => {
     }
   });
 
-  test("holds no search with fewer than eight Spaces", async () => {
+  test('seven Spaces show whole, with no filter field and no "+n more"', async () => {
     const dom = createDomTestHarness();
     const previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
@@ -74,7 +75,7 @@ describe("Spaces sidebar", () => {
           initialPinnedSpaceIds: [],
           recentSpaceIds: [],
           unlistedSpaceCount: 0,
-          initialWork: { view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 } },
+          initialWork: toWorkPage({ view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 }, nextOffset: null }),
           initialActivity: { items: [], nextCursor: null },
           initialActivityError: null,
           dateConfig: { locale: "en", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
