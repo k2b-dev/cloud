@@ -2835,6 +2835,19 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* one label column for every Facts of a record (Facts fixedLabels), so the values of several sections stand on one
+   edge; 104 px on the phone (below) */
+.k2-ui .k2-facts[data-fixed] {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
+  max-width: none;
+}
+/* a person's own words (Fact quote): a quiet line at their start */
+.k2-ui .k2-fact-value[data-quote] {
+  border-left: 2px solid var(--k2-n200);
+  padding-left: 10px;
+}
 /* the copy button stands 2 px below the top of its row and adds no height to it */
 .k2-ui .k2-fact-pair > dd > .k2-btn {
   margin: -4px -6px -4px 0;
@@ -2931,6 +2944,13 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
+}
+/* The renderer, shared with v1, wraps a table in a box that v1's stylesheet draws 8 px wider on both sides (its cells
+   pad their words). Here the cells stand flush with the text edge, so the box stays on it: on a page that carries v1's
+   stylesheet too, the table's words would start 8 px before the sentences around it. */
+.k2-ui .k2-prose > div:has(> table) {
+  max-width: 100%;
+  margin: 0;
 }
 .k2-ui .k2-prose :where(th, td) {
   padding: 8px 12px;
@@ -8536,5 +8556,11 @@
   }
   .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:has(> [data-name="dots"]) {
     display: inline-flex;
+  }
+}
+/* one label column of a record's Facts on the phone */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-facts[data-fixed] {
+    grid-template-columns: 104px minmax(0, 1fr);
   }
 }
