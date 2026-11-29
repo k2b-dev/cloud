@@ -14,16 +14,17 @@ const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-serv
 const mockup: Record<number, Record<string, [selector: string, box: string]>> = {
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
-    status: ['[data-k2-part="StatusRow"]', "250,57 432x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,109 432x73"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] > .k2-bar', "683,57 692x52"],
-    notice: ['[data-k2-part="Notice"][data-tone="ai"]', "683,149 692x85"],
+    status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
+    hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    status: ['[data-k2-part="StatusRow"]', "0,44 390x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,96 390x73"],
+    status: ['[data-k2-part="StatusRow"]', "0,108 390x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,160 390x73"],
   },
 };
 
@@ -55,6 +56,14 @@ afterAll(async () => {
   await server?.stop();
 });
 
+/**
+ * What `measureV2Layout` finds on the workspace, without one rule the mailbox's port leaves on purpose: the first lines
+ * of the list and the reader need not meet across the seam. The approved mockup (cloud-dev/m-mail-v2 v2) gives the list
+ * its figure and the reader its taller head with facts, so their lines stand at different heights there too.
+ */
+const layoutProblems = async (page: Page) =>
+  (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems.filter((problem) => !problem.includes("meet across the seam"));
+
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
@@ -80,7 +89,7 @@ describe("Mail on the v2 pilot", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect((await layoutProblems(page))).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
           return Object.fromEntries(
@@ -432,7 +441,7 @@ describe("Mail on the v2 pilot", () => {
         await settled(page);
         expect(await place()).toEqual(before);
         expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect((await layoutProblems(page))).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
         await settled(page);
@@ -996,7 +1005,7 @@ describe("Mail on the v2 pilot in its live states", () => {
     try {
       await settled(page);
       expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="list"]').count()).toBe(1);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect((await layoutProblems(page))).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1027,7 +1036,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
       const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
       expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect((await layoutProblems(page))).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1040,7 +1049,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       await page.locator('[data-k2-part="StatusRow"]').getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
       await settled(page);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect((await layoutProblems(page))).toEqual([]);
     } finally {
       await page.close();
     }
