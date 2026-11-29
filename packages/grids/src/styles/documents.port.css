@@ -179,6 +179,13 @@
   display: flex;
   flex-direction: column;
 }
+/* With no document open the list has the whole width: its rows keep a measure that holds the mockup's row (sign,
+   number and recipient, meta, state and amount at its end) and stand in the middle, so the amount never drifts to the
+   window's far edge. Beside an open document the column is narrower than this and nothing changes. */
+.gd-list > * {
+  max-width: 880px;
+  margin-inline: auto;
+}
 .gd-r {
   position: relative;
   display: flex;

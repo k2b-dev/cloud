@@ -488,7 +488,13 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
         }
       >
         <Pane.Split>
-          <Pane label={listLabel()} width={{ min: 320, default: 560 }} scrollKey={`grids-documents-${tpl?.template.id ?? "all"}`}>
+          {/* beside an open document the list keeps its column; with none open it takes the whole width (no half-empty
+              page) and its rows keep their measure in the middle (`.gd-list`) */}
+          <Pane
+            label={listLabel()}
+            width={open() ? { min: 320, default: 560 } : undefined}
+            scrollKey={`grids-documents-${tpl?.template.id ?? "all"}`}
+          >
             <Canvas label={t().documentList}>
               <div class="gd-docs gd-list">
                 <LiveNotice />
