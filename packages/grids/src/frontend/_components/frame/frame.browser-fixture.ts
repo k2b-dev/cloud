@@ -89,6 +89,26 @@ const stats = (bases: PublicBase[], large = false) =>
     ]),
   );
 
+/**
+ * What `GET /api/grids/bases` answers the base switcher (one page of 100): the plain bases with the Werkstatt's own
+ * sign and one other sign; the worst ones without the open base (it is not on the page); 100 of 1,000 when huge.
+ */
+export const switcherBasesFixture = (variant: FixtureVariant) => {
+  const items =
+    variant === "huge"
+      ? hugeBases(0)
+      : variant === "worst"
+        ? WORST_BASES
+        : PLAIN_BASES.map((each) =>
+            each.id === "Bas001"
+              ? { ...each, icon: "ti ti-tool", color: "#c2410c" }
+              : each.id === "Bas002"
+                ? { ...each, icon: "ti ti-box", color: "#0e7490" }
+                : each,
+          );
+  return { items, total: variant === "huge" ? 1000 : items.length, limit: 100, offset: 0 };
+};
+
 /** The overview's props for a variant and an address (`q`, `page`, `apps`, `new` are read like the server does). */
 export const basesFixture = (variant: FixtureVariant, params: URLSearchParams): Omit<BasesOverviewProps, "state"> => {
   const page = Math.max(1, Number(params.get("page") ?? "1") || 1);
