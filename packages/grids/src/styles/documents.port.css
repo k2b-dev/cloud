@@ -180,11 +180,11 @@
   flex-direction: column;
 }
 /* With no document open the list has the whole width: its rows keep a measure that holds the mockup's row (sign,
-   number and recipient, meta, state and amount at its end) and stand in the middle, so the amount never drifts to the
-   window's far edge. Beside an open document the column is narrower than this and nothing changes. */
+   number and recipient, meta, state and amount at its end) from the page's one text edge, so the amount never drifts to
+   the window's far edge and opening a document moves nothing on the left. Beside an open document the column is
+   narrower than this and nothing changes. */
 .gd-list > * {
   max-width: 880px;
-  margin-inline: auto;
 }
 .gd-r {
   position: relative;
@@ -192,7 +192,8 @@
   align-items: center;
   gap: 12px;
   min-height: 58px;
-  padding: 10px 20px;
+  /* the sign stands on the page's one text edge, the template line's and the tabs' (the mockup's rows sat at 20 px) */
+  padding: 10px 20px 10px var(--k2-edge);
   border-top: 1px solid var(--k2-line-subtle);
 }
 .gd-r:first-child {

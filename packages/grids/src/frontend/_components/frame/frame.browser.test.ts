@@ -1105,31 +1105,36 @@ describe("the documents of a base on v2", () => {
     }
   }, 60_000);
 
-  test("with no document open the list takes the whole width, its rows in the middle at their measure; an open one brings the split back", async () => {
+  test("with no document open the list takes the whole width, its rows at their measure on the page's one text edge; an open one brings the split back", async () => {
     const { context, tab, errors } = await open(wide, template);
     try {
       const boxes = () =>
         tab.evaluate(() => {
           const list = document.querySelector(".gd-list")?.closest("[data-k2-part=Pane]");
           const column = list?.parentElement?.closest("[data-k2-part=Pane]");
-          const rows = document.querySelector(".gd-rows");
           const rect = (element: Element | null | undefined) => element?.getBoundingClientRect();
-          return { list: rect(list), column: rect(column), rows: rect(rows) };
+          return {
+            list: rect(list),
+            column: rect(column),
+            rows: rect(document.querySelector(".gd-rows")),
+            sign: rect(document.querySelector(".gd-rows .gd-mark")),
+            line: rect(document.querySelector(".gd-tpl")),
+          };
         });
       const closed = await boxes();
       // no half-empty page: the list's pane reaches the column's right edge
       expect((closed.column?.right ?? 0) - (closed.list?.right ?? 0)).toBeLessThan(40);
-      // its rows keep a readable measure in the middle, the amount not glued to the window's far edge
+      // its rows keep a readable measure, the amount not glued to the window's far edge
       expect(closed.rows?.width ?? 0).toBeLessThanOrEqual(880);
-      const left = (closed.rows?.left ?? 0) - (closed.list?.left ?? 0);
-      const right = (closed.list?.right ?? 0) - (closed.rows?.right ?? 0);
-      expect(Math.abs(left - right)).toBeLessThan(2);
+      // one text edge: a row's sign starts where the template's line starts
+      expect(Math.abs((closed.sign?.left ?? 0) - (closed.line?.left ?? -10))).toBeLessThan(1);
       await shoot(tab, "grids-documents-template-closed-plain-light-1440");
-      // a document opens beside the list: the list's column comes back
+      // a document opens beside the list: the list's column comes back, and nothing moves on the left
       await tab.locator(DOCUMENT_ROWS).first().locator("a").first().click();
       await tab.locator("[data-k2-part=Pane][data-detail] h1").waitFor();
       const opened = await boxes();
       expect(opened.list?.width ?? 0).toBeLessThan((closed.list?.width ?? 0) - 200);
+      expect(Math.abs((opened.sign?.left ?? 0) - (closed.sign?.left ?? -10))).toBeLessThan(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
