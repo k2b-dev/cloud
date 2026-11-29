@@ -378,7 +378,7 @@ describe("Mail on the v2 pilot", () => {
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
       await page.keyboard.press("Escape");
-      const message = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]').first();
+      const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
       await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
@@ -402,7 +402,7 @@ describe("Mail on the v2 pilot", () => {
   test("the reader names what other apps linked to the conversation, and one link opens it", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "1 verknüpft" });
+      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "Angebot 4471 prüfen" });
       await linked.waitFor();
       expect(await linked.getAttribute("href")).toBe("/app/spaces/tasks/DemoTask1");
       expect(errorsOf.get(page)).toEqual([]);
@@ -455,10 +455,10 @@ describe("Mail on the v2 pilot", () => {
         if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
         return route.fallback();
       });
-      const own = page.locator('[data-k2-part="Notice"]', { hasText: "Ich rufe Brandt morgen früh an" });
-      const other = page.locator('[data-k2-part="Notice"]', { hasText: "zwei Tage zu spät" });
+      const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
+      const other = page.locator('[role="note"]', { hasText: "zwei Tage zu spät" });
       expect(await other.getByRole("button").count()).toBe(0);
-      expect(await page.locator('[data-k2-part="Notice"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
+      expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
       await own.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = page.getByRole("dialog");
@@ -494,7 +494,7 @@ describe("Mail on the v2 pilot", () => {
           asked.push(route.request().postDataJSON());
           await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
         });
-        const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
+        const summary = page.locator('[role="note"][aria-label="Kurz gesagt"]');
         await summary.getByRole("button", { name: button }).click();
         await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
         expect(asked).toEqual([expect.objectContaining({ mode })]);
@@ -519,7 +519,7 @@ describe("Mail on the v2 pilot", () => {
           json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
         });
       });
-      await page.locator('[data-k2-part="Notice"][data-tone="ai"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
       const retry = page.getByRole("button", { name: "Erneut versuchen" });
       await retry.waitFor();
@@ -976,7 +976,7 @@ describe("Mail on the v2 pilot in its live states", () => {
   /** The lines inside each message: a message's text, attachments and head are one band, closed by its own line. */
   const linesInsideMessages = (page: Page) =>
     page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]')).flatMap((band) =>
+      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] article')).flatMap((band) =>
         Array.from(band.querySelectorAll("*"))
           .filter((element) => !element.parentElement?.closest("[data-k2-canvas]"))
           .filter((element) => {
@@ -995,7 +995,7 @@ describe("Mail on the v2 pilot in its live states", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
       await settled(page);
-      expect(await page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"] [data-k2-part="Tiles"]').count()).toBe(1);
+      expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="list"]').count()).toBe(1);
       expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {

@@ -7,23 +7,26 @@ import { For, type JSX, Show } from "solid-js";
  * the reader places them inside its Canvas.
  */
 
-/** The mockup's faces: a colour of ten, picked by the name, and two initials. */
-const FACE_COLOURS = ["#0e7490", "#7c3aed", "#c2410c", "#15803d", "#be185d", "#1d4ed8", "#a16207", "#0f766e", "#9333ea", "#b91c1c"];
-const faceColour = (name: string) => FACE_COLOURS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_COLOURS.length];
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => word[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
-export function Face(props: { name: string; size?: "s18" | "s22" }) {
+/**
+ * The list's figure (the mockup's `.mhero`): how many conversations need the person today, and how many wait for an
+ * answer. The mockup's 14-day inbound spark is left out on purpose: it answers no question of the inbox. `figure` is
+ * "–" while the counts are still cold, so the head keeps its height.
+ */
+export function ListHero(props: { figure: string; title: string; line?: string | undefined }) {
   return (
-    <span class={props.size ? `av ${props.size}` : "av"} style={{ "--h": faceColour(props.name) }} aria-hidden="true">
-      {initials(props.name)}
-    </span>
+    <div class="mail-rp mhero">
+      <span class="fig">{props.figure}</span>
+      <span class="what">
+        <b>{props.title}</b>
+        <Show when={props.line}>
+          {(line) => (
+            <span>
+              <span class="dot warn" aria-hidden="true" /> {line()}
+            </span>
+          )}
+        </Show>
+      </span>
+    </div>
   );
 }
 
@@ -69,6 +72,8 @@ export type ReaderAttachment = { name: string; size: string; href: string; icon:
 export function ReaderMessage(props: {
   label: string;
   name: string;
+  /** The face of who wrote it, the same as in the list (the reader passes v2's Avatar). */
+  face: JSX.Element;
   address: string;
   time: string;
   end: JSX.Element;
@@ -81,7 +86,7 @@ export function ReaderMessage(props: {
   return (
     <article class="msg" aria-label={props.label}>
       <div class="mh">
-        <Face name={props.name} />
+        {props.face}
         <span class="nm">{props.name}</span>
         <span class="addr">{props.address}</span>
         <span class="t">{props.time}</span>

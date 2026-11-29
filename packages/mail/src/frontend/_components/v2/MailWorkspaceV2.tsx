@@ -6,6 +6,7 @@ import {
   type Action,
   Bar,
   Button,
+  Canvas,
   Heat,
   Input,
   Menu,
@@ -40,6 +41,7 @@ import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { ListHero } from "./MailboxPort";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
@@ -540,6 +542,22 @@ export default function MailWorkspaceV2(props: {
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
+            // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
+            head={
+              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode ? (
+                <Canvas label={text().needYouToday}>
+                  <ListHero
+                    figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
+                    title={text().needYouToday}
+                    line={
+                      !c().data.viewCountsPending && c().data.viewCounts.waiting > 0
+                        ? text().waitingCount({ count: c().data.viewCounts.waiting })
+                        : undefined
+                    }
+                  />
+                </Canvas>
+              ) : undefined
+            }
             status={
               <StatusRow
                 select={

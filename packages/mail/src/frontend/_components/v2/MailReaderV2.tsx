@@ -24,8 +24,8 @@ import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { showsConversationSummary } from "../mail-summary-presentation";
+import { type ReaderFact, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
-import { type ReaderFact, ReaderHead, ReaderMessage, ReaderNote } from "./MailReaderPort";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { mailV2MenuEntries } from "./mail-v2-menu";
@@ -219,6 +219,7 @@ function MessageV2(props: {
     <ReaderMessage
       label={`${senderName()} · ${when()}`}
       name={senderName()}
+      face={<Avatar name={senderName()} />}
       address={outgoing() ? route() : `${sender()?.address ?? ""} · ${route()}`}
       time={when()}
       end={
