@@ -9,6 +9,7 @@ import {
   overviewWorstActivity,
   overviewWorstSpaces,
 } from "./overview.fixture";
+import { toWorkPage } from "./overview-rows";
 import SpacesOverview from "./SpacesOverview.island";
 
 /** The Spaces home for a browser test, as the page renders it for the address; `data-state="worst"` takes the worst case. */
@@ -27,7 +28,7 @@ render(
         initialPinnedSpaceIds={["Space1"]}
         recentSpaceIds={[]}
         unlistedSpaceCount={0}
-        initialWork={overviewWorkFor(initialView, worst)}
+        initialWork={toWorkPage(overviewWorkFor(initialView, worst))}
         initialActivity={{ items: worst ? overviewWorstActivity : overviewActivity, nextCursor: "next" }}
         initialActivityError={null}
         dateConfig={{ ...OVERVIEW_DATES, locale }}

@@ -10,6 +10,7 @@ import { spacesPageHelp } from "../help";
 import { parseLastSpaceId } from "./[id]/_components/settings/SpaceSettingsStore";
 import { spaceMessages } from "./[id]/messages";
 import { overviewMessages } from "./overview-messages";
+import { toWorkPage } from "./overview-rows";
 import SpacesOverview from "./SpacesOverview.island";
 
 const log = logger("spaces:overview");
@@ -72,7 +73,7 @@ export default ssr<AuthContext>(async (c) => {
         initialPinnedSpaceIds={sidebar.pinnedSpaceIds}
         recentSpaceIds={sidebar.recentSpaceIds}
         unlistedSpaceCount={sidebar.unlistedSpaceCount}
-        initialWork={initialWork}
+        initialWork={toWorkPage(initialWork)}
         initialActivity={{
           items: activityResult.page.items.map((item) => ({
             ...item,

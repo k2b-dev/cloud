@@ -27,15 +27,15 @@ import {
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { spaceCommandMessages } from "../commands";
-import type { OverviewView, OverviewWork } from "../overview-contracts";
+import type { OverviewView } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
 import type { SidebarSpace } from "./[id]/_components/sidebar/spaces-navigation";
 import { subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";
 import { readResponseError } from "./lib/response";
 import { overviewMessages } from "./overview-messages";
+import { toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
 import { createSpaceCommands } from "./space-commands";
 
-type WorkItem = OverviewWork["items"][number];
 type ActivityItem = {
   id: string;
   space: { id: string; name: string; color: string };
@@ -57,7 +57,8 @@ type Props = {
   recentSpaceIds: string[];
   /** The reachable Spaces the server did not send; "+n more" counts them. */
   unlistedSpaceCount: number;
-  initialWork: OverviewWork;
+  /** My work as its rows render it (`toWorkPage`): what the browser parses before it hydrates. */
+  initialWork: WorkPage;
   initialActivity: { items: ActivityItem[]; nextCursor: string | null };
   initialActivityError: string | null;
   dateConfig: DateContext;
@@ -87,7 +88,7 @@ export default function SpacesOverview(props: Props) {
   const [initialActivityError, setInitialActivityError] = createSignal(props.initialActivityError);
   // A view's first page carries the counts and the day; "Load more" adds the next page of rows until the list holds
   // every row its count counts. A refresh reloads the pages shown.
-  const work = queries.createInfinite<OverviewView, OverviewWork, number>({
+  const work = queries.createInfinite<OverviewView, WorkPage, number>({
     source: view,
     initial: { source: props.initialView, pages: [props.initialWork] },
     loadPage: async (next, { cursor, abortSignal }) => {
@@ -98,14 +99,17 @@ export default function SpacesOverview(props: Props) {
           : { view: next, kinds: "work" as const, offset: String(cursor) };
       const response = await apiClient.overview.work.$get({ query }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readResponseError(response, t().workLoadFailed));
-      return response.json();
+      return toWorkPage(await response.json());
     },
     getNextCursor: (page) => page.nextOffset,
   });
   const firstPage = () => work.pages()[0];
   const activeWork = () => {
     const first = firstPage();
-    return first?.view === view() ? { ...first, items: work.pages().flatMap((page) => page.items) } : undefined;
+    const pages = work.pages();
+    return first?.view === view()
+      ? { ...first, rows: pages.flatMap((page) => page.rows), spaces: Object.assign({}, ...pages.map((page) => page.spaces)) }
+      : undefined;
   };
   const counts = () => firstPage()?.counts ?? props.initialWork.counts;
   // A failed later page keeps the loaded rows and says so where "Load more" stood, as the activity does.
@@ -205,8 +209,7 @@ export default function SpacesOverview(props: Props) {
 
   const viewLabel = (id: OverviewView) => (id === "mine" ? t().forMe : id === "today" ? t().today : t().upcomingView);
   const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
-  const priorityLabel = (priority: NonNullable<WorkItem["priority"]>) =>
-    ({ urgent: t().urgent, high: t().high, medium: t().medium, low: t().low })[priority];
+  const priorityLabel = (priority: NonNullable<WorkRow["urgency"]>) => ({ urgent: t().urgent, high: t().high })[priority];
 
   const activityDescription = (entry: ActivityItem, slot?: string) => {
     const text = t();
@@ -250,23 +253,23 @@ export default function SpacesOverview(props: Props) {
   /** The day comes with every first page from the server, so the groups stand from the first paint and count from then. */
   const day = () => firstPage()?.day ?? props.initialWork.day;
   /** The day an entry belongs to: an all-day due date as it is, else its start or due moment in the reader's zone. */
-  const dayOf = (item: WorkItem) => {
-    const when = item.startsAt ?? item.deadline;
+  const dayOf = (item: WorkRow) => {
+    const when = item.starts ?? item.due;
     if (!when) return undefined;
     return /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : dates.formatDateKey(when, props.dateConfig);
   };
   /** Overdue, Today, This week (to the week's end), Later; an entry without a date stands under Later. */
-  const groups = (items: WorkItem[]) => {
+  const groups = (items: WorkRow[]) => {
     const now = new Date(day()?.at ?? props.now);
     const todayKey = dates.formatDateKey(now, props.dateConfig);
     const weekEnd = dates.formatDateKey(dates.addDays(dates.startOfWeek(now, props.dateConfig), 7, props.dateConfig), props.dateConfig);
     const order = ["overdue", "today", "week", "later"] as const;
-    const of = (item: WorkItem): (typeof order)[number] => {
+    const of = (item: WorkRow): (typeof order)[number] => {
       const key = dayOf(item);
       return !key ? "later" : key < todayKey ? "overdue" : key === todayKey ? "today" : key < weekEnd ? "week" : "later";
     };
     // Each group reads in the order of time (Today is a time line); an entry without a date stands last.
-    const moment = (item: WorkItem) => Date.parse(item.startsAt ?? item.deadline ?? "") || Number.POSITIVE_INFINITY;
+    const moment = (item: WorkRow) => Date.parse(item.starts ?? item.due ?? "") || Number.POSITIVE_INFINITY;
     return order
       .map((id) => {
         const rows = items.filter((item) => of(item) === id);
@@ -278,7 +281,7 @@ export default function SpacesOverview(props: Props) {
     ({ overdue: t().overdueGroup, today: t().today, week: t().thisWeek, later: t().later })[id];
   /** Today's rows show their time of day (a span for an event); the other groups their day. */
   /** When, as a row says it in its group: today its time, this week and overdue its weekday ("Thu 26"), later its date. */
-  const whenLabel = (group: "overdue" | "today" | "week" | "later", item: WorkItem) => {
+  const whenLabel = (group: "overdue" | "today" | "week" | "later", item: WorkRow) => {
     if (group === "today") return timeOfDay(item);
     const key = dayOf(item);
     if (!key) return undefined;
@@ -295,22 +298,13 @@ export default function SpacesOverview(props: Props) {
     // The weekday leads ("Thu 26", "Do 26"); a later day reads as its date ("14 Dec").
     return [group === "later" ? undefined : part("weekday"), part("day"), part("month"), part("year")].filter(Boolean).join(" ");
   };
-  /** The faces the row shows and "+n" for the rest: the server sends the first three and how many there are. */
-  const stackOf = (item: WorkItem) => {
-    const faces = (item.assigned ?? []).map((person) => ({
-      name: person.name,
-      image: person.avatarHash
-        ? `/api/accounts/users/${encodeURIComponent(person.id)}/avatar?rev=${encodeURIComponent(person.avatarHash)}`
-        : undefined,
-    }));
-    const rest = Math.max(0, (item.assignedCount ?? faces.length) - faces.length);
-    return [...faces, ...Array.from({ length: rest }, () => ({ name: "" }))];
-  };
-  const timeOfDay = (item: WorkItem) =>
-    item.startsAt
-      ? `${dates.formatTime(item.startsAt, props.dateConfig)}${item.endsAt ? `–${dates.formatTime(item.endsAt, props.dateConfig)}` : ""}`
-      : item.deadline && !item.deadlineAllDay && item.deadline.includes("T")
-        ? dates.formatTime(item.deadline, props.dateConfig)
+  /** The faces the row shows and "+n" for the rest: the row carries the faces and how many more there are. */
+  const stackOf = (item: WorkRow) => [...(item.people ?? []), ...Array.from({ length: item.more ?? 0 }, () => ({ name: "" }))];
+  const timeOfDay = (item: WorkRow) =>
+    item.starts
+      ? `${dates.formatTime(item.starts, props.dateConfig)}${item.ends ? `–${dates.formatTime(item.ends, props.dateConfig)}` : ""}`
+      : item.due && !item.allDay && item.due.includes("T")
+        ? dates.formatTime(item.due, props.dateConfig)
         : undefined;
   /** What someone did, as one sentence: who, then the deed with the thing's mark and name, quiet place and time. */
   const activitySentence = (entry: ActivityItem) => {
@@ -400,8 +394,8 @@ export default function SpacesOverview(props: Props) {
             }
           >
             {(current) => (
-              <Show when={current().items.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
-                <For each={groups(current().items)}>
+              <Show when={current().rows.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
+                <For each={groups(current().rows)}>
                   {(group) => (
                     // k2b-ui gap (UP): section head meta (date beside the title) – "Today 5 · Mon 30 Nov" in the mockup.
                     <Section
@@ -419,26 +413,31 @@ export default function SpacesOverview(props: Props) {
                               // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
                               // takes no colour, packages/ui/src/v2/content.tsx:344).
                               // A task leads with nothing until the tick moves to the start (UP).
-                              icon={item.startsAt ? "calendar-event" : undefined}
+                              icon={item.starts ? "calendar-event" : undefined}
                               // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
                               // column waits for the row columns of UP).
-                              lines={[item.title, item.status ? `${item.spaceName} · ${item.status}` : item.spaceName]}
+                              lines={[
+                                item.title,
+                                item.status
+                                  ? `${current().spaces[item.space] ?? ""} · ${item.status}`
+                                  : (current().spaces[item.space] ?? ""),
+                              ]}
                               time={whenLabel(group.id, item)}
                               // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
                               end={
                                 <>
-                                  <Show when={item.assigned?.length}>
+                                  <Show when={item.people?.length}>
                                     <Avatar.Stack
                                       people={stackOf(item)}
-                                      label={(item.assigned ?? []).map((person) => person.name).join(", ")}
+                                      label={(item.people ?? []).map((person) => person.name).join(", ")}
                                     />
                                   </Show>
-                                  <Show when={item.priority === "urgent" || item.priority === "high" ? item.priority : undefined}>
+                                  <Show when={item.urgency}>
                                     {(priority) => <Chip status={priorityStatus[priority()]}>{priorityLabel(priority())}</Chip>}
                                   </Show>
                                 </>
                               }
-                              href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
+                              href={`/app/spaces/${item.space}?item=${item.id}`}
                             />
                           )}
                         </For>
@@ -450,7 +449,7 @@ export default function SpacesOverview(props: Props) {
                 <Show when={work.hasMore() && !workPageError()}>
                   <List label={viewLabel(view())}>
                     <Row
-                      lines={[t().shownOf({ shown: number(current().items.length), total: number(counts()[view()]) })]}
+                      lines={[t().shownOf({ shown: number(current().rows.length), total: number(counts()[view()]) })]}
                       action={{
                         label: t().loadMore,
                         icon: "chevron-down",

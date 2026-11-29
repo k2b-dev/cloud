@@ -215,14 +215,15 @@ const STATEMENTS = {
 /**
  * The pinned props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates: the measured
  * size (islandProps(), 29.11.) plus 5 %, rounded up to 100 bytes, because the fixture's dates follow the day the test
- * runs. The worst month carries 680 entries of one Space. My work's rows carry their status and first three people
- * (mockup v6), and a Space's settings what deleting it takes away: measured again for those (29.11.).
+ * runs. The worst month carries 680 entries of one Space. A Space's settings carry what deleting it takes away, measured
+ * again (29.11.). Today's first page holds 30 rows since it pages with Load more (#4636), not 5: its pin waits for the
+ * frozen clock's exact pins.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
     home: 8_700,
     "home today": 7_500,
-    "home upcoming": 19_100,
+    "home upcoming": 17_700,
     list: 70_900,
     table: 70_300,
     kanban: 88_200,
@@ -238,7 +239,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     admin: 4_400,
   },
   worst: {
-    home: 95_200,
+    home: 66_600,
     "home today": 26_500,
     "home upcoming": 26_700,
     list: 90_700,

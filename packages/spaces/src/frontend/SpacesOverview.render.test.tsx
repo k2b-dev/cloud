@@ -13,6 +13,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: SpacesOverview } = await import("./SpacesOverview.island.tsx");
 const { overviewMessages } = await import("./overview-messages");
+const { toWorkPage } = await import("./overview-rows");
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The rendered text as a parser reads it: text nodes only, without tags or hydration comments.
@@ -60,7 +61,8 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
           initialPinnedSpaceIds: ["Space1"],
           recentSpaceIds: [],
           unlistedSpaceCount: 0,
-          initialWork: {
+          // the page sends My work as the rows render it (`toWorkPage`), as the server does
+          initialWork: toWorkPage({
             view: extra.initialView ?? "mine",
             nextOffset: null,
             items: extra.items ?? [
@@ -80,7 +82,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
             ],
             counts: { mine: 1, today: 0, upcoming: 0 },
             day: extra.day,
-          },
+          }),
           initialActivity: {
             items: [
               {
@@ -208,7 +210,7 @@ describe("Spaces overview", () => {
           status: "Waiting",
           assigned: [
             { id: "00000000-0000-4000-8000-00000000000a", name: "Alex Example", avatarHash: null },
-            { id: "00000000-0000-4000-8000-00000000000b", name: "Kim Example", avatarHash: null },
+            { id: "00000000-0000-4000-8000-00000000000b", name: "Kim Example", avatarHash: "k1" },
             { id: "00000000-0000-4000-8000-00000000000c", name: "Sam Example", avatarHash: null },
           ],
           assignedCount: 5,
@@ -255,6 +257,8 @@ describe("Spaces overview", () => {
     expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listLaunch · Waiting");
     expect(groups[0]?.[2]).toContain('aria-label="Alex Example, Kim Example, Sam Example"');
     expect(textOf(groups[0]?.[2] ?? "")).toContain("+2");
+    // a face with a picture shows it; the others show their initials
+    expect(groups[0]?.[2]).toContain("/api/accounts/users/00000000-0000-4000-8000-00000000000b/avatar?rev=k1");
   });
 });
 

@@ -5,6 +5,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 import { installV2Globals } from "../../test/v2-dom";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { invalidateSpacesData } from "./[id]/_components/workspace/workspace-events";
+import { toWorkPage } from "./overview-rows";
 
 // Compile the island outside the first case's budget, with a document for @k2b/ui's browser entry.
 const loadOverview = async () => {
@@ -81,7 +82,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork,
+        initialWork: toWorkPage(initialWork),
         initialPinnedSpaceIds: [],
         recentSpaceIds: [],
         unlistedSpaceCount: 0,
@@ -169,7 +170,7 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork: snapshot("mine"),
+        initialWork: toWorkPage(snapshot("mine")),
         initialPinnedSpaceIds: [],
         recentSpaceIds: [],
         unlistedSpaceCount: 0,
@@ -262,7 +263,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork: snapshot("mine"),
+        initialWork: toWorkPage(snapshot("mine")),
         initialPinnedSpaceIds: [],
         recentSpaceIds: [],
         unlistedSpaceCount: 0,
