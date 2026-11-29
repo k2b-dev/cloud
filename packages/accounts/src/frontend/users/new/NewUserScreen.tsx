@@ -2,7 +2,7 @@ import type { AccountCategory, AccountCategoryPolicy } from "@k2b/cloud/contract
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Canvas, Check, Chip, Dialog, Facts, Input, Notice, Pane, Prose, Row, Section, Workspace } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type CreateUserResponse, CreateUserResponseSchema, ErrorResponseSchema } from "@/contracts";
 import AccountsNav from "../../AccountsNav";
@@ -142,6 +142,28 @@ export default function NewUserScreen(props: NewUserScreenProps) {
   const submitOnEnter = (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.isComposing) void create();
   };
+  // each field's error, else its hint: the field is described by it, and marked invalid while it has an error
+  const givenError = () => (missing()?.givenname ? t().firstNameRequired : lengthError("givenname"));
+  const snError = () => (missing()?.sn ? t().lastNameRequired : lengthError("sn"));
+  const emailError = () => (missing()?.email ? t().emailRequired : undefined);
+  const emailHint = () =>
+    [request ? words().fromRequest({ date: request.requested }) : "", optionalEmail() ? t().emailOptionalHelp : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const displayError = () => lengthError("displayName");
+  /**
+   * The ported rows stand without `Field` (its label stands above), so each input gets what `Field` gave it: marked
+   * invalid while its error shows, and described by its error (`<id>-error`), else by its hint (`<id>-hint`).
+   */
+  const describe = (element: HTMLInputElement | HTMLTextAreaElement, field: () => { id: string; error?: string; hint?: string }) =>
+    createEffect(() => {
+      const { id, error, hint } = field();
+      if (error) element.setAttribute("aria-invalid", "true");
+      else element.removeAttribute("aria-invalid");
+      const by = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+      if (by) element.setAttribute("aria-describedby", by);
+      else element.removeAttribute("aria-describedby");
+    });
 
   /** What creating does for the chosen type, as facts: access, password, welcome mail. */
   const outcome = () => {
@@ -219,7 +241,13 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           {t().accountType}
                         </span>
                         <div class="nu-field">
-                          <fieldset class="nu-seg" aria-labelledby="nu-type-label" aria-describedby="nu-type-hint">
+                          <fieldset
+                            class="nu-seg"
+                            role="radiogroup"
+                            aria-labelledby="nu-type-label"
+                            aria-describedby="nu-type-hint"
+                            aria-invalid={missing()?.category ? "true" : undefined}
+                          >
                             <For each={categories}>
                               {(category) => (
                                 <label>
@@ -261,14 +289,15 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           name="givenname"
                           label={t().firstName}
                           autocomplete="given-name"
+                          ref={(element) => describe(element, () => ({ id: "nu-givenname", error: givenError() }))}
                           value={form().givenname}
                           disabled={busy()}
                           onInput={(value) => update({ givenname: value })}
                           onKeyDown={submitOnEnter}
                         />
-                        <Show when={missing()?.givenname ? t().firstNameRequired : lengthError("givenname")}>
+                        <Show when={givenError()}>
                           {(message) => (
-                            <p class="nu-error" role="alert">
+                            <p class="nu-error" id="nu-givenname-error" role="alert">
                               {message()}
                             </p>
                           )}
@@ -282,14 +311,15 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           name="sn"
                           label={t().lastName}
                           autocomplete="family-name"
+                          ref={(element) => describe(element, () => ({ id: "nu-sn", error: snError() }))}
                           value={form().sn}
                           disabled={busy()}
                           onInput={(value) => update({ sn: value })}
                           onKeyDown={submitOnEnter}
                         />
-                        <Show when={missing()?.sn ? t().lastNameRequired : lengthError("sn")}>
+                        <Show when={snError()}>
                           {(message) => (
-                            <p class="nu-error" role="alert">
+                            <p class="nu-error" id="nu-sn-error" role="alert">
                               {message()}
                             </p>
                           )}
@@ -309,6 +339,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           name="email"
                           label={t().email}
                           autocomplete="email"
+                          ref={(element) => describe(element, () => ({ id: "nu-email", error: emailError(), hint: emailHint() }))}
                           value={form().email}
                           placeholder="name@example.com"
                           disabled={busy()}
@@ -316,23 +347,22 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           onKeyDown={submitOnEnter}
                         />
                         <Show
-                          when={missing()?.email}
+                          when={emailError()}
                           fallback={
-                            <Show
-                              when={[
-                                request ? words().fromRequest({ date: request.requested }) : "",
-                                optionalEmail() ? t().emailOptionalHelp : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" ")}
-                            >
-                              {(hint) => <p class="nu-hint">{hint()}</p>}
+                            <Show when={emailHint()}>
+                              {(hint) => (
+                                <p class="nu-hint" id="nu-email-hint">
+                                  {hint()}
+                                </p>
+                              )}
                             </Show>
                           }
                         >
-                          <p class="nu-error" role="alert">
-                            {t().emailRequired}
-                          </p>
+                          {(message) => (
+                            <p class="nu-error" id="nu-email-error" role="alert">
+                              {message()}
+                            </p>
+                          )}
                         </Show>
                       </div>
                     </div>
@@ -345,6 +375,9 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                         <Input
                           name="displayName"
                           label={t().displayName}
+                          ref={(element) =>
+                            describe(element, () => ({ id: "nu-displayname", error: displayError(), hint: t().displayNameHelp }))
+                          }
                           value={form().displayName}
                           disabled={busy()}
                           onInput={(value) => {
@@ -353,9 +386,16 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                           }}
                           onKeyDown={submitOnEnter}
                         />
-                        <Show when={lengthError("displayName")} fallback={<p class="nu-hint">{t().displayNameHelp}</p>}>
+                        <Show
+                          when={displayError()}
+                          fallback={
+                            <p class="nu-hint" id="nu-displayname-hint">
+                              {t().displayNameHelp}
+                            </p>
+                          }
+                        >
                           {(message) => (
-                            <p class="nu-error" role="alert">
+                            <p class="nu-error" id="nu-displayname-error" role="alert">
                               {message()}
                             </p>
                           )}

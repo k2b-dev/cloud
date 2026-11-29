@@ -596,8 +596,21 @@ describe("a new account on v2", () => {
       await tab.getByRole("button", { name: "Konto erstellen" }).first().click();
       await tab.getByText("Kontotyp auswählen").first().waitFor();
       expect(answers.posts).toHaveLength(0);
+      // an invalid field is marked so and described by its error, as a Field does; the type's choice too
+      const firstName = tab.getByRole("textbox", { name: /Vorname/ });
+      expect(await firstName.getAttribute("aria-invalid")).toBe("true");
+      const describedBy = await firstName.getAttribute("aria-describedby");
+      expect(await tab.locator(`[id="${describedBy}"]`).textContent()).toBe("Gib einen Vornamen ein.");
+      expect(await tab.getByRole("radiogroup", { name: "Kontotyp" }).getAttribute("aria-invalid")).toBe("true");
+      // a field without an error is described by its hint
+      const displayName = tab.getByRole("textbox", { name: /Anzeigename/ });
+      expect(await displayName.getAttribute("aria-invalid")).toBeNull();
+      expect(await tab.locator(`[id="${await displayName.getAttribute("aria-describedby")}"]`).textContent()).toContain(
+        "Vor- und Nachname",
+      );
       await tab.getByRole("radio", { name: "Login" }).check();
-      await tab.getByRole("textbox", { name: /Vorname/ }).fill("Ada");
+      await firstName.fill("Ada");
+      expect(await firstName.getAttribute("aria-invalid")).toBeNull();
       await tab.getByRole("textbox", { name: /Nachname/ }).fill("Renz");
       expect(await tab.getByRole("textbox", { name: /Anzeigename/ }).inputValue()).toBe("Ada Renz");
       await tab.getByRole("textbox", { name: /E-Mail/ }).fill("ada@kramer-lager.example");
