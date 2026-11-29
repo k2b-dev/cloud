@@ -1042,41 +1042,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
         }
       >
         {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 2: what the note holds and how it is linked, as the
-            mockup draws it, calmer (note-details.port.css: no lines between the rows of a section); then who may see
-            it, and the sections the mockup does not draw, in v2. */}
+            mockup draws it, calmer (note-details.port.css: no lines between the rows of a section). The outline comes
+            last, after Tags, at every width: the phone mockup has none, and it must not push tasks and links below
+            the fold (decision 29.11.). Then who may see it, and the sections the mockup does not draw, in v2. */}
         <Canvas label={t().noteKeyFacts}>
           <div class="nb-details">
-            <Show when={outline().length >= 2}>
-              <section class="nb-dsec" aria-labelledby="nb-details-contents">
-                <h3 id="nb-details-contents">
-                  {t().contents} <em>{outline().length}</em>
-                </h3>
-                {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
-                <div class="nb-lrows">
-                  <Index each={outline()}>
-                    {(item) => (
-                      <a
-                        class="nb-lrow"
-                        href={`#${item().id}`}
-                        data-level={Math.min(3, item().level - outlineBase() + 1)}
-                        aria-current={activeHeading() === item().id ? "location" : undefined}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          scrollToHeading(item().id);
-                        }}
-                      >
-                        <span class="nb-nm">{item().text || t().untitled}</span>
-                        {/* who writes here, on the same line: presence never makes a heading's row taller */}
-                        <Show when={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ")}>
-                          {(names) => <span class="nb-meta">{names()}</span>}
-                        </Show>
-                      </a>
-                    )}
-                  </Index>
-                </div>
-              </section>
-            </Show>
-
             <Show when={tasks().total > 0}>
               <section class="nb-dsec" aria-labelledby="nb-details-tasks">
                 <h3 id="nb-details-tasks">
@@ -1180,6 +1150,37 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 </div>
               </Show>
             </section>
+
+            <Show when={outline().length >= 2}>
+              <section class="nb-dsec" aria-labelledby="nb-details-contents">
+                <h3 id="nb-details-contents">
+                  {t().contents} <em>{outline().length}</em>
+                </h3>
+                {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
+                <div class="nb-lrows">
+                  <Index each={outline()}>
+                    {(item) => (
+                      <a
+                        class="nb-lrow"
+                        href={`#${item().id}`}
+                        data-level={Math.min(3, item().level - outlineBase() + 1)}
+                        aria-current={activeHeading() === item().id ? "location" : undefined}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          scrollToHeading(item().id);
+                        }}
+                      >
+                        <span class="nb-nm">{item().text || t().untitled}</span>
+                        {/* who writes here, on the same line: presence never makes a heading's row taller */}
+                        <Show when={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ")}>
+                          {(names) => <span class="nb-meta">{names()}</span>}
+                        </Show>
+                      </a>
+                    )}
+                  </Index>
+                </div>
+              </section>
+            </Show>
           </div>
         </Canvas>
 

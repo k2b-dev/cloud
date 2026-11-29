@@ -129,13 +129,13 @@ describe("the note's details on v2", () => {
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("sections in the mockup's order: what the note holds and links, who may see it, then who talks and is here, then the rest", () => {
+  test("sections in the mockup's order: tasks and links, then the outline, who may see it, who talks and is here, the rest", () => {
     inspect({ accessVisible: true }, (document) => {
       expect(sectionTitles(document)).toEqual([
-        "Inhalt",
         "Aufgaben",
         "Verknüpfungen",
         "Tags",
+        "Inhalt",
         "Zugriff",
         "Kommentare",
         "Gerade hier",
