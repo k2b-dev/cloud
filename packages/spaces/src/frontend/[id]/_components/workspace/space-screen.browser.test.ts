@@ -476,6 +476,20 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
+  // its head, where the invitation stands and the people invited as rows.
+  test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06&mail");
+    try {
+      const section = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
+      await section.waitFor();
+      expect(await section.locator("h3 .it-sh-act").getByRole("button", { name: "Prepare invitation" }).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

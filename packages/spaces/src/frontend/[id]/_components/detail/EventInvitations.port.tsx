@@ -2,20 +2,18 @@ import { openCommand, registerContextAwareCommand } from "@k2b/cloud/browser/com
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Band,
   Button,
   Chip,
   Dialog,
   Empty,
-  Facts,
   Failed,
   Field,
   Inline,
   Input,
   Loading,
   Notice,
-  Row,
-  Section,
   Select,
   Text,
   useToast,
@@ -376,43 +374,48 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
     ) : (
       <Text type="meta">{t.invitationNone}</Text>
     );
+  // Ported from the approved mockup v6 (frame "event", styles in item.port.css): the section's head counts the people
+  // invited and holds the ways to prepare an invitation or a cancellation; where the invitation stands, then each person
+  // as a row with the face, the name and the address. In the open item's Canvas.
   return (
-    <Section
-      title={t.invitations}
-      count={context()?.attendees.length || undefined}
-      actions={
-        context()?.canCancel
-          ? [
-              { label: t.prepareInvitation, icon: "calendar-share", onClick: () => void openInvitation("request") },
-              { label: t.prepareCancellation, icon: "calendar-cancel", onClick: () => void openInvitation("cancel") },
-            ]
-          : [{ label: t.prepareInvitation, icon: "calendar-share", onClick: () => void openInvitation("request") }]
-      }
-    >
+    <section class="it-sec" aria-label={t.invitations}>
+      <h3 class="it-sh">
+        {t.invitations}
+        <Show when={context()?.attendees.length}>{(count) => <em>{count()}</em>}</Show>
+        <span class="it-sh-act">
+          <Button variant="text" icon="calendar-share" onClick={() => void openInvitation("request")}>
+            {t.prepareInvitation}
+          </Button>
+          <Show when={context()?.canCancel}>
+            <Button variant="text" icon="calendar-cancel" onClick={() => void openInvitation("cancel")}>
+              {t.prepareCancellation}
+            </Button>
+          </Show>
+        </span>
+      </h3>
       <Show when={contextQuery.error()}>
         {(error) => <Failed text={`${t.invitationStatusUnavailable}: ${error().message}`} onRetry={() => void contextQuery.refresh()} />}
       </Show>
       <Show when={context()}>
         {(value) => (
           <>
-            <Facts
-              items={[
-                {
-                  label: t.status,
-                  value: deliveryState(value().lastDelivery?.state),
-                },
-              ]}
-            />
+            <dl class="it-fl">
+              <dt>{t.status}</dt>
+              <dd>{deliveryState(value().lastDelivery?.state)}</dd>
+            </dl>
             <For each={value().attendees.slice(0, ATTENDEES_SHOWN)}>
               {(attendee) => (
-                <Row
-                  avatar={{ name: attendee.name ?? attendee.address }}
-                  lines={attendee.name ? [attendee.name, attendee.address] : [attendee.address]}
-                />
+                <div class="it-drow">
+                  <Avatar name={attendee.name ?? attendee.address} decorative />
+                  <span class="it-nm">{attendee.name ?? attendee.address}</span>
+                  <Show when={attendee.name}>
+                    <span class="it-meta">{attendee.address}</span>
+                  </Show>
+                </div>
               )}
             </For>
             <Show when={value().attendees.length > ATTENDEES_SHOWN}>
-              <Text type="meta">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</Text>
+              <p class="it-quiet">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
             </Show>
           </>
         )}
@@ -422,6 +425,6 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
           {t.retryInvitation({ detail: context()?.lastDelivery?.errorMessage ?? t.latestMailDraftFailed })}
         </Notice>
       </Show>
-    </Section>
+    </section>
   );
 }

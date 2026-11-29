@@ -60,7 +60,7 @@ import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
-import EventInvitations from "./EventInvitations";
+import EventInvitations from "./EventInvitations.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
 import type { useItemDetailRoute } from "./item-detail-route";
