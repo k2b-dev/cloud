@@ -1,19 +1,18 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { logging, type TraceWindow, trace } from "@k2b/cloud/services";
 import { AdminLayout } from "@k2b/cloud/ssr";
+import { text } from "@k2b/stdlib";
 import { ssr } from "../config";
 import { gatewayOpsMessages } from "../messages";
 import { observabilityAdminNav } from "./_components/admin-nav";
 import { INFRA_HREF } from "./_components/InfrastructureTabs";
-import type { KeyCell } from "./_components/KeyCells";
 import { readAttention, readHealth } from "./_components/ObservabilityArea";
 import type { FailingRoute, OverviewApp } from "./_components/OverviewScreen";
 import OverviewScreen from "./_components/OverviewScreen.island";
-import { opsCharts } from "./_components/ops-chart";
 import { readInfraStates } from "./infrastructure/sections";
-import { BAD_ROUTE_SHARE, buildOverviewSignals, overviewQuery, overviewVerdict } from "./overview";
+import { BAD_ROUTE_SHARE, BAR_MINUTES, buildOverviewSignals, groupBars, overviewQuery, overviewVerdict } from "./overview";
 import { TELEMETRY_RANGES } from "./telemetry/contracts";
-import { getTelemetryOverview, getTelemetryTimeseries, listTelemetryRoutes } from "./telemetry/service";
+import { getTelemetryAppTotals, getTelemetryOverview, getTelemetryTimeseries, listTelemetryRoutes } from "./telemetry/service";
 
 /** Routes the overview lists; Telemetry lists them all. */
 const FAILING_ROUTES = 5;
@@ -30,11 +29,13 @@ const settled = async <T,>(load: () => Promise<T>, fallback: T): Promise<{ value
 const iconOf = (icon: string | undefined) => icon?.replace(/^ti\s+(ti-)?/, "") || "apps";
 
 /**
- * Operations at a glance on v2: the window's statement, the server errors with their history as the hero, the signals
- * that need someone, the failing routes and the log severity; beside them the services and the apps with their state.
+ * Operations at a glance on v2: the server errors with their history as the hero and the key figures beside them, the
+ * signals that need someone, the failing routes and the log severity; beside them the services and the apps with
+ * their state and requests.
  */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
+  const timeZone = getTimeZone(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
   const number = (value: number) => value.toLocaleString(locale);
   const query = overviewQuery(locale);
@@ -43,27 +44,30 @@ export default ssr<AuthContext>(async (c) => {
   // jobs keep no six-hour window: the next longer one
   const jobsWindow: TraceWindow = range === "6h" ? "12h" : range;
 
-  const [health, telemetry, telemetryTimeseries, failingRoutes, logSummary, logTimeseries, jobStats, attention, infra] = await Promise.all([
-    // the health the area shares for 30 s (its sidebar dots read the same), not a second build per load
-    settled(() => readHealth(), null),
-    settled(() => getTelemetryOverview({ range }), null),
-    settled(() => getTelemetryTimeseries({ range }), []),
-    settled(() => listTelemetryRoutes({ range }, "errorRate", { errorsOnly: true, slowOnly: false }), []),
-    settled(() => logging.summary(), null),
-    settled(() => logging.timeseries({ sinceHours: TELEMETRY_RANGES[range].hours }), []),
-    settled(() => trace.stats({ filter: { window: jobsWindow } }), null),
-    readAttention(),
-    // The three services' states: a probe of Postgres, Valkey and NATS, each bounded by the first picture's budget and
-    // shared by the area's pages for 30 s, so a call probes them at most once per 30 s per process.
-    readInfraStates(),
-  ]);
+  const [health, telemetry, telemetryTimeseries, failingRoutes, appTotals, logSummary, logTimeseries, jobStats, attention, infra] =
+    await Promise.all([
+      // the health the area shares for 30 s (its sidebar dots read the same), not a second build per load
+      settled(() => readHealth(), null),
+      settled(() => getTelemetryOverview({ range }), null),
+      settled(() => getTelemetryTimeseries({ range }), []),
+      settled(() => listTelemetryRoutes({ range }, "errorRate", { errorsOnly: true, slowOnly: false }), []),
+      // each app's requests in the window: one grouped read, one row per app that answered
+      settled(() => getTelemetryAppTotals(range), null),
+      settled(() => logging.summary(), null),
+      settled(() => logging.timeseries({ sinceHours: TELEMETRY_RANGES[range].hours }), []),
+      settled(() => trace.stats({ filter: { window: jobsWindow } }), null),
+      readAttention(),
+      // The three services' states: a probe of Postgres, Valkey and NATS, each bounded by the first picture's budget and
+      // shared by the area's pages for 30 s, so a call probes them at most once per 30 s per process.
+      readInfraStates(),
+    ]);
 
   const offlineApps = health.value?.apps.filter((app) => app.status !== "ok") ?? [];
   const signals = buildOverviewSignals(
     {
       range,
       jobsWindow,
-      offlineApps: offlineApps.map((app) => app.id),
+      offlineApps: offlineApps.map((app) => app.name || app.id),
       serverErrors: telemetry.value?.serverErrors ?? 0,
       rateLimited: telemetry.value?.rateLimited ?? 0,
       failedRuns: jobStats.value?.failed ?? 0,
@@ -81,65 +85,87 @@ export default ssr<AuthContext>(async (c) => {
   const verdict = overviewVerdict(signals, locale);
   const telemetryHref = `/admin/observability/telemetry?range=${range}`;
   const share = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 });
+  const now = new Date();
+  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone });
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone });
+  const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone });
 
-  // The hero: the server errors of the window with their real history per interval. A figure that could not be read
-  // says so instead of showing zero.
-  const errorSeries = telemetryTimeseries.value.map((point) => point.serverErrors);
-  const errorTotal = errorSeries.reduce((sum, value) => sum + value, 0);
-  const hero: KeyCell = {
-    icon: "alert-circle",
-    label: t.serverErrors,
+  // The hero: the server errors of the window with their real history, summed into bars the eye can read. A figure
+  // that could not be read says so instead of showing zero.
+  const window = t.windowShort({ range });
+  const intervalMinutes = TELEMETRY_RANGES[range].bucketSeconds / 60;
+  const bars = groupBars(
+    telemetryTimeseries.value.map((point) => point.serverErrors),
+    BAR_MINUTES[range] / intervalMinutes,
+  );
+  const firstAt = telemetryTimeseries.value[0]?.at;
+  const startOf = (at: Date) =>
+    range === "7d" || range === "30d"
+      ? day.format(at)
+      : dayKey.format(at) === dayKey.format(now)
+        ? clock.format(at)
+        : `${t.yesterday} ${clock.format(at)}`;
+  const hero = {
     value: telemetry.value ? number(telemetry.value.serverErrors) : "—",
+    label: t.serverErrorsIn({ window }),
     meta: telemetry.value
       ? t.shareOfRequests({
           rate: share.format(telemetry.value.requests > 0 ? telemetry.value.serverErrors / telemetry.value.requests : 0),
           requests: number(telemetry.value.requests),
         })
       : t.unavailable,
-    tone: (telemetry.value?.serverErrors ?? 0) > 0 ? "bad" : undefined,
     href: `${telemetryHref}&only=errors`,
-    trend:
-      errorSeries.length > 1
-        ? { values: errorSeries, label: t.serverErrorsTrend({ total: number(errorTotal), peak: number(Math.max(...errorSeries)) }) }
-        : undefined,
+    bars,
+    barsLabel: t.serverErrorsTrend({
+      total: number(bars.reduce((sum, value) => sum + value, 0)),
+      peak: number(Math.max(0, ...bars)),
+    }),
+    caption: [
+      firstAt ? startOf(new Date(firstAt)) : "",
+      t.serverErrorsPer({ per: t.perInterval({ minutes: BAR_MINUTES[range] }) }),
+      t.now,
+    ] as [string, string, string],
   };
-  // three cells beside the context column: the hero and the two volumes a person reads it against
-  const cells: KeyCell[] = [
-    hero,
+  // the key figures beside the hero: the apps, the runs and the log volume a person reads it against
+  const figures = [
     {
-      icon: "apps",
       label: t.appsOnline,
-      value: health.value ? `${health.value.apps.length - offlineApps.length}/${health.value.apps.length}` : "—",
-      meta: health.error ? t.unavailable : t.registeredAppsLabel,
+      // an app that needs a look still answers: only an offline one is missing, as in the side column
+      value: health.value ? number(health.value.apps.filter((app) => app.status === "ok" || app.online).length) : "—",
+      note: health.value ? t.ofTotal({ total: number(health.value.apps.length) }) : t.unavailable,
     },
     {
-      icon: "player-play",
       label: t.runs,
       value: jobStats.value ? number(jobStats.value.runs) : "—",
-      meta: jobStats.value ? jobsWindow : t.unavailable,
+      note: !jobStats.value
+        ? t.unavailable
+        : jobStats.value.p95DurationMs === null
+          ? t.windowShort({ range: jobsWindow })
+          : `p95 ${text.pprintDurationMs(jobStats.value.p95DurationMs, { locale })}`,
+    },
+    {
+      label: t.logEntries,
+      value: logSummary.value ? number(logSummary.value.total24h) : "—",
+      note: logSummary.value ? t.windowShort({ range: "24h" }) : t.unavailable,
+      wide: true,
     },
   ];
 
-  const interval =
+  const logInterval =
     logTimeseries.value.length > 1
-      ? logTimeseries.value[1]!.at.getTime() - logTimeseries.value[0]!.at.getTime()
-      : TELEMETRY_RANGES[range].bucketSeconds * 1000;
-  const [logChart] = opsCharts(
-    [
-      {
-        kind: "line",
-        title: t.logSeverityOverTime,
-        description: t.logSeverityDescription,
-        maxGap: interval,
-        error: logTimeseries.error,
-        series: [
-          { label: t.warnings, data: logTimeseries.value.map((point) => ({ x: point.at.getTime(), y: point.warn })) },
-          { label: t.errors, data: logTimeseries.value.map((point) => ({ x: point.at.getTime(), y: point.error })) },
-        ],
-      },
-    ],
-    locale,
-  );
+      ? (logTimeseries.value[1]!.at.getTime() - logTimeseries.value[0]!.at.getTime()) / 60_000
+      : TELEMETRY_RANGES[range].bucketSeconds / 60;
+  const warnings = logTimeseries.value.map((point) => point.warn);
+  const errors = logTimeseries.value.map((point) => point.error);
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  const logs = {
+    warnings,
+    errors,
+    totals: { warnings: number(sum(warnings)), errors: number(sum(errors)) },
+    per: t.perInterval({ minutes: Math.round(logInterval) }),
+    href: `/admin/observability/logs?time=last-${range}`,
+    error: logTimeseries.error,
+  };
 
   // names, signs and colours of the apps come from the health snapshot the page already read
   const appOf = (id: string) => {
@@ -163,7 +189,7 @@ export default ssr<AuthContext>(async (c) => {
       }),
     ),
   };
-  // every registered app with its state; health already reads them all, so this costs no read of its own
+  // every registered app with its state and requests; health already reads them all, traffic is one grouped read
   const appRows: OverviewApp[] | null = health.value
     ? health.value.apps.map((app) => ({
         id: app.id,
@@ -171,6 +197,7 @@ export default ssr<AuthContext>(async (c) => {
         icon: iconOf(app.icon),
         color: app.accent,
         status: app.status === "ok" ? "ok" : app.online ? "warn" : "bad",
+        requests: appTotals.value ? number(appTotals.value.get(app.id)?.requests ?? 0) : undefined,
       }))
     : null;
 
@@ -179,23 +206,18 @@ export default ssr<AuthContext>(async (c) => {
       <OverviewScreen
         nav={observabilityAdminNav(c, locale, attention, "home")}
         state={state}
-        verdict={{ label: verdict.label, description: verdict.description }}
-        cells={cells}
+        readAt={clock.format(now)}
+        hero={hero}
+        figures={figures}
         // the hero already says how many server errors there are and leads to them
         signals={signals.filter((signal) => signal.id !== "server-errors")}
-        logs={
-          logChart && {
-            chart: logChart,
-            empty: t.noLogEntries,
-            href: `/admin/observability/logs?time=last-${range}`,
-            linkLabel: t.openLogs,
-          }
-        }
+        quiet={verdict.tone === "ok" ? verdict.label : undefined}
+        logs={logs}
         routes={routes}
         services={[
-          { key: "postgres", label: "Postgres", icon: "database", href: INFRA_HREF.postgres, status: infra.postgres },
-          { key: "valkey", label: "Valkey", icon: "database", href: INFRA_HREF.valkey, status: infra.valkey },
-          { key: "nats", label: "NATS", icon: "topology-star-3", href: INFRA_HREF.nats, status: infra.nats },
+          { key: "postgres", label: "Postgres", icon: "database", color: "#336791", href: INFRA_HREF.postgres, status: infra.postgres },
+          { key: "valkey", label: "Valkey", icon: "database", color: "#b91c1c", href: INFRA_HREF.valkey, status: infra.valkey },
+          { key: "nats", label: "NATS", icon: "topology-star-3", color: "#0f766e", href: INFRA_HREF.nats, status: infra.nats },
         ]}
         apps={appRows}
       />

@@ -176,6 +176,28 @@ const rangeLabel = (t: GatewayOpsMessages, range: TelemetryRange): string =>
     "30d": t.lastDays({ count: 30 }),
   })[range];
 
+/** What one bar of the hero covers per window, in minutes: a bar count the eye can read (12 to 30 bars). */
+export const BAR_MINUTES: Record<TelemetryRange, number> = { "1h": 5, "6h": 15, "24h": 60, "7d": 360, "30d": 1440 };
+
+/**
+ * Sums the window's intervals into the hero's bars, `size` intervals per bar, counted back from the newest so the last
+ * bar ends now. The oldest bar may cover fewer intervals.
+ */
+export const groupBars = (values: number[], size: number): number[] => {
+  const step = Math.max(1, Math.floor(size));
+  const bars: number[] = [];
+  for (let end = values.length; end > 0; end -= step) {
+    bars.unshift(values.slice(Math.max(0, end - step), end).reduce((sum, value) => sum + value, 0));
+  }
+  return bars;
+};
+
+/** The windows the overview offers, in the order of their length, each with its words. */
+export const overviewRanges = (locale: string): { value: TelemetryRange; label: string }[] => {
+  const { t } = gatewayOpsMessages.resolve([locale]);
+  return (Object.keys(TELEMETRY_RANGES) as TelemetryRange[]).map((value) => ({ value, label: rangeLabel(t, value) }));
+};
+
 /** The overview's one declaration: the window its figures, signals and charts cover, as Telemetry names it (`range`). */
 export const overviewQuery = (locale: string) => {
   const { t } = gatewayOpsMessages.resolve([locale]);
@@ -186,7 +208,7 @@ export const overviewQuery = (locale: string) => {
         label: t.timeRange,
         common: true,
         custom: false,
-        presets: (Object.keys(TELEMETRY_RANGES) as TelemetryRange[]).map((value) => ({ value, label: rangeLabel(t, value) })),
+        presets: overviewRanges(locale),
         required: { kind: "preset", preset: DEFAULT_TELEMETRY_RANGE },
       }),
     },
