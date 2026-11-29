@@ -1353,7 +1353,11 @@ handle to the database directly again. A pool that a module creates while a
 meter is open keeps the proxy and still works after `close()`.
 
 Warm the caches with one event before the measured window. Keep the window to
-the events under test, because timers that fire inside it count too. Pin the
+the events under test, because timers that fire inside it count too. Settings
+and other cache-aside reads live in the Valkey that every integration file of a
+run shares, so another file's write can empty the cache inside your window:
+count such cache fills separately (or leave them out of the pin) and prove in
+their own test that a cold cache adds only those reads. Pin the
 number you measured, and name the issue when it is above the target. A fix
 lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`

@@ -277,8 +277,8 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
   );
 };
 
-const groupMenu = (action: NavGroup["action"]) => (action && "items" in action ? action : undefined);
-const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action) ? action : undefined);
+const groupMenu = (action: NavGroup["action"]) => (action?.items ? { label: action.label, items: action.items } : undefined);
+const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? action : undefined);
 
 /**
  * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and

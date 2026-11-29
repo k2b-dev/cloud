@@ -18,9 +18,24 @@ export type EditProps = {
   onBusyChange?: (busy: boolean) => void;
 };
 
-export function ChannelDialog(
-  props: EditProps & { close: (id?: string) => void; setDismissHandler: (handler: () => void) => void; api?: ChannelApi },
-): JSX.Element {
+/** The directory's groups whose name matches, from two letters on; ten at most. */
+const searchGroups = async (search: string, signal: AbortSignal, failed: string) => {
+  if (search.trim().length < 2) return [];
+  const url = new URL("/api/accounts/entities", location.href);
+  url.searchParams.set("search", search.trim());
+  url.searchParams.set("kinds", "group");
+  url.searchParams.set("per_page", "10");
+  const response = await fetch(url, { signal, credentials: "same-origin" });
+  if (!response.ok) throw new Error(failed);
+  const result = z
+    .object({
+      items: z.array(z.object({ kind: z.literal("group"), group: z.object({ id: z.uuid(), name: z.string() }) })),
+    })
+    .parse(await response.json());
+  return result.items.map((item) => item.group);
+};
+
+export function createChannelForm(props: EditProps & { close: (id?: string) => void; api?: ChannelApi }) {
   const api = props.api ?? createChannelApi();
   const t = useChatMessages();
   const [name, setName] = createSignal(props.conversation?.name ?? "");
@@ -69,9 +84,6 @@ export function ChannelDialog(
     revision = settings.revision;
     setEntries(settings.entries);
     return settings;
-  });
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
   });
   const preview = async () => {
     const mine = ++previewGeneration;
@@ -170,6 +182,94 @@ export function ChannelDialog(
     if (entries().some((entry) => (entry.principal.type === "group" ? entry.principal.groupId : "authenticated") === key)) return;
     setEntries([...entries(), { principal, displayName, permission: permission() }]);
   };
+  /** Groups not yet in the audience. */
+  const findGroups = async (search: string, signal: AbortSignal) =>
+    (await searchGroups(search, signal, t().requestFailed)).filter(
+      (group) => !entries().some((entry) => entry.principal.type === "group" && entry.principal.groupId === group.id),
+    );
+  const setEntryPermission = (entry: Entry, next: "read" | "write") =>
+    setEntries(entries().map((known) => (known === entry ? { ...known, permission: next } : known)));
+  const removeEntry = (entry: Entry) => setEntries(entries().filter((known) => known !== entry));
+  /** Whether the audience is known well enough to save, or an unknown answer waits for its retry. */
+  const canSave = () =>
+    !!intent?.pending() ||
+    !(
+      options.loading ||
+      !!options.error ||
+      countLoading() ||
+      previewError() ||
+      count() === undefined ||
+      (!props.conversation && !entries().length)
+    );
+  /** The setting forbids "everyone signed in", but the audience still names it. */
+  const disabledAudience = () =>
+    !intent?.pending() && !options()?.allowAuthenticated && entries().some((entry) => entry.principal.type === "authenticated");
+  return {
+    t,
+    name,
+    setName,
+    purpose,
+    setPurpose,
+    entries,
+    permission,
+    setPermission,
+    busy,
+    error,
+    previewError,
+    count,
+    countLoading,
+    recovering,
+    intent,
+    locked,
+    cancel,
+    options,
+    refetch,
+    preview,
+    save,
+    choose,
+    findGroups,
+    setEntryPermission,
+    removeEntry,
+    canSave,
+    disabledAudience,
+  };
+}
+
+export function ChannelDialog(
+  props: EditProps & { close: (id?: string) => void; setDismissHandler: (handler: () => void) => void; api?: ChannelApi },
+): JSX.Element {
+  const {
+    t,
+    name,
+    setName,
+    purpose,
+    setPurpose,
+    entries,
+    permission,
+    setPermission,
+    busy,
+    error,
+    previewError,
+    count,
+    countLoading,
+    recovering,
+    intent,
+    locked,
+    cancel,
+    options,
+    refetch,
+    preview,
+    save,
+    choose,
+    findGroups,
+    setEntryPermission,
+    removeEntry,
+    canSave,
+    disabledAudience,
+  } = createChannelForm(props);
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <form
@@ -200,11 +300,7 @@ export function ChannelDialog(
           </Button>
         </Show>
         <Show when={intent?.pending() || (!options.loading && !options.error)}>
-          <Show
-            when={
-              !intent?.pending() && !options()?.allowAuthenticated && entries().some((entry) => entry.principal.type === "authenticated")
-            }
-          >
+          <Show when={disabledAudience()}>
             <InlineGuidance tone="warning">
               {t().authenticatedDiscoveryDisabled} {t().removeDisabledAudience}
             </InlineGuidance>
@@ -238,27 +334,9 @@ export function ChannelDialog(
                   aria-label={t().findGroup}
                   placeholder={t().findGroup}
                   disabled={locked() || entries().length >= MEMBER_PAGE_SIZE}
-                  fetchData={async (search, signal) => {
-                    if (search.trim().length < 2) return [];
-                    const url = new URL("/api/accounts/entities", location.href);
-                    url.searchParams.set("search", search.trim());
-                    url.searchParams.set("kinds", "group");
-                    url.searchParams.set("per_page", "10");
-                    const response = await fetch(url, { signal, credentials: "same-origin" });
-                    if (!response.ok) throw new Error(t().requestFailed);
-                    const result = z
-                      .object({
-                        items: z.array(z.object({ kind: z.literal("group"), group: z.object({ id: z.uuid(), name: z.string() }) })),
-                      })
-                      .parse(await response.json());
-                    return result.items
-                      .filter(
-                        (item) =>
-                          item.kind === "group" &&
-                          !entries().some((entry) => entry.principal.type === "group" && entry.principal.groupId === item.group.id),
-                      )
-                      .map((item) => ({ id: item.group.id, label: item.group.name, icon: "ti-users-group" }));
-                  }}
+                  fetchData={async (search, signal) =>
+                    (await findGroups(search, signal)).map((group) => ({ id: group.id, label: group.name, icon: "ti-users-group" }))
+                  }
                   onSelect={(group) => choose({ type: "group", groupId: group.id }, group.label)}
                 />
               </Show>
@@ -273,8 +351,7 @@ export function ChannelDialog(
                       disabled={locked()}
                       value={() => entry.permission}
                       onValueChange={(next) => {
-                        if (next === "read" || next === "write")
-                          setEntries(entries().map((known) => (known === entry ? { ...known, permission: next } : known)));
+                        if (next === "read" || next === "write") setEntryPermission(entry, next);
                       }}
                       options={[
                         { id: "read", label: t().permissionRead },
@@ -286,7 +363,7 @@ export function ChannelDialog(
                       disabled={locked()}
                       variant="ghost"
                       size="sm"
-                      onClick={() => setEntries(entries().filter((known) => known !== entry))}
+                      onClick={() => removeEntry(entry)}
                     >
                       <i class="ti ti-x" />
                     </IconButton>
@@ -333,20 +410,7 @@ export function ChannelDialog(
         <Button variant="secondary" disabled={busy()} onClick={cancel}>
           {t().cancel}
         </Button>
-        <Button
-          type="submit"
-          form="chat-channel"
-          loading={busy()}
-          disabled={
-            !intent?.pending() &&
-            (options.loading ||
-              !!options.error ||
-              countLoading() ||
-              previewError() ||
-              count() === undefined ||
-              (!props.conversation && !entries().length))
-          }
-        >
+        <Button type="submit" form="chat-channel" loading={busy()} disabled={!canSave()}>
           {props.conversation ? t().save : recovering() ? t().retry : t().newChannel}
         </Button>
       </DialogActions>
