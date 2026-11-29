@@ -205,6 +205,8 @@ export async function startConversationPanelFixture() {
                 c={c}
                 title={chatPage ? "Chat" : "Synthetic project"}
                 fullPage
+                // Gustav's page is v2, as `page.tsx` renders it: its content is the v2 scope.
+                ui={assistantPage ? "v2" : undefined}
                 context={board ? { scope: { type: "inventory.collection", id: board } } : undefined}
               >
                 {content()}

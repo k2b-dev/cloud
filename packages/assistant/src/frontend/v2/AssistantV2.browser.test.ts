@@ -614,10 +614,12 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({
         json: method === "GET" ? { state: { tabs: [], layout: null, front: null }, revision: 0 } : { conflict: false, revision: 1 },
       });
+    // The operator's logo as the mockup draws it (a dark square with "C"), so pictures of the shell show a logo, not a
+    // blank square.
     if (url.pathname === "/branding/logo")
       return route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="5" fill="#334155"/></svg>',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -714,7 +716,7 @@ describe("Assistant on v2", () => {
           // height behind one line, and the timeline ends where the column begins, so no message passes under it.
           const column = page.getByRole("complementary", { name: "In diesem Chat" });
           expect(await column.locator(".gv-shead h2").allTextContents()).toEqual(["Ergebnisse1", "Dateien2", "Projekt"]);
-          expect(await column.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).isVisible()).toBe(true);
+          await column.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
           const frame = await column.evaluate((element) => {
             const place = element.parentElement!.getBoundingClientRect();
             const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
@@ -768,8 +770,8 @@ describe("Assistant on v2", () => {
           // One search on the phone: the shell's bar; the head's field folds into it.
           expect(await visibleSearchControls(page)).toHaveLength(1);
           // The exception chips wrap below the figure on the phone (mockup 390), "Im Chat erstellen" beside them.
-          expect(await pane.locator(".ga-chip").first().isVisible()).toBe(true);
-          expect(await pane.getByRole("button", { name: "Im Chat erstellen" }).isVisible()).toBe(true);
+          await pane.locator(".ga-chip").first().waitFor({ state: "visible" });
+          await pane.getByRole("button", { name: "Im Chat erstellen" }).waitFor({ state: "visible" });
         }
         // One row per app, in the server's order, each a link to its Code (the day line's marks are links too).
         const rows = await pane.evaluate((root) =>
@@ -827,7 +829,7 @@ describe("Assistant on v2", () => {
         }
         expect(await page.getByPlaceholder("Neuen Chat in Buchhaltung 2026 beginnen").count()).toBe(1);
         const side = pane.getByRole("complementary", { name: "Projektkontext" });
-        expect(await side.isVisible()).toBe(view !== phone);
+        await side.waitFor({ state: view === phone ? "hidden" : "visible" });
         if (view !== phone) {
           expect(await side.locator(".gp-shead h2").allTextContents()).toEqual(["Anweisungen", "Dateien2"]);
           expect(await side.getByRole("button", { name: "Oktober.pdf" }).count()).toBe(1);
@@ -926,7 +928,7 @@ describe("Assistant on v2", () => {
       // HEAD RULE: no head row; search and New chat are the two symbols at the top of the sidebar.
       expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
       const nav = page.locator('[data-k2-part="Nav"]');
-      expect(await nav.getByRole("button", { name: "Alle Chats durchsuchen" }).isVisible()).toBe(true);
+      await nav.getByRole("button", { name: "Alle Chats durchsuchen" }).waitFor({ state: "visible" });
       await nav.getByRole("button", { name: "Neuer Chat" }).click();
       await page.waitForURL(/conversation=New001/);
       expect(created()).toBe(1);
@@ -1078,7 +1080,7 @@ describe("Assistant on v2", () => {
     const { context, page, errors } = await open(phone, "/app/assistant", { tabs: true });
     try {
       expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').getAttribute("data-detail")).toBe("");
-      expect(await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').isVisible()).toBe(false);
+      await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
       const composer = await page.locator(".assistant-chat-composer").boundingBox();
       expect(composer && composer.y + composer.height <= phone.height).toBe(true);
       await shoot(page, "390-chat-with-tabs");
@@ -1121,7 +1123,7 @@ describe("Assistant on v2", () => {
       await tabs.waitFor();
       await tabs.getByText("Kontext").first().waitFor();
       expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').count()).toBe(1);
-      expect(await page.locator(".assistant-chat-composer").isVisible()).toBe(true);
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -1134,7 +1136,7 @@ describe("Assistant on v2", () => {
       await openInThisChat(page, true);
       const detail = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"][data-detail]');
       await detail.waitFor();
-      expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').isVisible()).toBe(false);
+      await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').waitFor({ state: "hidden" });
       // One way back: the pane's own; v1's "back to the chat" above the tabs stays away.
       const back = page.locator('[data-k2-part="Back"]').filter({ visible: true });
       expect(await back.count()).toBe(1);
@@ -1159,7 +1161,7 @@ describe("Assistant on v2", () => {
       await back.getByRole("button").or(back.getByRole("link")).first().click();
       // Back in the chat, the tabs give way: one pane at a time.
       await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
-      expect(await page.locator(".assistant-chat-composer").isVisible()).toBe(true);
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
       await page.waitForFunction(() => document.activeElement !== document.body);
       expect(await page.evaluate(() => document.activeElement?.closest(".assistant-chat-composer") !== null)).toBe(true);
       expect(errors).toEqual([]);
