@@ -22,7 +22,7 @@ import {
   Band,
   Bar,
   Button,
-  Chip,
+  Canvas,
   type Fact,
   Facts,
   Failed,
@@ -34,7 +34,6 @@ import {
   Notice,
   Pane,
   type Person,
-  Progress,
   Row,
   Section,
   Text,
@@ -979,10 +978,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
     isImage(attachment)
       ? "photo"
       : fileIcons.getFileIcon({ name: attachment.filename, type: "file", mimeType: attachment.mimeType }).replace(/^ti-/, "");
-  const headingRow = (item: TocItem) =>
-    // k2b-ui gap: Row level (Y2) – until `Row level` lands, a sub-heading names its depth with a leading dash; then the
-    // row takes `level={item.level - outlineBase() + 1}` inside its List and the dash goes.
-    `${item.level - outlineBase() > 0 ? "– ".repeat(Math.min(2, item.level - outlineBase())) : ""}${item.text || t().untitled}`;
   const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
 
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
@@ -1064,102 +1059,146 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
         </Band>
 
-        <Show when={outline().length >= 2}>
-          <Section title={t().contents} count={outline().length}>
-            {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
-            <Index each={outline()}>
-              {(item) => (
-                <Row
-                  lines={[headingRow(item())]}
-                  current={activeHeading() === item().id}
-                  href={`#${item().id}`}
-                  onNavigate={(nav) => {
-                    nav.event.preventDefault();
-                    scrollToHeading(item().id);
-                  }}
-                  // who writes here, as a quiet note on the same line: presence never makes a heading's row taller
-                  meta={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ") || undefined}
-                />
-              )}
-            </Index>
-          </Section>
-        </Show>
+        {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 2: what the note holds and how it is linked, as the
+            mockup draws it (note-details.port.css); the sections below stay v2 and keep the same order. */}
+        <Canvas label={t().noteKeyFacts}>
+          <div class="nb-details">
+            <Show when={outline().length >= 2}>
+              <section class="nb-dsec" aria-labelledby="nb-details-contents">
+                <h3 id="nb-details-contents">
+                  {t().contents} <em>{outline().length}</em>
+                </h3>
+                {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
+                <div class="nb-lrows">
+                  <Index each={outline()}>
+                    {(item) => (
+                      <a
+                        class="nb-lrow"
+                        href={`#${item().id}`}
+                        data-level={Math.min(3, item().level - outlineBase() + 1)}
+                        aria-current={activeHeading() === item().id ? "location" : undefined}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          scrollToHeading(item().id);
+                        }}
+                      >
+                        <span class="nb-nm">{item().text || t().untitled}</span>
+                        {/* who writes here, on the same line: presence never makes a heading's row taller */}
+                        <Show when={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ")}>
+                          {(names) => <span class="nb-meta">{names()}</span>}
+                        </Show>
+                      </a>
+                    )}
+                  </Index>
+                </div>
+              </section>
+            </Show>
 
-        <Show when={tasks().total > 0}>
-          <Section title={t().tasks}>
-            {/* in a section the bar is inline: Inline gives it the text edge of the rows around it */}
-            <Inline>
-              <Progress value={tasks().done} of={tasks().total} label={t().tasksDone({ done: tasks().done, total: tasks().total })} />
-            </Inline>
-          </Section>
-        </Show>
+            <Show when={tasks().total > 0}>
+              <section class="nb-dsec" aria-labelledby="nb-details-tasks">
+                <h3 id="nb-details-tasks">
+                  {t().tasks} <em>{t().tasksDone({ done: tasks().done, total: tasks().total })}</em>
+                </h3>
+                <div
+                  class="nb-prog"
+                  role="progressbar"
+                  aria-label={t().tasks}
+                  aria-valuemin={0}
+                  aria-valuemax={tasks().total}
+                  aria-valuenow={tasks().done}
+                >
+                  <i style={{ width: `${Math.round((tasks().done / Math.max(1, tasks().total)) * 100)}%` }} />
+                </div>
+              </section>
+            </Show>
 
-        {/* Each direction names itself once in its head; without any link one section says so. */}
-        <Show
-          when={backlinksTotal() > 0 || relations().outgoing.length > 0}
-          fallback={
-            <Section title={t().noteLinks}>
-              <Text type="meta" muted>
-                {t().noneYet}
-              </Text>
-            </Section>
-          }
-        >
-          {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
-          <Show when={backlinksTotal() > 0}>
-            <Section
-              title={t().linkedBy}
-              count={backlinksTotal()}
-              more={
-                backlinksHasNext() && !backlinksFailed()
-                  ? {
-                      label: t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) }),
-                      disabled: backlinksLoading(),
-                      onClick: () => void loadMoreBacklinks(),
-                    }
-                  : undefined
+            {/* Each direction names itself once in its head; without any link one section says so. */}
+            <Show
+              when={backlinksTotal() > 0 || relations().outgoing.length > 0}
+              fallback={
+                <section class="nb-dsec" aria-labelledby="nb-details-links">
+                  <h3 id="nb-details-links">{t().noteLinks}</h3>
+                  <p class="nb-quiet">{t().noneYet}</p>
+                </section>
               }
             >
-              <For each={backlinks().map(linkItem)}>
-                {(link) => <Row lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />}
-              </For>
-              {/* A failed page keeps the loaded rows and says so with Retry. */}
-              <Show when={backlinksFailed()}>
-                <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
+              {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
+              <Show when={backlinksTotal() > 0}>
+                <section class="nb-dsec" aria-labelledby="nb-details-linked-by">
+                  <h3 id="nb-details-linked-by">
+                    {t().linkedBy} <em>{formatCount(backlinksTotal())}</em>
+                  </h3>
+                  <div class="nb-lrows">
+                    <For each={backlinks()}>
+                      {(link) => (
+                        <a class="nb-lrow" href={linkItem(link).href}>
+                          <span class="nb-nm">{linkItem(link).title}</span>
+                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                  {/* A failed page keeps the loaded rows and says so with Retry. */}
+                  <Show when={backlinksFailed()}>
+                    <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
+                  </Show>
+                  <Show when={backlinksHasNext() && !backlinksFailed()}>
+                    <div class="nb-secend">
+                      <Button busy={backlinksLoading()} disabled={backlinksLoading()} onClick={() => void loadMoreBacklinks()}>
+                        {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) })}
+                      </Button>
+                    </div>
+                  </Show>
+                </section>
               </Show>
-            </Section>
-          </Show>
-          <Show when={relations().outgoing.length > 0}>
-            <Section title={t().linksTo} count={relations().outgoing.length}>
-              <For each={relations().outgoing.map(linkItem)}>
-                {(link) => <Row lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />}
-              </For>
-            </Section>
-          </Show>
-        </Show>
+              <Show when={relations().outgoing.length > 0}>
+                <section class="nb-dsec" aria-labelledby="nb-details-links-to">
+                  <h3 id="nb-details-links-to">
+                    {t().linksTo} <em>{relations().outgoing.length}</em>
+                  </h3>
+                  <div class="nb-lrows">
+                    <For each={relations().outgoing}>
+                      {(link) => (
+                        <a class="nb-lrow" href={linkItem(link).href}>
+                          <span class="nb-nm">{linkItem(link).title}</span>
+                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </section>
+              </Show>
+            </Show>
 
-        <Section title={t().tags} count={relations().tags.length || undefined}>
-          <Show
-            when={relations().tags.length > 0}
-            fallback={
-              <Show when={props.canWrite}>
-                <Text type="meta" muted>
-                  {t().tagsHint}
-                </Text>
+            <section class="nb-dsec" aria-labelledby="nb-details-tags">
+              <h3 id="nb-details-tags">
+                {t().tags}
+                <Show when={relations().tags.length > 0}>
+                  {" "}
+                  <em>{relations().tags.length}</em>
+                </Show>
+              </h3>
+              <Show
+                when={relations().tags.length > 0}
+                fallback={
+                  <Show when={props.canWrite}>
+                    <p class="nb-quiet">{t().tagsHint}</p>
+                  </Show>
+                }
+              >
+                <div class="nb-chips">
+                  <For each={relations().tags}>
+                    {(tag) => (
+                      <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
+                        {tag}
+                      </a>
+                    )}
+                  </For>
+                </div>
               </Show>
-            }
-          >
-            <Inline>
-              <For each={relations().tags}>
-                {(tag) => (
-                  <Chip tag href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                    {`#${tag}`}
-                  </Chip>
-                )}
-              </For>
-            </Inline>
-          </Show>
-        </Section>
+            </section>
+          </div>
+        </Canvas>
 
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
           <Section title={t().attachments} count={visibleAttachments().length || undefined}>

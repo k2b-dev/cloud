@@ -177,8 +177,9 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     throw error;
   }
 };
+/** A section by its title: a v2 one, or one ported from the mockup (its count stands in its title). */
 const section = (title: string) =>
-  `[data-k2-part="Section"]:has(> div h3:text-is("${title}")), [data-k2-part="Section"]:has(h3:text-is("${title}"))`;
+  `[data-k2-part="Section"]:has(> div h3:text-is("${title}")), [data-k2-part="Section"]:has(h3:text-is("${title}")), .nb-dsec:has(> h3:text-matches("^${title}( |$)"))`;
 const box = async (page: Page, selector: string) =>
   page
     .locator(selector)
@@ -195,7 +196,7 @@ const moreBacklinks = async (page: Page) => {
   return more;
 };
 /** The count in the "Verlinkt von" section's head: every backlink, also those not loaded. */
-const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator(".k2-sh-count").textContent();
+const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator("h3 em").textContent();
 const loadedBacklinks = (page: Page) => page.getByText(/^Lieferschein \d+$/).count();
 /** Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes, `shift` moving them. */
 const backlinksPage = (page: number, perPage: number, shift = 0) => {
@@ -310,7 +311,7 @@ for (const width of [1440, 390]) {
       const alone = await box(page, below);
       const measure = () =>
         page.evaluate(() =>
-          [...document.querySelectorAll('[data-k2-part="Pane"][data-detail] [data-k2-part="Section"]')].map(
+          [...document.querySelectorAll('[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec)')].map(
             (element) => `${element.querySelector("h3")?.textContent}:${Math.round(element.getBoundingClientRect().height)}`,
           ),
         );
@@ -322,7 +323,7 @@ for (const width of [1440, 390]) {
         const heights = await page.evaluate(() =>
           [
             ...document.querySelectorAll(
-              '[data-k2-part="Pane"][data-detail] [data-k2-part="Section"], [data-k2-part="Pane"][data-detail] > div > [data-k2-part="Bar"]',
+              '[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec), [data-k2-part="Pane"][data-detail] > div > [data-k2-part="Bar"]',
             ),
           ].map(
             (element) =>

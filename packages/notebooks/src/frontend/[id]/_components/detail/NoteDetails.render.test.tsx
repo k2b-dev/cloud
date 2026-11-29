@@ -70,8 +70,12 @@ const inspect = (overrides: Partial<Props>, check: (document: Document) => void)
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 /** A section of the details by its title. */
 const titled = (root: ParentNode, title: string) =>
-  [...root.querySelectorAll('[data-k2-part="Section"]')].find((section) => text(section.querySelector("h3")) === title) ?? null;
-const sectionTitles = (root: ParentNode) => [...root.querySelectorAll('[data-k2-part="Section"] h3')].map((title) => text(title));
+  [...root.querySelectorAll('[data-k2-part="Section"], .nb-dsec')].find(
+    (section) => text(section.querySelector("h3")).replace(/ \d.*$/, "") === title,
+  ) ?? null;
+/** The sections' titles in order, the ported ones (from the mockup) and the v2 ones, without their counts. */
+const sectionTitles = (root: ParentNode) =>
+  [...root.querySelectorAll('[data-k2-part="Section"] h3, .nb-dsec h3')].map((title) => (title.firstChild?.textContent ?? "").trim());
 
 describe("the note's details on v2", () => {
   test("the open note's head: its mark and name, one meta line, and three key facts", () => {
@@ -130,8 +134,13 @@ describe("the note's details on v2", () => {
   test("tasks show their progress; the outline leaves out the title heading", () => {
     inspect({}, (document) => {
       expect(text(titled(document, "Aufgaben"))).toContain("2 von 4");
-      const rows = [...(titled(document, "Inhalt")?.querySelectorAll('[data-k2-part="Row"]') ?? [])].map((row) => text(row));
-      expect(rows).toEqual(["Überblick", "– Anlieferung"]);
+      const rows = [...(titled(document, "Inhalt")?.querySelectorAll(".nb-lrow") ?? [])].map((row) => text(row));
+      expect(rows).toEqual(["Überblick", "Anlieferung"]);
+      // a sub-heading stands one level in
+      expect([...(titled(document, "Inhalt")?.querySelectorAll(".nb-lrow") ?? [])].map((row) => row.getAttribute("data-level"))).toEqual([
+        "1",
+        "2",
+      ]);
     });
     for (const tocItems of [[], [{ id: "title", level: 1, text: "Wareneingang" }], [{ id: "one", level: 2, text: "Only one" }]])
       inspect({ tocItems }, (document) => expect(titled(document, "Inhalt")).toBeNull());
@@ -152,7 +161,7 @@ describe("the note's details on v2", () => {
         const linkedBy = titled(document, "Verlinkt von");
         expect(text(linkedBy)).toContain("Onboarding");
         expect(text(linkedBy)).toContain("Handbuch Versand");
-        expect(text(linkedBy?.querySelector('[data-k2-part="Row"]') ?? null)).not.toContain("Verlinkt von");
+        expect(text(linkedBy?.querySelector(".nb-lrow") ?? null)).not.toContain("Verlinkt von");
         expect(titled(document, "Verweist auf")?.querySelector('a[href="/app/notebooks/book01/notes/n5"]')).not.toBeNull();
         expect(titled(document, "Verknüpfungen")).toBeNull();
       },
