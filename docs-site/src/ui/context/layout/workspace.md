@@ -1054,6 +1054,11 @@ shown; a chevron icon shows the same state. Link rows ignore `expanded`.
 </AppWorkspace.SidebarItem>
 ```
 
+A row without `href` that turns a quick filter on or off, such as
+"Favorites" above a list, passes `pressed` with the filter's state and
+`active` for the same look. The button then carries `aria-pressed`.
+Link rows ignore `pressed`; a row that opens a menu is not a toggle.
+
 ### Row metadata and actions
 
 Use `SidebarItemMeta` for passive trailing information such as counts and
