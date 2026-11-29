@@ -706,18 +706,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       <Chip icon="flag">{label}</Chip>
     );
   };
-  const tagChips = () => (
+  const itemTags = () =>
+    tagsEdit
+      .value()
+      .map((id) => props.space.tags.find((entry) => entry.id === id))
+      .filter((tag) => tag !== undefined);
+  /** The item's tags as chips; `first` keeps a button's label on one line: its first tags and "+n" for the rest. */
+  const tagChips = (first?: number) => (
     <Inline>
-      <For each={tagsEdit.value()}>
-        {(id) => {
-          const tag = props.space.tags.find((entry) => entry.id === id);
-          return tag ? (
-            <Chip tag color={tag.color ?? undefined}>
-              {tag.name}
-            </Chip>
-          ) : null;
-        }}
+      <For each={first === undefined ? itemTags() : itemTags().slice(0, first)}>
+        {(tag) => (
+          <Chip tag color={tag.color ?? undefined}>
+            {tag.name}
+          </Chip>
+        )}
       </For>
+      <Show when={first !== undefined && itemTags().length > first}>{`+${itemTags().length - first!}`}</Show>
     </Inline>
   );
   const recurrenceSummary = () =>
@@ -915,7 +919,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       ),
                   }))}
                 >
-                  {tagNames() ? tagChips() : t.addValue}
+                  {tagNames() ? tagChips(1) : t.addValue}
                 </Menu>
               )),
             },
