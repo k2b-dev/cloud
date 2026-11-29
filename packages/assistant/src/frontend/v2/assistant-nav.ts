@@ -76,6 +76,8 @@ export type AssistantNavOptions = {
   createProject: () => void | Promise<void>;
   editConversation: (conversation: AssistantSidebarChat) => void | Promise<void>;
   showDetails: (conversation: AssistantSidebarChat) => void | Promise<void>;
+  /** "In diesem Chat" in the open chat's menu: its context as a tab (the page has no head to hold it). */
+  openContext?: () => void;
   archiveConversation: (conversation: AssistantSidebarChat) => void | Promise<void>;
   archiveBlocker: (conversation: AssistantSidebarChat) => AssistantArchiveBlocker;
   /** Opens the list of every chat, on one of its views (all by default). */
@@ -174,7 +176,9 @@ export function createAssistantNav(options: AssistantNavOptions) {
   const chatMenu = (conversation: AssistantSidebarChat): MenuEntry[] => {
     const busy = isConversationBusy(conversation);
     const blocker = options.archiveBlocker(conversation);
+    const open = options.openContext && conversation.id === options.activeConversationId() ? options.openContext : null;
     return [
+      ...(open ? [{ label: v2().inThisChat, icon: "layout-list", onClick: () => open() }, "separator" as const] : []),
       { label: v2().editChat, icon: "pencil", onClick: () => options.editConversation(conversation) },
       { label: text("Chat details"), icon: "info-circle", onClick: () => options.showDetails(conversation) },
       {

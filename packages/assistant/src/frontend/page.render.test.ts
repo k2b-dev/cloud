@@ -505,6 +505,7 @@ test("My apps & automations shows only for a person with Code, and ?code=1 seeds
   const seed = codeSeed(view);
   expect(seed).toMatchObject({ has: true, open: true, page: { items: [{ id: "c_week01", title: "Weekly sales report" }] } });
   const list = renderSeeded(AssistantAppsV2, {
+    onCreateInChat: () => undefined,
     userId: user.id,
     timeZone: "UTC",
     initial: seed?.page,
@@ -567,7 +568,7 @@ test("an unknown Code answer keeps the entry, and the list shows its error with 
   const seed = codeSeed(view);
   // A failed list is part of the seed, so the loaded view shows the error instead of asking Core again.
   expect(seed).toMatchObject({ has: true, open: true, page: null });
-  const list = renderSeeded(AssistantAppsV2, { userId: user.id, timeZone: "UTC", initial: null });
+  const list = renderSeeded(AssistantAppsV2, { onCreateInChat: () => undefined, userId: user.id, timeZone: "UTC", initial: null });
   expect(list).toContain("Your automations could not be loaded.");
   expect(list).toContain('data-k2-part="Failed"');
   expect(list).toContain("Retry");

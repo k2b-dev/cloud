@@ -103,6 +103,28 @@
 .ga .ga-chip[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px currentColor;
 }
+/* "Im Chat erstellen" beside the exceptions (mockup: taste.css .btn in the head; the HEAD RULE removed that head) */
+.ga .ga-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+.ga .ga-btn > .ti {
+  font-size: 15px;
+  color: var(--k2-n600);
+}
+.ga .ga-btn:hover {
+  background: var(--k2-n50);
+}
 
 /* ── the day (gustav.css .day/.axis/.tick/.now/.hours), drawn on v1's marks ── */
 .ga-day {
