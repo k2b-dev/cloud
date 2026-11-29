@@ -63,15 +63,15 @@ describe("Document to Markdown tool", () => {
     });
 
     expect(html).toContain("quarterly-report.docx");
-    expect(html).toContain("DOCX · 2 KB input · 48 B Markdown");
+    expect(html).toContain("2 KB → 48 B Markdown · nothing stored");
     expect(html).toContain('aria-label="Plain Markdown extracted from quarterly-report.docx"');
     expect(html).toContain("&lt;script>alert('unsafe')&lt;/script>");
     expect(html).not.toContain("<script>alert");
-    expect(html).toContain("Copy Markdown");
+    expect(html).toContain(">Copy<");
     expect(html).toContain("Download .md");
     expect(html.slice(html.indexOf('data-k2-part="Path"'))).toContain("quarterly-report.docx");
     // the whole name stands with the result, where the path gives way on the phone
-    expect(html).toMatch(/quarterly-report.docx · DOCX · 2 KB input/);
+    expect(html).toContain('data-k2-part="RecordHead">quarterly-report.docx</h1>');
     expect(html).not.toContain('data-k2-part="StatusRow"');
   });
 

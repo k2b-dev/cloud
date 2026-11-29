@@ -55,8 +55,8 @@ describe("Markdown to PDF tool", () => {
     expect(ready).toContain('title="Generated PDF preview"');
     expect(ready).toContain('src="https://example.test/preview.pdf"');
     expect(ready).toContain("Open");
-    expect(ready).toContain("Download PDF");
-    expect(ready).toContain("PDF generation complete.");
+    expect(ready).toContain("Download");
+    expect(ready).toContain("PDF generated");
   });
 
   test("normalizes PDF filenames and validates UTF-8 byte budgets", () => {

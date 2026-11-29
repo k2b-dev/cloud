@@ -316,9 +316,9 @@ test("Markdown becomes a PDF in the preview, and a change marks it stale", async
     await page.goto(`${server.url.href}?screen=markdown-pdf`);
     await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
     await page.getByRole("button", { name: "PDF erstellen" }).first().click();
-    await page.getByText("PDF erstellt.").waitFor();
+    await page.getByText("PDF erstellt").waitFor();
     expect(await page.locator('iframe[title="Vorschau des erstellten PDFs"]').count()).toBe(1);
-    expect(await page.getByRole("button", { name: "PDF herunterladen" }).isEnabled()).toBe(true);
+    expect(await page.getByRole("button", { name: "Laden" }).isEnabled()).toBe(true);
     await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
     await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
   } finally {

@@ -1,5 +1,5 @@
 import { AutocompleteEditor, MarkdownEditor, useLocale } from "@k2b/ui";
-import { Band, Button, Canvas, Empty, Field, Input, Loading, Notice, Pane, Section, Select, StatusRow, Text } from "@k2b/ui/v2";
+import { Band, Bar, Button, Canvas, Empty, Field, Inline, Input, Loading, Menu, Notice, Pane, Section, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type MarkdownPdfMessages, markdownPdfMessages } from "@/api/markdown-pdf-messages";
@@ -179,6 +179,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     if (next === "custom" && !customCss().trim()) setCustomCss(MINIMAL_CUSTOM_CSS);
   };
 
+  /** What the preview column says first: making it, it failed, it is out of date, it is made, or none yet. */
   const lead = () =>
     busy()
       ? t().generatingPdf
@@ -190,20 +191,46 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             ? t().generationComplete
             : t().emptyTitle;
   const template = () => templateOptions(t()).find((option) => option.id === templateId());
-  // The preview is a column of its own from the start: a quiet state before the first PDF, then the PDF.
+  const sizeOf = (bytes: number) =>
+    new Intl.NumberFormat(locale(), {
+      style: "unit",
+      unit: bytes < 1024 * 1024 ? "kilobyte" : "megabyte",
+      maximumFractionDigits: 1,
+    }).format(bytes < 1024 * 1024 ? Math.max(1, bytes / 1024) : bytes / (1024 * 1024));
+  /** The quiet second word of the preview head: the size of the made PDF; before one the empty page says the rest. */
+  const leadFact = () => {
+    const made = pdf();
+    return previewUrl() && made && !busy() ? sizeOf(made.size) : undefined;
+  };
 
   return (
     <ToolsScreen
       tool="markdown-pdf"
       primary={{ label: t().generatePdf, icon: "file-type-pdf", onClick: () => void generate() }}
       end={
-        <Button variant="primary" floats icon="file-type-pdf" busy={busy()} onClick={() => void generate()}>
-          {t().generatePdf}
-        </Button>
+        <>
+          {/* the template is the one choice that changes the print, so it stands beside the deed that prints */}
+          <Menu
+            variant="secondary"
+            items={[
+              {
+                title: t().templateLabel,
+                items: templateOptions(t()).map((option) => ({ label: option.label, value: option.id })),
+                choice: templateId(),
+                onChoose: selectTemplate,
+              },
+            ]}
+          >
+            {t().templateChosen({ template: template()?.label ?? "" })}
+          </Menu>
+          <Button variant="primary" floats icon="file-type-pdf" busy={busy()} onClick={() => void generate()}>
+            {t().generatePdf}
+          </Button>
+        </>
       }
     >
       <Pane.Split>
-        <Pane label={t().markdownLabel} width={{ min: 360, default: 600 }} scrollKey="tools-markdown-pdf">
+        <Pane label={t().markdownLabel} scrollKey="tools-markdown-pdf">
           <Show when={error()}>
             {(message) => (
               <Notice tone="bad" title={t().generationFailedTitle}>
@@ -211,29 +238,12 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
               </Notice>
             )}
           </Show>
-          <Band>
-            <Field.Row>
-              <Field label={t().templateLabel} hint={template()?.description}>
-                <Select
-                  options={templateOptions(t()).map((option) => ({ value: option.id, label: option.label }))}
-                  value={templateId()}
-                  onChange={selectTemplate}
-                />
-              </Field>
-              <Field label={t().filenameLabel}>
-                <Input value={filename()} onInput={setFilename} maxLength={255} spellcheck={false} />
-              </Field>
-            </Field.Row>
-            <Text type="meta" muted>
-              {t().serverNotice}
-            </Text>
-          </Band>
           {/* The Markdown editor keeps its own behaviour (toolbar, shortcuts, counts); v2 has none of its own yet. */}
-          <Canvas label={t().markdownLabel} height={520}>
-            {/* the editor keeps the pane's 20 px edge, as the fields above do */}
+          <Canvas label={t().markdownLabel} height={560}>
+            {/* the editor keeps the pane's 20 px edge; its toolbar is the column's first row, as the mockup has it */}
             <div style={{ height: "100%", padding: "0 20px", "box-sizing": "border-box" }}>
               <MarkdownEditor
-                label={t().markdownLabel}
+                aria-label={t().markdownLabel}
                 value={markdown}
                 onValueChange={setMarkdown}
                 placeholder={t().markdownPlaceholder}
@@ -263,20 +273,33 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
         {/* the preview column stands from the start, so the page has its second column before the first PDF */}
         <Pane
           label={t().previewTitle}
-          status={
-            <StatusRow
-              lead={lead()}
-              loading={busy()}
-              facts={[{ after: t().previewDescription }]}
-              filters={
+          width={{ min: 320, default: 520 }}
+          head={
+            <Bar
+              start={
+                <Inline>
+                  <Text type="row" weight="strong">
+                    {lead()}
+                  </Text>
+                  <Show when={leadFact()}>
+                    {(fact) => (
+                      <Text type="meta" muted>
+                        {fact()}
+                      </Text>
+                    )}
+                  </Show>
+                </Inline>
+              }
+              end={
                 <Show
                   when={busy()}
                   fallback={
                     <Show when={previewUrl()}>
-                      <Button variant="ghost" icon="external-link" onClick={openPreview}>
+                      {/* words without symbols: a head below 600 px keeps only the symbol of a button that has one */}
+                      <Button variant="ghost" onClick={openPreview}>
                         {t().open}
                       </Button>
-                      <Button variant="ghost" icon="download" disabled={!pdf()} onClick={download}>
+                      <Button disabled={!pdf()} onClick={download}>
                         {t().downloadPdf}
                       </Button>
                     </Show>
@@ -290,6 +313,15 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             />
           }
         >
+          {/* what the PDF is called, what its template does and where the text goes, above the page it becomes */}
+          <Band>
+            <Field label={t().filenameLabel} hint={template()?.description}>
+              <Input value={filename()} onInput={setFilename} maxLength={255} spellcheck={false} />
+            </Field>
+            <Text type="meta" muted>
+              {t().serverNotice}
+            </Text>
+          </Band>
           <Show when={stale()}>
             <Notice tone="warn" title={t().staleTitle} actions={[{ label: t().generatePdf, onClick: () => void generate() }]}>
               {t().staleBody}

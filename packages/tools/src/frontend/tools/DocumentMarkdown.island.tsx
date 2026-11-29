@@ -1,6 +1,6 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Canvas, Empty, Notice, Pane, Prose, Section, Text, useToast } from "@k2b/ui/v2";
+import { Band, Bar, Button, Canvas, Empty, Notice, Pane, Prose, RecordHead, Section, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
@@ -35,6 +35,16 @@ export const validateDocumentMarkdownFile = (file: Pick<File, "name" | "size">, 
   if (file.name.length > MAX_FILENAME_CHARACTERS) return t.filenameTooLong;
   if (file.size > MAX_DOCUMENT_BYTES) return t.documentTooLarge;
   return null;
+};
+
+/** The sign of a converted document in its kind's colour: Word blue, PDF red, slides orange, sheets green. */
+const markOf = (format: string) => {
+  const kind = format.toLowerCase();
+  if (["doc", "docx", "odt", "rtf"].includes(kind)) return { icon: "file-type-docx", color: "#2563eb" };
+  if (kind === "pdf") return { icon: "file-type-pdf", color: "#dc2626" };
+  if (["ppt", "pptx", "odp"].includes(kind)) return { icon: "file-type-ppt", color: "#c2410c" };
+  if (["xlsx", "ods", "csv"].includes(kind)) return { icon: "file-type-xls", color: "#15803d" };
+  return { icon: "file-text", color: "#52525b" };
 };
 
 export const markdownDownloadName = (filename: string): string => {
@@ -235,7 +245,44 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         </>
       }
     >
-      <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
+      <Pane
+        label={t().previewTitle}
+        scrollKey="tools-document-markdown"
+        head={
+          // the converted document names itself: its kind, its name, what it was and what it became; its two deeds
+          <Show when={result()}>
+            {(resolved) => (
+              <Bar
+                start={
+                  <>
+                    <RecordHead
+                      name={resolved().filename}
+                      mark={{ ...markOf(resolved().format), kind: resolved().format.toUpperCase().slice(0, 4) }}
+                    />
+                    {/* k2b-ui gap: RecordHead ids are cut without "…" where the head has no room; the facts stand as meta text, which is */}
+                    <Text type="meta" muted>
+                      {t().resultFacts({
+                        input: formatBytes(resolved().inputBytes),
+                        output: formatBytes(resolved().outputBytes),
+                      })}
+                    </Text>
+                  </>
+                }
+                end={
+                  <>
+                    <Button icon="copy" onClick={() => copy(resolved().markdown)}>
+                      {t().copyMarkdown}
+                    </Button>
+                    <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
+                      {t().downloadMd}
+                    </Button>
+                  </>
+                }
+              />
+            )}
+          </Show>
+        }
+      >
         <Show when={refusal()}>
           {(refused) => (
             <Notice tone="warn" title={refused().title} actions={[{ label: t().hide, onClick: () => setRefusal(null) }]}>
@@ -265,33 +312,19 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
                   {t().truncatedBody}
                 </Notice>
               </Show>
-              {/* the source and how it reads, side by side; one under the other on the phone */}
+              {/* the source and how it reads, side by side; on the phone only the source (how it reads is a second long page) */}
               <Pane.Split>
-                {/* two unsized columns ask 400 px each, more than 1024 px leave beside the sidebar: the source keeps 360 */}
-                <Pane label={t().sourceTitle} width={{ min: 320, default: 360 }}>
-                  <Section
-                    icon="markdown"
-                    title={t().sourceTitle}
-                    summary={t().resultMeta({
-                      filename: resolved().filename,
-                      format: resolved().format.toUpperCase(),
-                      input: formatBytes(resolved().inputBytes),
-                      output: formatBytes(resolved().outputBytes),
-                    })}
-                    // one deed in the head, so the title and it keep their words in a half-wide column; the download
-                    // is the section's way out at its end
-                    actions={[{ label: t().copyMarkdown, icon: "copy", onClick: () => copy(resolved().markdown) }]}
-                    more={{ label: t().downloadMd, icon: "download", onClick: () => downloadMarkdown(resolved()) }}
-                  >
-                    {/* The Markdown is drawn text: a fixed height, so a long document scrolls inside it. */}
+                <Pane label={t().sourceTitle} width={{ min: 320, default: 520 }}>
+                  <Section title={t().sourceTitle} count={t().lines({ count: resolved().markdown.split("\n").length })}>
+                    {/* The Markdown is drawn text: it scrolls inside its column. */}
                     {/* k2b-ui gap: no v2 code block yet (#4244); the Markdown stands in a Canvas until it lands. */}
-                    <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={560}>
+                    <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={640}>
                       <pre
                         tabIndex={0}
                         style={{
                           margin: 0,
                           // the text stands on the pane's 20 px edge, as every row and field does
-                          padding: "0 20px",
+                          padding: "0 20px 16px",
                           "box-sizing": "border-box",
                           height: "100%",
                           overflow: "auto",
@@ -306,7 +339,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
                   </Section>
                 </Pane>
                 <Pane label={t().renderedTitle}>
-                  <Section icon="eye" title={t().renderedTitle}>
+                  <Section title={t().renderedTitle}>
                     <Prose markdown={resolved().markdown} />
                   </Section>
                 </Pane>
