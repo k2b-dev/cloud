@@ -809,8 +809,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
   (`onNavigate` opens the thing in place, as on rows). The sentence
   names the person in `<Text weight="strong">` and the thing with its
-  `Mark` and name; place and time stand quiet under it. A form or a
-  workflow that did something is a person with its name ("Webformular").
+  `Mark` and name; time and place stand quiet under it ("vor 8 Min. ·
+  Planung"). `timeline` (with `activity`) makes it a course of events,
+  such as the activity in a side column: 28 px faces joined by a line from
+  one to the next. A form or a workflow that did something is a person
+  with its name ("Webformular").
 - `FilterBar`: the filters of a list as statements, in `Pane status` above
   its `StatusRow`: `query` (from `defineListQuery`), `state`, `onChange`;
   optional `base` (the view's state, where "Zurücksetzen" returns),

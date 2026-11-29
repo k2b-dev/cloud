@@ -5506,6 +5506,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* a timeline (Digest timeline): 28 px faces, joined by a line from under one face to just above the next; none after
+   the last. The line stands in the middle of the face's column, from the row's top padding and the face's height. */
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] {
+  position: relative;
+  column-gap: 10px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead {
+  width: 28px;
+  height: 28px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead > .k2-av {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity]:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--k2-edge) + 13.5px);
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
 
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
