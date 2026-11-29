@@ -66,7 +66,35 @@ for (const width of [1440, 390]) {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
       await bar(page).waitFor();
-      expect(await bar(page).innerText()).toContain("1 Änderung");
+      // the approved settings frames: a light card on the pane's surface, a warning dot, the count in bold
+      const look = await page.evaluate(() => {
+        const unsaved = document.querySelector(".k2-unsaved")!;
+        const dot = unsaved.querySelector(".k2-dot");
+        return {
+          text: unsaved.querySelector(".k2-unsaved-text")?.textContent,
+          bold: unsaved.querySelector(".k2-unsaved-text > b")?.textContent,
+          background: getComputedStyle(unsaved).backgroundColor,
+          surface: getComputedStyle(document.querySelector(".k2-pane")!).backgroundColor,
+          dot: dot ? getComputedStyle(dot).backgroundColor : null,
+        };
+      });
+      expect(look).toEqual({
+        text: "1 Änderung nicht gespeichert",
+        bold: "1 Änderung",
+        background: look.surface,
+        surface: look.surface,
+        dot: "rgb(245, 158, 11)",
+      });
+      // the count is never cut; "nicht gespeichert" stands beside it where it fits (not beside both buttons at 390)
+      expect(
+        await page.evaluate(() => {
+          const text = document.querySelector(".k2-unsaved-text")!.getBoundingClientRect();
+          const count = document.querySelector(".k2-unsaved-text > b")!.getBoundingClientRect();
+          const more = document.querySelector(".k2-unsaved-more")!.getBoundingClientRect();
+          const inside = (box: DOMRect) => box.top >= text.top - 0.5 && box.bottom <= text.bottom + 0.5 && box.right <= text.right + 0.5;
+          return { count: inside(count), more: inside(more) };
+        }),
+      ).toEqual({ count: true, more: width >= 600 });
       expect(await fields(page)).toEqual(before);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -91,7 +119,7 @@ for (const width of [1440, 390]) {
         });
       let { pane, unsaved } = await geometry();
       // at the bottom of the column while it scrolls
-      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 12 : 22);
+      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
       if (width < 600) {
         expect(Math.round(unsaved.left - pane.left)).toBe(12);
         expect(Math.round(pane.right - unsaved.right)).toBe(12);
@@ -106,7 +134,7 @@ for (const width of [1440, 390]) {
       let last: DOMRect;
       ({ pane, unsaved, last } = await geometry());
       expect(last.bottom).toBeLessThanOrEqual(unsaved.top);
-      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 12 : 22);
+      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-end.png` });
     });
   }, 30_000);
@@ -162,6 +190,7 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
     const failure = bar(page).getByRole("alert");
     await failure.waitFor();
     expect(await failure.innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
+    expect(await bar(page).locator(".k2-dot").getAttribute("data-status")).toBe("bad");
     expect(await field(page, "Name").inputValue()).toBe("Mira S.");
     expect(await page.evaluate(() => window.__saves)).toEqual([]);
 
