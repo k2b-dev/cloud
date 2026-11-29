@@ -33,6 +33,7 @@ import { runsMessages } from "../messages";
 import {
   kindsOf,
   parseRunsAddress,
+  RUN_WINDOW_HOURS,
   RUNS_PAGE_MAX,
   RUNS_PATH,
   RUNS_PER_PAGE,
@@ -413,9 +414,47 @@ export default function RunsScreen(props: RunsScreenProps) {
         count: part.total === null ? `${number(part.rows.length)}+` : number(part.total),
       })),
   );
+  /**
+   * The job lanes' runs: the page's own timeline when only jobs show; beside other kinds, the newest job runs the list
+   * already holds (its preview), drawn by source from the oldest of them to now, so the default view shows its lanes
+   * with no read of its own.
+   */
+  const shownTimeline = createMemo((): JobTimeline | null => {
+    const own = timeline();
+    if (own) return own;
+    const part = parts().find((candidate) => candidate.kind === "job");
+    if (!part || part.rows.length === 0) return null;
+    // the lanes span the runs they draw ("the newest 20"), from the oldest of them to now, within the window
+    const toMs = Date.parse(props.now);
+    const time = state().filters.time;
+    const windowFrom = toMs - (time.kind === "preset" ? RUN_WINDOW_HOURS[time.preset] : 24) * 3_600_000;
+    const oldest = Math.min(...part.rows.map((row) => Date.parse(row.at)).filter(Number.isFinite));
+    const fromMs = Math.max(windowFrom, Number.isFinite(oldest) ? oldest - (toMs - oldest) / 48 : windowFrom);
+    const bySource = new Map<string, JobTimeline["rows"][number]>();
+    for (const row of part.rows) {
+      const from = Date.parse(row.at);
+      if (!Number.isFinite(from)) continue;
+      const [traceId = row.ref.id, spanId = ""] = row.ref.id.split(":");
+      const source = row.detail || row.name;
+      const lane = bySource.get(source) ?? { source, label: row.name, intervals: [] };
+      lane.intervals.push({
+        from,
+        to: row.status === "running" || row.status === "waiting" ? toMs : from + (row.durationMs ?? 0),
+        state: row.status === "failed" ? "error" : row.status === "running" || row.status === "waiting" ? "running" : "ok",
+        traceId,
+        spanId,
+        name: row.name,
+        startedAt: row.at,
+        durationMs: row.durationMs,
+        statusMessage: null,
+      });
+      bySource.set(source, lane);
+    }
+    return { rows: [...bySource.values()], fromMs, toMs, shown: part.rows.length, total: part.total ?? part.rows.length };
+  });
   /** The job lanes: per source its runs over the window in 48 slices, a slice showing its worst run and opening it. */
   const lanes = createMemo(() => {
-    const shown = timeline();
+    const shown = shownTimeline();
     if (!shown) return [];
     const span = Math.max(1, shown.toMs - shown.fromMs);
     return shown.rows.map((row) => {
@@ -459,7 +498,7 @@ export default function RunsScreen(props: RunsScreenProps) {
   });
   /** Times on the timeline's axis: days only when the window is longer than one. */
   const timelineFormat = (value: number) => {
-    const shown = timeline();
+    const shown = shownTimeline();
     return new Intl.DateTimeFormat(locale(), {
       timeZone: props.timeZone,
       ...(shown && shown.toMs - shown.fromMs > 86_400_000 ? { day: "2-digit", month: "short" } : {}),
@@ -469,7 +508,7 @@ export default function RunsScreen(props: RunsScreenProps) {
   };
 
   const axis = createMemo(() => {
-    const shown = timeline();
+    const shown = shownTimeline();
     if (!shown) return [];
     return [...[0, 0.25, 0.5, 0.75].map((share) => timelineFormat(shown.fromMs + (shown.toMs - shown.fromMs) * share)), t().now];
   });
@@ -566,7 +605,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
 
           {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
-          <Show when={!props.run && timeline()}>
+          <Show when={!props.run && shownTimeline()}>
             {(shown) => (
               <section class="gw-rn-cs" aria-label={t().timelineTitle}>
                 <div class="gw-rn-cshead">
@@ -946,7 +985,8 @@ export default function RunsScreen(props: RunsScreenProps) {
                 {
                   label: t().runs,
                   icon: "list",
-                  count: props.tab === "runs" && total() !== null ? (total() ?? undefined) : undefined,
+                  // all runs where every kind counts them, else what the list holds with "+" (as its group heads say)
+                  count: props.tab === "runs" ? (total() ?? `${number(rows().length)}+`) : undefined,
                   href: runsHref(query(), state()),
                   current: props.tab === "runs",
                 },

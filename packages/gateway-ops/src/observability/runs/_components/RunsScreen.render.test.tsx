@@ -92,7 +92,10 @@ describe("the runs list on the server", () => {
     expect(mixed).toContain("7 fehlgeschlagen · Nachtabgleich Kalender");
     expect(mixed).toContain("3 fehlgeschlagen");
     expect(mixed).toContain("1 hängt");
-    expect(mixed).not.toContain("Verlauf");
+    // beside the other kinds the lanes draw the newest job runs the list already holds, and say how many
+    expect(mixed).toContain("Verlauf");
+    expect(mixed).toContain("neueste 20 von 48 Jobs je Quelle");
+    expect(mixed).toContain("Läufe53+");
     const jobs = render("kind=job").text;
     expect(jobs).toContain("7 Läufe fehlgeschlagen in 24 Std");
     expect(jobs).not.toContain("Zugestellt");
