@@ -764,12 +764,15 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
     pagination: { page: 1, perPage: input.limit },
   });
   const publicSpaces = await spacesPublicResources.projectSpaces(page.items);
+  // Cloud's search ranks by priority alone (tasks and events come with 8): a Space whose name is the query comes first.
+  // Priorities are whole numbers from 0 to 9, so a name that only starts with the query keeps 7.
+  const words = input.query.trim().toLocaleLowerCase();
   const data: CloudResourceView[] = publicSpaces.map((entry) => ({
     ref: { type: "spaces.space", id: entry.id },
     title: entry.name,
     preview: entry.description ?? undefined,
     icon: "ti ti-layout-kanban",
-    priority: 7,
+    priority: words && entry.name.trim().toLocaleLowerCase() === words ? 9 : 7,
     metadata: [{ label: t.type, value: t.space }],
     links: [{ rel: "open", href: `/app/spaces/${entry.id}` }],
   }));
