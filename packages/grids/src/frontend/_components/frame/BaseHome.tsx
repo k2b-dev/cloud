@@ -1,13 +1,14 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Empty, HeadSearch, Icon, Menu, Notice, Pane, RecordHead } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Empty, Icon, Menu, type MenuEntry, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { navigationReferenceKey } from "../../../navigation-contracts";
 import { recordCountLabel } from "../../../record-count-cap";
 import { workspaceMessages } from "../workspace/messages";
 import { type NavigationResource, navigationResources, navigationState } from "../workspace/navigation-catalog";
 import type { PublicOkWorkspaceState } from "../workspace/workspace-public-state-model";
-import type { HomeActivity } from "./base-activity-model";
+import type { HomeActivity, HomeRecentChange } from "./base-activity-model";
+import { analysisOf, placeGroups } from "./base-places";
+import { baseSign } from "./base-sign";
 import GridsFrame, { LiveNotice, useGridsFrame } from "./GridsFrame";
 import { KIND_MARKS, kindMark, type MarkedKind } from "./kind-marks";
 import { frameMessages } from "./messages";
@@ -19,7 +20,7 @@ export type BaseHomeProps = {
   state: PublicOkWorkspaceState;
   /** What the address narrows the places to, parsed on the server with `resourcesQuery`. */
   query: ResourcesState;
-  /** How the places stand: in the base's own groups, or by kind. */
+  /** How the places stand: in the base's own groups with "Auswertung", or every place by kind. */
   tab: "groups" | "resources";
   /** What happens in the base: new records, the exceptions, who changed what last (real data, from the server). */
   activity?: HomeActivity;
@@ -28,11 +29,13 @@ export type BaseHomeProps = {
 };
 
 /**
- * A base's home (mockup `cloud-dev/w4-grids-home` v3, section `p-home`): the base in the head with one line of what it
- * holds, what is stuck as at most two sentences with a way out, the places of the base in its own groups with how many
- * entries they hold, how many came since Monday and who changed them last, and beside them the last changes as
- * sentences. No chart: every number answers a question. The body is the mockup's markup and CSS
- * (`styles/base-home.port.css`) in one `Canvas`; v2 gives the frame, the head and the controls.
+ * A base's home (mockup `cloud-dev/w4-grids-home` v3, section `p-home`): one head tinted in the app's colour with the
+ * base's sign, name, one line of what it holds, its "…" and what is stuck as at most two sentences with a way out; the
+ * places of the base in its own groups with how many entries they hold, how many came since Monday and who changed
+ * them last, then "Auswertung" (queries, documents, workflows); beside them the last changes as sentences. No chart:
+ * every number answers a question. The head stays because it carries the base's identity and facts; search and "New"
+ * stand at the top of the sidebar (head rule, 29.11.), and on the phone "New" floats. The head and the body are the
+ * mockup's markup and CSS (`styles/base-home.port.css`) in one `Canvas`; v2 gives the frame, the controls and the tokens.
  */
 export default function BaseHome(props: BaseHomeProps) {
   const locale = useLocale();
@@ -51,9 +54,12 @@ export default function BaseHome(props: BaseHomeProps) {
       state={navigationState(props.state)}
       activeKeys={[`base:${props.state.base.id}`]}
       revision={props.state.workspaceRevision}
-      head={<HomeHead {...own} />}
-      // "New" stands in the head; on the phone it floats, with the same choices
-      primary={(nav) => (nav.create().length ? { label: t().newResource, icon: "plus", items: nav.create() } : undefined)}
+      // "New" with what can be created here: at the top of the sidebar, named for the base; on the phone it floats
+      primary={(nav) =>
+        nav.create().length
+          ? { label: t().newResource, name: t().newIn({ name: props.state.base.name }), icon: "plus", items: nav.create() }
+          : undefined
+      }
     >
       <HomeBody {...own} />
     </GridsFrame>
@@ -81,79 +87,29 @@ const MARKED_KIND: Record<NavigationResourceType, MarkedKind> = {
   customApp: "app",
 };
 
-/** The head: the base's mark, name and one line of what it holds; the search, "New" and how the places stand. */
-function HomeHead(props: HomeProps) {
-  const locale = useLocale();
-  const t = () => frameMessages.resolve([locale()]).t;
-  const frame = useGridsFrame();
-  const query = createMemo(() => resourcesQuery(locale()));
-  const state = () => props.query;
-  const groups = () => (props.state.navigation?.groups.length ?? 0) > 0;
-  const base = `/app/grids/${props.state.base.id}`;
-  const arrangeHref = (tab: "groups" | "resources") => {
-    const params = query().serialize(state());
-    params.set("tab", tab);
-    if (props.state.adminModeRequested) params.set("edit", "true");
-    return `${base}?${params}`;
-  };
-  const search = (text: string) => {
-    const next = query().set(state(), "q", text.trim());
-    if (!next) return;
-    const params = query().serialize(next, location.search);
-    history.pushState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
-    props.setQuery(next);
-  };
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  // "5 tables · 1 form · 2 templates · 1 workflow": what the base holds, in the order of the sidebar
-  const meta = () => {
-    const all = navigationResources(props.state.base.id, props.state.catalog);
-    return RESOURCE_TYPES.flatMap((type) => {
-      const count = all.filter((resource) => resource.type === type).length;
-      return count ? [t().countOf({ type, count, formatted: number(count) })] : [];
-    }).join(" · ");
-  };
-  return (
-    <Bar
-      start={<RecordHead name={props.state.base.name} mark={kindMark("base")} meta={meta() || undefined} />}
-      end={
-        <>
-          <HeadSearch
-            label={t().searchResources}
-            placeholder={t().searchResources}
-            value={state().search ?? ""}
-            onKeyDown={(event) => {
-              if (event.isComposing) return;
-              const input = event.currentTarget as HTMLInputElement;
-              if (event.key === "Enter") search(input.value);
-              if (event.key === "Escape" && input.value) {
-                input.value = "";
-                search("");
-              }
-            }}
-          />
-          <Show when={frame.nav.create().length > 0}>
-            <Menu variant="primary" icon="plus" floats items={frame.nav.create()}>
-              {t().newResource}
-            </Menu>
-          </Show>
-          {/* the places stand in the base's own groups; by kind is the other order a person can choose */}
-          <Show when={groups()}>
-            <Menu
-              label={t().arrange}
-              items={[
-                { label: t().byGroups, icon: "folders", href: arrangeHref("groups") },
-                { label: t().byKind, icon: "category", href: arrangeHref("resources") },
-              ]}
-            />
-          </Show>
-        </>
-      }
-    />
-  );
-}
+/** Who did something last: a person, or the system (a workflow, an import) with its sign. */
+type Doer = { person: HomeRecentChange["person"]; system?: { icon: string; label: string }; words?: string; at?: string };
 
-/** One group of places in the table: the base's own group, or a kind. */
-type PlaceGroup = { key: string; name: string; places: NavigationResource[] };
+/** One row of the places' table. */
+type Row = {
+  key: string;
+  mark: { icon: string; color?: string };
+  name: string;
+  href?: string;
+  onOpen?: () => void;
+  /** Quiet beside the name: "Form → Orders", "3 saved"; `bad` in red ("4 failed"). */
+  note?: string;
+  bad?: string;
+  /** `undefined`: the place has no such value; the cell shows "–" for a place, stays empty under "Auswertung". */
+  entries?: string | number;
+  added?: number;
+  last?: Doer;
+  edit?: () => void;
+  /** A row of "Auswertung": cells without a value stay empty. */
+  summary?: boolean;
+};
+
+type RowGroup = { key: string; name: string; rows: Row[] };
 
 function HomeBody(props: HomeProps) {
   const locale = useLocale();
@@ -176,9 +132,11 @@ function HomeBody(props: HomeProps) {
   const kinds = () => kindLabels(t());
   const shown = createMemo(() => filterResources(all, state(), locale(), (type) => kinds()[type]));
   const changed = () => query().serialize(state()).toString() !== "";
+  const needle = () => state().search?.toLocaleLowerCase(locale()) ?? "";
+  const matches = (text: string) => !needle() || text.toLocaleLowerCase(locale()).includes(needle());
   const resetHref = () => {
     const params = new URLSearchParams();
-    if (props.tab === "resources" && (props.state.navigation?.groups.length ?? 0) > 0) params.set("tab", "resources");
+    if (props.tab === "resources") params.set("tab", "resources");
     if (props.state.adminModeRequested) params.set("edit", "true");
     return `${base}${params.size ? `?${params}` : ""}`;
   };
@@ -192,47 +150,31 @@ function HomeBody(props: HomeProps) {
       customApp: t().typeCustomApp,
     })[type];
 
-  /** The places in their groups: the base's own groups (as the sidebar has them), or one group per kind. */
-  const groups = createMemo((): PlaceGroup[] => {
-    if (props.tab === "groups") {
-      const keep = new Set(shown().map(navigationReferenceKey));
-      const known = new Map(all.map((resource) => [navigationReferenceKey(resource), resource]));
-      return (props.state.navigation?.groups ?? [])
-        .map((group) => ({
-          key: group.id,
-          name: group.name,
-          places: group.entries.flatMap((entry) => {
-            const key = navigationReferenceKey(entry);
-            const resource = known.get(key);
-            return resource && keep.has(key) ? [resource] : [];
-          }),
-        }))
-        .filter((group) => group.places.length > 0);
-    }
-    return RESOURCE_TYPES.map((type) => ({
-      key: type,
-      name: sectionLabel(type),
-      places: shown().filter((resource) => resource.type === type),
-    })).filter((group) => group.places.length > 0);
-  });
-
   /** The days since Monday in the viewer's calendar, today included (Monday: 1, Sunday: 7). */
   const daysThisWeek = () => {
     const weekday = new Intl.DateTimeFormat("en", { weekday: "short", ...(timeZone() ? { timeZone: timeZone() } : {}) }).format(now());
     return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(weekday) + 1;
   };
-  const entriesOf = (place: NavigationResource) => {
-    const count = place.type === "table" ? catalog.recordCounts?.[place.id] : undefined;
-    if (count === undefined) return undefined;
+  const counted = (count: number) => {
     const label = recordCountLabel(count, locale());
     return typeof label === "number" ? number(label) : label;
+  };
+  const entriesOf = (place: NavigationResource) => {
+    const count = place.type === "table" ? catalog.recordCounts?.[place.id] : undefined;
+    return count === undefined ? undefined : counted(count);
   };
   /** New records since Monday, from the table's series of new records per day (today last). */
   const newOf = (place: NavigationResource) => {
     const points = place.type === "table" ? props.activity?.tables[place.id]?.points : undefined;
     return points ? points.slice(-daysThisWeek()).reduce((sum, value) => sum + value, 0) : undefined;
   };
-  const lastOf = (place: NavigationResource) => (place.type === "table" ? props.activity?.last[place.id] : undefined);
+  const lastOf = (place: NavigationResource): Doer | undefined => {
+    const change = place.type === "table" ? props.activity?.last[place.id] : undefined;
+    // without a person, an import or a workflow changed it: the system's sign
+    return change
+      ? { person: change.person, ...(change.person ? {} : { system: { icon: "robot", label: t().system } }), at: change.updatedAt }
+      : undefined;
+  };
   const relative = (value: string) => dates.formatDateTimeRelative(value, { locale: locale(), timeZone: timeZone(), base: now() });
   const statusOf = (resource: NavigationResource) =>
     resource.status === "disabled" ? t().off : resource.status === "draft" ? t().draft : undefined;
@@ -243,22 +185,98 @@ function HomeBody(props: HomeProps) {
     return [from, statusOf(resource)].filter(Boolean).join(" · ");
   };
 
-  /** What is stuck, errors before what waits: at most two sentences, each with its way out where there is one. */
-  const attention = () => {
-    const lines: { tone: "bad" | "warn"; icon: string; lead: string; rest?: string; link?: { label: string; href: string } }[] = [];
-    const failed = props.activity?.failedRuns24h ?? 0;
-    if (failed)
-      lines.push({
-        tone: "bad",
-        icon: "alert-circle",
-        lead: t().failedRunsLead({ count: failed, formatted: number(failed) }),
-        rest: t().failedRunsRest,
-        link: { label: t().seeRuns, href: `${base}/workflows` },
+  /** One place as a row. */
+  const rowOf = (place: NavigationResource): Row => ({
+    key: `${place.type}:${place.id}`,
+    mark: kindMark(MARKED_KIND[place.type], place.icon),
+    name: place.name,
+    ...(place.href ? { href: place.href } : { onOpen: () => frame.nav.fillOut(place.id) }),
+    note: kindOf(place),
+    entries: entriesOf(place),
+    added: newOf(place),
+    last: lastOf(place),
+    edit: place.type === "form" ? frame.nav.editForm(place.id) : undefined,
+  });
+
+  /** "Auswertung": the saved queries, the documents and each workflow, with what the server read about them. */
+  const analysisRows = (): Row[] => {
+    const analysis = analysisOf(props.state, all);
+    const rows: Row[] = [];
+    const queries = analysis.queries;
+    if (queries)
+      rows.push({
+        key: "queries",
+        mark: { icon: "code", color: KIND_MARKS.view.color },
+        name: t().queries,
+        href: `${base}/query`,
+        note: t().savedQueries({ count: queries.count, formatted: number(queries.count) }),
+        // who changed a query last is not kept (a view knows its owner only): the time stands alone
+        ...(queries.lastChangedAt ? { last: { person: null, at: queries.lastChangedAt } } : {}),
+        summary: true,
       });
-    const pending = props.activity?.pendingFinalizations ?? 0;
-    if (pending) lines.push({ tone: "warn", icon: "clock", lead: t().pendingLead({ count: pending, formatted: number(pending) }) });
-    return lines;
+    if (analysis.documents) {
+      const documents = props.activity?.documents;
+      const newest = documents?.last;
+      rows.push({
+        key: "documents",
+        mark: KIND_MARKS.documentTemplate,
+        name: t().documents,
+        href: `${base}/documents${props.state.adminModeRequested ? "?edit=true" : ""}`,
+        note: all
+          .filter((resource) => resource.type === "documentTemplate")
+          .map((resource) => resource.name)
+          .join(", "),
+        ...(documents ? { entries: counted(documents.total), added: documents.sinceMonday } : {}),
+        ...(newest
+          ? {
+              last: newest.workflow
+                ? { person: null, system: { icon: "route", label: t().resourceWorkflow }, words: newest.workflow, at: newest.createdAt }
+                : { person: newest.person, at: newest.createdAt },
+            }
+          : {}),
+        summary: true,
+      });
+    }
+    for (const workflow of analysis.workflows) {
+      const runs = props.activity?.workflows?.[workflow.id];
+      rows.push({
+        key: `workflow:${workflow.id}`,
+        mark: kindMark("workflow", workflow.icon),
+        name: workflow.name,
+        href: workflow.href,
+        note: [t().resourceWorkflow, statusOf(workflow)].filter(Boolean).join(" · "),
+        ...(runs?.failed24h ? { bad: t().failedCount({ formatted: number(runs.failed24h) }) } : {}),
+        ...(runs?.lastRunAt
+          ? { last: { person: null, system: { icon: "route", label: t().resourceWorkflow }, words: t().lastRun, at: runs.lastRunAt } }
+          : {}),
+        summary: true,
+      });
+    }
+    return rows.filter((row) => matches(`${row.name} ${row.note ?? ""}`));
   };
+
+  /** The places in their groups, then "Auswertung"; or every place by kind (`tab=resources`). */
+  const groups = createMemo((): RowGroup[] => {
+    if (props.tab === "groups") {
+      const keep = new Set(shown().map((resource) => `${resource.type}:${resource.id}`));
+      const places = placeGroups(props.state, all)
+        .map((group) => ({
+          key: group.key,
+          name: group.name ?? sectionLabel(group.kind ?? "table"),
+          rows: group.places.filter((place) => keep.has(`${place.type}:${place.id}`)).map(rowOf),
+        }))
+        .filter((group) => group.rows.length > 0);
+      const evaluation = analysisRows();
+      return [...places, ...(evaluation.length ? [{ key: "analysis", name: t().analysis, rows: evaluation }] : [])];
+    }
+    return RESOURCE_TYPES.map((type) => ({
+      key: type,
+      name: sectionLabel(type),
+      rows: shown()
+        .filter((resource) => resource.type === type)
+        .map(rowOf),
+    })).filter((group) => group.rows.length > 0);
+  });
 
   /** On the `empty` route, the server found no table to open: say what the person can open instead. */
   const emptyRouteNote = () => {
@@ -274,18 +292,56 @@ function HomeBody(props: HomeProps) {
   const tableName = (id: string) => catalog.tables.find((table) => table.id === id)?.name ?? "";
   const recordHref = (tableId: string, recordShortId: string) => `${base}/table/${tableId}?record=${recordShortId}`;
 
-  /** One row's values; the markup stands in the Canvas below. */
-  const rowOf = (place: NavigationResource) => {
-    const added = newOf(place);
-    return {
-      place,
-      mark: kindMark(MARKED_KIND[place.type], place.icon),
-      entries: entriesOf(place),
-      added,
-      last: lastOf(place),
-      note: kindOf(place),
-      edit: place.type === "form" ? frame.nav.editForm(place.id) : undefined,
-    };
+  const sign = baseSign(props.state.base);
+  const arrangeHref = (tab: "groups" | "resources") => {
+    const params = query().serialize(props.query);
+    if (tab === "resources") params.set("tab", "resources");
+    if (props.state.adminModeRequested) params.set("edit", "true");
+    return `${base}${params.size ? `?${params}` : ""}`;
+  };
+  // "5 tables · 1 form · 3 queries · 1 template · 1 workflow": what the base holds, in the order of the sidebar
+  const meta = () => {
+    const all = navigationResources(props.state.base.id, props.state.catalog);
+    return RESOURCE_TYPES.flatMap((type) => {
+      const count = all.filter((resource) => resource.type === type).length;
+      return count ? [t().countOf({ type, count, formatted: number(count) })] : [];
+    }).join(" · ");
+  };
+  // the head's "…": how the places stand, then the base's ways (edit mode, settings)
+  const more = (): MenuEntry[] => [
+    {
+      title: t().arrange,
+      choice: props.tab,
+      onChoose: (value) => location.assign(arrangeHref(value === "resources" ? "resources" : "groups")),
+      items: [
+        { label: t().byGroups, icon: "folders", value: "groups" },
+        { label: t().byKind, icon: "category", value: "resources" },
+      ],
+    },
+    ...frame.nav.ways(),
+  ];
+
+  /** What is stuck, errors before what waits: at most two sentences, each with its way out where there is one. */
+  const attention = () => {
+    const lines: { tone: "bad" | "warn"; icon: string; lead: string; rest?: string; link?: { label: string; href: string } }[] = [];
+    const failed = props.activity?.failedRuns24h ?? 0;
+    if (failed) {
+      // one workflow failing is named; its runs are the way out
+      const failing = Object.entries(props.activity?.workflows ?? {}).filter(([, runs]) => runs.failed24h > 0);
+      const only = failing.length === 1 ? props.state.catalog.workflows.find((workflow) => workflow.id === failing[0]?.[0]) : undefined;
+      lines.push({
+        tone: "bad",
+        icon: "alert-circle",
+        lead: only
+          ? t().failedRunsOfLead({ count: failed, formatted: number(failed), name: only.name })
+          : t().failedRunsLead({ count: failed, formatted: number(failed) }),
+        rest: t().failedRunsRest,
+        link: { label: t().seeRuns, href: only ? `${base}/workflows/${only.id}` : `${base}/workflows` },
+      });
+    }
+    const pending = props.activity?.pendingFinalizations ?? 0;
+    if (pending) lines.push({ tone: "warn", icon: "clock", lead: t().pendingLead({ count: pending, formatted: number(pending) }) });
+    return lines;
   };
 
   return (
@@ -295,12 +351,29 @@ function HomeBody(props: HomeProps) {
         <Show when={props.state.route.kind === "empty" && all.length > 0 ? emptyRouteNote() : null}>
           {(note) => <Notice tone="note">{note()}</Notice>}
         </Show>
-        {/* The body is the approved mockup's markup and CSS ported nearly 1:1 (cloud-dev/w4-grids-home v3, p-home;
-            styles in styles/base-home.port.css). @k2b/ui gives the frame, the head, the controls and the tokens. */}
-        <Canvas label={props.state.base.name} height="fill">
-          <div class="gp-home">
+      </Show>
+      {/* The head and the body are the approved mockup's markup and CSS ported nearly 1:1 (cloud-dev/w4-grids-home v3,
+          p-home; styles in styles/base-home.port.css). @k2b/ui gives the frame, the controls and the tokens. */}
+      <Canvas label={props.state.base.name} height="fill">
+        <div class="gp-home">
+          <div class="gp-ohead">
+            <div class="gp-orow">
+              <span class="gp-mark gp-m40" style={sign.color ? { "--c": sign.color } : undefined}>
+                <Icon name={sign.icon} />
+              </span>
+              <div class="gp-oname">
+                <h1>{props.state.base.name}</h1>
+                <Show when={meta()}>
+                  <p class="gp-ometa">{meta()}</p>
+                </Show>
+              </div>
+              {/* search and "New" stand at the top of the sidebar (head rule, 29.11.): the head keeps the base's own ways */}
+              <div class="gp-acts2">
+                <Menu label={t().moreActions} items={more()} />
+              </div>
+            </div>
             {/* what is stuck, at most two sentences with a way out: errors before what waits; nothing stuck, no line */}
-            <Show when={attention().length > 0}>
+            <Show when={!frame.revoked() && attention().length > 0}>
               <div class="gp-attn">
                 <For each={attention()}>
                   {(line) => (
@@ -322,6 +395,8 @@ function HomeBody(props: HomeProps) {
                 </For>
               </div>
             </Show>
+          </div>
+          <Show when={!frame.revoked()}>
             <div class="gp-body" classList={{ "gp-solo": !props.activity?.recent.length }}>
               <div class="gp-main">
                 <Show
@@ -377,44 +452,55 @@ function HomeBody(props: HomeProps) {
                     </thead>
                     <For each={groups()}>
                       {(group) => (
-                        <tbody>
+                        <tbody data-group={group.key}>
                           <tr class="gp-grp">
                             <th scope="rowgroup" colSpan={5}>
                               <b>{group.name}</b>
-                              {number(group.places.length)}
+                              {number(group.rows.length)}
                             </th>
                           </tr>
-                          <For each={group.places.map(rowOf)}>
+                          <For each={group.rows}>
                             {(row) => (
-                              <tr>
+                              <tr data-summary={row.summary ? "" : undefined}>
                                 <td class="gp-place">
                                   <span class="gp-mark" style={{ "--c": row.mark.color }}>
                                     <Icon name={row.mark.icon} />
                                   </span>
                                   {/* the name opens the place: its page, or a form to fill out */}
                                   <Show
-                                    when={row.place.href}
+                                    when={row.href}
                                     fallback={
-                                      <button type="button" class="gp-open" onClick={() => frame.nav.fillOut(row.place.id)}>
-                                        {row.place.name}
+                                      <button type="button" class="gp-open" onClick={() => row.onOpen?.()}>
+                                        {row.name}
                                       </button>
                                     }
                                   >
                                     {(href) => (
                                       <a class="gp-open" href={href()}>
-                                        {row.place.name}
+                                        {row.name}
                                       </a>
                                     )}
                                   </Show>
-                                  <Show when={row.note}>
-                                    <span class="gp-kind">{row.note}</span>
+                                  <Show when={row.note || row.bad}>
+                                    {/* what failed first: where the row has no room, its kind gives way, never the failures */}
+                                    <span class="gp-kind">
+                                      <Show when={row.bad}>
+                                        {(bad) => (
+                                          <>
+                                            <span class="gp-bad">{bad()}</span>
+                                            {row.note ? " · " : ""}
+                                          </>
+                                        )}
+                                      </Show>
+                                      {row.note}
+                                    </span>
                                   </Show>
                                 </td>
                                 <td class="gp-num" classList={{ "gp-none": row.entries === undefined }}>
-                                  {row.entries ?? "–"}
+                                  {row.entries ?? (row.summary ? "" : "–")}
                                 </td>
                                 <td class="gp-num" classList={{ "gp-none": !row.added }}>
-                                  <Show when={row.added !== undefined} fallback="–">
+                                  <Show when={row.added !== undefined} fallback={row.summary ? "" : "–"}>
                                     <span class="gp-new" classList={{ "gp-zero": row.added === 0 }}>
                                       <span class="gp-plus" aria-hidden="true">
                                         +
@@ -423,17 +509,22 @@ function HomeBody(props: HomeProps) {
                                     </span>
                                   </Show>
                                 </td>
-                                {/* who changed it last, short: a face and a time; the sentences stand beside the table */}
+                                {/* who changed it last, short: a face (or the system's sign) and a time; the sentences stand beside the table */}
                                 <td class="gp-last" classList={{ "gp-none": !row.last }}>
                                   <Show when={row.last}>
-                                    {(change) => (
+                                    {(doer) => (
                                       <span class="gp-lst">
+                                        {/* a person's face; a workflow's sign; neither where who did it is not kept (a query) */}
                                         <Show
-                                          when={change().person}
+                                          when={doer().person}
                                           fallback={
-                                            <span class="gp-sys gp-s18" role="img" aria-label={t().system}>
-                                              <Icon name="robot" />
-                                            </span>
+                                            <Show when={doer().system}>
+                                              {(system) => (
+                                                <span class="gp-sys gp-s18" role="img" aria-label={system().label}>
+                                                  <Icon name={system().icon} />
+                                                </span>
+                                              )}
+                                            </Show>
                                           }
                                         >
                                           {(person) => (
@@ -445,7 +536,9 @@ function HomeBody(props: HomeProps) {
                                             </>
                                           )}
                                         </Show>
-                                        <span>{relative(change().updatedAt)}</span>
+                                        <span>
+                                          {[doer().words, doer().at ? relative(doer().at ?? "") : undefined].filter(Boolean).join(" · ")}
+                                        </span>
                                       </span>
                                     )}
                                   </Show>
@@ -505,9 +598,9 @@ function HomeBody(props: HomeProps) {
                 )}
               </Show>
             </div>
-          </div>
-        </Canvas>
-      </Show>
+          </Show>
+        </div>
+      </Canvas>
     </Pane>
   );
 }

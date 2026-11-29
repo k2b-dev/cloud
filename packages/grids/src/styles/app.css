@@ -1,6 +1,7 @@
 @reference "tailwindcss";
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./base-home.port.css";
+@import "./grids-frame.css";
 @import "./records.port.css";
 @import "./record.port.css";
 @source "../**/*.{ts,tsx}";

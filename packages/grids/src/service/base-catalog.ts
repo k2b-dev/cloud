@@ -42,11 +42,14 @@ type BaseCatalog = {
   customApps: CustomAppSummary[];
   /** The live records of each table, counted up to `RECORD_COUNT_CAP + 1`: more reads as "more than the cap". */
   recordCounts: Record<string, number>;
+  /** The base's documents, counted up to `RECORD_COUNT_CAP + 1` as records are, for the sidebar's "Dokumente". */
+  documentCount: number;
 };
 
 /** One row of the catalog statement: each kind of resource as a JSON array of its rows, the counts as one object. */
 type CatalogRow = Record<"tables" | "fields" | "views" | "forms" | "document_templates" | "workflows" | "custom_apps", DbRow[]> & {
   record_counts: Record<string, number> | null;
+  document_count: number | null;
 };
 
 /** The timestamps a row carries as JSON text, back to the dates the mappers read from a plain row. */
@@ -184,6 +187,7 @@ export const listForBase = async (params: {
       workflows: [],
       customApps: [],
       recordCounts: {},
+      documentCount: 0,
     };
   }
 
@@ -223,11 +227,14 @@ export const listForBase = async (params: {
              WHERE r.table_id = t.id AND r.deleted_at IS NULL
              LIMIT ${RECORD_COUNT_CAP + 1}) capped)), '{}'::jsonb)
          FROM grids.tables t
-        WHERE t.base_id = b.id AND t.deleted_at IS NULL) AS record_counts
+        WHERE t.base_id = b.id AND t.deleted_at IS NULL) AS record_counts,
+      -- the base's documents for the sidebar's "Dokumente", bounded as the records are (index on base and time)
+      (SELECT count(*)::int FROM (
+         SELECT 1 FROM grids.documents d WHERE d.base_id = b.id LIMIT ${RECORD_COUNT_CAP + 1}) capped) AS document_count
     FROM grids.bases b
     WHERE b.id = ${params.baseId}::uuid AND b.deleted_at IS NULL
   `;
-  const rows = (key: Exclude<keyof CatalogRow, "record_counts">) => (row?.[key] ?? []).map(fromJson);
+  const rows = (key: Exclude<keyof CatalogRow, "record_counts" | "document_count">) => (row?.[key] ?? []).map(fromJson);
   const [tableRows, fieldRows, viewRows, formRows, documentTemplateRows] = [
     rows("tables"),
     rows("fields"),
@@ -269,5 +276,6 @@ export const listForBase = async (params: {
     workflows: rows("workflows").map(mapWorkflow),
     customApps: rows("custom_apps").map(mapSummaryRow),
     recordCounts: row?.record_counts ?? {},
+    documentCount: row?.document_count ?? 0,
   };
 };

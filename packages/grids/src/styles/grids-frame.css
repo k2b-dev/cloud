@@ -1,0 +1,23 @@
+/* The frame of every v2 page of a base (frame/GridsFrame.tsx): Search and New as two icon buttons at the top of the
+   sidebar, in the row of the app's name (head rule, maintainer 29.11.). Until the Workspace offers this itself (lane
+   Z2), they are a drawing of their own: a Canvas first in the sidebar, without a height of its own, from which they
+   stand over the end of the name's row. It only reads tokens and never names a v2 class. */
+
+/* the drawing takes no room: the sidebar's places start where they always did (the scope written twice outweighs the
+   Canvas's own clip, whichever stylesheet comes last) */
+[data-k2-canvas][data-k2-canvas]:has(> .gp-navtop) {
+  height: 0;
+  overflow: visible;
+  z-index: 1;
+  flex: none;
+}
+/* at the end of the name's row (its height is the head's), on the name's text edge (12 + 8) */
+.gp-navtop {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  height: var(--k2-h-head);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}

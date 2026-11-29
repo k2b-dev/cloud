@@ -37,14 +37,52 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* ── what is stuck: the head's tint continues under it, the sentences on the name's edge ── */
+/* ── the head (mockup .ohead.pad): one block in the app's tint, the base's sign, name and facts, and what is stuck ── */
+.gp-ohead {
+  background: var(--k2-app-tint);
+  padding: 18px var(--k2-edge) 16px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.gp-orow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gp-oname {
+  min-width: 0;
+}
+.gp-ohead h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  margin: 0;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gp-ometa {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gp-acts2 {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+/* what is stuck: under the name, on its edge (the sign's 40 and the gap of 14) */
 .gp-attn {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 32px 14px calc(var(--k2-edge) + 54px);
-  background: var(--k2-app-tint);
-  border-bottom: 1px solid var(--k2-line);
+  margin: 14px 0 0 54px;
 }
 .gp-warn {
   display: flex;
@@ -226,6 +264,11 @@
   color: var(--k2-subtle);
   margin-left: 8px;
 }
+/* a workflow's failed runs, in its kind's line (mockup .overdue) */
+.gp-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
 .gp-new {
   color: var(--k2-text);
   font-weight: 500;
@@ -381,8 +424,23 @@
 
 /* ── the phone: the places as rows of two lines, the last changes under them ── */
 @container gp-home (max-width: 600px) {
-  .gp-attn {
+  .gp-ohead {
     padding: 14px 16px;
+  }
+  .gp-orow {
+    gap: 12px;
+  }
+  .gp-orow > .gp-mark.gp-m40 {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+  .gp-ohead h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .gp-attn {
+    margin: 12px 0 0;
   }
   /* the phone says what is stuck in its first words, with the way out */
   .gp-rest {
@@ -522,6 +580,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* a row of Auswertung says what it is in its second line, as the mockup's phone does ("Workflow · 4 fehlgeschlagen") */
+  .gp-tbl tr[data-summary] :is(td.gp-num:nth-child(2), td.gp-last),
   .gp-tbl td.gp-none,
   .gp-tbl td.gp-acts {
     display: none;

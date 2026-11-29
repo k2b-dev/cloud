@@ -13,6 +13,12 @@ export const workspaceRevisionHeader = "X-Grids-Workspace-Revision";
 
 export const ShortIdSchema = z.string().regex(/^[A-Za-z0-9]{6}$/);
 const IconNameSchema = z.string().max(200).nullable().optional();
+/** A sign's colour as `#rrggbb`. */
+const BaseColorSchema = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/)
+  .nullable()
+  .optional();
 
 export const DocumentDefaultsSchema = z
   .object({
@@ -241,6 +247,10 @@ export const BaseSchema = z.object({
   shortId: ShortIdSchema,
   name: z.string(),
   description: z.string().nullable(),
+  /** The base's own sign (a Tabler icon name); none: the Grids base icon. */
+  icon: IconNameSchema,
+  /** The colour of the base's sign; none: the app's colour. */
+  color: BaseColorSchema,
   documentDefaults: DocumentDefaultsSchema,
   createdBy: z.string().uuid().nullable(),
   deletedAt: z.string().datetime().nullable(),
@@ -253,6 +263,8 @@ export const CreateBaseSchema = z
   .object({
     name: z.string().min(1).max(200),
     description: z.string().max(1000).nullable().optional(),
+    icon: IconNameSchema,
+    color: BaseColorSchema,
     documentDefaults: DocumentDefaultsSchema.optional(),
   })
   .strict();
@@ -261,6 +273,8 @@ export const UpdateBaseSchema = z
   .object({
     name: z.string().min(1).max(200).optional(),
     description: z.string().max(1000).nullable().optional(),
+    icon: IconNameSchema,
+    color: BaseColorSchema,
     documentDefaults: DocumentDefaultsSchema.optional(),
   })
   .strict();
