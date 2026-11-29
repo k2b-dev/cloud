@@ -107,6 +107,10 @@
 .gd-fbar {
   flex: none;
   min-width: 0;
+  /* the bar stands in this line, not under a head: its own row padding goes into the line, its own line is the
+     line's (it is clipped), its text edge is the line's */
+  margin: -6px calc(8px - var(--k2-edge)) -6px -8px;
+  clip-path: inset(0 0 1px 0);
 }
 .gd-count {
   font-size: 12.5px;
@@ -404,7 +408,7 @@
 }
 
 /* ── 1024: the document's head keeps its deeds; its facts wrap between whole facts ── */
-@container gd-docs (max-width: 600px) {
+@container gd-docs (max-width: 520px) {
   /* the deeds stand under the number, on its edge, so a narrow document keeps the number on one line */
   .gd-top {
     flex-wrap: wrap;
