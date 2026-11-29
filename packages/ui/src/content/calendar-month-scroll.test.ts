@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MONTH_LOAD_AHEAD_ROWS,
   MONTH_ROW_BLOCK,
-  MONTH_ROWS_IN_VIEW,
   monthFocusRow,
   monthOfWeek,
   monthRenderWindow,
@@ -14,7 +14,7 @@ import {
 
 describe("continuous month scroll math", () => {
   test("covers exclusive ranges in whole calendar weeks across DST, with either week start", () => {
-    expect(MONTH_ROWS_IN_VIEW).toBe(5);
+    expect(MONTH_LOAD_AHEAD_ROWS).toBe(5);
     expect(MONTH_ROW_BLOCK).toBe(8);
     expect(monthWeekKeys("2026-10-23", "2026-11-03", 1)).toEqual(["2026-10-19", "2026-10-26", "2026-11-02"]);
     expect(monthWeekKeys("2026-10-23", "2026-11-03", 0)).toEqual(["2026-10-18", "2026-10-25", "2026-11-01"]);
