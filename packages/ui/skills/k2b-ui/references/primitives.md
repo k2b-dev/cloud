@@ -315,7 +315,9 @@ content, a list and its detail, one section and the next. A `Row`:
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
-  table; 24 px on one line, 32 px on two or three), or `avatar`, or a
+  table; 24 px on one line, 32 px on two or three), or `avatar`, or
+  `state: { status, label }` (a run or a job: the dot of its state, `app`
+  for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
   colour of what it belongs to, such as a date in its place's green: the
   symbol alone, no tile, 3:1 to the surface in light and dark), or a dot
@@ -341,6 +343,13 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
+- `NowLine time="10:40"` (with `datetime` for machines) between two rows
+  of a list in time order: a line of 1.5 px in the app's colour with the
+  time at its start. It takes no height, so no row moves when it comes,
+  goes or moves on; it covers the rows' quiet line. Put it where your sort
+  key says: `nowIndex(keys, now)` is the index of the first row after now
+  (the list's length when all are earlier). Assistive technology hears it as
+  an entry "Jetzt, 10:40".
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
@@ -434,10 +443,13 @@ no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
-`items: { label, value, hint?, copy?, mono? }[]`: label 12 quiet, value 13, 32 px
+`items: { label, value, hint?, copy?, mono?, quote? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
-edges.
+edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
+one label column of 116 px (104 on the phone, a longer label wraps), so
+every value of the record stands on one edge. `quote` shows a person's own
+words (a customer's wish) with a quiet line at their start.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
@@ -472,7 +484,10 @@ right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
 text's size. As a part of a column it carries the column's edge; inside an
 entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
-own and starts on the entry's text edge.
+own and starts on the entry's text edge. Opening a pane under its head (a
+page of Markdown), it keeps the edge's air above its first words; in a
+dialog or a sheet it stands on the title's edge. Put it there directly, no
+wrapper and no `Section`.
 
 ### Inline
 
@@ -492,8 +507,12 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `Chip`: exactly one kind: `status` (dot + word), `yours` (+ `dot` for
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
-  active filter. Never a colour without a word. There is no neutral status:
-  "Pausiert" is `warn` or a plain chip.
+  active filter. Never a colour without a word. `status` is `ok`, `warn`
+  or `bad` where the state asks for something, else one of three that ask
+  for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
+  `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
+  `running` (a blue ring that turns, still for less motion: "Läuft").
+  Colour stays for state only; "Pausiert" is `warn` or `open`.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and the word in the ink of the text ("● Aktiv"), on the chip's
   height. Use it for a column of states in a dense table or list, where a
@@ -704,7 +723,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   a row it accepts is over it, it shows the blue of a selection with its
   edge, and `onDrop` gets the row's `data`; a mail onto a folder; a place
   that refuses stays as it is. `navDrop` brings its code along, as
-  `navTree` does, so a `Nav` that takes nothing loads none of it).
+  `navTree` does, so a `Nav` that takes nothing loads none of it),
+  `face: navFace(person)` (a person's place, such as their mailbox, leads
+  with their face, 20 px, instead of its symbol; its own module too).
   An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
   place, its entries one level further in, open while one of them is the
