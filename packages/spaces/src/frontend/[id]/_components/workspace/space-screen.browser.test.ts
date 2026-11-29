@@ -190,6 +190,27 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
+  // The grouping says itself in words in the head, as the mockup's "By day": the Space groups by day unless the address
+  // names another grouping; its menu still offers every grouping.
+  for (const [address, words] of [
+    ["view=list", "By day"],
+    ["view=list&groupBy=column", "By status"],
+  ] as const)
+    test(`1440 ${address}: the grouping shows its words, ${words}`, async () => {
+      const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
+      try {
+        const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
+        const button = head.getByRole("button", { name: words, exact: true });
+        await button.waitFor();
+        expect((await button.textContent())?.trim()).toBe(words);
+        await button.click();
+        expect(await tab.getByRole("menuitemradio").count()).toBe(5);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // The Space's default status scope (open items) is the view's default, not a filter of the person (#4671 `quiet`): no
   // chip, the count says "open"; a changed status is a filter like any other, with its chip to remove. Same address rules.
   for (const view of ["list", "table"])
