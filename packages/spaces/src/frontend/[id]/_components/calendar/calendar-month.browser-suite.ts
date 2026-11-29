@@ -461,11 +461,9 @@ const quickCreateWhen = (page: Page) =>
 const menuEntries = (page: Page) => page.locator(".k2b-context-menu[role='menu']").getByRole("menuitem").allTextContents();
 /** The page's one row under the head: the filters, then the count and the colour choice at its end. */
 const filterBar = (page: Page) => page.locator('[data-k2-part="FilterBar"]');
-const pageHead = (page: Page) => page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
-/** New event in the page head opens its menu; Blank event opens the full dialog. */
+/** New event at the top of the sidebar (head rule, #4636) opens the full dialog for a blank event. */
 const newBlankEvent = async (page: Page) => {
-  await pageHead(page).getByRole("button", { name: "New event" }).click();
-  await page.getByRole("menuitem", { name: /^Blank event/ }).click();
+  await page.locator('[data-k2-part="Nav"] [aria-label="New event"]').click();
 };
 /** What the dialog says and holds: its text and the values of its fields, where the v2 form keeps its dates. */
 const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
@@ -574,20 +572,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.keyboard.press("Escape");
       await scrollWeek(page, "2026-10-19");
       // Oct 19 through Nov 22 paint the trip, recap, and autumn break from the fixture.
-      await page.waitForFunction(
-        (text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text),
-        "3 entries",
-      );
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "3 entries");
       await page.waitForURL(/cd=2026-11-01/);
       await shoot(page, "month-midscroll-en");
       await settled(page);
       expect(await page.locator(day("2026-10-16")).getAttribute("aria-selected")).toBe("true");
       await scrollWeek(page, "2026-11-02");
       // Nov 2 through Dec 6 contain only the last two days of the autumn break.
-      await page.waitForFunction(
-        (text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text),
-        "1 entry",
-      );
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "1 entry");
       await clickDay(page, "2026-11-03");
       await page.waitForURL(/cd=2026-11-03/);
       await page.keyboard.press("Escape");

@@ -519,14 +519,18 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 120_000);
 
-  test("the head's New event opens one menu with both kinds of templates, and the quick create takes a template", async () => {
+  test("the head's Space menu offers both kinds of templates, and the quick create takes a template", async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {
+      // Head rule (#4636): New event is the sidebar's main action; the ways to create, templates too, are in the Space menu.
       const head = page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
-      await head.getByRole("button", { name: "Neuer Termin" }).click();
+      expect(await head.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+      await head.getByRole("button", { name: "Space-Menü" }).click();
       const menu = page.getByRole("menu");
       await menu.waitFor();
-      expect(await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents()).toEqual([
+      const labels = await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents();
+      const from = labels.indexOf("Leerer Termin");
+      expect(labels.slice(from, from + 6)).toEqual([
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
         "Kundentermin",
@@ -858,7 +862,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const tick = page.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" });
       expect(await tick.getAttribute("aria-pressed")).toBe("false");
       await tick.click();
-      expect(await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body)).toMatchObject({
+      expect(
+        await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body),
+      ).toMatchObject({
         completed: true,
       });
       await page.getByRole("button", { name: "Rückgängig" }).first().waitFor();

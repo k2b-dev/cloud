@@ -676,7 +676,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     await page.context().close();
   }, 60_000);
 
-  test("fits Today, the arrows, the period and the page's menus in one header row at every width, Today first, with New event in the page head", async () => {
+  test("fits Today, the arrows, the period and the page's menus in one header row at every width, Today first, with New event at the top of the sidebar", async () => {
     for (const view of [phone, tablet, { width: 1366, height: 1024, touch: true }, desktop]) {
       const page = await open(view);
       // The approved mockup v7: "Heute ‹ › Zeitraum … Filter · Monat ▾ · Tags ▾" in one row; the title gives way first.
@@ -697,12 +697,13 @@ describe(`Spaces task tray in ${browserName}`, () => {
         };
       });
       expect(row).toEqual({ parts: true, oneRow: true, todayFirst: true });
-      // New event left the calendar's header: it is the head's main menu, on a phone the page's main button.
+      // New event left the calendar's header: it stands at the top of the sidebar (head rule, #4636), on a phone it is the
+      // page's main button.
       const create =
         view === phone
           ? page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin")
-          : page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]').getByRole("button", { name: "Neuer Termin" });
-      await create.waitFor({ state: "visible" });
+          : page.locator('[data-k2-part="Nav"] [aria-label="Neuer Termin"]');
+      await create.waitFor({ state: view === phone ? "visible" : "attached" });
       await page.context().close();
     }
   }, 90_000);
