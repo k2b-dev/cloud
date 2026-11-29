@@ -25,7 +25,11 @@ handler moves history with `push` or `replaceWith`, or loads the page with
 The working surface of an app: one per screen.
 
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
-  (name of its grip).
+  (name of its grip), `sidebarCollapse={collapsibleSidebar({ collapsed,
+  onChange })}` (the person may put the sidebar away on a wide screen: a
+  button at the end of the `Nav`'s title row, the head's button brings it
+  back, the focus goes with each; the page holds `collapsed` as a setting,
+  so a reload shows the same; its own module).
 - `head`: a `Bar` across the main column (56 px).
 - `primary`: the main `Action`. It floats bottom right on the phone only;
   also put the same action as `Button variant="primary" floats` in the head
@@ -675,7 +679,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   a row it accepts is over it, it shows the blue of a selection with its
   edge, and `onDrop` gets the row's `data`; a mail onto a folder; a place
   that refuses stays as it is. `navDrop` brings its code along, as
-  `navTree` does, so a `Nav` that takes nothing loads none of it).
+  `navTree` does, so a `Nav` that takes nothing loads none of it),
+  `face: navFace(person)` (a person's place, such as their mailbox, leads
+  with their face, 20 px, instead of its symbol; its own module too).
   An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
   place, its entries one level further in, open while one of them is the

@@ -1,4 +1,5 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
+import type { SidebarCollapse } from "./collapsible-sidebar";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -31,3 +32,6 @@ export const OverPage = (props: { children: JSX.Element }) => (
     <InnerContext.Provider value={undefined}>{props.children}</InnerContext.Provider>
   </ColumnsContext.Provider>
 );
+
+/** The sidebar may be put away (`Workspace sidebarCollapse`): the `Nav` in it then shows a button that puts it away. */
+export const SidebarCollapseContext = createContext<Accessor<SidebarCollapse | undefined>>();

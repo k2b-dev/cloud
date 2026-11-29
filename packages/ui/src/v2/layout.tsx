@@ -25,7 +25,8 @@ import { type Fold, watchFold } from "./bar-fold";
 import { useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
+import type { SidebarCollapse } from "./collapsible-sidebar";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarCollapseContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -197,6 +198,11 @@ export type WorkspaceProps = {
    * sidebar becomes a drawer. A column made before the Workspace (kept in a variable) is not counted.
    */
   children: JSX.Element;
+  /**
+   * The person may put the sidebar away on a wide screen: `collapsibleSidebar({ collapsed, onChange })`. The page holds
+   * `collapsed`, as a setting of the person, so the server's page shows the same after a reload.
+   */
+  sidebarCollapse?: SidebarCollapse;
 };
 
 const sidebarDefault: Width = { min: 200, default: 248 };
@@ -232,7 +238,14 @@ const HeadBlockContext = createContext<HeadBlock>();
  * sidebar, made while it is open: its scroll position and open folds start fresh. The rule is a `<style>` of the
  * workspace; a page whose content security policy allows no inline style keeps the sidebar as a column.
  */
-export const Workspace = (props: WorkspaceProps) => {
+export const Workspace = (props: WorkspaceProps) => (
+  // the Nav in the sidebar finds here whether it may put the sidebar away; the sidebar is made inside the frame
+  <SidebarCollapseContext.Provider value={() => props.sidebarCollapse}>
+    <WorkspaceFrame {...props} />
+  </SidebarCollapseContext.Provider>
+);
+
+const WorkspaceFrame = (props: WorkspaceProps) => {
   const t = useUiMessages();
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
@@ -275,7 +288,7 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; --k2-ws-narrow: 1; } } }`;
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const drawer = useDrawer(() => ({ open: drawerOpen(), onOpenChange: setDrawerOpen, side: "start" }));
   let element: HTMLDivElement | undefined;
@@ -328,6 +341,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-icon-only=""
       aria-label={t().showSidebar}
       title={t().showSidebar}
+      onClick={(event: MouseEvent) => props.sidebarCollapse?.restore(event, toggle?.parentElement, aside)}
     >
       <Icon name="layout-sidebar" />
     </drawer.Trigger>
@@ -340,6 +354,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-part="Workspace"
       data-k2-ws={id}
       data-k2-accent={accent() ? "" : undefined}
+      data-collapsed={props.sidebarCollapse?.collapsed ? "" : undefined}
       style={custom({
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,

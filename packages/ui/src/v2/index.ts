@@ -18,6 +18,7 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { Button, type ButtonProps } from "./button";
+export { collapsibleSidebar, type SidebarCollapse } from "./collapsible-sidebar";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -168,6 +169,7 @@ export {
 } from "./menu";
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
+export { type NavFace, navFace } from "./nav-face";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";

@@ -15,18 +15,21 @@ import {
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarCollapseContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
+import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
@@ -62,6 +65,8 @@ export type NavItem = NavEntryBase &
     | {
         /** A Tabler icon before the words. */
         icon: string;
+        /** A person's place, such as their mailbox: their face (20 px) in the place of the symbol, from `navFace(person)`. */
+        face?: NavFace;
         /**
          * The data colour of the place, such as a base, a storage or a mailbox: the symbol then stands on a tint of it,
          * as the place's mark (`Mark`), so the same thing looks the same in the sidebar, a list and a tile.
@@ -89,6 +94,7 @@ export type NavItem = NavEntryBase &
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
         icon?: undefined;
+        face?: undefined;
         color?: undefined;
         href?: undefined;
         onNavigate?: undefined;
@@ -235,8 +241,15 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
-    <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
-      {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+    <Show
+      when={props.item.face}
+      fallback={
+        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+        </Show>
+      }
+    >
+      {(face) => face().render()}
     </Show>
     <NavEnd item={props.item} />
   </Dynamic>
@@ -287,6 +300,7 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  const collapse = useContext(SidebarCollapseContext);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -299,6 +313,7 @@ export const Nav = (props: NavProps) => {
             </span>
           )}
         </Show>
+        <Show when={collapse?.()}>{(sidebar) => sidebar().button()}</Show>
       </div>
       <Show when={props.search}>
         {(search) => (
