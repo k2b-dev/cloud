@@ -161,7 +161,7 @@ for (const width of [1440, 1024, 390]) {
             .evaluate((list) => list.scrollWidth <= list.clientWidth),
         ).toBe(true);
         // the one picture of a row: who has access; nobody is the exception, in red with its word
-        expect(await row(page, "Handbuch Lager").locator('[data-k2-part="Avatar.Stack"]').getAttribute("aria-label")).toBe("6 mit Zugriff");
+        expect(await row(page, "Handbuch Lager").locator(".nb-ad-stack").getAttribute("aria-label")).toBe("6 mit Zugriff");
         expect((await cell(page, "Handbuch Lager", 2).textContent())?.trim()).toBe("148");
         // the changes of 30 days, from the same statement as the row
         expect(Number((await cell(page, "Handbuch Lager", 3).textContent())?.trim().replace(".", ""))).toBeGreaterThan(0);
@@ -423,7 +423,7 @@ for (const width of [1440, 390]) {
         // a five-digit access count: three faces and the rest as one quiet "+n", never two
         const access = cell(page, "Alle Mitarbeitenden", 1);
         await access.getByText("+12.477").waitFor({ state: "visible" });
-        expect(await access.locator(".k2-avs-rest").filter({ visible: true }).count()).toBe(0);
+        expect(await access.getByText(/^\+/).filter({ visible: true }).count()).toBe(1);
       }
       // the open notebook's name is cut in its head, never pushing its deeds away
       await page

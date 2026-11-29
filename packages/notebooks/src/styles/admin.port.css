@@ -143,6 +143,20 @@
 .nb-ad-access {
   gap: 6px;
 }
+/* the stack of faces, overlapping by 3 px with a 2 px ring in the row's ground (mockup taste.css .stack; the face keeps
+   v2's own size in this place) */
+.nb-ad-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.nb-ad-stack > * {
+  box-shadow: 0 0 0 2px var(--k2-surface, #fff);
+  border-radius: 50%;
+}
+.nb-ad-stack > * + * {
+  margin-left: -3px;
+}
 .nb-ad-more {
   font-size: 12px;
   color: var(--k2-n500);

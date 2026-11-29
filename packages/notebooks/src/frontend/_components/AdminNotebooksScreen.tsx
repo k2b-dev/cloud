@@ -296,7 +296,10 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                             </span>
                           ) : (
                             <>
-                              <Avatar.Stack people={row.access.map(face)} label={t().withAccess({ count: row.permissionCount })} />
+                              {/* the mockup's stack: the first faces the server sends, overlapping, and one "+n" after them for the rest */}
+                              <span class="nb-ad-stack" role="img" aria-label={t().withAccess({ count: row.permissionCount })}>
+                                <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
+                              </span>
                               <Show when={row.permissionCount > row.access.length}>
                                 <span class="nb-ad-more">{`+${count(row.permissionCount - row.access.length)}`}</span>
                               </Show>
