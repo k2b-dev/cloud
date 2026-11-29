@@ -376,7 +376,7 @@ export default function SpacesOverview(props: Props) {
             mockup's markup and CSS ported nearly 1:1 (spaces-v2-mockup v6, "My work"; styles in styles/my-work.css).
             @k2b/ui gives only the frame, behaviour and tokens here; the v2 composition rules do not apply inside. */}
         <Canvas label={t().myWork} height="fill">
-          <div class="xp-mw">
+          <div class="xp-mw" data-port="">
             <div class="xp-split">
               <div class="xp-lpane">
                 <Show

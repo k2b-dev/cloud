@@ -91,7 +91,7 @@ export default function ItemList(props: ItemListProps) {
     // the day quietly), the rows in columns, and today's now line between them. With an item open the people column
     // leaves (the mockup's list beside an item). k2b-ui gap: v2 has no virtualized list yet; a page holds at most 50
     // rows (the list pages on the server).
-    <div class="sl-port" classList={{ "sl-detail": !!props.selectedItemId }}>
+    <div class="sl-port" data-port="" classList={{ "sl-detail": !!props.selectedItemId }}>
       {props.groupBy === "none" ? (
         <ul class="sl-lst" aria-label={t.list}>
           <Rows items={rows} />

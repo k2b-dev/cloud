@@ -345,6 +345,12 @@ test("My work's head holds its views alone; New task stands at the top of the Sp
   expect(nav).toMatch(/class="k2-nav-primary"[\s\S]*?aria-label="New task"/);
 });
 
+// The port's root says it is port markup (`data-port`): UP's rows take its column as their edge, and the layout
+// measurement reads it (#4731, #4721).
+test("My work's port root carries data-port", () => {
+  expect(render()).toMatch(/<div class="xp-mw" data-port(="")?[\s>]/);
+});
+
 test("a space colour reaches the overview's style only as a colour", () => {
   for (const spaceColor of ["#3b82f6;position:fixed;inset:0", "red;background:url(https://example.org/x.png)"]) {
     const html = render(null, "en", { spaceColor });
