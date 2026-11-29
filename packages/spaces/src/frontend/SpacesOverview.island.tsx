@@ -537,7 +537,10 @@ export default function SpacesOverview(props: Props) {
               {/* Others' activity is secondary: a side column only while it has something to show (a failure included). */}
               <Show when={activityItems().length > 0 || activityError() || activity.loading()}>
                 <aside class="xp-aside" aria-labelledby="xp-act-h">
-                  <h3 id="xp-act-h">{t().activity}</h3>
+                  <h3 id="xp-act-h">
+                    {t().activity}
+                    <span class="xp-scope">{t().allSpaces}</span>
+                  </h3>
                   <Show
                     when={activityItems().length > 0}
                     fallback={

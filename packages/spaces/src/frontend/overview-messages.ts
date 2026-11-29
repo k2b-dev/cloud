@@ -56,6 +56,8 @@ export const overviewMessages = i18n.define({
       loadMore: "Load more",
       showMore: "Show more",
       activity: "Activity",
+      /** Whose activity My work shows: every Space the reader may see. */
+      allSpaces: "All Spaces",
       nothingAssigned: "Nothing assigned to you",
       nothingToday: "Nothing due today",
       nothingUpcoming: "No upcoming work",
@@ -176,6 +178,7 @@ export const overviewMessages = i18n.define({
       loadMore: "Mehr laden",
       showMore: "Mehr anzeigen",
       activity: "Aktivitäten",
+      allSpaces: "Alle Spaces",
       nothingAssigned: "Dir ist nichts zugewiesen",
       nothingToday: "Heute ist nichts fällig",
       nothingUpcoming: "Keine anstehenden Aufgaben oder Termine",

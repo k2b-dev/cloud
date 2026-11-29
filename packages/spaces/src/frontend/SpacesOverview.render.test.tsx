@@ -36,6 +36,7 @@ type Extra = {
   day?: OverviewWork["day"];
   items?: OverviewWork["items"];
   spaceColor?: string;
+  nextCursor?: string | null;
 };
 const render = (initialActivityError: string | null = null, locale = "en", extra: Extra = {}) =>
   renderToString(() =>
@@ -98,7 +99,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
                 lastOccurredAt: "2026-08-20T10:00:00.000Z",
               },
             ],
-            nextCursor: null,
+            nextCursor: extra.nextCursor ?? null,
           },
           initialActivityError,
           dateConfig: { locale, timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
@@ -358,4 +359,16 @@ test("a space colour reaches the overview's style only as a colour", () => {
     expect(html).not.toMatch(/position:\s*fixed|url\(/);
     expect(html).toContain("Ship overview");
   }
+});
+
+// The frame "home" (coordinator review 29.11.): the Activity column says in its head whose activity it is, "All Spaces"
+// (the feed reads every Space the reader may see; no page lists it on its own, so it is a quiet label, not a link), and it
+// ends with "Show more" while there is more.
+test("My work's activity names its scope in its head and ends with Show more while there is more", () => {
+  const html = render(null, "en", { nextCursor: "c1" });
+  const start = html.indexOf('class="xp-aside"');
+  const aside = html.slice(start, html.indexOf("</aside>", start));
+  expect(aside).toMatch(/<h3[^>]*>Activity<span class="xp-scope"[^>]*>All Spaces<\/span><\/h3>/);
+  expect(aside).toContain(">Show more<");
+  expect(render(null, "de", { nextCursor: "c1" })).toContain(">Alle Spaces<");
 });

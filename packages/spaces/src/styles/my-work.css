@@ -326,11 +326,22 @@
 
 /* ── activity ── */
 .xp-aside > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
   padding: 18px 0 10px;
   color: var(--k2-n950);
+}
+/* whose activity the column shows (spaces.css: `.aside h3 .lnk`), at the head's end; a quiet label, not a link: no page
+   lists the activity on its own */
+.xp-scope {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-n500);
 }
 .xp-tl {
   display: flex;
