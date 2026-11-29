@@ -32,6 +32,12 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
         if (path === "/hang" || path === "/never") return new Promise<Response>(() => {});
         // The next document takes a moment, so the page that a navigation leaves keeps waiting for it.
         if (path === "/next") await Bun.sleep(500);
+        // A module script whose import never arrives: the page parses, and DOMContentLoaded waits for the module.
+        if (path === "/module")
+          return new Response('<!doctype html><script type="module" src="/entry.js"></script>', {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        if (path === "/entry.js") return new Response('import "/never";', { headers: { "Content-Type": "text/javascript" } });
         return new Response(path === "/stalled" ? '<!doctype html><img src="/never">' : "<!doctype html><p>Start</p>", {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
@@ -705,6 +711,26 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(timing?.slice(`Page timing of ${stalled}: `.length)).toMatch(
         /^response \d+ ms, DOMContentLoaded \d+ ms, load not yet, now \d+ ms$/,
       );
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
+  // #4707: DOMContentLoaded never fired, nothing was open, and the main thread answered. Only the page's own record
+  // tells whether it ever asked for the module's import, which the network events alone cannot show.
+  test("a module script that holds DOMContentLoaded shows what the page itself fetched and which scripts it holds", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const stalled = new URL("/module", server.url).href;
+      const entry = new URL("/entry.js", server.url).href;
+      const error = await page.goto(stalled, { timeout: 1500 }).catch((error: unknown) => error);
+      if (!(error instanceof errors.TimeoutError)) throw new Error("Expected a navigation timeout");
+      expect(error.message).toContain("DOMContentLoaded: did not fire");
+      expect(error.message).toContain(`GET ${new URL("/never", server.url).href}`);
+      expect(error.message).toContain("readyState interactive");
+      expect(error.message).toMatch(new RegExp(`Page resources \\(its own timing\\):\\n${entry.replaceAll(".", "\\.")} \\d+ ms`));
+      expect(error.message).toContain(`Page scripts: ${entry} (module)`);
     } finally {
       await context.close();
     }
