@@ -1214,7 +1214,6 @@ export const TimeGap = (props: {
             view.openQuickCreate(props.dayKey, proposal()[0], proposal()[1], event.currentTarget);
           }}
         >
-          <i class="ti ti-plus" aria-hidden="true" />
           <span class="k2b-calendar-gap__text">{hit() ? hit()!.text : label()}</span>
         </button>
       </Show>
