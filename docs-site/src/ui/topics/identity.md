@@ -75,7 +75,7 @@ Things as cards: mark, name, figures, people and a short history; the last card 
 
 ### Digest activity
 
-Who did what: an avatar, one sentence with the thing's mark and name, then where and when.
+Who did what: an avatar, one sentence with the thing's mark and name, then where and when. Where the list is wide, such as a whole log, the time stands at the end of the sentence's line and an entry without a place takes one line. A `note` shows what the person wrote with it, in a soft box under the sentence.
 
 <Props of="Digest ActivityEntry" />
 

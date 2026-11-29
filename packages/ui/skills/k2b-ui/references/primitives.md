@@ -799,10 +799,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   buttons of your own.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
-  who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
+  who did what, `{ person, text, time, place?, note?, href?, onNavigate? }[]`
   (`onNavigate` opens the thing in place, as on rows). The sentence
   names the person in `<Text weight="strong">` and the thing with its
-  `Mark` and name; place and time stand quiet under it. A form or a
+  `Mark` and name; place and time stand quiet under it. Where the list
+  is wide (480 px and more, a whole pane), the time stands at the end of
+  the sentence's line and an entry without a place takes one line, so a
+  long log stays dense; in a side column or on the phone it stays under
+  the sentence. `note` shows what the person wrote with it in a soft box
+  under the sentence. A form or a
   workflow that did something is a person with its name ("Webformular").
 - `FilterBar`: the filters of a list as statements, in `Pane status` above
   its `StatusRow`: `query` (from `defineListQuery`), `state`, `onChange`;

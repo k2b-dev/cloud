@@ -123,7 +123,8 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   });
   expect(activity).toContain('aria-label="Felix Thal"');
   expect(activity).toContain('href="/t/auftraege"');
-  expect(activity).toContain("Werkstatt · 09:42");
+  // place, "·" and time are words of the text, also for a screen reader and a copy
+  expect(activity.replace(/<[^>]+>/g, "")).toContain("Werkstatt · 09:42");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
 });
 
