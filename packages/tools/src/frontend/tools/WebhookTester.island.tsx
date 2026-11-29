@@ -3,6 +3,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Band,
+  Bar,
   Button,
   Cells,
   Dialog,
@@ -22,8 +23,6 @@ import {
   Row,
   Section,
   Select,
-  type StatusFact,
-  StatusRow,
   Tabs,
   Text,
   useToast,
@@ -33,12 +32,12 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { apiClient } from "@/api/client";
 import { WEBHOOK_LOG_LIMIT } from "@/api/webhook-limit";
 import ToolsScreen from "../ToolsScreen";
-import { toolColors } from "../tools-colors";
+import { endpointMarkOf } from "../tools-colors";
 import { type WebhookMessages, webhookMessages } from "./webhook-messages";
 import type { WebhookTesterData } from "./webhook-page-data";
 import { assertOk, createWebhookQueries, type Endpoint, type WebhookLog, type WebhookQuerySource } from "./webhook-queries";
 import { METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
-import { hostOf, RequestPane, RequestTable, timeReader } from "./webhook-request";
+import { hostOf, RequestPane, RequestTable, rowTimeReader, timeReader } from "./webhook-request";
 
 const BASE = "/tools/webhooks";
 const DETAIL_WIDTH = 400;
@@ -65,6 +64,7 @@ const useTester = (data: WebhookTesterData) => {
   const locale = useLocale();
   const t = () => webhookMessages.resolve([locale()]).t;
   const when = createMemo(() => timeReader(locale(), data.timeZone, data.now, t()));
+  const rowWhen = createMemo(() => rowTimeReader(locale(), data.timeZone, data.now));
   const [request, setRequest] = createSignal(new URLSearchParams(data.address).get("request"));
   const toast = useToast();
   onMount(() => onCleanup(listenPopState(({ url }) => setRequest(url.searchParams.get("request")))));
@@ -80,7 +80,7 @@ const useTester = (data: WebhookTesterData) => {
       () => toast(t().copied, { status: "ok" }),
       () => toast(t().copyFailed, { status: "bad" }),
     );
-  return { t, locale, when, request, setRequest, show, copy, toast };
+  return { t, locale, when, rowWhen, request, setRequest, show, copy, toast };
 };
 
 const views = (t: WebhookMessages, mode: "receive" | "send") => (
@@ -140,7 +140,7 @@ function NeedsPerson() {
 }
 
 function Received(props: { data: WebhookTesterData }) {
-  const { t, locale, when, request, setRequest, show, copy, toast } = useTester(props.data);
+  const { t, locale, when, rowWhen, request, setRequest, show, copy, toast } = useTester(props.data);
   const declared = (endpoints: readonly Endpoint[]) => receivedQuery(t(), endpoints);
   const [state, setState] = createSignal<ListQueryStateOf<ReturnType<typeof receivedQuery>>>(
     declared(props.data.endpoints).parse(props.data.address).state,
@@ -169,7 +169,8 @@ function Received(props: { data: WebhookTesterData }) {
   /** The address as a person reads it in a list: the end that tells endpoints apart. */
   const shortUrlOf = (endpoint: Endpoint) => `…/receive/${endpoint.token}`;
   const endpointName = (log: WebhookLog) => endpoints().find((endpoint) => endpoint.id === log.endpointId)?.name ?? t().deletedEndpoint;
-  const endpointMark = () => ({ icon: "webhook", color: toolColors.endpoint });
+  const endpointMark = (log: WebhookLog | undefined) =>
+    endpointMarkOf(endpoints().find((endpoint) => endpoint.id === log?.endpointId)?.name);
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (!next) return;
@@ -341,7 +342,7 @@ function Received(props: { data: WebhookTesterData }) {
                           {(endpoint) => (
                             <Menu.Context items={deeds(endpoint)}>
                               <Row
-                                mark={{ icon: "webhook", color: toolColors.endpoint }}
+                                mark={endpointMarkOf(endpoint.name)}
                                 lines={[endpoint.name, shortUrlOf(endpoint)]}
                                 meta={t().requestCount({ count: endpoint.requestCount })}
                                 time={endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet}
@@ -369,20 +370,23 @@ function Received(props: { data: WebhookTesterData }) {
                 <For each={endpoints()}>
                   {(endpoint) => (
                     <Cells.Cell
-                      icon="webhook"
-                      color={toolColors.endpoint}
+                      icon={endpointMarkOf(endpoint.name).icon}
+                      color={endpointMarkOf(endpoint.name).color}
                       label={endpoint.name}
                       href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
-                      // the address is long: its copy stands here, and the open request shows it whole
-                      value={
-                        <Inline>
-                          <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
-                          <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
-                        </Inline>
+                      // the path in one line, cut with "…" by the cell where it has no room; its copy stands below
+                      value={<Text mono>{shortUrlOf(endpoint)}</Text>}
+                      meta={
+                        <>
+                          {`${t().requestCount({ count: endpoint.requestCount })} · ${
+                            endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
+                          }`}
+                          <Inline>
+                            <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
+                            <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
+                          </Inline>
+                        </>
                       }
-                      meta={`${t().requestCount({ count: endpoint.requestCount })} · ${
-                        endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
-                      }`}
                     />
                   )}
                 </For>
@@ -404,6 +408,7 @@ function Received(props: { data: WebhookTesterData }) {
               current={request()}
               t={t()}
               when={when()}
+              rowWhen={rowWhen()}
               href={href}
               onOpen={(id) => show(id)}
               endpointOf={endpointName}
@@ -426,7 +431,7 @@ function Received(props: { data: WebhookTesterData }) {
             log={openLog()}
             t={t()}
             locale={locale()}
-            mark={endpointMark()}
+            mark={endpointMark(openLog())}
             when={when()}
             listLabel={t().requests}
             closeHref={href(null)}
@@ -501,7 +506,7 @@ const RequestStatus = (props: {
       return errors() > 0 ? props.t.answersFailed({ count: errors(), total: props.logs.length }) : props.t.answersOk;
     return props.t.lastArrived({ time: props.when(last.createdAt) });
   };
-  const facts = (): StatusFact[] => {
+  const facts = (): { value?: string; after?: string }[] => {
     const last = newest();
     if (props.failed || !last) return [];
     const from =
@@ -511,12 +516,23 @@ const RequestStatus = (props: {
     return [{ after: from }, { value: countOf(props.t, props.logs.length) }];
   };
   return (
-    <StatusRow
-      lead={lead()}
-      loading={props.loading}
-      facts={facts()}
-      filters={
-        <Button variant="ghost" icon="refresh" onClick={props.onRefresh}>
+    <Bar
+      start={
+        <Inline>
+          <Text type="meta" weight="strong">
+            {lead()}
+          </Text>
+          <For each={facts()}>
+            {(fact) => (
+              <Text type="meta" muted={fact.value === undefined}>
+                {fact.value ?? fact.after}
+              </Text>
+            )}
+          </For>
+        </Inline>
+      }
+      end={
+        <Button variant="ghost" icon="refresh" busy={props.loading} onClick={props.onRefresh}>
           {props.t.refresh}
         </Button>
       }
@@ -525,7 +541,7 @@ const RequestStatus = (props: {
 };
 
 function Sent(props: { data: WebhookTesterData }) {
-  const { t, locale, when, request, setRequest, show, toast } = useTester(props.data);
+  const { t, locale, when, rowWhen, request, setRequest, show, toast } = useTester(props.data);
   const query = createMemo(() => sentQuery(t()));
   const [state, setState] = createSignal<ListQueryStateOf<ReturnType<typeof sentQuery>>>(query().parse(props.data.address).state);
   const source = (): WebhookQuerySource => ({
@@ -662,6 +678,7 @@ function Sent(props: { data: WebhookTesterData }) {
               current={request()}
               t={t()}
               when={when()}
+              rowWhen={rowWhen()}
               href={href}
               onOpen={(id) => show(id)}
               empty={

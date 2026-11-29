@@ -442,7 +442,7 @@ test("the event's start opens a calendar with its time", async () => {
 
 const webhooks = (page: Page, address: string) => page.goto(new URL(address, server.url).href);
 // the head of the requests: their count and the statement of what matters now
-const status = (page: Page) => page.locator('[data-k2-part="StatusRow"]').first().textContent();
+const status = (page: Page) => page.locator('[data-slot="status"] > [data-k2-part="Bar"]').first().textContent();
 // the open request: its pane beside the list, named by what the request is about
 const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Cells"]');
 const FIRST_REQUEST = "10000000-0000-4000-8000-000000000001";
@@ -492,11 +492,15 @@ test("a filter from the address and the search narrow the requests, and an empty
     expect(new URL(page.url()).searchParams.get("method")).toBe("GET");
     await page.getByRole("link", { name: "Filter zurücksetzen" }).click();
     await page.waitForURL((url) => !url.searchParams.has("q") && !url.searchParams.has("method"));
-    await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("24 Anfragen"));
+    await page.waitForFunction(() =>
+      document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes("24 Anfragen"),
+    );
     // a press on an endpoint shows its requests, in the address
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
-    await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("7 Anfragen"));
+    await page.waitForFunction(() =>
+      document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes("7 Anfragen"),
+    );
   } finally {
     await page.close();
   }
@@ -505,7 +509,10 @@ test("a filter from the address and the search narrow the requests, and an empty
 test("back and forward undo a search and an endpoint press, and the list follows the address", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const shows = (count: string) =>
-    page.waitForFunction((text) => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes(text), count);
+    page.waitForFunction(
+      (text) => document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes(text),
+      count,
+    );
   try {
     await webhooks(page, "/tools/webhooks?fixture=normal");
     await shows("24 Anfragen");

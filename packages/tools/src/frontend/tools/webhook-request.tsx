@@ -22,7 +22,27 @@ import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
 import type { WebhookLog } from "./webhook-queries";
 
-/** How a time reads in this list: "heute, 09:42" today, else the date and the time, in the person's zone. */
+/**
+ * How a time reads in a row of the list: "09:42" today (the list is newest first, so "heute" would repeat in every
+ * row), else the short date and the time ("25.11., 09:42"; with the year when it is not this year).
+ */
+export const rowTimeReader = (locale: string, timeZone: string, now: string) => {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const clock = new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
+  const short = new Intl.DateTimeFormat(locale, { timeZone, day: "2-digit", month: "2-digit" });
+  const full = new Intl.DateTimeFormat(locale, { timeZone, day: "2-digit", month: "2-digit", year: "numeric" });
+  const today = day.format(new Date(now));
+  const year = today.slice(0, 4);
+  return (value: string) => {
+    const at = new Date(value);
+    if (Number.isNaN(at.getTime())) return value;
+    const date = day.format(at);
+    if (date === today) return clock.format(at);
+    return `${(date.startsWith(year) ? short : full).format(at)}, ${clock.format(at)}`;
+  };
+};
+
+/** How a time reads in a sentence: "heute, 09:42" today, else the date and the time, in the person's zone. */
 export const timeReader = (locale: string, timeZone: string, now: string, t: WebhookMessages) => {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   const clock = new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
@@ -116,6 +136,8 @@ export const RequestTable = (props: {
   current: string | null;
   t: WebhookMessages;
   when: (value: string) => string;
+  /** The time of a row: the clock alone today. */
+  rowWhen: (value: string) => string;
   href: (id: string) => string;
   onOpen: (id: string) => OnNavigate;
   empty: { icon: string; text: string; action?: { label: string; icon: string; href: string } };
@@ -128,9 +150,9 @@ export const RequestTable = (props: {
   const columns = (): Column<WebhookLog>[] => {
     const time: Column<WebhookLog> = {
       title: props.t.colTime,
-      // room for a date and its time ("25.11.2026, 09:30"); today reads "heute, 09:42"
-      width: { min: 104, default: 160 },
-      cell: (row) => props.when(row.createdAt),
+      // room for "25.11., 09:30"; today reads "09:42"
+      width: { min: 88, default: 112 },
+      cell: (row) => props.rowWhen(row.createdAt),
     };
     const method: Column<WebhookLog> = {
       title: props.t.colMethod,
@@ -194,7 +216,7 @@ export const RequestTable = (props: {
       // the marks. Until it is, the second line stays short: the content type and size, or the host and duration.
       phone={(row) => ({
         lines: [props.endpointOf?.(row) ?? targetOf(row), props.endpointOf ? kindAndSize(row) : hostAndDuration(row)],
-        time: props.when(row.createdAt),
+        time: props.rowWhen(row.createdAt),
         marks: props.endpointOf ? <MethodChip method={row.method} /> : <StatusChip log={row} t={props.t} />,
       })}
       columns={columns()}

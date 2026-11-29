@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { methodColors, toolColors } from "./tools-colors";
+import { endpointMarkOf, methodColors, serviceMarks, toolColors } from "./tools-colors";
 
 // The surfaces v2 draws a data colour on (`--k2-surface` in light and dark, packages/ui/src/v2/v2.css).
 const SURFACES = { light: "#ffffff", dark: "#11151b" };
@@ -20,6 +20,7 @@ test("every Tools data colour keeps 3:1 on the light and the dark surface", () =
   const colors = {
     ...toolColors,
     ...Object.fromEntries(Object.entries(methodColors).map(([method, color]) => [`method ${method}`, color])),
+    ...Object.fromEntries(serviceMarks.map((service) => [`service ${service.icon}`, service.color])),
   };
   const weak = Object.entries(colors).flatMap(([name, color]) =>
     Object.entries(SURFACES)
@@ -27,4 +28,13 @@ test("every Tools data colour keeps 3:1 on the light and the dark surface", () =
       .filter((entry) => entry.ratio < 3),
   );
   expect(weak).toEqual([]);
+});
+
+test("an endpoint takes the sign of the service it is named after, else its own", () => {
+  expect(endpointMarkOf("Stripe Zahlungen").icon).toBe("credit-card");
+  expect(endpointMarkOf("Shopify Bestellungen").icon).toBe("shopping-bag");
+  expect(endpointMarkOf("GitHub Deploy").icon).toBe("brand-github");
+  expect(endpointMarkOf("Paperless Eingang").icon).toBe("inbox");
+  expect(endpointMarkOf("Mein Test")).toEqual({ icon: "webhook", color: toolColors.endpoint });
+  expect(endpointMarkOf(undefined)).toEqual({ icon: "webhook", color: toolColors.endpoint });
 });
