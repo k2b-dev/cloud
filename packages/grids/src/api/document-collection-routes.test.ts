@@ -301,6 +301,10 @@ describe("document routes", () => {
       return { ok: true, data: { ...artifact, stream: () => new Blob([Uint8Array.from(bytes)]).stream() } } as never;
     });
     spyOn(gridsService.document, "summarizeDocument").mockImplementation(summarizeDocument as never);
+    // the names of the people who made a page of documents: one bounded read, named per user id
+    spyOn(gridsService.document, "peopleNames").mockImplementation(async (ids) =>
+      Object.fromEntries(ids.filter((id): id is string => id !== null).map((id) => [id, "Mira Solberg"])),
+    );
     spyOn(gridsService.permission, "loadBaseGrantsForSubject").mockImplementation(async () => []);
     spyOn(gridsService.permission, "resolve").mockImplementation(() => tableLevel);
   });
@@ -552,6 +556,7 @@ describe("document routes", () => {
         path: ["2026", "07"],
         folders: [{ kind: "month", key: "08", label: "August", path: ["2026", "08"], count: 2 }],
         items: [publicDocument(document)],
+        people: { [userId]: "Mira Solberg" },
         cursor: "next-browse-cursor",
         hasMore: true,
       });

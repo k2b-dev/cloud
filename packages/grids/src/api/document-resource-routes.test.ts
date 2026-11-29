@@ -22,6 +22,7 @@ describe("Document resource API", () => {
       "/{documentId}/artifacts/{artifactKey}",
       "/{documentId}/contents",
       "/{documentId}/download",
+      "/{documentId}/preview",
       "/{documentId}/sources",
     ]);
     expect(spec.paths?.["/by-base/{baseId}"]?.post).toBeUndefined();
