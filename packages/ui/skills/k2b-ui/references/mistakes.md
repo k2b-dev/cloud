@@ -38,6 +38,15 @@ from your component and place it: `<Band><Canvas label="Karte"><Map
 App CSS may not target `k2-` classes, `data-k2-` attributes or set `--k2-`
 tokens. If a primitive looks wrong, report it as a gap of `@k2b/ui`.
 
+### `--k2-text is a @k2b/ui v2 token; only … a ported screen's *.port.css read it` (rule `css`)
+
+An app's `app.css` reads no v2 token. A screen ported from its mockup
+keeps its own CSS in `<screen>.port.css` (beside the screen, or under
+`styles/` and imported by `app.css`) and maps the mockup's values to the
+v2 tokens there: `color: var(--k2-text)`, `padding: 0 var(--k2-edge)`.
+The rule checks that every v2 token it names exists. Setting a `--k2-`
+token or targeting a `k2-` class stays forbidden there too.
+
 ## Structure
 
 ### `plain <div> in Pane "…": no primitive owns it` (outline)
