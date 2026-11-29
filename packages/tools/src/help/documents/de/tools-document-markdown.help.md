@@ -18,7 +18,7 @@ Der Konverter führt keine OCR aus. Ein gescanntes PDF ohne lesbaren Text brauch
 
 :::steps
 1. Ziehe die Datei auf das Werkzeug oder wähle sie von deinem Gerät aus.
-2. Wähle **Markdown kopieren** oder wähle **.md herunterladen**, um eine `.md`-Datei zu speichern.
+2. Wähle **Kopieren**, um das Markdown zu kopieren, oder wähle **.md laden**, um eine `.md`-Datei zu speichern.
 :::
 
 Das extrahierte Markdown darf bis zu 1 MB groß sein. Ein gekürztes Ergebnis kennzeichnet das Werkzeug deutlich.

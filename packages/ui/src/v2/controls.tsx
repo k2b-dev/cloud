@@ -1136,6 +1136,11 @@ export type ColorInputProps = {
   onCommit?: (value: string) => void;
   /** Colours to pick at a press, such as the colours of the app's areas. */
   swatches?: readonly string[];
+  /**
+   * `false`: the colour is one of `swatches`, such as the colour of a space: only the row of swatches, one Tab stop,
+   * the arrows move and Enter or Space picks; no code and no picker of an own colour.
+   */
+  custom?: boolean;
   /** The name the colour is sent under in a form; the field's name by default. */
   name?: string;
   /** A name when the picker stands without a Field. */
@@ -1168,32 +1173,40 @@ export const ColorInput = (props: ColorInputProps) => {
       class="k2-color"
       data-k2-part="ColorInput"
       data-disabled={props.disabled ? "" : undefined}
+      data-swatches-only={props.custom === false ? "" : undefined}
       aria-label={field ? undefined : props.label}
     >
-      <span class="k2-color-head">
-        {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
-        <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
-          <color.Swatch class="k2-color-fill" aria-hidden="true" />
-        </picker.Trigger>
-        <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
-          <color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />
+      <Show when={props.custom !== false}>
+        <span class="k2-color-head">
+          {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
+          <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
+            <color.Swatch class="k2-color-fill" aria-hidden="true" />
+          </picker.Trigger>
+          <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
+            <color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />
+          </span>
         </span>
-      </span>
-      <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
-        <color.Area class="k2-color-area">
-          <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
-        </color.Area>
-        <color.Slider class="k2-color-hue" channel="hue">
-          <color.SliderThumb
-            class="k2-color-thumb"
-            channel="hue"
-            aria-label={t().hue}
-            valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
-          />
-        </color.Slider>
-      </picker.Popup>
+        <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
+          <color.Area class="k2-color-area">
+            <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
+          </color.Area>
+          <color.Slider class="k2-color-hue" channel="hue">
+            <color.SliderThumb
+              class="k2-color-thumb"
+              channel="hue"
+              aria-label={t().hue}
+              valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
+            />
+          </color.Slider>
+        </picker.Popup>
+      </Show>
       <Show when={props.swatches?.length}>
-        <color.Swatches class="k2-color-swatches" aria-label={props.label ?? t().colorCode}>
+        <color.Swatches
+          class="k2-color-swatches"
+          // the swatches alone are the control: the field's label names them (else the picker's own name)
+          aria-labelledby={props.custom === false && field && !props.label ? field.label : undefined}
+          aria-label={props.custom === false && field && !props.label ? undefined : (props.label ?? t().colorCode)}
+        >
           <For each={props.swatches}>
             {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
           </For>
