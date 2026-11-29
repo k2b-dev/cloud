@@ -310,7 +310,7 @@ export default function SpacesOverview(props: Props) {
       "checklist.reopened": text.activityChecklistReopened(params),
       "checklist.deleted": text.activityChecklistDeleted(params),
     };
-    return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " "), space: entry.space.name });
+    return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " ") });
   };
   const activityHref = (entry: ActivityItem) =>
     entry.item ? `/app/spaces/${entry.space.id}?item=${entry.item.id}` : `/app/spaces/${entry.space.id}`;
@@ -551,7 +551,7 @@ export default function SpacesOverview(props: Props) {
                   <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
                   <Show when={activity.hasMore() && !pageError()}>
                     <button type="button" class="xp-more-l" disabled={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
-                      {activity.loadingMore() ? t().loadingMoreActivity : t().loadMore}
+                      {activity.loadingMore() ? t().loadingMoreActivity : t().showMore}
                     </button>
                   </Show>
                 </Show>

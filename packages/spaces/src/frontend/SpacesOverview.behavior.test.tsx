@@ -104,7 +104,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     expect(covered).toBe(false);
     expect(work()?.textContent).toContain("mine task");
     // The sentence names who, then the item with its mark in place of the quotes.
-    expect(activity()?.textContent).toContain("System Created mine task in Example");
+    expect(activity()?.textContent).toContain("System created mine task");
     expect(work()?.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 
@@ -131,7 +131,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       );
     await refresh;
     expect(covered).toBe(true);
-    expect(activity()?.textContent).toContain("Created Created task in Example");
+    expect(activity()?.textContent).toContain("created Created task");
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -272,13 +272,13 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     // The rows wait for the reader instead of loading by themselves.
     await Bun.sleep(30);
     expect(pages).toEqual([]);
-    button("Load more")!.click();
+    button("Show more")!.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
     // The failure stands where "Load more" was, once; the loaded rows stay.
     expect(failed()).toHaveLength(1);
     expect(failed()[0]!.textContent).toContain("Older activity is unavailable");
-    expect(button("Load more")).toBeUndefined();
+    expect(button("Show more")).toBeUndefined();
     expect(activity()?.textContent).toContain("newer task");
 
     failed()[0]!.querySelector("button")!.click();
@@ -286,7 +286,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     expect(pages).toEqual(["next", "next"]);
     expect(activity()?.textContent).toContain("older task");
     expect(failed()).toHaveLength(0);
-    expect(button("Load more")).toBeUndefined();
+    expect(button("Show more")).toBeUndefined();
   } finally {
     dispose();
     globalThis.fetch = originalFetch;

@@ -112,7 +112,7 @@ describe("Spaces overview", () => {
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");
     // The item's mark and name stand where the quotes were.
-    expect(textOf(html)).toContain("Sofie Ship overview in Launch erledigt");
+    expect(textOf(html)).toContain("Sofie hat Ship overview erledigt");
     expect(textOf(html)).not.toContain("Completed");
   });
 
@@ -133,7 +133,7 @@ describe("Spaces overview", () => {
     // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
     expect(html).toContain("Ship overview");
     expect(html.match(/href="\/app\/spaces\/Space1\?item=Item01"/g)).toHaveLength(2);
-    expect(textOf(html)).toContain("Sofie Completed Ship overview in Launch");
+    expect(textOf(html)).toContain("Sofie completed Ship overview");
     expect(textOf(html)).toContain("2 hours ago · Launch");
     expect(html).not.toContain('data-k2-part="Loading"');
   });
@@ -143,19 +143,21 @@ describe("Spaces overview", () => {
     expect(textOf(html)).toContain("Could not load activity: Activity unavailable");
     expect(html).toContain("Retry");
     expect(html).not.toContain("Space and item changes will appear here.");
-    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("Completed"));
-    expect(html.indexOf("Completed")).toBeGreaterThan(-1);
+    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("completed"));
+    expect(html.indexOf("completed")).toBeGreaterThan(-1);
   });
 
   test("puts the item's name where the sentence names it, also when the deed says the same word", () => {
-    // "Completed “Completed” in Launch": the title is the slot of the message, not the first place its words appear.
-    expect(textOf(render(null, "en", { itemTitle: "Completed" }))).toContain("Sofie Completed Completed in Launch");
-    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie erledigt in Launch erledigt");
+    // "completed “completed”": the title is the slot of the message, not the first place its words appear.
+    expect(textOf(render(null, "en", { itemTitle: "completed" }))).toContain("Sofie completed completed");
+    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie hat erledigt erledigt");
   });
 
   test("keeps the whole sentence when a Space's name contains the sign that marks the title's place", () => {
     // A Space name is free input; with the slot sign in it the sentence would split in three and lose its end.
-    expect(textOf(render(null, "en", { activitySpace: "A\u{E000}B" }))).toContain("Sofie Completed “Ship overview” in A\u{E000}B");
+    const text = textOf(render(null, "en", { activitySpace: "A\u{E000}B" }));
+    expect(text).toContain("Sofie completed Ship overview");
+    expect(text).toContain("2 hours ago · A\u{E000}B");
   });
 
   test("says each thing once: no line about the activity, and one search place on the phone", () => {
