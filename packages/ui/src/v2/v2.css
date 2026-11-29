@@ -6165,6 +6165,39 @@
   display: none;
 }
 
+/* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
+   height for all; they wrap in a narrow place. A count keeps its width as it changes (tabular figures). The quick
+   choices stand in a grid of six. */
+.k2-ui .k2-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* in a column the group carries the text edge itself, as a line of things does */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-reactions {
+  padding: 0 var(--k2-edge);
+}
+.k2-ui .k2-reaction-count {
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
+  padding: 0 8px;
+}
+.k2-ui .k2-reactions > .k2-btn {
+  width: 36px;
+  height: var(--k2-h-control-small);
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-reaction-choices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
 /* ── Phone: below 768 px. Columns become pages; rows ≥ 60; the main action floats ───────────────────────────── */
 /* The search of a head (`HeadSearch`, which marks its field `data-head-search`) is its symbol on every width (look
    rule 31, Valentin 27.11.: "die Suchleiste könnte auch einfach nur ein Icon sein"): 36 px like an icon button, the

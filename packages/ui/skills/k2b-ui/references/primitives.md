@@ -524,6 +524,19 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### Reactions
+
+`Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
+reactions to a comment or message, a framed round chip per emoji with its
+count, pressed (app tint) where the reader reacted; `label` on a reaction
+says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
+takes back the reader's own and passes the new list; the chip keeps its
+place and the focus. `add: { label, choices, onPick }` puts a "+" that
+offers a few emoji in a panel (it closes on a pick); `add: { label, onOpen }`
+opens the app's own picker at the "+" instead (a full emoji picker). Without
+`onToggle` the chips are no controls. In a column the group stands on the
+text edge.
+
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,

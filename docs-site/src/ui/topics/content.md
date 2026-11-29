@@ -84,6 +84,12 @@ A year of days as a picture, such as the mails of a mailbox: one column per week
 
 <Props of="Heat HeatDay" />
 
+### Reactions
+
+Reactions to a comment or a message: a chip per emoji with its count, pressed where the reader reacted, who reacted as its hint, and a "+" for a new one. A press toggles the reader's own reaction without moving the chip; "+" offers a few emoji, or opens the app's own picker. Without `onToggle` the chips only show.
+
+<Props of="Reactions Reaction ReactionChoices ReactionPicker" />
+
 ### Disclosure
 
 Something that opens in place, such as the answer to a question. Its content is made only while it is open: a closed answer is not in the page, so the browser's find in page does not reach it.
