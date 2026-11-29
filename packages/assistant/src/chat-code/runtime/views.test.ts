@@ -106,6 +106,14 @@ test("a histogram keeps within the values one Chart block holds", async () => {
   expect(HISTOGRAM_MAX_BINS).toBe(BLOCK_LIMITS.rows);
   const { view } = fixture();
   const rows = [{ n: 1 }, { n: 2 }];
+  // The block's own limit passes: 200 bins draw.
+  await view.chart({
+    kind: "histogram",
+    title: "H",
+    rows: Array.from({ length: 400 }, (_, n) => ({ n })),
+    value: "n",
+    bins: HISTOGRAM_MAX_BINS,
+  });
   await expect(view.chart({ kind: "histogram", title: "H", rows, value: "n", bins: HISTOGRAM_MAX_BINS + 1 })).rejects.toMatchObject({
     code: "invalid",
     message: `bins: Use a bin count from 1 to ${HISTOGRAM_MAX_BINS}.`,

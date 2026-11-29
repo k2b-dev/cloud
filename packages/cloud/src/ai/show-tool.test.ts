@@ -134,3 +134,22 @@ describe("a rejected view says what to change in a few lines, never as a schema 
     ]);
   });
 });
+
+test("issue text stays bounded when the view's own keys are long, such as data from a code run", () => {
+  const key = `${"kunde@example.com-".repeat(1_200)}x`;
+  const checked = [
+    checkGustavView({ version: 1, blocks: Array.from({ length: 10 }, () => ({ ...table, [key]: 1 })) }),
+    checkGustavView({
+      version: 1,
+      blocks: [{ kind: "Chart", description: { kind: "bar", title: "U", [key]: 1, data: [{ label: "a", value: 1 }] } }],
+    }),
+  ];
+  for (const result of checked) {
+    if (!("issues" in result)) throw new Error("Expected issues");
+    expect(result.issues.length).toBeGreaterThan(0);
+    expect(result.issues.length).toBeLessThanOrEqual(8);
+    for (const line of result.issues) expect(line.length).toBeLessThanOrEqual(200);
+    expect(result.issues.join("").length).toBeLessThanOrEqual(1_600);
+    expect(result.issues[0]).toEndWith("…");
+  }
+});

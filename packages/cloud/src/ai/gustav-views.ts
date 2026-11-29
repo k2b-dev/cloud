@@ -43,6 +43,14 @@ const straight = (block: BlockInput): BlockInput =>
 type Issue = { path: PropertyKey[]; message: string; code?: string; errors?: Issue[][] };
 /** At most this many issues go back to the model: enough to fix a view, never a schema dump. */
 const MAX_ISSUES = 8;
+/**
+ * All issue text together. Paths and messages echo the view's own keys, which in a code run may be data such as an
+ * email address, so every line is cut to its share and the whole stays small.
+ */
+const MAX_ISSUE_TEXT = 1_600;
+const MAX_LINE = MAX_ISSUE_TEXT / MAX_ISSUES;
+const bounded = (lines: readonly string[]): string[] =>
+  lines.slice(0, MAX_ISSUES).map((line) => (line.length <= MAX_LINE ? line : `${line.slice(0, MAX_LINE - 1)}…`));
 
 /**
  * The issues of one parse as `path: message` lines. A union names the branch whose `kind` matched, so a Table with a
@@ -101,9 +109,9 @@ export function checkGustavView(value: unknown): { view: BlockView } | { issues:
       ],
     };
   const parsed = BlockViewSchema.safeParse(value);
-  if (!parsed.success) return { issues: issueLines(parsed.error.issues as Issue[]).slice(0, MAX_ISSUES) };
+  if (!parsed.success) return { issues: bounded(issueLines(parsed.error.issues as Issue[])) };
   const charts = chartIssues(parsed.data.blocks, ["blocks"]);
-  if (charts.length) return { issues: charts.slice(0, MAX_ISSUES) };
+  if (charts.length) return { issues: bounded(charts) };
   try {
     const blocks = validateBlocks(bindView(parsed.data, {}).blocks, "result", context);
     const answered = (nodes: readonly Block[]): boolean =>
