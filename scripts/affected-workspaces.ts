@@ -54,8 +54,13 @@ const sourceFiles = new Bun.Glob("**/*.{ts,tsx,js,jsx,mjs}");
 const ignoredSource = /(^|\/)(node_modules|dist|build|_ssr)\//;
 /** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. A quote closes on its own character. */
 const quoted = /(["'`])((?:(?!\1)[^\n])+)\1/g;
-/** Source that walks every workspace: a workspace list helper, or a quoted `packages/*` glob. */
-const everyWorkspace = /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*/;
+/**
+ * Source that walks every workspace: a workspace list helper, a quoted `packages/*` glob, or a quoted glob that
+ * starts with an asterisk and a slash, which a test scans from the packages directory, as Assistant's menu test does
+ * for every app's `src/skills.ts`. The glob continues with a brace or a named folder, so a cron line (every five
+ * minutes) or the MIME type for any file does not count.
+ */
+const everyWorkspace = /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
 /** A file that starts a browser through packages/ui/test/browser, as the changes job's WebKit filter finds them. */
 const browserImport = '/test/browser"';
 /** Rule files: a change to one runs only the workspaces that import it (see the module comment). */

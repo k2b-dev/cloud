@@ -106,11 +106,15 @@ test("the graph finds relative imports, quoted workspace paths, package names an
   const root = mkdtempSync(join(tmpdir(), "cloud-affected-graph-"));
   try {
     const files: Record<string, string> = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b", "packages/c", "packages/d"] } }),
+      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b", "packages/c", "packages/d", "packages/e"] } }),
       "packages/a/package.json": JSON.stringify({ name: "@x/a" }),
       "packages/b/package.json": JSON.stringify({ name: "@x/b", dependencies: { "@x/a": "workspace:*" } }),
       "packages/c/package.json": JSON.stringify({ name: "@x/c" }),
       "packages/d/package.json": JSON.stringify({ name: "@x/d" }),
+      "packages/e/package.json": JSON.stringify({ name: "@x/e" }),
+      // A cron line and the MIME type for any file are no workspace globs; a glob over the packages directory is.
+      "packages/a/src/schedule.ts": 'export const every = "*/5 * * * *"; export const accept = "*/*";',
+      "packages/e/src/walk.test.ts": 'for await (const path of new Bun.Glob("*/src/skills.ts").scan({ cwd: "../.." })) void path;',
       "packages/c/src/read.test.ts": 'import { fixture } from "../../a/src/fixture";\nconst page = "packages/b/README.md";',
       "packages/d/src/names.test.ts": 'import { b } from "@x/b/helpers";\nimport { rule } from "../../../scripts/checks/rule-a";',
       "scripts/checks/rule-a.ts": 'import { listFiles } from "./files";\nexport const rule = 1;',
@@ -128,6 +132,7 @@ test("the graph finds relative imports, quoted workspace paths, package names an
     expect(scanned.get("packages/d")?.checks.toSorted()).toEqual(["scripts/checks/files", "scripts/checks/rule-a"]);
     // node_modules are not the workspace's source.
     expect(scanned.get("packages/a")?.references).toEqual([]);
+    expect(scanned.get("packages/e")?.references.toSorted()).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -211,7 +216,11 @@ test("a workspace whose source loops over every workspace references all of them
   // Cloud's help corpus test reads every app's help; Core's capability tests import every app's declaration.
   expect(affectedWorkspaces(["packages/contacts/src/help/documents/en/contacts.help.md"], real)).toContain("packages/cloud");
   expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
-  for (const dir of ["packages/cloud", "packages/core", "packages/gateway", "packages/runner"]) {
+  // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
+  // test reads every app's skills, and Mail's rule-retirement test every package's source.
+  expect(affectedWorkspaces(["packages/notebooks/src/skills/cloud-notebooks/SKILL.md"], real)).toContain("packages/assistant");
+  expect(affectedWorkspaces(["packages/venue/src/x.ts"], real)).toContain("packages/mail");
+  for (const dir of ["packages/assistant", "packages/cloud", "packages/core", "packages/gateway", "packages/mail", "packages/runner"]) {
     const others = [...real.keys()].filter((other) => other !== dir);
     expect({ dir, missing: others.filter((other) => !real.get(dir)!.references.includes(other)) }).toEqual({ dir, missing: [] });
   }
