@@ -187,7 +187,8 @@ Field.Row = (props: {
   </div>
 );
 
-const useField = () => useContext(FieldContext);
+/** The field around a control, if any: its ids, its name and whether it is required. */
+export const useField = () => useContext(FieldContext);
 
 type InputBase = {
   /** The text in the field. */
