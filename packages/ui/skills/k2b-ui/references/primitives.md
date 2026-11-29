@@ -298,7 +298,9 @@ content, a list and its detail, one section and the next. A `Row`:
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
-  table; 24 px on one line, 32 px on two or three), or `avatar`, or a
+  table; 24 px on one line, 32 px on two or three), or `avatar`, or
+  `state: { status, label }` (a run or a job: the dot of its state, `app`
+  for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed, or a dot when `unread`.
   `badge: { icon, label }` sets a small symbol on the lead's bottom right,
   such as a pin on a pinned chat's face, in place of a mark by the name.

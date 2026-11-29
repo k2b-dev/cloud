@@ -348,8 +348,14 @@ export type RowProps = {
    * its colour, or its picture; 24 px in a row of one line, 32 px in a row of two or three …
    */
   mark?: MarkProps;
-  /** … or a person. */
+  /** … or a person … */
   avatar?: Person;
+  /**
+   * … or the state of what the row stands for, as a dot, such as a run that failed (`bad`), waits (`warn`), went
+   * well (`ok`) or runs now (`app`): for rows of runs and jobs, where a tile would say less. Its `label` names it
+   * for assistive technology ("Fehlgeschlagen"); where the word should show too, put it in the row's words.
+   */
+  state?: { status: Status | "app"; label: string };
   /**
    * A small symbol on the lead's bottom right, such as a pin on a pinned chat's face, in place of a mark beside the
    * name; its label names it for assistive technology and as its hint.
@@ -577,28 +583,35 @@ export const Row = (props: RowProps) => {
         }}
       >
         <Show
-          when={props.avatar}
+          when={props.state}
           fallback={
             <Show
-              when={props.mark}
+              when={props.avatar}
               fallback={
                 <Show
-                  when={props.icon}
+                  when={props.mark}
                   fallback={
-                    <Show when={props.unread}>
-                      <Dot status="ok" />
+                    <Show
+                      when={props.icon}
+                      fallback={
+                        <Show when={props.unread}>
+                          <Dot status="ok" />
+                        </Show>
+                      }
+                    >
+                      {(name) => <Icon name={name()} />}
                     </Show>
                   }
                 >
-                  {(name) => <Icon name={name()} />}
+                  {(mark) => <Mark {...mark()} />}
                 </Show>
               }
             >
-              {(mark) => <Mark {...mark()} />}
+              {(person) => <Avatar {...person()} />}
             </Show>
           }
         >
-          {(person) => <Avatar {...person()} />}
+          {(state) => <Dot status={state().status} label={state().label} />}
         </Show>
         <Show when={props.badge}>
           {(badge) => (

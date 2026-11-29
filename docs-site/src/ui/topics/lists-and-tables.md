@@ -52,7 +52,7 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 ### Row
 
-One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
+One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology.
 
 <Props of="Row" />
 
