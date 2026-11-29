@@ -438,7 +438,8 @@ describe("a user's record on v2", () => {
       await shoot(tab, "login-token-light-1440");
       await tab.mouse.click(4, 4);
       await settled(tab);
-      expect(await dialog.getByText("tok_4f7c1e0b9a2d").first().isVisible()).toBe(true);
+      // the token stays in sight after a click beside the dialog
+      await dialog.getByText("tok_4f7c1e0b9a2d").first().waitFor({ state: "visible" });
       await dialog.getByRole("button", { name: t.done }).click();
       await dialog.waitFor({ state: "detached" });
       expect(await tab.content()).not.toContain("tok_4f7c1e0b9a2d");

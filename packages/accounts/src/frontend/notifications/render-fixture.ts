@@ -6,6 +6,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import type { NotificationBatch, NotificationBatchRecipient } from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { islandProps } from "../../../../../scripts/fixtures/island-props";
 
 export const ADMIN = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -146,8 +147,8 @@ export const pageWeight = (html: string) => {
   return {
     elements: body.match(/<[a-zA-Z][\w-]*/g)?.length ?? 0,
     loaders: (body.match(/data-k2-part="Loading"|aria-busy="true"|animate-spin/g) ?? []).length,
-    // what the islands receive: the serialized props of every island, in bytes as sent
-    props: [...body.matchAll(/data-props="([^"]*)"/g)].reduce((sum, match) => sum + new TextEncoder().encode(match[1]!).length, 0),
+    // what the islands receive: the serialized props of every island, in bytes as sent (read where @k2b/ssr writes them)
+    props: islandProps(html).total,
     html: new TextEncoder().encode(html).length,
   };
 };

@@ -208,8 +208,8 @@ describe("the activity page on v2", () => {
           .locator(ENTRY)
           .first()
           .waitFor({ state: "attached" })
-          .catch(async () => {
-            throw new Error(`no rows: ${JSON.stringify(errors)} ${(await tab.locator("#root").textContent())?.slice(0, 400)}`);
+          .catch(async (cause) => {
+            throw new Error(`no rows: ${JSON.stringify(errors)} ${(await tab.locator("#root").textContent())?.slice(0, 400)}`, { cause });
           });
         // the screen renders a full page of rows within 1.5 s (the server sends the same first picture as HTML)
         const ready = Number(await tab.evaluate(() => document.documentElement.dataset.renderMs));

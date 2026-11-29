@@ -1,7 +1,6 @@
 # Known one-shot visibility assertions, one per file: <file> | <count>.
 # A file may only lose them; `bun scripts/check.ts one-shot-visibility --fix` lowers or removes entries.
 docs-site/src/ui/topics/topics.browser.test.ts | 1
-packages/accounts/src/frontend/agents/agent-screens.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantGustav.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantQueue.browser.test.ts | 2
