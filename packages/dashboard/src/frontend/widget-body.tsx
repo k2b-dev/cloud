@@ -48,9 +48,10 @@ const ListRow = (props: { item: WidgetListItem; accent?: string }) => {
       // a stroke in its colour; until then its mark takes the colour and the time stands at the row's end
       {...(item.person
         ? { avatar: { name: item.person.name } }
-        : item.color || item.time
-          ? { mark: { icon: iconName(item.icon) ?? "calendar-event", color: item.color } }
-          : { icon: iconName(item.icon) })}
+        : item.color || item.time || item.icon
+          ? // each thing carries its sign: in its own colour, else in the colour of the app it comes from
+            { mark: { icon: iconName(item.icon) ?? "calendar-event", color: item.color ?? props.accent } }
+          : {})}
       // the quiet note stands after the name ("vor 12 min", "möchte ein Konto"); the row's end keeps its time or count
       time={units ? `${units.filled}/${units.total}` : item.time}
       meta={item.meta}

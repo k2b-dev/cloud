@@ -353,14 +353,8 @@ export default function DashboardHome(props: DashboardHomeProps) {
           <Bar
             start={<Text type="lead">{props.greeting}</Text>}
             end={
-              <Show
-                when={editing()}
-                fallback={
-                  <Button icon="adjustments-horizontal" onClick={startEdit}>
-                    {t().edit}
-                  </Button>
-                }
-              >
+              // reading, the head holds the greeting alone; "Dashboard anpassen" stands quietly in the foot line
+              <Show when={editing()}>
                 <Button variant="ghost" icon="arrow-back-up" label={t().resetToDefaultLabel} disabled={saving()} onClick={resetToDefault}>
                   {t().resetToDefault}
                 </Button>
@@ -416,17 +410,19 @@ export default function DashboardHome(props: DashboardHomeProps) {
             action: { label: t().addWidget, icon: "plus", onClick: openGallery },
           }}
           foot={
-            <Show when={props.legalLinks.length > 0}>
-              <Inline>
-                <For each={props.legalLinks}>
-                  {(link) => (
-                    <Text type="meta" href={link.href}>
-                      {link.label}
-                    </Text>
-                  )}
-                </For>
-              </Inline>
-            </Show>
+            <Inline>
+              <For each={props.legalLinks}>
+                {(link) => (
+                  <Text type="meta" href={link.href}>
+                    {link.label}
+                  </Text>
+                )}
+              </For>
+              {/* the way into arranging, as quiet as the legal links beside it (maintainer, 29.11.); arranging, it ends it */}
+              <Button variant="text" disabled={saving()} onClick={() => (editing() ? void done() : startEdit())}>
+                {editing() ? t().done : t().arrangeDashboard}
+              </Button>
+            </Inline>
           }
         >
           {(tile) => {

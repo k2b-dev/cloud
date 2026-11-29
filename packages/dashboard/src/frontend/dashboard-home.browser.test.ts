@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../ui/test/browser";
 import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -401,8 +401,13 @@ describe("the dashboard on v2 in a browser", () => {
         await allLoaded(page);
         await page.evaluate(() => Object.assign(window, { sameDocument: true }));
         const before = await layout(page);
-        await page.getByRole("button", { name: "Arrange" }).click();
+        await page.getByRole("button", { name: "Arrange dashboard" }).click();
         await page.locator(".k2-board-tools").first().waitFor();
+        // the button stands in the foot line, so pressing it scrolled the page down to it: compare from the top again
+        await page.evaluate(() => {
+          for (const element of document.querySelectorAll<HTMLElement>("*")) if (element.scrollTop > 0) element.scrollTop = 0;
+        });
+        await settled(page);
         expect((await layout(page)).boxes).toEqual(before.boxes);
         // widget content rests while the board is arranged
         expect(
@@ -454,7 +459,7 @@ describe("the dashboard on v2 in a browser", () => {
     const { page, close } = await open(desktop);
     try {
       await allLoaded(page);
-      await page.getByRole("button", { name: "Arrange" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
       await tile(page, "quotes/quote").getByRole("button", { name: "Remove Quote of the hour" }).click();
       await page.getByRole("button", { name: "Remove Handbook" }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -462,7 +467,7 @@ describe("the dashboard on v2 in a browser", () => {
       await page.getByRole("link", { name: "Handbook" }).waitFor();
 
       const count = saved.length;
-      await page.getByRole("button", { name: "Arrange" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
       await page.getByRole("button", { name: "Reset to the default board" }).click();
       await page.getByRole("button", { name: "Done" }).first().click();
       await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
@@ -477,7 +482,7 @@ describe("the dashboard on v2 in a browser", () => {
     const { page, close } = await open(desktop);
     try {
       await allLoaded(page);
-      await page.getByRole("button", { name: "Arrange" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
       await page.getByRole("button", { name: "Add widget" }).click();
       const dialog = page.getByRole("dialog", { name: "Add widget" });
       await dialog.waitFor();
@@ -502,7 +507,7 @@ describe("the dashboard on v2 in a browser", () => {
     const { page, close } = await open(desktop);
     try {
       await allLoaded(page);
-      await page.getByRole("button", { name: "Arrange" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
       await tile(page, "weather/current").getByRole("button", { name: "Settings: Weather" }).click();
       const dialog = page.getByRole("dialog", { name: "Customize Weather" });
       await dialog.waitFor();
@@ -572,7 +577,7 @@ describe("the dashboard on v2 in a browser", () => {
     const { page, close } = await open(phone, { lang: "de" });
     try {
       await allLoaded(page);
-      await page.getByRole("button", { name: "Anpassen" }).first().click();
+      await page.getByRole("button", { name: "Dashboard anpassen" }).click();
       await tile(page, "weather/current").getByRole("radio", { name: "Mittel" }).waitFor();
       await tile(page, "weather/current").getByRole("button", { name: "Einstellen: Weather" }).waitFor();
       // on the phone Fertig floats as the main action; the head keeps the quieter deeds

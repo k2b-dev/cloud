@@ -77,7 +77,8 @@ test("the page renders every widget of the board at its final size and loading, 
   expect(html).toContain("Samstag, 10. Oktober");
   // The tools of an arranged board exist only while it is arranged.
   expect(html).not.toContain("k2-board-tools");
-  expect(html).toContain("Anpassen");
+  // the way into arranging stands in the foot line, not in the head
+  expect(html).toContain("Dashboard anpassen");
 });
 
 test("an empty board offers to add a widget instead of a blank page", () => {

@@ -8334,11 +8334,20 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.k2-ui .k2-board-foot a {
+.k2-ui .k2-board-foot :is(a, .k2-btn) {
   color: inherit;
   text-decoration: none;
 }
-.k2-ui .k2-board-foot a:hover {
+/* a deed in the foot ("Dashboard anpassen") reads like the links beside it: the foot's type and colour, no frame */
+.k2-ui .k2-board-foot .k2-btn {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+.k2-ui .k2-board-foot :is(a, .k2-btn):hover {
   color: var(--k2-text);
   text-decoration: underline;
 }
