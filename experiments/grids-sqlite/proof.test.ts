@@ -1,0 +1,278 @@
+import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { tableTriggers } from "./ddl";
+import { GridsDbError, hosts } from "./exec";
+import { anna, ben, dec, frozenClock, lena, sampleLines, stdlibTotals } from "./fixtures";
+import { applyChange, dryRun, GridsBase, importBase } from "./grids";
+import { invoicesSchema } from "./model";
+
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "ok";
+  } catch (e) {
+    if (e instanceof GridsDbError) return e.code;
+    throw e;
+  }
+};
+
+for (const host of hosts()) {
+  describe(`invoices base on ${host.kind}`, () => {
+    let n = 0;
+    const fresh = async () => {
+      const base = await GridsBase.create(host, `inv${n++}`, invoicesSchema, frozenClock());
+      const customer = await base.insert(anna, "customer", {
+        name: "Müller Bau GmbH",
+        email: "buchhaltung@mueller-bau.example",
+        discount: "2,5",
+      });
+      return { base, customer };
+    };
+    const draft = (base: GridsBase, customer: number, lines = sampleLines) =>
+      base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines });
+    const issue = async (base: GridsBase, id: number) => {
+      await base.requestApproval(anna, "invoice", id);
+      await base.finalise(ben, "invoice", id);
+    };
+
+    test("line × price is rounded per line, VAT per rate on the sum, exactly as @k2b/stdlib finance", async () => {
+      const { base, customer } = await fresh();
+      const id = await draft(base, customer);
+      const inv = (await base.get("invoice", id))!;
+      expect((inv.lines as { net: number }[]).map((l) => l.net)).toEqual([21008, 100, 624]);
+      expect(inv.vat_groups).toEqual([
+        { vat_rate: 700, basis: 624, vat: 44 },
+        { vat_rate: 1900, basis: 21108, vat: 4011 },
+      ]);
+      expect([inv.net_total, inv.vat_total, inv.gross_total]).toEqual([21732, 4055, 25787]);
+      const oracle = stdlibTotals(sampleLines);
+      expect([dec(inv.net_total as number, 2), dec(inv.vat_total as number, 2), dec(inv.gross_total as number, 2)]).toEqual([
+        oracle.netAmount,
+        oracle.taxAmount,
+        oracle.grossAmount,
+      ]);
+    });
+
+    test("the base enforces rules on every write path, not only through Grids", async () => {
+      const { base, customer } = await fresh();
+      const id = await draft(base, customer);
+      const raw = (sql: string, params: (string | number)[] = []) => code(base.tx(anna, [{ sql, params }]));
+      // Summe must equal its list.
+      expect(
+        await raw(
+          `UPDATE invoice SET net_total = net_total + 1, gross_total = gross_total + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          [id],
+        ),
+      ).toBe("sum");
+      // Same-row rule (CHECK): gross = net + VAT.
+      expect(
+        await raw(
+          `UPDATE invoice SET gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          [id],
+        ),
+      ).toBe("check");
+      // List rows are validated against the declared sub-schema.
+      expect(
+        await raw(
+          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":1900,"net":21732}]', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          [id],
+        ),
+      ).toBe("list_lines");
+      // References must exist (deferred FK, checked at commit).
+      expect(await code(base.insert(anna, "invoice", { customer_id: 999, issue_date: "2026-11-29", kind: "invoice", lines: [] }))).toBe(
+        "reference",
+      );
+      // Unique, required, select and date types.
+      expect(await code(base.insert(anna, "customer", { name: "Zweit", email: "buchhaltung@mueller-bau.example" }))).toBe("unique");
+      expect(await code(base.insert(anna, "customer", { email: "x@example.org" }))).toBe("required");
+      expect(
+        await code(base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-02-30", kind: "invoice", lines: [] })),
+      ).toBe("check");
+      // No actor, no write: forged stamps are refused.
+      expect(await code(base.store.transaction([{ sql: `DELETE FROM invoice WHERE id = ?`, params: [id] }]))).toBe("stamp");
+      expect(
+        await raw(`UPDATE invoice SET updated_by = 'user:mallory', updated_at = (SELECT now FROM grids_context) WHERE id = ?`, [id]),
+      ).toBe("stamp");
+    });
+
+    test("finalise needs four eyes, takes the next gapless number and locks the record", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      const b = await draft(base, customer);
+      const c = await draft(base, customer);
+      expect(await code(base.finalise(ben, "invoice", a))).toBe("four_eyes"); // nobody asked for approval
+      await base.requestApproval(anna, "invoice", a);
+      expect(await code(base.finalise(anna, "invoice", a))).toBe("four_eyes"); // self-approval
+      await base.finalise(ben, "invoice", a);
+      await base.delete(anna, "invoice", b); // drafts have no number, deleting leaves no gap
+      await issue(base, c);
+      expect((await base.get("invoice", a))!.number).toBe("RE-2026-00001");
+      expect((await base.get("invoice", c))!.number).toBe("RE-2026-00002");
+      // A forged or skipped number is refused by the base itself.
+      const d = await draft(base, customer);
+      await base.requestApproval(anna, "invoice", d);
+      expect(
+        await code(
+          base.tx(ben, [
+            {
+              sql: `UPDATE invoice SET state = 'final', number = 'RE-2026-00009', finalised_by = 'user:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'user:ben' WHERE id = ?`,
+              params: [d],
+            },
+          ]),
+        ),
+      ).toBe("number");
+      // Locked: no edit, no delete, also not through raw SQL.
+      expect(await code(base.update(anna, "invoice", a, { issue_date: "2026-12-01" }))).toBe("locked");
+      expect(await code(base.delete(anna, "invoice", a))).toBe("locked");
+      expect(await code(base.tx(anna, [{ sql: "UPDATE invoice SET order_ref = 'x' WHERE id = ?", params: [a] }]))).toBe("locked");
+    });
+
+    test("corrections are reversal records that negate the original and get their own number", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      expect(await code(base.reverse(anna, "invoice", a, "2026-11-30"))).toBe("reversal"); // drafts are edited, not reversed
+      await issue(base, a);
+      const r = await base.reverse(anna, "invoice", a, "2026-11-30");
+      const [orig, rev] = [(await base.get("invoice", a))!, (await base.get("invoice", r))!];
+      expect([rev.net_total, rev.vat_total, rev.gross_total]).toEqual([-21732, -4055, -25787]);
+      expect(rev.gross_total).toBe(-(orig.gross_total as number));
+      await issue(base, r);
+      expect((await base.get("invoice", r))!.number).toBe("RE-2026-00002");
+      expect(await code(base.reverse(anna, "invoice", a, "2026-12-01"))).toBe("unique"); // one reversal per invoice
+      // A reversal whose totals do not negate the original is refused.
+      const tampered = sampleLines.map((l) => ({ ...l, qty: -l.qty + 1 }));
+      expect(
+        await code(
+          base.insert(anna, "invoice", {
+            customer_id: customer,
+            issue_date: "2026-12-01",
+            kind: "reversal",
+            reverses_id: r,
+            lines: tampered,
+          }),
+        ),
+      ).toBe("reversal");
+    });
+
+    test("every change writes an append-only audit row with actor and before/after images", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      await base.update(anna, "invoice", a, { order_ref: "PO-77" });
+      await issue(base, a);
+      const rows = await base.audit("invoice", a);
+      expect(rows.map((r) => [r.op, r.actor])).toEqual([
+        ["insert", "user:anna"],
+        ["update", "user:anna"],
+        ["update", "user:anna"],
+        ["update", "user:ben"],
+      ]);
+      const last = JSON.parse(rows[3]!.after as string);
+      expect([last.state, last.number, last.finalised_by]).toEqual(["final", "RE-2026-00001", "user:ben"]);
+      expect(JSON.parse(rows[1]!.before as string).order_ref).toBeNull();
+      expect(await code(base.tx(anna, [{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("audit_append_only");
+      expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_audit" }]))).toBe("audit_append_only");
+    });
+
+    test("row rule: with the 'own' grant a person sees and changes only rows they created", async () => {
+      const { base, customer } = await fresh();
+      const mine = await base.insert(lena, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines: [] });
+      const other = await draft(base, customer);
+      expect((await base.list(lena, "invoice")).map((r) => r.id)).toEqual([mine]);
+      expect((await base.list(anna, "invoice")).map((r) => r.id)).toEqual([mine, other]);
+      expect(await code(base.update(lena, "invoice", other, { order_ref: "x" }))).toBe("not_own");
+      expect(await code(base.delete(lena, "invoice", other))).toBe("not_own");
+      await base.update(lena, "invoice", mine, { order_ref: "meins" });
+    });
+
+    test("search covers columns and embedded list text (FTS5, diacritics folded)", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      await draft(base, customer, [{ description: "Server-Miete", qty: 1000, unit_price: 100000, vat_rate: 1900 }]);
+      expect((await base.list(anna, "invoice", { search: "kaffee" })).map((r) => r.id)).toEqual([a]);
+      expect((await base.list(anna, "invoice", { search: "buro" })).map((r) => r.id)).toEqual([a]);
+      expect((await base.list(anna, "customer", { search: "muller" })).map((r) => r.id)).toEqual([customer]);
+    });
+
+    test("a type-changing schema step has a dry run, a backup, and never touches finalised data", async () => {
+      const { base, customer } = await fresh();
+      await base.insert(anna, "customer", { name: "B", discount: "10" });
+      await base.insert(anna, "customer", { name: "C" });
+      const bad = await base.insert(anna, "customer", { name: "D", discount: "zehn" });
+      const step = {
+        op: "change_type" as const,
+        table: "customer",
+        field: "discount",
+        to: { name: "discount", type: "decimal" as const, scale: 2, unit: "%" },
+      };
+
+      const report = await dryRun(base, step);
+      expect([report.rows, report.converted, report.empty, report.failed]).toEqual([4, 2, 1, [{ id: bad, value: "zehn" }]]);
+      expect(report.blocked).toBeNull();
+      expect(await code(applyChange(base, anna, step, { backupName: "pre_v2" }))).toBe("conversion");
+
+      await base.update(anna, "customer", bad, { discount: "10.5" });
+      const { backup } = await applyChange(base, anna, step, { backupName: "pre_v2" });
+      expect((await base.list(anna, "customer")).map((r) => r.discount)).toEqual([250, 1000, null, 1050]);
+      const [old] = await backup.query("SELECT discount FROM customer WHERE id = ?", [customer]);
+      expect(old!.discount).toBe("2,5"); // backup keeps the previous version
+      const [mig] = await base.store.query("SELECT version, actor, json_extract(report, '$.converted') AS converted FROM grids_migrations");
+      expect(mig).toEqual({ version: 2, actor: "user:anna", converted: 3 });
+      // Regenerated triggers still guard the changed table; the column is a STRICT INTEGER now.
+      await base.update(anna, "customer", customer, { discount: 300 });
+      const audit = await base.audit("customer", customer);
+      expect(JSON.parse(audit.at(-1)!.after as string).discount).toBe(300);
+      expect(
+        await code(
+          base.tx(anna, [
+            { sql: "UPDATE customer SET discount = 'x', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna'" },
+          ]),
+        ),
+      ).toBe("sql");
+
+      // Same kind of step on a table with finalised values is blocked in the dry run.
+      const inv = await draft(base, customer);
+      await base.update(anna, "invoice", inv, { order_ref: "4711" });
+      await issue(base, inv);
+      const blocked = await dryRun(base, {
+        op: "change_type",
+        table: "invoice",
+        field: "order_ref",
+        to: { name: "order_ref", type: "integer" },
+      });
+      expect(blocked.blocked).toBe("1 finalisierte Datensätze enthalten Werte in order_ref");
+    });
+
+    test("export → import roundtrip keeps data, numbers, locks, audit and search; executable schema is rebuilt", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      await issue(base, a);
+      const b = await draft(base, customer);
+      const file = await base.store.exportFile();
+
+      // A hostile file: extra trigger and a broken sum. Import rebuilds triggers and rejects the sum.
+      const hostile = Database.deserialize(file);
+      hostile.run("CREATE TRIGGER evil AFTER INSERT ON customer BEGIN DELETE FROM grids_meta; END");
+      const clean = await importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock());
+      const triggers = (await clean.store.query("SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name")).map((r) => r.name);
+      const expected = [
+        "grids_audit_no_delete",
+        "grids_audit_no_update",
+        ...invoicesSchema.tables.flatMap((t) => tableTriggers(t).map((x) => x.name)),
+      ].sort();
+      expect(triggers).toEqual(expected);
+      // Someone edits the file outside Grids: drop its guards and break a sum.
+      for (const tr of tableTriggers(invoicesSchema.tables[1]!)) hostile.run(`DROP TRIGGER ${tr.name}`);
+      hostile.run("UPDATE invoice SET net_total = 1, gross_total = 1 + vat_total WHERE id = " + b);
+      expect(await code(importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock()))).toBe("import");
+
+      const copy = await importBase(host, `imp${n++}`, file, frozenClock());
+      for (const t of ["customer", "invoice", "grids_audit", "grids_sequences", "grids_meta"]) {
+        expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(await base.store.query(`SELECT * FROM ${t} ORDER BY 1`));
+      }
+      expect(await code(copy.update(anna, "invoice", a, { order_ref: "x" }))).toBe("locked");
+      await issue(copy, b);
+      expect((await copy.get("invoice", b))!.number).toBe("RE-2026-00002");
+      expect((await copy.list(anna, "invoice", { search: "kaffee" })).map((r) => r.id)).toEqual([a, b]);
+    });
+  });
+}
