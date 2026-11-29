@@ -348,13 +348,10 @@ export default function DashboardHome(props: DashboardHomeProps) {
             }
           />
         }
-        status={
-          // one line under the greeting: the date, or how arranging works, in place of each other, so the head keeps
-          // its height
-          <Bar start={<Text type="meta">{editing() ? t().editHint : props.today}</Text>} />
-        }
       >
         <Band label={t().dashboardShortcuts}>
+          {/* the date, or how arranging works, in place of each other, so nothing below moves when arranging starts */}
+          <Text type="meta">{editing() ? t().editHint : props.today}</Text>
           <DashboardShortcuts
             shortcuts={shortcuts()}
             apps={props.apps}
