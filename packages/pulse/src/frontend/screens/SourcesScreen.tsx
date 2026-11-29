@@ -48,7 +48,7 @@ import { BaseGone, createPulseWorkspaceQueries } from "../workspace/workspace-qu
 import BaseFrame, { baseHref } from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { EditSourceDialog, NewSourceDialog } from "./SourceDialogs";
-import { AttentionSection, SourceWays, sourcesFacts, sourcesLead } from "./SourcesStatus";
+import { AttentionSection, formatEvery, SourcesHead, SourceWays, sourcesFacts, sourcesHealthy, sourcesLead } from "./SourcesStatus";
 import { FetchLogDrawing, SourceHourDrawing } from "./sources-drawings";
 
 export type SourcesScreenProps = PulseWorkspaceProps & {
@@ -60,8 +60,10 @@ export type SourcesScreenProps = PulseWorkspaceProps & {
 
 type Words = ReturnType<ReturnType<typeof usePulseMessages>>;
 
-const stateWord = (source: PulseSource, t: Words) => {
+const stateWord = (source: PulseSource, t: Words, quiet = false) => {
   const status = sourceStatus(source, t);
+  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
+  if (quiet) return <Text muted>{status.label}</Text>;
   const tone = { ok: "ok", warning: "warn", error: "bad", neutral: undefined } as const;
   const kind = tone[status.tone];
   return (
@@ -213,6 +215,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     const { at, overdue } = lastDelivery(source, now);
     if (!at) return words().neverDelivered;
     const moment = compactMoment(at, { ...dateContext(), now });
+    if (store.down()) return <Text muted>{moment}</Text>;
     if (!overdue) return moment;
     return (
       <Text tone="bad" weight="strong">
@@ -221,6 +224,19 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     );
   };
   const when = (value: string) => compactDateWithDelta(value, dateContext());
+  // what a source is under its name: its kind, and how often it fetches or when it is expected
+  const kindLine = (source: PulseSource) => {
+    const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
+    const rhythm =
+      source.kind === "metrics"
+        ? words().fetchesEvery({ every: formatEvery(source.scrapeIntervalSeconds ?? 60, number) })
+        : source.expectEverySeconds
+          ? words().expectsEvery({ every: formatEvery(source.expectEverySeconds, number) })
+          : source.expectDailyBy
+            ? words().expectsDailyBy({ time: source.expectDailyBy.slice(0, 5) })
+            : "";
+    return rhythm ? `${kind} · ${rhythm}` : kind;
+  };
 
   // The source list follows collection while the page is visible; the open source with it.
   installPeriodicRefresh({
@@ -395,20 +411,22 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                 loading={refreshing() || queries.baseData.stale()}
               />
             ) : store.down() ? (
-              <StatusRow
+              <SourcesHead
+                sign={{ icon: "point-filled", tone: "bad", label: words().storeDownSign }}
                 lead={t().storeDownTitle}
-                facts={[
-                  ...(storeDownSince() ? [{ value: t().storeDownSince({ time: when(storeDownSince()!) }) }] : []),
-                  { value: t().storeDownChecks },
-                ]}
+                facts={[...(storeDownSince() ? [t().storeDownSince({ time: when(storeDownSince()!) })] : []), t().storeDownChecks]}
               />
             ) : empty() ? (
-              <StatusRow
+              <SourcesHead
                 lead={words().emptyTitle({ base: baseName() })}
-                facts={base()?.createdAt ? [{ value: words().createdAt({ time: compactMoment(base()!.createdAt, dateContext()) }) }] : []}
+                facts={base()?.createdAt ? [words().createdAt({ time: compactMoment(base()!.createdAt, dateContext()) })] : []}
               />
             ) : figures() ? (
-              <StatusRow lead={sourcesLead(figures()!, words(), number)} facts={sourcesFacts(figures()!, words(), number, dateContext())} />
+              <SourcesHead
+                sign={sourcesHealthy(figures()!) ? { icon: "circle-check", tone: "ok", label: words().allReceiveSign } : undefined}
+                lead={sourcesLead(figures()!, words(), number)}
+                facts={sourcesFacts(figures()!, words(), number, dateContext())}
+              />
             ) : undefined
           }
         >
@@ -448,7 +466,12 @@ export default function SourcesScreen(props: SourcesScreenProps) {
           </Show>
           {/* what needs a person (concept v3): failing and overdue sources and fired alerts, above the list; alerts
               have no block of their own any more, and an alert's notification marks its row */}
-          <Show when={!search().trim() && figures() && (figures()!.failingCount + figures()!.staleCount > 0 || alerts().length > 0)}>
+          {/* while the store is gone the list is from before, so nothing in it asks for a deed (concept v3, image 10) */}
+          <Show
+            when={
+              !search().trim() && !store.down() && figures() && (figures()!.failingCount + figures()!.staleCount > 0 || alerts().length > 0)
+            }
+          >
             <AttentionSection
               figures={figures()!}
               alerts={alerts()}
@@ -494,12 +517,20 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                   title: t().source,
                   width: { min: 200, default: 240 },
                   mark: sourceMark,
-                  cell: (source) => <Text weight="strong">{source.name}</Text>,
+                  // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
+                  cell: (source) => ({
+                    lines: [
+                      <Text weight="strong" muted={store.down()}>
+                        {source.name}
+                      </Text>,
+                      kindLine(source),
+                    ],
+                  }),
                 },
                 {
                   title: words().sourceStatusColumn,
                   width: { min: 130, default: 150 },
-                  cell: (source) => stateWord(source, t()),
+                  cell: (source) => stateWord(source, t(), store.down()),
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
                 // the detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
@@ -519,7 +550,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                   width: { min: 110, default: 124 },
                   drop: true,
                   // one figure for every kind of source, so the column compares like with like; none today is a dash
-                  cell: (source) => (source.todayCount ? number(source.todayCount) : "–"),
+                  cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
                 },
               ]}
             />

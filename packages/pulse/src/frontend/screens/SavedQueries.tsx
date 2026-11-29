@@ -2,8 +2,7 @@ import { principalLabel } from "@k2b/cloud/access/ui";
 import type { Principal } from "@k2b/cloud/contracts";
 import type { ServiceAccountKind } from "@k2b/cloud/services";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Failed, List, Row, Section, Text } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { Menu, type MenuEntry } from "@k2b/ui/v2";
 import type { SavedQueriesPage, SavedQuery } from "../../service/saved-queries";
 import { usePulseMessages } from "../use-messages";
 import { QUERIES_PER_PAGE } from "../workspace/source-page";
@@ -28,10 +27,11 @@ const queryMark = (sql: string) =>
   QUERY_MARKS[/\bFROM\s+([a-z_]+)/i.exec(sql)?.[1]?.toLowerCase() ?? ""] ?? { icon: "file-code", color: "#0d9488" };
 
 /**
- * The saved queries of a base beside the SQL console (headless concept v3: "Konsole mit gespeicherten Abfragen"),
- * newest change first, one page at a time. A row opens the query in the console; the open one is marked.
+ * The saved queries of a base as the console's "Gespeicherte Abfragen" menu (headless concept v3, image 11), newest
+ * change first, one page of QUERIES_PER_PAGE at a time: each entry opens its query, the open one carries the tick, and
+ * "Neuere" and "Ältere" lead to the next page of them (`?queries=`), so the menu never holds more than one page.
  */
-export function SavedQueries(props: {
+export function SavedQueriesMenu(props: {
   /** The page the address names; null when it could not be read. */
   page: SavedQueriesPage | null;
   offset: number;
@@ -45,58 +45,44 @@ export function SavedQueries(props: {
   const t = usePulseMessages();
   const words = useScreenMessages();
   const locale = useLocale();
-  const time = (value: string) =>
-    new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  const date = (value: string) =>
+    new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, dateStyle: "short" }).format(new Date(value));
   const author = (query: SavedQuery) => {
     const id = query.updatedBy ?? query.createdBy;
     const entry = id ? props.authors[id] : undefined;
     return entry ? principalLabel(entry, locale()) : undefined;
   };
+  const items = (): MenuEntry[] => {
+    const page = props.page;
+    if (!page) return [{ label: t().sqlSavedLoadFailed, icon: "alert-circle", disabled: true }];
+    if (page.items.length === 0) return [{ label: words().savedQueriesEmpty, disabled: true }];
+    return [
+      ...page.items.map((query) => ({
+        label: query.name,
+        icon: queryMark(query.sql).icon,
+        color: queryMark(query.sql).color,
+        meta: author(query) ?? date(query.updatedAt),
+        href: props.queryHref(query.id),
+        ...(props.current === query.id ? { checked: true } : {}),
+      })),
+      ...(props.offset > 0 || page.nextOffset !== null ? ["separator" as const] : []),
+      ...(props.offset > 0
+        ? [{ label: words().newerQueries, icon: "chevron-up", href: props.pageHref(Math.max(0, props.offset - QUERIES_PER_PAGE)) }]
+        : []),
+      ...(page.nextOffset !== null
+        ? [
+            {
+              label: words().olderQueries({ from: props.offset + page.items.length + 1, total: page.total }),
+              icon: "chevron-down",
+              href: props.pageHref(page.nextOffset),
+            },
+          ]
+        : []),
+    ];
+  };
   return (
-    <Show when={props.page} fallback={<Failed text={t().sqlSavedLoadFailed} onRetry={() => location.reload()} />}>
-      {(page) => (
-        <Section icon="bookmark" title={words().queries} count={page().total}>
-          <Show when={page().items.length > 0} fallback={<Text muted>{words().savedQueriesEmpty}</Text>}>
-            <List label={words().queries}>
-              <For each={page().items}>
-                {(query) => (
-                  <Row
-                    mark={queryMark(query.sql)}
-                    lines={[query.name, author(query) ? `${author(query)} · ${time(query.updatedAt)}` : time(query.updatedAt)]}
-                    current={props.current === query.id}
-                    href={props.queryHref(query.id)}
-                  />
-                )}
-              </For>
-            </List>
-          </Show>
-          <Show when={props.offset > 0 || page().nextOffset !== null}>
-            <Bar
-              start={
-                <Text type="meta" muted>
-                  {`${props.offset + 1}–${props.offset + page().items.length} / ${page().total}`}
-                </Text>
-              }
-              end={
-                <>
-                  <Button
-                    icon="chevron-left"
-                    label={words().previousPage}
-                    disabled={props.offset === 0}
-                    href={props.offset > 0 ? props.pageHref(Math.max(0, props.offset - QUERIES_PER_PAGE)) : undefined}
-                  />
-                  <Button
-                    icon="chevron-right"
-                    label={words().nextPage}
-                    disabled={page().nextOffset === null}
-                    href={page().nextOffset !== null ? props.pageHref(page().nextOffset ?? 0) : undefined}
-                  />
-                </>
-              }
-            />
-          </Show>
-        </Section>
-      )}
-    </Show>
+    <Menu icon="bookmark" items={items()}>
+      {words().queries}
+    </Menu>
   );
 }

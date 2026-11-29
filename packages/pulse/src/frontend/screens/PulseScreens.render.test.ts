@@ -63,6 +63,8 @@ describe("Pulse pages on the server", () => {
     expect(page.text).not.toContain("10:41 · vor");
     // the phone's second line answers the same: the kind and the last input
     expect(page.text).toContain("Metrikendpunkt · letzter Eingang 10:41");
+    // under each name on the desktop: the kind and how often it fetches or is expected (concept v3, image 01)
+    expect(page.text).toContain("Metrikendpunkt · alle 60 s");
   });
 
   test("the sources head says whether everything arrives, then what needs attention, the list and the open source", () => {
@@ -115,6 +117,8 @@ describe("Pulse pages on the server", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps({ storeDown: true, alerts: [] })));
     expect(page.text).toContain("Datenspeicher nicht erreichbar");
     expect(page.text).not.toContain("Quellen empfangen");
+    // the list is from before the store went away: nothing in it asks for a deed (concept v3, image 10)
+    expect(page.text).not.toContain("Braucht Aufmerksamkeit");
   });
 
   test("the SQL console renders the draft from the address with its parameter", () => {
@@ -136,8 +140,8 @@ describe("Pulse pages on the server", () => {
     expect(page.text).toContain("Neue Abfrage");
     // the saved queries stand beside the console, one page of them
     expect(page.text).toContain("Gespeicherte Abfragen");
-    expect(page.text).toContain("CPU je Stunde, letzter Tag");
-    expect(page.text).toContain("1–");
+    // the saved queries are the console's menu (its entries open with it), not a list on the page
+    expect(page.text).not.toContain("CPU je Stunde, letzter Tag");
     expect(page.text).toContain(":host");
     expect(page.text).toContain("Ausführen");
     expect(page.loading).toBe(0);

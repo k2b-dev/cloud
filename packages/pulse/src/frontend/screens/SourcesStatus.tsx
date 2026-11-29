@@ -1,6 +1,6 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Chip, List, Menu, Row, Section, type StatusFact } from "@k2b/ui/v2";
+import { Bar, Chip, Icon, Inline, List, Menu, Row, Section, Text } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { SourceAttention, SourceFigures } from "../../contracts";
 import { localizedSourceError } from "../../messages";
@@ -26,18 +26,54 @@ export const sourcesLead = (
     : words.someReceive({ received: number(received), total: number(figures.total) });
 };
 
+/** Every source receives: the head leads with the concept's check sign. */
+export const sourcesHealthy = (figures: SourceFigures) =>
+  figures.failingCount + figures.staleCount === 0 && Math.max(0, figures.active - figures.waiting) === figures.total;
+
 /** "letzter Eingang vor 9 Sekunden" and "142.286 Einträge heute", measured against the server time of the answer. */
 export const sourcesFacts = (
   figures: SourceFigures,
   words: ReturnType<ReturnType<typeof useScreenMessages>>,
   number: (value: number) => string,
   context: PulseDateContext,
-): StatusFact[] => [
+): string[] => [
   figures.newestAt
-    ? { before: words.lastInput, value: dates.formatTimeSpan(figures.newestAt, { ...context, base: figures.readAt }) }
-    : { value: words.noInputYet },
-  ...(figures.today === null ? [] : [{ value: number(figures.today), after: words.entriesToday }]),
+    ? `${words.lastInput} ${dates.formatTimeSpan(figures.newestAt, { ...context, base: figures.readAt })}`
+    : words.noInputYet,
+  ...(figures.today === null ? [] : [`${number(figures.today)} ${words.entriesToday}`]),
 ];
+
+/**
+ * The head of Quellen (concept v3, images 01, 02, 03, 10): an optional sign, the one sentence in the lead size and its
+ * facts after it; on a narrow column the facts wrap under the sentence.
+ */
+export function SourcesHead(props: { sign?: { icon: string; tone: "ok" | "bad"; label: string }; lead: string; facts: string[] }) {
+  return (
+    <Bar
+      start={
+        <Inline>
+          <Show when={props.sign}>{(sign) => <Icon name={sign().icon} tone={sign().tone} label={sign().label} />}</Show>
+          <Text type="lead">{props.lead}</Text>
+          <For each={props.facts}>
+            {(fact) => (
+              <Text type="meta" muted>
+                {fact}
+              </Text>
+            )}
+          </For>
+        </Inline>
+      }
+    />
+  );
+}
+
+/** An interval in the words the list uses: "60 s", "15 min", "2 h" (a minute stays "60 s", as the scrape interval reads). */
+export const formatEvery = (seconds: number, number: (value: number) => string) =>
+  seconds >= 7200 && seconds % 3600 === 0
+    ? `${number(seconds / 3600)} h`
+    : seconds >= 120 && seconds % 60 === 0
+      ? `${number(seconds / 60)} min`
+      : `${number(seconds)} s`;
 
 /**
  * What needs a person (concept v3): sources that fail, sources that are overdue, and alerts that fired, each a row
@@ -61,8 +97,7 @@ export function AttentionSection(props: {
   const moment = (value: string) => compactMoment(value, { ...props.context, now: props.figures.readAt });
   const sources = () => props.figures.failingCount + props.figures.staleCount;
   const hidden = () => Math.max(0, sources() - props.figures.attention.length);
-  const every = (seconds: number) =>
-    seconds % 3600 === 0 ? `${number(seconds / 3600)} h` : seconds % 60 === 0 ? `${number(seconds / 60)} min` : `${number(seconds)} s`;
+  const every = (seconds: number) => formatEvery(seconds, number);
   const sourceLines = (source: SourceAttention): [string, string] => {
     if (source.state === "error")
       return [

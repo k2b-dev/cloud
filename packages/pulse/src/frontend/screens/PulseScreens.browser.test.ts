@@ -504,13 +504,11 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  test("a saved query opens in the console from its row beside the console, and the old queries page leads there", async () => {
+  test("a saved query opens in the console from its menu, Gespeicherte Abfragen", async () => {
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql`);
     try {
-      await tab
-        .getByRole("link", { name: /CPU je Stunde/ })
-        .first()
-        .click();
+      await tab.getByRole("button", { name: "Gespeicherte Abfragen" }).click();
+      await tab.getByRole("menuitem", { name: /CPU je Stunde/ }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sql/q1Ab2Cd3`);
       await settled(tab);
       expect(await tab.getByText("CPU je Stunde, letzter Tag").first().isVisible()).toBe(true);

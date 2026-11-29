@@ -183,7 +183,6 @@ export const pulseMessages = i18n.define({
       start: "Start",
       backToPulse: "Back to Pulse",
       noBaseAccessTitle: "No access to this base",
-      noBaseAccessDetail: "This base is not shared with you. A person who manages it can give you access; send them the link you opened.",
       publicLinkRemovedTitle: "This link is no longer valid",
       publicLinkRemovedDetail: "Shared Pulse dashboards were removed, so this link no longer shows any data.",
       retry: "Retry",
@@ -624,8 +623,6 @@ export const pulseMessages = i18n.define({
       start: "Start",
       backToPulse: "Zurück zu Pulse",
       noBaseAccessTitle: "Kein Zugriff auf diese Basis",
-      noBaseAccessDetail:
-        "Diese Basis ist nicht mit dir geteilt. Zugriff gibt eine Person, die sie verwaltet; schick ihr den Link, den du geöffnet hast.",
       publicLinkRemovedTitle: "Dieser Link gilt nicht mehr",
       publicLinkRemovedDetail: "Geteilte Pulse-Dashboards wurden entfernt. Dieser Link zeigt deshalb keine Daten mehr.",
       retry: "Erneut versuchen",
