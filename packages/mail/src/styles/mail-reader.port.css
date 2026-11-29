@@ -1,0 +1,375 @@
+/* PORT (MOCKUP-PORT STANDARD, 29.11.): Mail's v2 reader, ported from the approved mockup cloud-dev/m-mail-v2 v2
+   (mockup/taste.css + mockup/mail.css: .ohead, .facts, .thread, .brief, .msg, .att, .note, .av, .badge, .dot). Values
+   map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number (listed in the PR). It reads tokens only
+   and never names a v2 class. Scope: `.mail-rp`, inside the reader's Canvas (head and thread). */
+
+.mail-rp {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.mail-rp :where(h1, p, dl, dd) {
+  margin: 0;
+}
+.mail-rp :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.mail-rp :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── the head: the conversation's name, where it stands, its deeds, and its facts (tinted, as the mockup's .ohead) ── */
+.mail-rp.ohead {
+  background: var(--k2-app-tint);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.mail-rp .orow {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.mail-rp .oname {
+  flex: 1;
+  min-width: 0;
+}
+.mail-rp .oname h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .ometa {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n600);
+}
+.mail-rp .hacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.mail-rp .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-top: 12px;
+}
+.mail-rp .facts dt {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.mail-rp .facts dd {
+  margin-top: 2px;
+  min-height: 22px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* ── marks: a face, a word on a tint, a state's dot ── */
+.mail-rp .av {
+  --h: #64748b;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--h);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  flex: none;
+  letter-spacing: 0.02em;
+}
+.mail-rp .av.s18 {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.mail-rp .av.s22 {
+  width: 22px;
+  height: 22px;
+  font-size: 8.5px;
+}
+.mail-rp .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: #3f3f46;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+.mail-rp .badge[style*="--c"] {
+  background: color-mix(in srgb, var(--c) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 84%, var(--k2-text));
+}
+.mail-rp .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.mail-rp .dot.ok {
+  background: var(--k2-ok-dot);
+}
+.mail-rp .dot.warn {
+  background: var(--k2-warn-dot);
+}
+
+/* ── the thread: the summary, the reply, the messages and notes, newest first ── */
+.mail-rp.thread {
+  padding: 0 20px 20px;
+}
+.mail-rp .brief {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--k2-blue-tint);
+  border: 1px solid #d6e2fb;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--k2-n800);
+}
+.mail-rp .brief .bh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.mail-rp .brief .bh b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .brief .bm {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .brief .deeds {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .brief .deeds .primary {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--k2-blue);
+  border-radius: 7px;
+  background: var(--k2-surface);
+}
+.mail-rp .brief .deeds :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mail-rp .brief :is(.next, .sub) {
+  display: block;
+  margin-top: 4px;
+}
+.mail-rp .brief .sub {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.mail-rp .brief .sub.bad {
+  color: var(--k2-bad);
+}
+.mail-rp .brief .sub.warn {
+  color: var(--k2-warn-ink);
+}
+.mail-rp .brief.note {
+  background: #fefbf0;
+  border-color: #f3e2b3;
+}
+.mail-rp .brief.note .bh b,
+.mail-rp .brief.note .deeds {
+  color: var(--k2-warn-ink);
+}
+.mail-rp .brief.bad {
+  background: #fef4f4;
+  border-color: #f6d0d0;
+}
+.mail-rp .brief.bad .bh b {
+  color: var(--k2-bad);
+}
+.mail-rp .brief.warn {
+  background: #fefbf0;
+  border-color: #f3e2b3;
+}
+.mail-rp .brief.warn .bh b {
+  color: var(--k2-warn-ink);
+}
+.mail-rp .reply {
+  margin-top: 12px;
+}
+.mail-rp .msg {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.mail-rp .msg:last-child {
+  border-bottom: 0;
+}
+.mail-rp .mh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mail-rp .mh .nm {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mail-rp .mh .addr {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .mh .t {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.mail-rp .mh .end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.mail-rp .mnotes {
+  margin: 8px 0 0 38px;
+}
+.mail-rp .body {
+  margin: 8px 0 0 38px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--k2-text);
+}
+.mail-rp .att {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0 38px;
+}
+.mail-rp .att .file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--k2-line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 16px;
+  color: var(--k2-text);
+  text-decoration: none;
+}
+.mail-rp .att .file > i {
+  font-size: 18px;
+  color: var(--k2-n500);
+}
+.mail-rp .att .file > i.pdf {
+  color: var(--k2-bad);
+}
+.mail-rp .att .file small {
+  display: block;
+  color: var(--k2-n500);
+  font-size: 11.5px;
+}
+.mail-rp .att .all {
+  height: 40px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .note {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fefbf0;
+  border: 1px solid #f3e2b3;
+  font-size: 13px;
+  line-height: 19px;
+  white-space: pre-line;
+}
+.mail-rp .note .nh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: normal;
+}
+.mail-rp .note .nh b {
+  font-size: 12px;
+  color: var(--k2-warn-ink);
+}
+.mail-rp .note .nh .deeds {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-warn-ink);
+}
+.mail-rp .note.gone {
+  background: none;
+  color: var(--k2-n500);
+}
+.mail-rp .earlier {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+
+/* ── the phone: the head and the thread on the 16 px edge, the text under the face ── */
+@media not all and (min-width: 768px) {
+  .mail-rp.ohead {
+    padding: 12px 16px;
+  }
+  .mail-rp .orow {
+    flex-wrap: wrap;
+  }
+  .mail-rp.thread {
+    padding: 0 16px 16px;
+  }
+  .mail-rp :is(.body, .att, .mnotes) {
+    margin-left: 0;
+  }
+}
