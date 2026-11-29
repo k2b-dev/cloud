@@ -1079,6 +1079,72 @@
   border-block: 0;
 }
 
+/* ── Attention: what needs a look on an overview ──────────────────────────────────────────────────────────────
+   Each thing a dot, its words in the ink of its state, a quiet detail and a way ("›"); side by side where there is
+   room, on the phone one per line, cut with "…". It stands on the text edge, in a band of its own or under figures. */
+.k2-ui .k2-attn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+  padding: 12px var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  list-style: none;
+  min-width: 0;
+}
+/* under the figures it answers it is one block with them: one line under both */
+.k2-ui .k2-figures:has(+ .k2-attn) {
+  border-bottom: 0;
+}
+.k2-ui .k2-figures + .k2-attn {
+  padding-top: 0;
+}
+.k2-ui .k2-attn > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-attn-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.k2-ui .k2-attn-label {
+  font-weight: 600;
+}
+.k2-ui .k2-attn-item[data-status="bad"] > .k2-attn-label {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-attn-item[data-status="warn"] > .k2-attn-label {
+  color: var(--k2-warn);
+}
+.k2-ui .k2-attn-item[data-status="ok"] > .k2-attn-label {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-attn-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-attn-detail::before {
+  content: "· ";
+}
+.k2-ui .k2-attn-go {
+  flex: none;
+}
+.k2-ui .k2-attn-item[href]:hover > :is(.k2-attn-label, .k2-attn-detail) {
+  text-decoration: underline;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-attn {
+    flex-direction: column;
+  }
+}
+
 /* ── Cells: two to four equal cells with a line between them ────────────────────────────────────────────────── */
 .k2-ui .k2-cells {
   display: grid;
