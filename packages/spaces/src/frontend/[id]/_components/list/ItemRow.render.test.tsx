@@ -119,8 +119,8 @@ test("a list row has the row form of My work: mark, status and tags, people and 
     }),
   );
   const lead = html.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1] ?? "";
-  // A bare 16 px kind mark leads, no tile (mockup v6: the row reads plump with one).
-  expect(lead).toContain('data-name="checkbox"');
+  // A task leads with nothing until the tick moves to the start (UP): a glyph there would read as a second, fake tick.
+  expect(lead).not.toContain('data-k2-part="Icon"');
   expect(lead).not.toContain('data-k2-part="Mark"');
   expect(lead).not.toContain('data-k2-part="Avatar"');
   const line = html.match(/class="k2-row-l2">([^<]*)</)?.[1] ?? "";
@@ -137,6 +137,9 @@ test("a list row has the row form of My work: mark, status and tags, people and 
 test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
   const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
   expect(timed).toMatch(/class="k2-row-time">12:00</);
+  // An event keeps its bare calendar mark.
+  const event = renderRow(task({ startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" }), true, "en", null, true);
+  expect(event.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1]).toContain('data-name="calendar-event"');
   const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
   expect(dateOnly).not.toContain("k2-row-time");
   // The Overdue group holds many days: an overdue row says its day.

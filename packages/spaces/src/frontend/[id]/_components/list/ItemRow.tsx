@@ -191,7 +191,8 @@ export default function ItemRow(props: ItemRowProps) {
       // stand at the end. k2b-ui gap (UP): task tick – the round "complete" control leads a task row in the mockup.
       // A bare 16 px kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour – Row `icon` takes no
       // colour (packages/ui/src/v2/content.tsx:344), though v2.css:1845 reads `--k2-c`; the mockup's event mark is green.
-      icon={isEvent() ? "calendar-event" : isCompleted() ? "circle-check" : "checkbox"}
+      // A task leads with nothing until UP's tick-at-start lands: a glyph there would read as a second, fake tick.
+      icon={isEvent() ? "calendar-event" : undefined}
       lines={details() ? [props.item.title, details()] : [props.item.title]}
       time={when()}
       current={props.isSelected}
