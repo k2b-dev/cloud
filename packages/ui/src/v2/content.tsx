@@ -362,7 +362,7 @@ export type RowProps = {
   badge?: { icon: string; label: string };
   /** Unread: a dot leads and the first two lines turn 600. */
   unread?: boolean;
-  /** The title in 600. */
+  /** The title in 500, such as a task in a list; an unread row's 600 stays the stronger. */
   strong?: boolean;
   /** The open one (its detail is shown), in the tint of the app; like `current` of `Nav`, `Tabs` and `Table`. */
   current?: boolean;

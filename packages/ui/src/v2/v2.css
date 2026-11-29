@@ -1936,9 +1936,12 @@
   height: 20px;
 }
 .k2-ui .k2-row[data-unread] .k2-row-title,
-.k2-ui .k2-row[data-unread] > .k2-row-l2,
-.k2-ui .k2-row[data-strong] .k2-row-title {
+.k2-ui .k2-row[data-unread] > .k2-row-l2 {
   font-weight: 600;
+}
+/* a title that stands out (a task in a list) is medium, as the approved lists draw it; 600 stays for unread */
+.k2-ui .k2-row[data-strong]:not([data-unread]) .k2-row-title {
+  font-weight: 500;
 }
 .k2-ui .k2-row[data-current] {
   background: var(--k2-app-tint);
