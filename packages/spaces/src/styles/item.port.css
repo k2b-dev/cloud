@@ -108,6 +108,7 @@
   color: var(--k2-n500);
 }
 .it-dfacts dd {
+  position: relative;
   margin-top: 3px;
   font-size: 13px;
   font-weight: 500;
@@ -118,13 +119,8 @@
   min-width: 0;
   color: var(--k2-n950);
 }
-/* the facts read as values (mockup v6: no control chrome at rest): the value stands on its label's edge, and the chevron
-   of its editor shows only under the pointer and with the focus, beside the value in the column's gap, so it takes no
-   width and nothing moves */
-:root .it-dfacts dd [data-k2-part="Button"] {
-  position: relative;
-  padding-inline: 0;
-}
+/* the facts read as values (mockup v6: no control chrome at rest): the chevron of their editor shows only under the
+   pointer and with the focus, beside the value in the column's gap, so it takes no width and nothing moves */
 .it-dfacts dd [data-name="chevron-down"] {
   display: none;
 }

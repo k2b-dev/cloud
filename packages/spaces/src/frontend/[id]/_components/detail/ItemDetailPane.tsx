@@ -676,7 +676,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    * When a task is due, short as the frame writes it: "Today, 12:00 · in 1 h 20 min", "Tomorrow · …", else its day
    * ("Tue, Dec 1"); a due time within a day says how far in hours and minutes, a farther one in days or weeks.
    */
-  const due = (deadline: string) => {
+  const dueParts = (deadline: string) => {
     const dateOnly = isDateOnlyDeadline(deadline);
     const dayNumber = (key: string) =>
       Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000;
@@ -692,7 +692,29 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       : Math.abs(minutes) < 24 * 60
         ? (minutes >= 0 ? t.inDuration : t.agoDuration)({ duration: formatEstimate(Math.max(1, Math.abs(minutes))) })
         : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) });
+    return { when, relative };
+  };
+  /** The due date as words in a sentence ("Overdue since …"): the day and how far, apart by a dot. */
+  const due = (deadline: string) => {
+    const { when, relative } = dueParts(deadline);
     return relative ? `${when} · ${relative}` : when;
+  };
+  /** The due date as the frame's fact shows it: the day and time, then how far in a quiet voice ("Today, 12:00 in 1 h"). */
+  const dueFace = (deadline: string) => {
+    const { when, relative } = dueParts(deadline);
+    return (
+      <>
+        {when}
+        <Show when={relative}>
+          {(far) => (
+            <>
+              {" "}
+              <Text muted>{far()}</Text>
+            </>
+          )}
+        </Show>
+      </>
+    );
   };
   /** An open task whose day (or time) has passed: its due date reads in the danger tone, with the word. */
   const overdue = (deadline: string) =>
@@ -708,7 +730,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         {t.overdueSince({ when: due(deadline) })}
       </Text>
     ) : (
-      due(deadline)
+      dueFace(deadline)
     );
   /** A stored colour goes into a style only as a hex colour (#4367). */
   const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
