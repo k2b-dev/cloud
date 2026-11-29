@@ -168,9 +168,7 @@ describe("a Space on v2", () => {
 
   // Approved mockup v6 (frame "list"): ONE head – views, filter, count, order, grouping, people, search, menu and New task
   // – as one block with one line; the filters stand in no status row of their own under it.
-  // k2b-ui gap (UP): the block puts the toolbar in the head's row only where the pane is 1200 px wide (v2.css
-  // `@container k2-pane (min-width: 1200px)`); at 1440 beside the sidebar the pane is about 1130 px, so it is a second row
-  // of the same block.
+  // With a filter set, the block puts the toolbar in a second row where the pane is under 1200 px (v2.css container query).
   for (const address of ["view=list", "view=table", "view=kanban"])
     test(`1440 ${address}: the head is one block with the views and the list's toolbar`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
@@ -181,10 +179,11 @@ describe("a Space on v2", () => {
         const box = await bar.boundingBox();
         const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
         const toolbar = await bar.locator('[data-k2-part="FilterBar"]').boundingBox();
-        // The toolbar stands in the head's bar: one box, its one line under both, the toolbar right under the views.
-        expect(box && views && toolbar && toolbar.y >= views.y && toolbar.y + toolbar.height <= box.y + box.height + 1).toBe(true);
-        // Two rows close together at most (48 + 52 px and the line), never a third.
-        expect(box && box.height <= 104).toBe(true);
+        // Without a filter (#4671) the quiet toolbar ("+ Filter", count, order) stands in the head's one row, beside the views
+        // (mockup v6: ONE head row), and inside the bar: its line stays the block's one line.
+        expect(box && box.height <= 56).toBe(true);
+        expect(views && toolbar && Math.abs(toolbar.y + toolbar.height / 2 - (views.y + views.height / 2)) <= 2).toBe(true);
+        expect(box && toolbar && toolbar.y >= box.y && toolbar.y + toolbar.height <= box.y + box.height).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
