@@ -112,6 +112,14 @@ describe("mail activity presentation", () => {
   });
 });
 
+test("a draft moved between mailboxes reads as leaving one and arriving in the other, without the other's name", () => {
+  const away: MailActivityEvent = { ...event({ revision: 2, reason: "moved", movedToMailboxId: null }), action: "draft.discarded" };
+  const arrived: MailActivityEvent = { ...event({ revision: 2, moved: "in", movedFromMailboxId: null }), action: "draft.created" };
+  expect(mailActivityLabel(away)).toBe("Draft moved to another mailbox");
+  expect(mailActivityLabel(arrived, "de")).toBe("Entwurf aus einem anderen Postfach übernommen");
+  expect([mailActivityIcon(away), mailActivityIcon(arrived)]).toEqual(["ti-file-export", "ti-file-export"]);
+});
+
 test("F6 removals appear in the activity with localized consolidation text", () => {
   const removed: MailActivityEvent = {
     ...event({ reason: "reply_draft_consolidation", count: 1 }),

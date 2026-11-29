@@ -107,10 +107,22 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   const modules = await islandModules(lean);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
-  expect(Object.keys(modules).filter((module) => ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx"].includes(module))).toEqual(
-    [],
-  );
+  expect(
+    Object.keys(modules).filter((module) =>
+      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/nav-drop.ts", "v2/row-drag.ts", "v2/accent.ts"].includes(module),
+    ),
+  ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
+}, 60_000);
+
+// A page's own accent (its contrast work: the primary's ink, the colour as text, a bar's quiet tone, the primary's
+// edge) comes with `pageAccent`; `Workspace accent` only sets the values it made. Worked out in the Workspace itself it
+// cost every island with a Workspace 1.1 KB (#4567).
+test("pageAccent brings the page accent along", async () => {
+  const modules = await islandModules(
+    `import { Menu, Nav, pageAccent, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, pageAccent, Workspace);\n`,
+  );
+  expect(modules["v2/accent.ts"]).toBeGreaterThan(800);
 }, 60_000);
 
 // A head's search (`HeadSearch`: its symbol, its overlay, "/", its words and its held menu) comes with the part that
@@ -128,4 +140,21 @@ test("navTree and menuPanel bring the tree and the panel along", async () => {
   );
   expect(modules["v2/nav-tree.tsx"]).toBeGreaterThan(0);
   expect(modules["v2/menu-panel.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+// A place that takes a dragged row comes with `navDrop`, as the tree and the panel do: a `Nav` that takes nothing
+// loads none of it. The carried value (`row-drag.ts`, a few lines) is no part of its own: it rides along with `Row`
+// (whose `drag` sets it) and with `navDrop` (which reads it).
+test("navDrop brings the drop of a sidebar place along", async () => {
+  const modules = await islandModules(
+    `import { Menu, Nav, navDrop, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, navDrop, Workspace);\n`,
+  );
+  expect(modules["v2/nav-drop.ts"]).toBeGreaterThan(0);
+  expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
+}, 60_000);
+
+test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
+  const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
+  expect(modules["v2/nav-drop.ts"]).toBeUndefined();
+  expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);
