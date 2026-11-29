@@ -1,6 +1,16 @@
-import { CODE_REQUEST_LIMITS, CodeRouteRequestSchema, codeOwnPath, matchCodeRoute, validateCodePage } from "@k2b/cloud/code";
+import {
+  CODE_PAGE_HOST_POLICY,
+  CODE_REQUEST_LIMITS,
+  CodeRouteRequestSchema,
+  codeFrameDocument,
+  codeOwnPath,
+  codePageTakesInput,
+  codePageTitle,
+  matchCodeRoute,
+} from "@k2b/cloud/code";
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
+import { readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
@@ -203,12 +213,17 @@ export function createCodeHostingRoutes(
         });
         if (reads === "forbidden")
           return isCodePageNavigation(c) ? await noAccessPage(c) : c.json({ code: "code_page_access_denied" }, 403);
-        if (response.kind === "page") {
-          const tree = validateCodePage(response.tree, codeId);
-          // The page's own island asks for the checked tree alone after a submit or a followed event.
-          // Code responses cannot set headers, so this marker tells the island the tree passed validation.
-          if (c.req.header("X-Code-Page") === "tree") return c.json({ tree, csrf }, 200, { "X-Code-Page": "tree" });
-          // The label beside the tree, reduced to this viewer; the card asks for the rest when it opens.
+        if (response.kind === "html") {
+          const cloudName = c.get("settings")?.app?.name || "Cloud";
+          const theme = readThemeFromCookieHeader(c.req.header("Cookie"));
+          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme });
+          const title = codePageTitle(response.body) ?? cloudName;
+          const takesInput = codePageTakesInput(response.body);
+          // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
+          // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
+          if (c.req.header("X-Code-Page") === "frame")
+            return c.json({ document, title, takesInput, csrf }, 200, { "X-Code-Page": "frame" });
+          // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
               codePageLabel(version.owner, { actor, accessSubject: subject, credentialKind: c.get("credentialKind") }, getLocale(c)),
@@ -216,9 +231,11 @@ export function createCodeHostingRoutes(
             ),
             version: codePageVersionValue(codeId, version.versionId),
             path,
-            cloudName: c.get("settings")?.app?.name || "Cloud",
+            cloudName,
           };
-          const page = { tree, codeId, csrf, provenance };
+          // The page runs only inside the frame: never as a document of the Cloud origin, and never navigating away.
+          c.header("Content-Security-Policy", CODE_PAGE_HOST_POLICY);
+          const page = { document, title, takesInput, codeId, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);

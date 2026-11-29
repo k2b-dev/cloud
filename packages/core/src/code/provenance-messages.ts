@@ -34,7 +34,8 @@ export const provenanceMessages = i18n.define({
       givesNothing: "nothing about your account",
       givesAccount: "name, username and groups of your account",
       checkedLead: "Checked by Cloud:",
-      checked: "whether this version may run, on every request. The page consists only of Cloud blocks, without foreign scripts.",
+      checked:
+        "whether this version may run, on every request. The page runs in a sealed frame: it cannot reach your account or the internet.",
       uncheckedLead: "Not checked:",
       unchecked: "what the page shows, whom it lets in and what happens with your input.",
       passwordsLead: "No passwords:",
@@ -125,7 +126,8 @@ export const provenanceMessages = i18n.define({
       givesNothing: "keine Angaben zu deinem Konto",
       givesAccount: "Name, Benutzername und Gruppen deines Kontos",
       checkedLead: "Von Cloud geprüft:",
-      checked: "ob diese Version laufen darf, bei jedem Aufruf. Die Seite besteht nur aus Cloud-Bausteinen, ohne fremde Skripte.",
+      checked:
+        "ob diese Version laufen darf, bei jedem Aufruf. Die Seite läuft in einem abgeschlossenen Rahmen: Sie erreicht weder dein Konto noch das Internet.",
       uncheckedLead: "Nicht geprüft:",
       unchecked: "was die Seite zeigt, wen sie hereinlässt und was mit deinen Eingaben passiert.",
       passwordsLead: "Keine Passwörter:",

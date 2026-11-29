@@ -78,7 +78,7 @@ const manifest: CodeCheckedVersionManifest = {
   policyRows: ["public_routes"],
   hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
 };
-const tree = { version: 1, kind: "Page", title: "Lieferavise der Woche", children: [{ kind: "Text", text: "Montag: 3 Lieferungen" }] };
+const body = "<title>Lieferavise der Woche</title><p>Montag: 3 Lieferungen</p>";
 
 const spies: { mockRestore(): void }[] = [];
 const notices: Parameters<CoreNotificationSender["sendCodePageReport"]>[0][] = [];
@@ -175,7 +175,7 @@ databaseSuite()("Code page label card and page reports", () => {
           })
           .route(
             "/",
-            createCodeHostingRoutes({ version: codeRequestVersion, request: async () => ({ kind: "page", status: 200, tree, reads: [] }) }),
+            createCodeHostingRoutes({ version: codeRequestVersion, request: async () => ({ kind: "html", status: 200, body, reads: [] }) }),
           );
         let status = 0;
         const statements = await meter.during(async () => {

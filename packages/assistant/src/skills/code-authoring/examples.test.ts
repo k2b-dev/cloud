@@ -9,7 +9,6 @@ import {
   createCodeTestBridge,
   type GeneratedCodeSdk,
   generateCodeSdk,
-  validateCodePage,
 } from "@k2b/cloud/code";
 import {
   type CapabilityManifest,
@@ -318,7 +317,7 @@ test("every fixture runs against the example above it with the fake bridge and m
   expect(failures).toEqual([]);
 });
 
-test("pages that need no data render a valid page tree", async () => {
+test("pages that need no data return html", async () => {
   const failures: string[] = [];
   let rendered = 0;
   for (const example of passing()) {
@@ -337,9 +336,10 @@ test("pages that need no data render a valid page tree", async () => {
         user: { id: "u1", username: "visitor", groupIds: [], groupNames: [], kind: "user", name: "Visitor" },
       };
       try {
-        const response = (await module[entry.entrypoint]!(request, bridge)) as { kind: string; tree?: unknown };
-        if (response.kind !== "page") continue;
-        validateCodePage(response.tree, "c_skill");
+        const response = (await module[entry.entrypoint]!(request, bridge)) as { kind: string; body?: string };
+        if (response.kind !== "html") continue;
+        // Every example names its page: Cloud draws the title outside the frame.
+        if (!/<title>[^<]+<\/title>/.test(response.body ?? "")) throw new Error("the page has no <title>");
         rendered++;
       } catch (error) {
         // Pages that read data need fixtures; the checker already proved their types.

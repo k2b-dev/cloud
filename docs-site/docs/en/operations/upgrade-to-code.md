@@ -362,6 +362,14 @@ Paginated Queries expose the shared `page` envelope alongside existing
 domain cursors. Queries with a string `cursor` input must return `page`;
 a declared string `next` or `nextCursor` must match that envelope.
 
+## Code pages are HTML
+
+Code pages are HTML in a sandboxed frame. The block pages (`c.page` with
+`<Page>`, `jsx` and the TSX blocks) are gone: a version that still uses them
+fails `cld code check`, and its running pages fail with 503 until the Code is
+rewritten and resubmitted. Ask Gustav to rebuild such a page; it knows the new
+form.
+
 ## Code pages and guests
 
 Pages of Code that are not public open for every signed-in member and no

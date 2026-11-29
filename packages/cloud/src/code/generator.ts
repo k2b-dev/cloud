@@ -5,9 +5,8 @@ import * as authoringTypes from "./authoring-types.ts" with { type: "text" };
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import { CODE_DATABASE_MESSAGES } from "./database-contract";
 import { hasFileInput } from "./file-ref";
-import * as pageTypes from "./page-authoring-types.ts" with { type: "text" };
-import { CODE_PAGE_LIMITS, CodeChartDescriptionSchema, CodePageTreeSchema } from "./page-contract";
-import { CODE_PAGE_BUILDERS } from "./page-source";
+import { CodeChartDescriptionSchema } from "./page-contract";
+import { CODE_REQUEST_LIMITS } from "./request-limits";
 import { CODE_SDK_RUNTIME } from "./runtime-source";
 import { schemaTypes } from "./schema-types";
 import { codeSdkExportName as exportName, sdkPath as path, validateCodeSdkNames } from "./sdk-names";
@@ -282,44 +281,39 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   /** Without a handle, the checked event is scoped to this resource Code owner. An explicit handle binds a readable place. */
   on<Event extends keyof CodeEvents>(event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
-  get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  get(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  post(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  put(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  put(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  delete(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  delete(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  all(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  all(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
+  get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  get(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  post(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  put(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  put(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  delete(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  delete(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  all(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  all(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
 };`,
       "export declare const app: CodeApp;",
     );
   }
-  if (!("default" in pageTypes) || typeof pageTypes.default !== "string") throw new Error("Expected page type source");
-  // Page and chart authors provide inputs, including null gaps that the renderer normalizes to NaN.
-  const authoringSchema = (schema: z.ZodType) =>
-    z.toJSONSchema(schema, {
+  // A chart for `cloud.chart` in the page: authors provide inputs, including null gaps the renderer normalizes to NaN.
+  const chartType = schemaTypes(
+    z.toJSONSchema(CodeChartDescriptionSchema, {
       io: "input",
       override: ({ jsonSchema }) => {
         // Strip-mode objects accept unknown input keys, but authoring exposes only the retained props.
-        // An open index signature would also erase their named types when Chart props omit `kind`.
         if (jsonSchema.type === "object" && jsonSchema.additionalProperties === undefined) jsonSchema.additionalProperties = false;
       },
-    });
-  const pageType = schemaTypes(authoringSchema(CodePageTreeSchema), "CodePage", [], shapes);
-  const chartType = schemaTypes(authoringSchema(CodeChartDescriptionSchema), "CodeChart", [], shapes);
-  declarations.push(
-    ...pageType.declarations,
-    `export type CodePageTree = ${pageType.type};`,
-    ...chartType.declarations,
-    `export type CodeChartDescription = ${chartType.type};`,
-    pageTypes.default.replace(/^import[^\n]*\n/gm, ""),
+    }),
+    "CodeChart",
+    [],
+    shapes,
   );
+  declarations.push(...chartType.declarations, `export type CodeChartDescription = ${chartType.type};`);
   declarations.push("export declare const secrets: Readonly<Record<string, CodeSecret>>;", "export declare const http: CodeHttp;");
   if (options.mode !== "code_run") declarations.push("export declare const db: CodeDatabase;");
   declarations.push("export declare const logger: CodeLogger;");
   const runtimeExports = [
+    "export const { html, raw, inlineJson } = __codeSdk;",
     "export const logger = __codeSdk.logger;",
     "export const secrets = __codeSdk.secrets;",
     "export const http = __codeSdk.http;",
@@ -371,12 +365,12 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     ...(manifest.owner ? { owner: manifest.owner } : {}),
     appMethods: manifest.appMethods,
     events: manifest.events.map(({ type, version, place }) => ({ type, version, place })),
-    pageLimits: CODE_PAGE_LIMITS,
+    htmlBytes: CODE_REQUEST_LIMITS.responseBytes,
     databaseMessages: CODE_DATABASE_MESSAGES,
   };
   return {
     declarations: `${declarations.join("\n")}\n`,
-    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${CODE_SDK_RUNTIME}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n${CODE_PAGE_BUILDERS}\n`,
+    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${CODE_SDK_RUNTIME}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
     manifest,
   };
 }

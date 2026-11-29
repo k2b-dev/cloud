@@ -3,7 +3,7 @@ import { Avatar, HoverCard, LocaleProvider, Skeleton } from "@k2b/ui";
 import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { openPageReport } from "./PageReport";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance, CodePageProvenanceSeed } from "./page-provenance-contracts";
-import { CODE_PAGE_TREE_EVENT } from "./page-request";
+import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
 import { type ProvenanceMessages, provenanceMessages } from "./provenance-messages";
 import { type CodePageRef, readCodePageProvenance } from "./provenance-request";
 
@@ -14,12 +14,12 @@ type Props = {
   /** Hosting's seed: the label for this viewer, the delivered version value, the page path, the Cloud's name. */
   provenance: CodePageProvenanceSeed;
   codeId: string;
-  /** Whether the first tree has a form; CSS follows the tree after that. */
+  /** Whether the page may ask for input (`codePageTakesInput`): the label warns about passwords from the first paint. */
   form: boolean;
   locale: string;
 };
 
-/** What the card knows. Nothing is asked before the first opening, and nothing survives a new tree. */
+/** What the card knows. Nothing is asked before the first opening, and nothing survives another page. */
 type Facts =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -49,7 +49,7 @@ const cardTitle = (t: ProvenanceMessages, label: CodePageLabel, owner: CodePageO
 /**
  * The feat/code label of a Code page: one pill in the page's footer and the card behind it. Hosting draws the pill
  * from the label in the first paint; a press or Enter opens the card, which asks for its facts once and forgets them
- * when the tree changes. Members can report the page from the card's last line.
+ * when the page changes. Members can report the page from the card's last line.
  */
 export default function PageProvenance(props: Props) {
   return (
@@ -70,7 +70,7 @@ function ProvenanceLabel(props: Props) {
     return current.kind === "ready" ? current.data : undefined;
   };
   let trigger: HTMLButtonElement | undefined;
-  /** Counts loads; an answer counts only while its load is the latest and the tree has not changed since. */
+  /** Counts loads; an answer counts only while its load is the latest and the page has not changed since. */
   let generation = 0;
 
   const page = (): CodePageRef => ({ codeId: props.codeId, path: path(), version: props.provenance.version });
@@ -89,8 +89,8 @@ function ProvenanceLabel(props: Props) {
 
   onMount(() => {
     const host = trigger?.closest("[data-code-page-host]");
-    // The tree replaced itself: the facts may describe another page or version now. An open card asks again.
-    const treeChanged = () => {
+    // The frame shows another page: the facts may describe another page or version now. An open card asks again.
+    const pageChanged = () => {
       generation++;
       const prefix = `/code/${props.codeId}`;
       if (location.pathname.startsWith(prefix)) setPath(location.pathname.slice(prefix.length) || "/");
@@ -98,8 +98,8 @@ function ProvenanceLabel(props: Props) {
       setFacts({ kind: "idle" });
       if (open()) void load();
     };
-    host?.addEventListener(CODE_PAGE_TREE_EVENT, treeChanged);
-    onCleanup(() => host?.removeEventListener(CODE_PAGE_TREE_EVENT, treeChanged));
+    host?.addEventListener(CODE_PAGE_CHANGED_EVENT, pageChanged);
+    onCleanup(() => host?.removeEventListener(CODE_PAGE_CHANGED_EVENT, pageChanged));
   });
 
   const pressed = () => {
@@ -175,8 +175,8 @@ function ProvenanceLabel(props: Props) {
         </>
       }
     >
-      {/* Shown without a press while the page has a form. The server decides the first paint (`data-form`); CSS
-          follows the tree when a form arrives or leaves later, so the pill grows to the left and nothing else moves. */}
+      {/* Shown without a press while the page may ask for input. The server decides it from the page's HTML
+          (`data-form`); the frame cannot change it, so a page cannot hide the warning. */}
       <span class="code-page-provenance__password" data-code-provenance-warning="" data-form={props.form ? "" : undefined}>
         <span class="code-page-provenance__segment">
           <i class="ti ti-lock" aria-hidden="true" />

@@ -214,10 +214,36 @@ const http = Object.freeze({
       text, json: async () => JSON.parse(await text()) });
   },
 });
-// Pages that the SDK's blocks built; c.page draws only these, never a hand-written description.
-const builtPages = new WeakSet();
+// A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
+const htmlValues = new WeakSet();
+const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\x60": "&#96;" };
+const htmlValue = text => { const value = Object.freeze({ text }); htmlValues.add(value); return value; };
+const htmlPart = value => {
+  if (value === null || value === undefined || value === false) return "";
+  if (htmlValues.has(value)) return value.text;
+  if (Array.isArray(value)) return value.map(htmlPart).join("");
+  if (typeof value === "string") return value.replace(/[&<>"'\x60]/g, char => htmlEscapes[char]);
+  if (typeof value === "number" || typeof value === "bigint" || value === true) return String(value);
+  throw new CodeError("code_html_value", 500, "A page value is text, a number, html or a list of them. Format objects and dates first, and await promises.");
+};
+function html(strings, ...values) {
+  if (!Array.isArray(strings) || !Array.isArray(strings.raw)) throw new CodeError("code_html_tag", 500, "Use html as a tag in front of a template literal.");
+  let text = strings[0] ?? strings.raw[0];
+  for (let index = 0; index < values.length; index++) text += htmlPart(values[index]) + (strings[index + 1] ?? strings.raw[index + 1]);
+  return htmlValue(text);
+}
+const raw = text => {
+  if (typeof text !== "string") throw new CodeError("code_html_value", 500, "raw() takes text.");
+  return htmlValue(text);
+};
+// JSON that stays data inside <script> and in text: no "<", ">", "&" or line separator can end the element.
+const inlineJson = value => {
+  const text = JSON.stringify(value);
+  if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
+  return htmlValue(text.replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"));
+};
 const __codeSdk = Object.freeze({
-  markPage: page => { builtPages.add(page); return page; },
+  html, raw, inlineJson,
   namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
@@ -247,33 +273,6 @@ const __codeSdk = Object.freeze({
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
-        page: tree => {
-          const ancestors = new Set(); let count = 0; let bytes = 0;
-          const visit = (value, depth) => {
-            if (++count > manifest.pageLimits.bytes || depth > manifest.pageLimits.depth * 3) throw new CodeError("code_page_limit");
-            if (typeof value === "string") { bytes += new TextEncoder().encode(value).byteLength; if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit"); return; }
-            if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
-            if (typeof value !== "object" || ancestors.has(value)) throw new CodeError("code_page_data_only");
-            if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) throw new CodeError("code_page_data_only");
-            ancestors.add(value);
-            for (const key of Reflect.ownKeys(value)) {
-              if (Array.isArray(value) && key === "length") continue;
-              const descriptor = Object.getOwnPropertyDescriptor(value, key);
-              if (typeof key !== "string" || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) throw new CodeError("code_page_data_only");
-              // An optional prop set to undefined is absent, as in JSON; a hole in a list stays an error.
-              if (descriptor.value === undefined && !Array.isArray(value)) continue;
-              bytes += new TextEncoder().encode(key).byteLength;
-              if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-              visit(descriptor.value, depth + 1);
-            }
-            ancestors.delete(value);
-          };
-          if (!builtPages.has(tree)) throw new CodeError("code_page_blocks");
-          visit(tree, 0);
-          if (tree.kind !== "Page" || tree.version !== 1) throw new CodeError("code_page_root");
-          if (new TextEncoder().encode(JSON.stringify(tree)).byteLength > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-          return output({ kind: "page", status: 200, tree });
-        },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
       };
       const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
@@ -303,6 +302,10 @@ const __codeSdk = Object.freeze({
         }
       };
       const response = await dispatch(0);
+      if (htmlValues.has(response)) {
+        if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
+        return { kind: "html", status: 200, body: response.text };
+      }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");
       return result;

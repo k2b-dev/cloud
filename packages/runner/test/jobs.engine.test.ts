@@ -184,19 +184,19 @@ for (const termination of ["SIGTERM", "SIGKILL"] as const)
   }, 10000);
 
 // Checker and workerd run in the production image, including the response transport.
-test("checked TSX routes run typed middleware and return pages through the real isolated request engine", async () => {
+test("checked routes run typed middleware and return html pages through the real isolated request engine", async () => {
   const input = JSON.stringify({
     kind: "check",
     request: {
       files: {
-        "code.tsx": `import { app, jsx, Page, Text } from "@sdk";
+        "code.ts": `import { app, html } from "@sdk";
 const routes = app.use<{ greeting: string }>("/hello", async (c, next) => {
   c.set("greeting", c.req.param("name") + ":" + c.user?.id);
   return next();
 });
-routes.get("/hello/:name", c => c.page(<Page title="Hello"><Text>{c.get("greeting")}</Text></Page>));`,
+routes.get("/hello/:name", c => html\`<title>Hello</title><p>\${c.get("greeting")}<\/p>\`);`,
       },
-      entry: "code.tsx",
+      entry: "code.ts",
       sdk,
       aiOperations: [],
       limits: CODE_CHECK_LIMITS,
@@ -235,11 +235,7 @@ routes.get("/hello/:name", c => c.page(<Page title="Hello"><Text>{c.get("greetin
     );
     expect(await engine.run(run, signal)).toEqual({
       outcome: "succeeded",
-      response: {
-        kind: "page",
-        status: 200,
-        tree: { kind: "Page", version: 1, title: "Hello", children: [{ kind: "Text", text: "Valentin:visitor" }] },
-      },
+      response: { kind: "html", status: 200, body: "<title>Hello</title><p>Valentin:visitor</p>" },
     });
   } finally {
     await engine.close();

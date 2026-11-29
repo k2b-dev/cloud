@@ -77,17 +77,15 @@ export {
 } from "./output";
 export { appendCodeOutput, applyCodeOutputEvent, emptyCodeOutput, isCodeOutputLogEntry, isCodeOutputStepEntry } from "./output-window";
 export {
-  assertCodePageData,
-  CODE_PAGE_LIMITS,
+  CODE_FRAME_POLICY,
+  CODE_FRAME_SANDBOX,
+  CODE_PAGE_HOST_POLICY,
+  CODE_PAGE_HTML_BYTES,
   type CodeChartDescription,
   CodeChartDescriptionSchema,
-  type CodePageField,
-  CodePageFieldSchema,
-  type CodePageNode,
-  CodePageNodeSchema,
-  type CodePageTree,
-  CodePageTreeSchema,
-  validateCodePage,
+  codeFrameDocument,
+  codePageTakesInput,
+  codePageTitle,
 } from "./page-contract";
 export { nameCodeGrantTargets } from "./read-model-targets";
 export {

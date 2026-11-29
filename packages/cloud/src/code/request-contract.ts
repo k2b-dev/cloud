@@ -27,9 +27,12 @@ export const CodeRouteRequestSchema = z
   })
   .strict();
 export type CodeRouteRequest = z.infer<typeof CodeRouteRequestSchema>;
-/** Headers are chosen by Core. Code can return data or an own-path redirect, never HTML, cookies or arbitrary headers. */
+/**
+ * Headers are chosen by Core. Code can return a page, data or an own-path redirect, never cookies or arbitrary
+ * headers. A page is HTML that Core shows only inside its sandboxed frame, never as a document of the Cloud origin.
+ */
 export const CodeRouteResponseSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("page"), status: z.literal(200), tree: z.unknown() }).strict(),
+  z.object({ kind: z.literal("html"), status: z.literal(200), body: z.string() }).strict(),
   z.object({ kind: z.enum(["json", "text"]), status: z.number().int().min(200).max(599), body: z.string() }).strict(),
   z
     .object({

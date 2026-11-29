@@ -1,5 +1,3 @@
-import type { CodePageBlock } from "./page-authoring-types";
-
 /** Opaque, expiring, single-use file from this run. Only Core can redeem it; it contains no bytes or URL. */
 declare const __codeFileRef: unique symbol;
 export type FileRef = {
@@ -57,17 +55,31 @@ export type CodeContext<Variables extends object = {}> = {
   user: CodeUser | null;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
-  /** Draws a page built from SDK blocks; its root is `<Page>`. */
-  page(page: CodePageBlock): Response;
   redirect(location: string, status?: number): Response;
 };
+declare const __codeHtml: unique symbol;
+/**
+ * A page made with the `html` tag. Return it from a route to show it: Cloud draws it in a sandboxed frame with the
+ * kit's styles and the `cloud` browser bridge. A plain string is never a page.
+ */
+export type CodeHtml = { readonly [__codeHtml]: true };
+/** What a value inside `html` may be. Text is escaped; `html`, `raw()` and `inlineJson()` values are inserted as they are. */
+export type CodeHtmlValue = string | number | bigint | boolean | null | undefined | CodeHtml | readonly CodeHtmlValue[];
+/** HTML with every value escaped. `false`, `null` and `undefined` insert nothing, so a condition can stand in front of a part: `${done && html`<p>Done</p>`}`. */
+export declare function html(strings: TemplateStringsArray, ...values: CodeHtmlValue[]): CodeHtml;
+/** Inserts text as HTML without escaping. Only for markup the Code wrote itself, never for data. */
+export declare function raw(text: string): CodeHtml;
+/** A JSON value that is safe inside `<script>`: `<script type="module">const rows = ${inlineJson(rows)};</script>`. */
+export declare function inlineJson(value: unknown): CodeHtml;
+/** What a route or middleware answers with: a response from `c`, or a page made with `html`. */
+export type CodeResponse = Response | CodeHtml;
 /** Call once to run the next matching middleware or route handler. */
-export type CodeNext = () => Promise<Response>;
+export type CodeNext = () => Promise<CodeResponse>;
 /** Return a response to stop, or call next(); awaiting next() may also return void. */
 export type CodeMiddleware<Variables extends object = {}> = (
   c: CodeContext<Variables>,
   next: CodeNext,
-) => Response | void | Promise<Response | void>;
+) => CodeResponse | void | Promise<CodeResponse | void>;
 /** One schedule occurrence, stable across retries. Manual runs have scheduledAt null. */
 export type CodeScheduleContext = { runId: string; scheduledAt: string | null; input: unknown };
 export type CodeScheduleHandler = (context: CodeScheduleContext) => void | Promise<void>;
@@ -191,17 +203,9 @@ export type KnownCodeErrorCode =
   | "code_owner_source_invalid"
   | "code_output_invalid_step"
   | "code_output_invalid_text"
-  | "code_page_blocks"
-  | "code_page_chart"
-  | "code_page_child"
-  | "code_page_component"
-  | "code_page_data_only"
-  | "code_page_duplicate_field"
+  | "code_html_tag"
+  | "code_html_value"
   | "code_page_limit"
-  | "code_page_root"
-  | "code_page_table_columns"
-  | "code_page_text"
-  | "code_page_unknown_field"
   | "code_policy_never"
   | "code_rate_limited"
   | "code_removed_api"

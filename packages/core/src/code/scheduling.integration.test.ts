@@ -140,7 +140,7 @@ suiteFor(
     const codeId = `c_c13${String(++ordinal).padStart(5, "0")}`;
     const files = { "code.ts": "fixture" },
       bundle = route
-        ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"page",status:200,tree:{version:1,kind:"Page",title:"Fixture",children:[{kind:"Text",text:"Hello"}]}}' : '{kind:"page",status:200,tree:{version:1,kind:"Page",title:"Fixture",children:[{kind:"HTML",html:"<script>bad</script>"}]}}'}; } export {page as "route:GET:/"};`
+        ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"html",status:200,body:"<title>Fixture</title><p>Hello</p>"}' : '{kind:"html",status:201,body:"<p>Not a checked answer</p>"}'}; } export {page as "route:GET:/"};`
         : "export async function weekly() {}";
     const manifest: CodeCheckedVersionManifest = {
       version: 1,
@@ -392,9 +392,9 @@ suiteFor(
             reply === "json"
               ? { kind: "json", status: 200, body: JSON.stringify({ visitor: other }), reads: [] }
               : {
-                  kind: "page",
+                  kind: "html",
                   status: 200,
-                  tree: { version: 1, kind: "Page", title: "Fixture", children: [{ kind: "Text", text: "Hello" }] },
+                  body: "<title>Fixture</title><p>Hello</p>",
                   reads: [],
                 },
           );

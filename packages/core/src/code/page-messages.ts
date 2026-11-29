@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** Words Cloud adds around a Code page. The Code's own texts are never translated. */
+/** Words Cloud adds around a Code page, outside its frame. The Code's own texts are never translated. */
 export const codePageMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -9,19 +9,6 @@ export const codePageMessages = i18n.define({
       refreshFailedTitle: "Refresh failed",
       actionFailedTitle: "Action not completed",
       outcomeUnknownTitle: "Outcome unknown",
-      yes: "Yes",
-      asOf: ({ time }: { time: string }) => `As of ${time}`,
-      points: "pts",
-      chartEmpty: "Nothing to show yet.",
-      no: "No",
-      scan: "Scan",
-      scanTitle: "Scan code",
-      closeScanner: "Close scanner",
-      scanInstructions: "Point the camera at the code.",
-      cameraDenied: "Camera access is off. Allow it in the browser settings, or type the code.",
-      cameraMissing: "No camera was found. Type the code instead.",
-      cameraInUse: "The camera is busy or could not start. Close other apps that use it, or type the code.",
-      cameraUnavailable: "The camera could not start. Type the code instead.",
       sending: "Sending…",
       newData: "This page has new data.",
       refresh: "Refresh",
@@ -43,19 +30,6 @@ export const codePageMessages = i18n.define({
       refreshFailedTitle: "Aktualisieren fehlgeschlagen",
       actionFailedTitle: "Aktion nicht abgeschlossen",
       outcomeUnknownTitle: "Ergebnis unklar",
-      yes: "Ja",
-      asOf: ({ time }) => `Stand ${time}`,
-      points: "Pkt.",
-      chartEmpty: "Noch nichts zu zeigen.",
-      no: "Nein",
-      scan: "Scannen",
-      scanTitle: "Code scannen",
-      closeScanner: "Scanner schließen",
-      scanInstructions: "Halte die Kamera auf den Code.",
-      cameraDenied: "Der Kamerazugriff ist aus. Erlaube ihn in den Browser-Einstellungen oder tippe den Code ein.",
-      cameraMissing: "Keine Kamera gefunden. Tippe den Code ein.",
-      cameraInUse: "Die Kamera ist belegt oder startet nicht. Schließe andere Apps, die sie nutzen, oder tippe den Code ein.",
-      cameraUnavailable: "Die Kamera startet nicht. Tippe den Code ein.",
       sending: "Wird gesendet…",
       newData: "Diese Seite hat neue Daten.",
       refresh: "Aktualisieren",
