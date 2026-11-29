@@ -17,7 +17,7 @@ import {
   splitProps,
   useContext,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, isServer } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -27,6 +27,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
 import { RowOpen } from "./content";
+import { prepaintScript } from "./fold-measure";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuItem } from "./menu";
@@ -232,6 +233,14 @@ const HeadBlockContext = createContext<HeadBlock>();
  * sidebar, made while it is open: its scroll position and open folds start fresh. The rule is a `<style>` of the
  * workspace; a page whose content security policy allows no inline style keeps the sidebar as a column.
  */
+/** Without scripts nothing measures: a head that has no room in one line takes more lines, and nothing is cut. */
+const noScriptHeads = [
+  '.k2-ui .k2-bar[data-k2-part="Bar"]:not([data-k2-fitted]){flex-wrap:wrap;height:auto}',
+  '.k2-ui .k2-bar[data-k2-part="Bar"]:not([data-k2-fitted])>.k2-bar-end{flex-wrap:wrap;overflow:visible}',
+  '.k2-ui [data-slot="head"][data-block]>.k2-bar:not([data-k2-fitted]){grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"start" "end" "status"}',
+  ".k2-ui .k2-bar:not([data-k2-fitted]) .k2-tabs{overflow:visible;height:auto}",
+].join("");
+
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
   const width = () => props.sidebarWidth ?? sidebarDefault;
@@ -406,6 +415,12 @@ export const Workspace = (props: WorkspaceProps) => {
       <Toasts />
       {/* the page's one live region: `announce` says its news here, also from another island */}
       <Announcer />
+      {/* Before the browser first paints, every head folds as the live page will (fold-measure.ts): the browser runs
+          the server's script once, where it stands, after every rule of the workspace (a rule after it would change
+          the room it measures); made again in the browser, it is empty and runs nowhere. Without scripts the heads
+          take more lines instead, so every tab and every button stays whole. */}
+      <script innerHTML={isServer ? prepaintScript() : ""} />
+      <noscript innerHTML={isServer ? `<style>${noScriptHeads}</style>` : ""} />
     </div>
   );
 };
@@ -866,9 +881,8 @@ export type BarProps = {
  * closing ×, a menu with a symbol or words of its own), they are that menu's first section; an end made outside
  * the bar (an island of its own) gets the bar's own "…" instead. The primary action, a closing ×, a menu and a search
  * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least. The
- * browser measures the fold once the page is alive; before that the bar stands as it does when nothing folds (the end
- * whole, the start given way down to its least), so the server's page is the live one wherever nothing folds. Only an
- * end that has to fold cuts, from its start, until the fold takes over.
+ * `Workspace`'s script measures the fold before the browser first paints, with the measuring the live page uses
+ * (fold-measure.ts), so the server's page is the live one. Without scripts the bar takes more lines instead.
  */
 export const Bar = (props: BarProps) => {
   const t = useOverlayMessages();
@@ -933,13 +947,12 @@ export const Bar = (props: BarProps) => {
       <Show when={hasEnd()}>
         <div class="k2-bar-end">
           {end()}
-          <Show when={folded().length > 0 && !host()}>
-            <span class="k2-bar-fold">
-              <BarFold.Provider value={undefined}>
-                <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-              </BarFold.Provider>
-            </span>
-          </Show>
+          {/* sent hidden, so the page can show it before it is alive where the end folds (fold-measure.ts) */}
+          <span class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+            <BarFold.Provider value={undefined}>
+              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+            </BarFold.Provider>
+          </span>
         </div>
       </Show>
     </div>
