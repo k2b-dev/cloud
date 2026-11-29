@@ -1510,6 +1510,10 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+/* a section of what is late or wrong ("Overdue"): its title in the colour of wrong, its count quiet */
+.k2-ui .k2-sec[data-tone="bad"] > .k2-sh > h3 {
+  color: var(--k2-bad);
+}
 .k2-ui .k2-sh > .k2-sh-end {
   margin-left: auto;
   display: flex;
