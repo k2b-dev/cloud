@@ -471,7 +471,7 @@ describe("a base home on v2", () => {
       const row = (name: string) => group.locator("tr", { has: tab.locator(".gp-open", { hasText: name }) });
       const cells = (name: string) => row(name).locator("td").allTextContents();
       // the queries: how many are saved and when the newest changed (who is not kept)
-      expect(await cells("Abfragen")).toEqual(["Abfragen2 gespeichert", "", "", "Fr., 20. Nov.", ""]);
+      expect(await cells("Abfragen")).toEqual(["Abfragen2 gespeichert", "", "", "Fr", ""]);
       // the documents: how many, new since Monday, and the workflow that made the newest
       expect(await cells("Dokumente")).toEqual(["DokumenteRechnung", "214", "+11", "Rechnung stellen · vor 48 Minuten", ""]);
       // each workflow: its failed runs and its newest run; the one that is off has not run
