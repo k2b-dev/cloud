@@ -15,12 +15,14 @@ import {
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -32,6 +34,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -297,6 +300,12 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
+  const away = useContext(SidebarAwayContext);
+  const release = away?.claim();
+  if (release) onCleanup(release);
+  const awayHere = () => release !== undefined && away?.collapsible() === true;
+  const words = useWorkspaceMessages();
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -308,6 +317,20 @@ export const Nav = (props: NavProps) => {
               <ActionButton action={primary()} variant="ghost" iconOnly />
             </span>
           )}
+        </Show>
+        <Show when={awayHere()}>
+          <button
+            type="button"
+            class="k2-btn k2-nav-away"
+            data-variant="ghost"
+            data-icon-only=""
+            aria-controls={away?.controls}
+            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+            aria-label={words().hideSidebar}
+            title={words().hideSidebar}
+          >
+            <Icon name="layout-sidebar-left-collapse" />
+          </button>
         </Show>
       </div>
       <Show when={props.search}>

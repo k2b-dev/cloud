@@ -224,6 +224,31 @@ test("a Workspace brings the page's live region in its server markup: a status a
   expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
 });
 
+// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
+// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
+test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+  const { Nav } = await import("./components");
+  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
+  const page = (collapsible: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        collapsible,
+        get sidebar() {
+          return [nav("Chat"), nav("Mehr")];
+        },
+        children: createComponent(Pane, { label: "Liste", children: "" }),
+      }),
+    );
+  const away = page(true);
+  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
+  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
+  expect(away).toMatch(/data-collapse-in-nav/);
+  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
+  const stays = page(false);
+  expect(stays).not.toContain("k2-nav-away");
+  expect(stays).not.toContain("data-collapse-in-nav");
+});
+
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
   const { Failed } = await import("./failed");
   const { Button } = await import("./button");
