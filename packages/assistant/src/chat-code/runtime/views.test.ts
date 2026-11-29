@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { checkCloudAiView, cloudAiViewSummary } from "@k2b/cloud/ai/browser";
-import { bindView, blocksSummary, validateBlocks } from "@k2b/cloud/blocks";
+import { BLOCK_LIMITS, bindView, blocksSummary, validateBlocks } from "@k2b/cloud/blocks";
 import { createCloud } from "./cloud";
-import { createViews, normalizeChartDates, ViewRefSchema } from "./views";
+import { createViews, HISTOGRAM_MAX_BINS, normalizeChartDates, ViewRefSchema } from "./views";
 
 /**
  * The server for these tests: a block view is checked as Gustav's chat views are (`checkGustavView`), an explorer by
@@ -83,6 +83,32 @@ test("cloud.view.chart saves one Chart block with the converted description", as
   expect(views[0]).toEqual({
     version: 1,
     blocks: [{ kind: "Chart", description: { kind: "bar", title: "Counts", data: [{ label: "A", value: 1 }] } }],
+  });
+});
+
+test("the removed view forms name the blocks that replace them, before any RPC", async () => {
+  const { view, specs } = fixture();
+  const removed = view as unknown as Record<"group" | "table" | "stats" | "details", (spec: unknown) => Promise<unknown>>;
+  for (const [name, kind] of [
+    ["group", "Section"],
+    ["table", "Table"],
+    ["stats", "Stats"],
+    ["details", "Detail"],
+  ] as const)
+    await expect(removed[name]({ title: "x" })).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`cloud.view.${name} is gone; use await cloud.view([{ kind: "${kind}"`),
+    });
+  expect(specs).toEqual([]);
+});
+
+test("a histogram keeps within the values one Chart block holds", async () => {
+  expect(HISTOGRAM_MAX_BINS).toBe(BLOCK_LIMITS.rows);
+  const { view } = fixture();
+  const rows = [{ n: 1 }, { n: 2 }];
+  await expect(view.chart({ kind: "histogram", title: "H", rows, value: "n", bins: HISTOGRAM_MAX_BINS + 1 })).rejects.toMatchObject({
+    code: "invalid",
+    message: `bins: Use a bin count from 1 to ${HISTOGRAM_MAX_BINS}.`,
   });
 });
 

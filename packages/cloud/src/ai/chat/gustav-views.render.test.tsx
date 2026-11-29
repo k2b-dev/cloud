@@ -7,6 +7,8 @@ import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import type { AiTurnBlock } from "../protocol";
 
+type ToolBlock = Extract<AiTurnBlock, { kind: "tool" }>;
+
 const root = mkdtempSync(resolve(tmpdir(), "cloud-gustav-view-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -20,7 +22,7 @@ const { layoutAiTurn } = await import("./turn-layout");
 const { createAiToolDisclosureState } = await import("./tool-disclosure");
 
 /** What `show` stores for these blocks, as the server binds it for the chat. */
-const shown = async (blocks: Record<string, unknown>[], name = "show", extra: Record<string, unknown> = {}): Promise<AiTurnBlock> => {
+const shown = async (blocks: Record<string, unknown>[], name = "show", extra: Record<string, unknown> = {}): Promise<ToolBlock> => {
   const tool = createCloudAiShowTool();
   if (tool.location !== "server") throw new Error("Expected server tool");
   const stored = await tool.run({ blocks }, { actor: { kind: "system" } } as never);
@@ -147,7 +149,7 @@ describe("Gustav's views are the shared blocks in the chat", () => {
     expect(html).toContain('class="cloud-capability-view"');
     expect(html).toContain('data-kind="Table"');
     expect(html).toContain("Acme GmbH");
-    const legacy: AiTurnBlock = {
+    const legacy: ToolBlock = {
       ...presented,
       result: {
         path: "/views/umsatz-12345678.view.json",
@@ -159,6 +161,11 @@ describe("Gustav's views are the shared blocks in the chat", () => {
     };
     const old = inTurn([legacy]);
     expect(old).not.toContain('data-kind="Table"');
-    expect(old).toContain("Umsatz");
+    // The old file loads on demand: the frame reserves the chart under its saved title and names the file it reads.
+    expect(old).toContain('aria-label="Diagramm"');
+    expect(old).toContain('data-view-path="/views/umsatz-12345678.view.json"');
+    expect(old).toContain("data-cloud-chart-drawing");
+    expect(old).toMatch(/<h3[^>]*>Umsatz<\/h3>/);
+    expect(old).toContain("Wird geladen …");
   });
 });

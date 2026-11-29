@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { checkGustavView } from "./gustav-views";
 import { capabilityResultView, modelCapabilityResult } from "./result-view";
 import { CloudAiShowInputSchema, createCloudAiShowTool } from "./show-tool";
 
@@ -93,4 +94,43 @@ test("a view asks at most one question; resource and https links stay", async ()
 
 test("an unknown block names its path", async () => {
   await expect(run([{ kind: "Html", html: "<b>x</b>" }])).rejects.toThrow(/View rejected: blocks\.0/);
+});
+
+describe("a rejected view says what to change in a few lines, never as a schema dump", () => {
+  const issues = (blocks: unknown[]) => {
+    const checked = checkGustavView({ version: 1, blocks });
+    if (!("issues" in checked)) throw new Error("Expected issues");
+    expect(checked.issues.length).toBeLessThanOrEqual(8);
+    expect(checked.issues.join("\n").length).toBeLessThan(2_000);
+    return checked.issues;
+  };
+  test("a block of a known kind names its own field, not every kind it is not", () => {
+    const bad = { ...table, columns: [{ path: ["customer"], label: "Kunde", type: "money" }] };
+    expect(issues([bad])).toEqual([expect.stringMatching(/^blocks\.0\.columns\.0\.type: /)]);
+  });
+  test("an unknown kind lists the kinds there are", () => {
+    expect(issues([{ kind: "Html", html: "<b>x</b>" }])).toEqual([
+      "blocks.0: Unknown or misspelt kind; use one of Section, Text, Heading, Notice, Stats, Detail, Table, Chart, Cards, Link, Choice.",
+    ]);
+  });
+  test("a chart description is checked on its own, inside its section, with its own path", () => {
+    const chart = { kind: "Chart", description: { kind: "bar", title: "Umsatz", data: [{ label: "Jan", value: "viel" }] } };
+    expect(issues([{ kind: "Section", title: "S", children: [chart] }])).toEqual([
+      expect.stringMatching(/^blocks\.0\.children\.0\.description\.data\.0\.value: /),
+    ]);
+    const unknown = { kind: "Chart", description: { kind: "bar", title: "Umsatz", colour: "red", data: [{ label: "Jan", value: 1 }] } };
+    expect(issues([unknown])).toEqual(["blocks.0.description.colour: Unknown field; remove it."]);
+  });
+  test("a chart with more values than a block holds says so", () => {
+    const data = Array.from({ length: 201 }, (_, index) => ({ label: String(index), value: index }));
+    expect(issues([{ kind: "Chart", description: { kind: "bar", title: "Viele", data } }])).toEqual([
+      expect.stringMatching(/^blocks\.0\.description\.data: .*200/),
+    ]);
+  });
+  test("a view larger than a chat result names the limit and what to do", () => {
+    const rows = Array.from({ length: 200 }, (_, index) => ({ customer: "x".repeat(2_000), amount: index }));
+    expect(issues([{ ...table, rows }])).toEqual([
+      expect.stringMatching(/^view: \d+ KiB; a view holds at most 256 KiB\. Aggregate rows or shorten text\.$/),
+    ]);
+  });
 });

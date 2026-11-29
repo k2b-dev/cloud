@@ -61,12 +61,12 @@ With `rows` (objects keyed by column name):
 - `heatmap`: `x: "columnCategory", y: "rowCategory", value: "valueColumn"`;
   aggregate repeated category pairs first.
 - `sparkline`: `y: "valueColumn"`.
-- `histogram`: `value: "valueColumn"`, optionally `bins` (1..480 or ascending
+- `histogram`: `value: "valueColumn"`, optionally `bins` (1..200 or ascending
   edges covering every observation). The default is Sturges' count, capped at
-  480, with nice equal-width edges. All observations enter the bins; only their
+  200, with nice equal-width edges. All observations enter the bins; only their
   counts are stored as a bar of ranges. Bins are half-open; the last includes
   its upper edge. Equal values produce one bin. Use this form for a distribution
-  over all rows, rather than sampling 480 observations.
+  over all rows, rather than sampling 200 observations.
 
 Null or missing y/value cells are skipped; missing labels for retained cells
 are errors. Other options keep their normal meaning. The barGauge rows form

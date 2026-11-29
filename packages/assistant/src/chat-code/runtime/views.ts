@@ -160,6 +160,9 @@ const labelText = (value: unknown, timeZone: string, path: string): string => {
   return invalid(path, "Expected a label: text, a number or a Date.");
 };
 
+/** A histogram is one Chart block: its bins stay within the block's values per list (`BLOCK_LIMITS.rows`). */
+export const HISTOGRAM_MAX_BINS = 200;
+
 function histogram(values: number[], bins: unknown, locale: string, prefix = "") {
   if (!values.length) return invalid(`${prefix}rows`, "A histogram needs at least one number.");
   let min = Infinity,
@@ -172,12 +175,14 @@ function histogram(values: number[], bins: unknown, locale: string, prefix = "")
   let edges: number[];
   if (Array.isArray(bins)) {
     edges = bins.map((value, index) => number(value, `${prefix}bins[${index}]`));
-    if (edges.length < 2 || edges.length > 481 || edges.some((edge, index) => index > 0 && edge <= edges[index - 1]!))
-      return invalid(`${prefix}bins`, "Use 2..481 ascending finite edges.");
+    if (edges.length < 2 || edges.length > HISTOGRAM_MAX_BINS + 1 || edges.some((edge, index) => index > 0 && edge <= edges[index - 1]!))
+      return invalid(`${prefix}bins`, `Use 2..${HISTOGRAM_MAX_BINS + 1} ascending finite edges.`);
     if (edges[0]! > min || edges[edges.length - 1]! < max) return invalid(`${prefix}bins`, "Edges must cover every observation.");
   } else {
-    const count = bins === undefined ? Math.min(480, Math.ceil(Math.log2(values.length)) + 1) : number(bins, `${prefix}bins`);
-    if (!Number.isInteger(count) || count < 1 || count > 480) return invalid(`${prefix}bins`, "Use a bin count from 1 to 480.");
+    const count =
+      bins === undefined ? Math.min(HISTOGRAM_MAX_BINS, Math.ceil(Math.log2(values.length)) + 1) : number(bins, `${prefix}bins`);
+    if (!Number.isInteger(count) || count < 1 || count > HISTOGRAM_MAX_BINS)
+      return invalid(`${prefix}bins`, `Use a bin count from 1 to ${HISTOGRAM_MAX_BINS}.`);
     if (min === max) return [{ label: format.format(min), value: values.length }];
     const domain = computeDomain([min, max]);
     let step = niceStep(domain[1] - domain[0], count);
@@ -189,12 +194,13 @@ function histogram(values: number[], bins: unknown, locale: string, prefix = "")
     let first = Math.floor(index(min));
     let size = Math.max(1, Math.ceil(index(max)) - first);
     // Rounding the step down may exceed the chart's mark budget.
-    if (size > 480) {
+    if (size > HISTOGRAM_MAX_BINS) {
       step = niceStep(domain[1] - domain[0], count / 2);
       first = Math.floor(index(min));
       size = Math.max(1, Math.ceil(index(max)) - first);
     }
-    if (size > 480 || !Number.isFinite(size)) return invalid(`${prefix}bins`, "At most 480 bins are allowed.");
+    if (size > HISTOGRAM_MAX_BINS || !Number.isFinite(size))
+      return invalid(`${prefix}bins`, `At most ${HISTOGRAM_MAX_BINS} bins are allowed.`);
     // Each edge keeps the step's decimal places, so 3 × 0.1 is 0.3 like the value in the data.
     const [digits, exponent = "0"] = Number(step.toPrecision(15)).toString().split("e");
     const decimals = Math.max(0, (digits!.split(".")[1]?.length ?? 0) - Number(exponent));
@@ -399,6 +405,21 @@ export function createViews(
         available();
         return save(convertExplorer(raw));
       },
+      // The removed forms name the blocks that replace them, since a model may still reach for them.
+      ...Object.fromEntries(
+        Object.entries({
+          group: '[{ kind: "Section", title, children: [{ kind: "Chart", description }, …] }]',
+          table: '[{ kind: "Table", title, columns: [{ path: ["key"], label }], rows }]',
+          stats: '[{ kind: "Stats", items: [{ label, value }] }]',
+          details: '[{ kind: "Detail", title, items: [{ label, value }] }]',
+        }).map(([name, blocks]) => [
+          name,
+          async (): Promise<never> => {
+            available();
+            throw new CloudError("invalid", `cloud.view.${name} is gone; use await cloud.view(${blocks}) as views.md shows.`);
+          },
+        ]),
+      ),
     },
   );
 }

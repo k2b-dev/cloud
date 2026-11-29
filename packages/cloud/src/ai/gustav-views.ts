@@ -1,6 +1,7 @@
 import { bindView } from "../blocks/bind";
-import { type Block, type BlockInput, type BlockView, BlockViewSchema } from "../blocks/schema";
+import { type Block, type BlockInput, type BlockView, BlockViewSchema, CodeChartDescriptionSchema } from "../blocks/schema";
 import { validateBlocks } from "../blocks/validate";
+import { CAPABILITY_MAX_RESULT_BYTES } from "../contracts/capability-limits";
 import { GUSTAV_VIEW_APP } from "./gustav-view-app";
 import { cardToolBlocks, chartToolBlocks, gustavLine } from "./gustav-view-blocks";
 
@@ -27,6 +28,8 @@ const issueText: Record<string, string> = {
   blocks_then_query: "Gustav's Choice has no then: the person's answer comes back to you as their reply.",
   blocks_limit: "The view has too many blocks or nests them too deep: at most 256 blocks, 12 levels.",
   blocks_binding: "Write the values into the blocks; Gustav's views bind no data.",
+  blocks_data_only: "A view holds plain JSON data: text, numbers, booleans, null, lists and objects.",
+  blocks_unknown_field: "A block has a field its kind does not know; remove it.",
 };
 
 /** Gustav's lines are straight with a point on every value unless he says otherwise (`gustavLine`). */
@@ -37,13 +40,70 @@ const straight = (block: BlockInput): BlockInput =>
       ? { ...block, description: gustavLine(block.description) }
       : block;
 
-/** One Gustav view, bound and checked for the chat; `issues` say what to change. */
+type Issue = { path: PropertyKey[]; message: string; code?: string; errors?: Issue[][] };
+/** At most this many issues go back to the model: enough to fix a view, never a schema dump. */
+const MAX_ISSUES = 8;
+
+/**
+ * The issues of one parse as `path: message` lines. A union names the branch whose `kind` matched, so a Table with a
+ * wrong column reads as that column's problem instead of every block kind the value is not.
+ */
+const issueLines = (issues: readonly Issue[], base: PropertyKey[] = []): string[] =>
+  issues.flatMap((issue) => {
+    const path = [...base, ...issue.path];
+    if (issue.code === "invalid_union" && issue.errors?.length) {
+      const branch = issue.errors.find((errors) => !errors.some((error) => error.path.length === 1 && error.path[0] === "kind"));
+      if (branch) return issueLines(branch, path);
+      return [`${path.map(String).join(".") || "view"}: Unknown or misspelt kind; use one of ${BLOCK_KINDS}.`];
+    }
+    return [`${path.map(String).join(".") || "view"}: ${issue.message}`];
+  });
+const BLOCK_KINDS = "Section, Text, Heading, Notice, Stats, Detail, Table, Chart, Cards, Link, Choice";
+
+/** The first key a schema dropped, as a path; portable chart schemas strip unknown keys instead of naming them. */
+const droppedKey = (original: unknown, parsed: unknown, path: PropertyKey[]): PropertyKey[] | undefined => {
+  if (!original || typeof original !== "object") return undefined;
+  for (const [key, value] of Object.entries(original)) {
+    const kept = parsed && typeof parsed === "object" ? Object.getOwnPropertyDescriptor(parsed, key) : undefined;
+    if (!kept) return [...path, key];
+    const deeper = droppedKey(value, kept.value, [...path, key]);
+    if (deeper) return deeper;
+  }
+  return undefined;
+};
+
+/** Every chart description of a view checked on its own, so its issues name the chart's own path. */
+const chartIssues = (blocks: readonly unknown[], base: PropertyKey[]): string[] =>
+  blocks.flatMap((block, index) => {
+    if (!block || typeof block !== "object") return [];
+    const node = block as { kind?: unknown; children?: unknown; description?: unknown };
+    const path = [...base, index];
+    if (node.kind === "Section" && Array.isArray(node.children)) return chartIssues(node.children, [...path, "children"]);
+    if (node.kind !== "Chart" || node.description === undefined) return [];
+    const parsed = CodeChartDescriptionSchema.safeParse(node.description);
+    if (!parsed.success) return issueLines(parsed.error.issues as Issue[], [...path, "description"]);
+    const dropped = droppedKey(node.description, parsed.data, [...path, "description"]);
+    return dropped ? [`${dropped.map(String).join(".")}: Unknown field; remove it.`] : [];
+  });
+
+/** One Gustav view, bound and checked for the chat; `issues` say what to change, each with its path. */
 export function checkGustavView(value: unknown): { view: BlockView } | { issues: string[] } {
-  const parsed = BlockViewSchema.safeParse(value);
-  if (!parsed.success)
+  let bytes: number;
+  try {
+    bytes = new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  } catch {
+    return { issues: [issueText.blocks_data_only!] };
+  }
+  if (bytes > CAPABILITY_MAX_RESULT_BYTES)
     return {
-      issues: parsed.error.issues.slice(0, 8).map((issue) => `${issue.path.map(String).join(".") || "view"}: ${issue.message}`),
+      issues: [
+        `view: ${Math.ceil(bytes / 1024)} KiB; a view holds at most ${CAPABILITY_MAX_RESULT_BYTES / 1024} KiB. Aggregate rows or shorten text.`,
+      ],
     };
+  const parsed = BlockViewSchema.safeParse(value);
+  if (!parsed.success) return { issues: issueLines(parsed.error.issues as Issue[]).slice(0, MAX_ISSUES) };
+  const charts = chartIssues(parsed.data.blocks, ["blocks"]);
+  if (charts.length) return { issues: charts.slice(0, MAX_ISSUES) };
   try {
     const blocks = validateBlocks(bindView(parsed.data, {}).blocks, "result", context);
     const answered = (nodes: readonly Block[]): boolean =>
@@ -51,8 +111,9 @@ export function checkGustavView(value: unknown): { view: BlockView } | { issues:
     if (answered(blocks)) throw new Error("blocks_then_query");
     return { view: { version: 1, blocks: parsed.data.blocks.map(straight) } };
   } catch (error) {
-    const code = error instanceof Error ? error.message : "";
-    return { issues: [issueText[code] ?? `The view was rejected (${code || "invalid"}).`] };
+    // Binding parses the whole tree again; its error is a schema dump, not a message for the model.
+    const code = error instanceof Error && /^blocks_[a-z_]+$/.test(error.message) ? error.message : "";
+    return { issues: [issueText[code] ?? "The view was rejected; check each block's fields against the show tool's description."] };
   }
 }
 
