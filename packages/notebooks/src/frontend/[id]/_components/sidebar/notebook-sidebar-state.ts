@@ -34,7 +34,7 @@ export type NotebookSidebarProps = {
   /** The page's editor toolbar shows the navigation toggle, so the sidebar adds no control of its own. */
   editorToolbar?: boolean;
   /** The notebook page this sidebar stands beside, when it is one of the footer's items. */
-  current?: "attachments" | "graph";
+  current?: "attachments" | "graph" | "notes";
   /** The page Links returns to on Close when this page is not a note: its own address, or the graph's return page. */
   graphBack?: string;
 };
@@ -416,6 +416,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
               ...levelEntries(null),
             ],
           },
+      { id: "all-notes", label: t().allNotes, icon: "ti ti-list", href: notesHref(), active: props.current === "notes" },
       { id: "graph", label: t().noteLinks, icon: "ti ti-affiliate", href: graphHref(), active: props.current === "graph" },
       {
         id: "attachments",

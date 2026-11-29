@@ -97,9 +97,7 @@ export default function NotebookSidebarBody(props: {
       <AppWorkspace.SidebarBody scrollPreserveKey={`notebooks-sidebar-${notebook().id}`}>
         {/* The notebook's views lead the nav as rows (notebooks-v2-mockup): All notes and the footer's pages are
             places; Favorites, Recent and Tags show their list in place of the tree. A chosen filter or a long tag
-            moves no row. k2b-ui gap: SidebarItem cannot say a row is a pressed toggle
-            (`aria-pressed`) or opens a menu (`aria-haspopup`); a chosen filter shows as the selected row and names the
-            list below it. */}
+            moves no row. Favorites and Recent are pressed toggles; Tags opens its menu at the row. */}
         <AppWorkspace.SidebarSection class="notebook-sidebar-views">
           <AppWorkspace.SidebarItem
             icon="ti ti-list"

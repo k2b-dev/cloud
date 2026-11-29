@@ -329,6 +329,7 @@ describe("notebook sidebar", () => {
         "filter:recents",
         "filter:tags",
         "notes",
+        "all-notes",
         "graph",
         "attachments",
         "settings",

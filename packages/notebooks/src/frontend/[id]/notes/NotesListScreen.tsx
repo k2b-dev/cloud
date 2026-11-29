@@ -49,7 +49,7 @@ const personOf = (editor: { kind: string; id: string | null; displayName?: strin
 export default function NotesListScreen(props: NotesListScreenProps) {
   const locale = useLocale();
   const t = createMemo(() => notesListMessages.resolve([locale()]).t);
-  const sidebar = useNotebookSidebar({ ctx: props.ctx, graphBack: props.graphBack });
+  const sidebar = useNotebookSidebar({ ctx: props.ctx, current: "notes", graphBack: props.graphBack });
   const { showChanges } = usePageSwap();
   const notebookId = () => props.ctx.notebook.id;
   const query = createMemo(() => notesQuery(locale(), props.ctx.tags));
