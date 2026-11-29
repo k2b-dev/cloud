@@ -4,23 +4,15 @@ import {
   Avatar,
   Bar,
   Button,
-  Cells,
-  Chip,
+  Canvas,
   Dialog,
-  Digest,
   Empty,
-  Facts,
-  Inline,
-  Input,
-  List,
-  Mark,
+  HeadSearch,
+  Icon,
   Menu,
   type MenuEntry,
   Notice,
   Pane,
-  RecordHead,
-  Row,
-  Section,
   Tabs,
   Text,
   useToast,
@@ -31,7 +23,7 @@ import AccountsNav from "../../AccountsNav";
 import { usePageSwap } from "../../lib/page-swap";
 import { useListMessages } from "../../list-messages";
 import { useAccountsMessages } from "../../messages";
-import { groupMark, groupTags, personalGroupMark } from "../group-mark";
+import { groupMark, personalGroupMark } from "../group-mark";
 import RelationsView, { RelationsTools } from "../relations/RelationsView";
 import { relationsMessages } from "../relations/relations-messages";
 import type { RecordRelationsState } from "../relations/relations-view";
@@ -373,68 +365,37 @@ export default function GroupScreen(props: GroupScreenProps) {
     const [before, after = ""] = words.split("{subject}");
     return (
       <>
-        <Text weight="strong">{entry.actor.name}</Text> {before}
+        <b>{entry.actor.name}</b> {before}
         <Show when={words.includes("{subject}")}>
-          <Show when={entry.subject?.kind === "group"}>
-            <Mark icon={groupMark.icon} color={groupMark.color} />
-          </Show>
-          <Text weight="strong">{entry.subject?.name ?? t().someone}</Text>
+          <b>{entry.subject?.name ?? t().someone}</b>
           {after}
         </Show>
       </>
     );
   };
+  /** The tab's address for a search: its path and its display choices, which the search's form sends along. */
+  const searchAt = () => new URL(props.links.search, "http://cloud.invalid");
+
+  /** The group's kind, where it is managed, its GID and its description: the one meta line under the name. */
+  const metaLine = () =>
+    [
+      props.group.owner ? t().personal : props.group.gid !== null ? "POSIX" : a().standardGroup,
+      providerWord(props.group.provider),
+      canEdit() && props.group.gid === null && props.group.provider === "local" && !props.linuxEnabled ? a().localPosixUnavailable : null,
+    ].filter((part): part is string => Boolean(part));
+  /** When the group last changed, from its newest change (administrators read them). */
+  const changed = () => props.activity[0]?.time;
+  const tabsItems = () =>
+    props.tabs.map((entry) => ({
+      label: tabLabel(entry.tab),
+      count: tabCount(entry.tab),
+      icon: TAB_ICONS[entry.tab],
+      href: entry.href,
+      current: entry.tab === props.tab,
+    }));
 
   return (
-    <Workspace
-      sidebar={<AccountsNav active="groups" pendingRequests={props.pendingRequests} isAdmin={props.isAdmin} />}
-      head={
-        <Bar
-          start={
-            <>
-              <Mark icon={mark().icon} color={mark().color} />
-              <RecordHead
-                name={props.group.name}
-                ids={props.group.gid !== null ? [{ label: a().gid, value: String(props.group.gid), copy: true }] : []}
-              />
-            </>
-          }
-          end={
-            <>
-              <Show when={props.tab !== "relations"}>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={placeholder()}
-                  placeholder={placeholder()}
-                  value={props.search}
-                  onKeyDown={(event) => {
-                    if (event.isComposing) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") search(input.value);
-                    if (event.key === "Escape" && input.value) {
-                      input.value = "";
-                      search("");
-                    }
-                  }}
-                />
-              </Show>
-              <Show when={add()}>
-                {(action) => (
-                  <Button variant="primary" floats icon={action().icon} onClick={action().onClick}>
-                    {action().label}
-                  </Button>
-                )}
-              </Show>
-              <Show when={canEdit()}>
-                <Menu label={a().groupActions} disabled={busy() !== null} items={groupMenu()} />
-              </Show>
-            </>
-          }
-        />
-      }
-      primary={add()}
-    >
+    <Workspace sidebar={<AccountsNav active="groups" pendingRequests={props.pendingRequests} isAdmin={props.isAdmin} />} primary={add()}>
       <Show when={dialog() === "add" && addDialog()}>
         {(spec) => (
           <AddEntriesDialog
@@ -463,40 +424,127 @@ export default function GroupScreen(props: GroupScreenProps) {
           }}
         />
       </Show>
-      <Pane
-        label={props.group.name}
-        head={
-          <Bar
-            start={
-              <Tabs
-                label={a().groupDetailSections}
-                items={props.tabs.map((entry) => ({
-                  label: tabLabel(entry.tab),
-                  count: tabCount(entry.tab),
-                  icon: TAB_ICONS[entry.tab],
-                  href: entry.href,
-                  current: entry.tab === props.tab,
-                }))}
-              />
-            }
-            end={
-              <Show
-                when={props.tab === "relations" && props.relations}
-                // a search's result is counted once: by the tabs, the sections and the pager, so the tabs keep their room
-                fallback={
-                  <Show when={showMenu().length > 0}>
-                    <Menu variant="ghost" icon="adjustments-horizontal" items={showMenu()}>
-                      {t().show}
-                    </Menu>
+      <Pane label={props.group.name} scrollKey={`accounts-group-${props.tab}`}>
+        {/* PORT (29.11., MOCKUP-PORT STANDARD): the record is the approved mockup's markup and CSS ported nearly 1:1
+            (accounts-v2-mockup v4, "grp"; styles in group-record.port.css). @k2b/ui gives the frame, the controls and
+            their behaviour, and the tokens. */}
+        <Canvas label={props.group.name}>
+          <div class="gr-rec">
+            <header class="gr-head">
+              <div class="gr-top">
+                <span class="gr-mark" style={{ "--gr-c": mark().color }}>
+                  <Icon name={mark().icon} />
+                </span>
+                <div class="gr-name">
+                  <h1 title={props.group.name}>{props.group.name}</h1>
+                  <p class="gr-meta" title={props.group.description ?? undefined}>
+                    {metaLine().join(" · ")}
+                    <Show when={props.group.gid !== null}>
+                      {" · "}
+                      <span class="gr-mono">
+                        {a().gid} {props.group.gid}
+                      </span>
+                    </Show>
+                    <Show when={props.group.description}>{(description) => ` · ${description()}`}</Show>
+                  </p>
+                </div>
+                <div class="gr-acts">
+                  <Show when={props.tab !== "relations"}>
+                    <span class="gr-search">
+                      <HeadSearch
+                        name="search"
+                        label={placeholder()}
+                        placeholder={placeholder()}
+                        value={props.search}
+                        send={{ action: searchAt().pathname, params: searchAt().searchParams, onSearch: search }}
+                        onKeyDown={(event) => {
+                          if (event.isComposing) return;
+                          const input = event.currentTarget as HTMLInputElement;
+                          if (event.key === "Escape" && input.value) {
+                            input.value = "";
+                            search("");
+                          }
+                        }}
+                      />
+                    </span>
                   </Show>
-                }
-              >
-                {(view) => <RelationsTools state={view().state} relations={view().data} context={view().context} />}
-              </Show>
-            }
-          />
-        }
-      >
+                  <Show when={canEdit()}>
+                    <span class="gr-hide-p">
+                      <Button icon="pencil" onClick={() => setDialog("describe")}>
+                        {a().edit}
+                      </Button>
+                    </span>
+                  </Show>
+                  <Show when={add()}>
+                    {(action) => (
+                      <span class="gr-hide-p">
+                        <Button variant="primary" floats icon={action().icon} onClick={action().onClick}>
+                          {action().label}
+                        </Button>
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={canEdit()}>
+                    <Menu label={a().groupActions} disabled={busy() !== null} items={groupMenu()} />
+                  </Show>
+                </div>
+              </div>
+              <dl class="gr-facts">
+                <div>
+                  <dt>{a().members}</dt>
+                  <dd>
+                    {props.group.members} <span class="gr-quiet">{t().memberMix(props.group.mix)}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t().managedBy}</dt>
+                  <dd>
+                    <Show when={props.group.managers.faces.length > 0} fallback={<span class="gr-quiet">{t().noManagers}</span>}>
+                      <a
+                        href={props.tab === "managers" ? undefined : tabHref("managers")}
+                        aria-label={t().managersCount(props.group.managers.total)}
+                      >
+                        <Avatar.Stack people={props.group.managers.faces} max={4} />
+                      </a>
+                    </Show>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t().subGroups}</dt>
+                  <dd>
+                    {props.group.subGroups} <span class="gr-quiet">{t().subGroupsMeta}</span>
+                  </dd>
+                </div>
+                <Show when={changed()}>
+                  {(when) => (
+                    <div>
+                      <dt>{t().changed}</dt>
+                      <dd>{when()}</dd>
+                    </div>
+                  )}
+                </Show>
+              </dl>
+              <div class="gr-tabs">
+                <Tabs label={a().groupDetailSections} items={tabsItems()} />
+                <div class="gr-tabs-end">
+                  <Show
+                    when={props.tab === "relations" && props.relations}
+                    fallback={
+                      <Show when={showMenu().length > 0}>
+                        <Menu variant="ghost" icon="adjustments-horizontal" items={showMenu()}>
+                          {t().show}
+                        </Menu>
+                      </Show>
+                    }
+                  >
+                    {(view) => <RelationsTools state={view().state} relations={view().data} context={view().context} />}
+                  </Show>
+                </div>
+              </div>
+            </header>
+          </div>
+        </Canvas>
+
         <Show when={!props.canMutate}>
           <Notice tone="warn" icon="alert-triangle">
             {a().ipaDisabledMutations}
@@ -526,194 +574,159 @@ export default function GroupScreen(props: GroupScreenProps) {
             </Notice>
           )}
         </Show>
+        <Show when={props.tab === "managers" && props.agents && props.group.provider === "local"}>
+          <Notice tone="note" icon="robot">
+            {a().machineManagementHint}
+          </Notice>
+        </Show>
+
         <Show
           when={props.tab === "relations" && props.relations}
           fallback={
-            <>
-              <Cells>
-                {/* what the group is, in its colours: where it is managed, POSIX, personal */}
-                <Cells.Cell
-                  icon={mark().icon}
-                  color={mark().color}
-                  label={t().kind}
-                  value={
-                    <Inline>
-                      <Show when={props.group.provider === "ipa"}>
-                        <Chip tag icon={groupTags.ipa.icon} color={groupTags.ipa.color}>
-                          FreeIPA
-                        </Chip>
-                      </Show>
-                      <Show
-                        when={props.group.owner}
-                        fallback={
-                          <Show
-                            when={props.group.gid !== null}
-                            fallback={
-                              <Show when={props.group.provider !== "ipa"}>
-                                <Text>{a().standardGroup}</Text>
-                              </Show>
-                            }
-                          >
-                            <Chip tag icon={groupTags.posix.icon} color={groupTags.posix.color}>
-                              POSIX
-                            </Chip>
-                          </Show>
-                        }
-                      >
-                        <Chip tag icon={groupTags.personal.icon} color={groupTags.personal.color}>
-                          {t().personal}
-                        </Chip>
-                      </Show>
-                    </Inline>
-                  }
-                  meta={[
-                    providerWord(props.group.provider),
-                    props.group.owner && props.group.gid !== null ? "POSIX" : null,
-                    props.group.gid !== null ? `GID ${props.group.gid}` : null,
-                    canEdit() && props.group.gid === null && props.group.provider === "local" && !props.linuxEnabled
-                      ? a().localPosixUnavailable
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-                <Cells.Cell
-                  icon="users"
-                  color="#2563eb"
-                  label={a().members}
-                  value={String(props.group.members)}
-                  meta={t().memberMix(props.group.mix)}
-                  href={props.tab === "members" ? undefined : tabHref("members")}
-                />
-                <Cells.Cell
-                  icon="user-cog"
-                  color="#7c3aed"
-                  label={a().managers}
-                  value={String(props.group.managers.total)}
-                  meta={
-                    props.group.managers.faces.length > 0 ? <Avatar.Stack people={props.group.managers.faces} max={4} /> : t().noManagers
-                  }
-                  href={props.tab === "managers" ? undefined : tabHref("managers")}
-                />
-                <Cells.Cell
-                  icon={groupMark.icon}
-                  color={groupMark.color}
-                  label={t().subGroups}
-                  value={String(props.group.subGroups)}
-                  meta={t().subGroupsMeta}
-                />
-              </Cells>
-              <Pane.Split>
-                <Pane label={tabLabel(props.tab)} scrollKey={`accounts-group-${props.tab}`}>
-                  <Show when={props.tab === "managers" && props.agents && props.group.provider === "local"}>
-                    <Notice tone="note" icon="robot">
-                      {a().machineManagementHint}
-                    </Notice>
-                  </Show>
-                  <Show
-                    when={props.total > 0}
-                    fallback={
-                      <Empty
-                        icon={props.search ? "search-off" : TAB_ICONS[props.tab]}
-                        text={emptyText()}
-                        action={props.search ? { label: t().clearSearch, icon: "x", href: props.links.clearSearch } : add()}
-                      />
-                    }
-                  >
-                    {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the entries, 100 at a time. */}
-                    <For each={sections()}>
-                      {(section) => (
-                        <Section title={section.title} count={section.rows.length}>
-                          <List label={section.title}>
-                            <For each={section.rows}>
-                              {(member) => (
-                                <Row
-                                  lines={[member.name, second(member)]}
-                                  avatar={member.kind === "group" ? undefined : { name: member.name, image: member.image }}
-                                  mark={member.kind === "group" ? groupMark : undefined}
-                                  meta={member.direct ? undefined : a().indirect}
-                                  href={member.href ?? undefined}
-                                  end={
-                                    removable(member) ? (
-                                      <Button
-                                        variant="ghost"
-                                        icon="x"
-                                        label={removeLabel(member)}
-                                        busy={busy() === member.key}
-                                        onClick={() => void remove(member)}
-                                      />
-                                    ) : undefined
-                                  }
-                                />
-                              )}
-                            </For>
-                          </List>
-                        </Section>
-                      )}
-                    </For>
-                  </Show>
-                  <Show when={props.pages > 1}>
-                    <Bar
-                      start={<Text type="meta">{list().pageOf({ page: props.page, pages: props.pages })}</Text>}
-                      end={
-                        <>
-                          <Button icon="chevron-left" href={props.links.previous ?? undefined} disabled={!props.links.previous}>
-                            {list().previous}
-                          </Button>
-                          <Button href={props.links.next ?? undefined} disabled={!props.links.next} forward>
-                            {list().next}
-                          </Button>
-                        </>
+            <Canvas label={tabLabel(props.tab)} height="fill">
+              <div class="gr-rec">
+                <div class="gr-body">
+                  <section class="gr-main" aria-label={tabLabel(props.tab)}>
+                    <Show
+                      when={props.total > 0}
+                      fallback={
+                        <Empty
+                          icon={props.search ? "search-off" : TAB_ICONS[props.tab]}
+                          text={emptyText()}
+                          action={props.search ? { label: t().clearSearch, icon: "x", href: props.links.clearSearch } : add()}
+                        />
                       }
-                    />
-                  </Show>
-                </Pane>
-                <Pane side label={t().details} width={{ min: 280, default: 340 }}>
-                  <Section
-                    title={t().details}
-                    actions={canEdit() ? [{ label: a().edit, icon: "pencil", onClick: () => setDialog("describe") }] : undefined}
-                  >
-                    <Facts
-                      items={[
-                        {
-                          label: a().description,
-                          value: props.group.description ? props.group.description : <Text muted>{a().noDescription}</Text>,
-                        },
-                        ...(props.group.owner
-                          ? [
-                              {
-                                label: t().ownedBy,
-                                value: props.isAdmin ? (
-                                  <Text href={`/app/accounts/users/${encodeURIComponent(props.group.owner.id)}`}>
-                                    {props.group.owner.name}
-                                  </Text>
-                                ) : (
-                                  props.group.owner.name
-                                ),
-                              },
-                            ]
-                          : []),
-                        { label: a().managedGroups, value: String(props.group.managedGroups) },
-                        { label: a().access, value: props.canManage ? a().canManageMembers : a().readOnly },
-                        { label: a().mutations, value: props.canMutate ? a().available : a().unavailableWithoutIpa },
-                      ]}
-                    />
-                  </Section>
-                  <Show when={props.activity.length > 0}>
-                    <Section title={t().activity}>
-                      <Digest
-                        label={t().activity}
-                        activity={props.activity.map((entry) => ({
-                          person: entry.actor,
-                          text: sentence(entry),
-                          time: entry.time,
-                        }))}
-                      />
-                    </Section>
-                  </Show>
-                </Pane>
-              </Pane.Split>
-            </>
+                    >
+                      {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the entries, 100 at a time. */}
+                      <div class="gr-sec">
+                        <For each={sections()}>
+                          {(section) => (
+                            <>
+                              <h4 class="gr-ghead">
+                                {section.title} <em>{section.rows.length}</em>
+                              </h4>
+                              <ul aria-label={section.title}>
+                                <For each={section.rows}>
+                                  {(member) => (
+                                    <li class="gr-row">
+                                      <Show
+                                        when={member.kind === "group"}
+                                        fallback={<Avatar name={member.name} image={member.image} decorative />}
+                                      >
+                                        <span class="gr-mk" style={{ "--gr-c": groupMark.color }}>
+                                          <Icon name={groupMark.icon} />
+                                        </span>
+                                      </Show>
+                                      <Show when={member.href} fallback={<span class="gr-nm">{member.name}</span>}>
+                                        {(href) => (
+                                          <a class="gr-nm" href={href()}>
+                                            {member.name}
+                                          </a>
+                                        )}
+                                      </Show>
+                                      <span class="gr-rmeta">{second(member)}</span>
+                                      <span class="gr-end">
+                                        <Show when={!member.direct}>
+                                          <span>{a().indirect}</span>
+                                        </Show>
+                                        <Show when={removable(member)}>
+                                          <span class="gr-remove">
+                                            <Button
+                                              variant="ghost"
+                                              icon="x"
+                                              label={removeLabel(member)}
+                                              busy={busy() === member.key}
+                                              onClick={() => void remove(member)}
+                                            />
+                                          </span>
+                                        </Show>
+                                      </span>
+                                    </li>
+                                  )}
+                                </For>
+                              </ul>
+                            </>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                    <Show when={props.pages > 1}>
+                      <div class="gr-pager">
+                        <Bar
+                          start={<Text type="meta">{list().pageOf({ page: props.page, pages: props.pages })}</Text>}
+                          end={
+                            <>
+                              <Button icon="chevron-left" href={props.links.previous ?? undefined} disabled={!props.links.previous}>
+                                {list().previous}
+                              </Button>
+                              <Button href={props.links.next ?? undefined} disabled={!props.links.next} forward>
+                                {list().next}
+                              </Button>
+                            </>
+                          }
+                        />
+                      </div>
+                    </Show>
+                  </section>
+                  <aside class="gr-side" aria-label={t().details}>
+                    <section class="gr-sec">
+                      <h3>
+                        {t().details}
+                        <Show when={canEdit()}>
+                          <button type="button" class="gr-lnk" onClick={() => setDialog("describe")}>
+                            {a().edit}
+                          </button>
+                        </Show>
+                      </h3>
+                      <dl class="gr-fl">
+                        <dt>{a().description}</dt>
+                        <dd>
+                          <Show when={props.group.description} fallback={<span class="gr-quiet">{a().noDescription}</span>}>
+                            {props.group.description}
+                          </Show>
+                        </dd>
+                        <Show when={props.group.owner}>
+                          {(owner) => (
+                            <>
+                              <dt>{t().ownedBy}</dt>
+                              <dd>
+                                <Show when={props.isAdmin} fallback={owner().name}>
+                                  <a href={`/app/accounts/users/${encodeURIComponent(owner().id)}`}>{owner().name}</a>
+                                </Show>
+                              </dd>
+                            </>
+                          )}
+                        </Show>
+                        <dt>{a().managedGroups}</dt>
+                        <dd>{props.group.managedGroups}</dd>
+                        <dt>{a().access}</dt>
+                        <dd>{props.canManage ? a().canManageMembers : a().readOnly}</dd>
+                        <dt>{a().mutations}</dt>
+                        <dd>{props.canMutate ? a().available : a().unavailableWithoutIpa}</dd>
+                      </dl>
+                    </section>
+                    <Show when={props.activity.length > 0}>
+                      <section class="gr-sec">
+                        <h3>{t().activity}</h3>
+                        <ul class="gr-tl" aria-label={t().activity}>
+                          <For each={props.activity}>
+                            {(entry) => (
+                              <li class="gr-tli">
+                                <Avatar name={entry.actor.name} image={entry.actor.image} decorative />
+                                <div>
+                                  <p>{sentence(entry)}</p>
+                                  <small>{entry.time}</small>
+                                </div>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </section>
+                    </Show>
+                  </aside>
+                </div>
+              </div>
+            </Canvas>
           }
         >
           {(view) => <RelationsView state={view().state} relations={view().data} context={view().context} />}

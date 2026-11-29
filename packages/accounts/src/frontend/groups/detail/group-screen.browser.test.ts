@@ -291,9 +291,11 @@ describe("a group's record on v2", () => {
       ] as const) {
         const { context, tab, errors } = await open(view, address, db);
         try {
-          const outline = await expectClean(tab);
-          if (name === "empty") expect(outline).toContain(a.noMatchingMembers);
-          if (name === "worst") expect(outline).toContain("Page 1 of 2");
+          await expectClean(tab);
+          // the record is a ported canvas, which the outline does not read: its words are checked on the page
+          const text = (await tab.locator("#root").textContent()) ?? "";
+          if (name === "empty") expect(text).toContain(a.noMatchingMembers);
+          if (name === "worst") expect(text).toContain("Page 1 of 2");
           expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           await shoot(tab, name, view);
           expect(errors).toEqual([]);
@@ -313,7 +315,7 @@ describe("a group's record on v2", () => {
         () => Number(document.documentElement.dataset.renderEnd) - Number(document.documentElement.dataset.renderStart),
       );
       expect(ready).toBeLessThan(1500);
-      expect(await tab.locator("[data-k2-part='Row']").count()).toBe(100);
+      expect(await tab.locator(".gr-row").count()).toBe(100);
       expect(await tab.locator("#root *").count()).toBeLessThan(2500);
       await tab.getByText("Page 1 of 12").waitFor();
       expect(errors).toEqual([]);
@@ -422,7 +424,7 @@ describe("a group's record on v2", () => {
       });
       // an indirect member cannot be removed here
       await tabLink(tab, a.members).click();
-      await tab.locator("[data-k2-part='Row']", { hasText: "Milan Horvat" }).first().waitFor();
+      await tab.locator(".gr-row", { hasText: "Milan Horvat" }).first().waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -494,11 +496,11 @@ describe("a group's record on v2", () => {
     const db = sampleDb();
     const { context, tab, errors, log } = await open(wide, record, db);
     try {
-      await tab.getByRole("button", { name: a.edit }).click();
+      await tab.getByRole("button", { name: a.edit, exact: true }).first().click();
       const dialog = tab.locator("[data-k2-part='Dialog']");
       await dialog.getByRole("textbox", { name: a.description }).fill("Neue Beschreibung");
       await dialog.getByRole("button", { name: a.save }).click();
-      await tab.getByText("Neue Beschreibung").waitFor();
+      await tab.getByText("Neue Beschreibung", { exact: true }).waitFor();
       expect(log.writes.at(-1)).toEqual({
         method: "PATCH",
         path: `/api/accounts/groups/${GROUP}`,

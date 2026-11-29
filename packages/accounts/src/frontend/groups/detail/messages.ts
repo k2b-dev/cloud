@@ -41,6 +41,9 @@ export const groupDetailMessages = i18n.define({
       agentsTitle: "Agents",
       subGroups: "Sub-groups",
       subGroupsMeta: "groups inside this one",
+      managedBy: "Managed by",
+      managersCount: (count: number) => i18n.plural(count, "en", { one: "1 manager", other: `${count} managers` }),
+      changed: "Changed",
       parentsMeta: "groups that contain it",
       memberMix: ({ people, agents }: { people: number; agents: number }) =>
         agents > 0
@@ -106,6 +109,9 @@ export const groupDetailMessages = i18n.define({
       agentsTitle: "Agenten",
       subGroups: "Untergruppen",
       subGroupsMeta: "Gruppen in dieser Gruppe",
+      managedBy: "Verwaltet von",
+      managersCount: (count) => i18n.plural(count, "de", { one: "1 Verwalter", other: `${count} Verwalter` }),
+      changed: "Geändert",
       parentsMeta: "Gruppen, die sie enthalten",
       memberMix: ({ people, agents }) =>
         agents > 0
