@@ -263,9 +263,9 @@ test("a chosen document converts to Markdown, and a refused one says why at the 
         await (await chooser).setFiles({ name: "angebot-1047.docx", mimeType: "application/octet-stream", buffer: Buffer.from("fixture") });
       };
       await choose();
-      // the converted document names itself once, in its tinted head; the path keeps only the tool, no status row
+      // the converted document names itself once, in its tinted head; no head row (head rule), no status row
       await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
-      expect(await page.locator('[data-k2-part="Path"]').textContent()).not.toContain("angebot-1047.docx");
+      expect(await page.locator('[data-k2-part="Path"]').count()).toBe(0);
       expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
       expect(await page.getByRole("region", { name: "Reines Markdown, extrahiert aus angebot-1047.docx" }).textContent()).toContain(
         "# Angebot 1047",

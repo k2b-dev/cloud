@@ -240,21 +240,9 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   return (
     <ToolsScreen
       tool="document-markdown"
-      // the converted file names itself in the head below; the path names it only while it converts
-      item={!result() && busy() ? selectedFilename() : undefined}
+      // head rule: no path row; the sidebar's current entry shows the place and its top holds "Dokument wählen"
+      headless
       primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
-      end={
-        <>
-          <Show when={busy()}>
-            <Button variant="ghost" icon="x" onClick={cancel}>
-              {t().cancel}
-            </Button>
-          </Show>
-          <Button variant="primary" floats icon="file-upload" busy={busy()} onClick={choose}>
-            {t().chooseDocument}
-          </Button>
-        </>
-      }
     >
       <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
         <Show when={refusal()}>
@@ -275,7 +263,8 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
           when={result()}
           fallback={
             <Show when={!error()}>
-              <Empty icon="markdown" text={waiting()} />
+              {/* while a document converts, its way out stands with the word that says so */}
+              <Empty icon="markdown" text={waiting()} action={busy() ? { label: t().cancel, icon: "x", onClick: cancel } : undefined} />
             </Show>
           }
         >
