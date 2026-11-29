@@ -583,8 +583,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `set(key, value)` from each control, `changes()` (fields that differ; a
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
-  onSave`, last in the form's `Pane`, shows "1 Änderung · Verwerfen ·
-  Speichern" floating at the bottom of the pane (across it on the phone)
+  onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
+  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
   only while something changed; it covers no last row and moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
