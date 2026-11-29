@@ -1420,6 +1420,21 @@ boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
 
+On a pull request, the unit, WebKit, and integration shards test only the
+affected workspaces: the changed ones, every workspace that depends on them
+through its `package.json`, and every workspace whose source names a path in
+them. The workspace root suites under `tests/` and `scripts/` always run.
+The full set runs when a change touches a shared workspace (`packages/cloud`,
+`packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
+`packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
+in the merge queue and in nightly runs. `scripts/affected-workspaces.ts`
+prints the selection and the shard counts the matrices use:
+
+```bash
+git diff --name-only origin/main HEAD | bun scripts/affected-workspaces.ts
+bun run test --workspaces "packages/mail packages/chat"
+```
+
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
 ready. Full runs aggregate every job and require `mirror`, `unit`, and

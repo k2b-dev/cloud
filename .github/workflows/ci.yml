@@ -69,6 +69,11 @@ jobs:
       releasebody: ${{ steps.filter.outputs.releasebody }}
       webkit: ${{ steps.filter.outputs.webkit }}
       bundles: ${{ steps.filter.outputs.bundles }}
+      # The test selection from scripts/affected-workspaces.ts: `all` or workspace directories, and shard numbers.
+      workspaces: ${{ steps.filter.outputs.workspaces }}
+      unitshards: ${{ steps.filter.outputs.unitshards }}
+      webkitshards: ${{ steps.filter.outputs.webkitshards }}
+      integrationshards: ${{ steps.filter.outputs.integrationshards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +95,7 @@ jobs:
             for key in cloud grids stdlib ui docs images runner packed webkit releasebody; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             echo "bundles=$apps" >> "$GITHUB_OUTPUT"
             echo "release=$(git diff --quiet HEAD^1 HEAD -- .release-please-manifest.json 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
+            bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
           }
           if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
             all; exit 0
@@ -123,6 +129,13 @@ jobs:
             echo "webkit=$(match "$shared|^tests/fixtures/|^($browser)/")"
             echo "bundles=${bundles[*]}"
           } | tee -a "$GITHUB_OUTPUT"
+          # Unit, WebKit, and integration test only the affected workspaces and their consumers. The merge
+          # queue tests the full set, like nightly.yml; so does every change to a shared path.
+          if [[ "$EVENT" == "merge_group" ]]; then
+            bun scripts/affected-workspaces.ts --all
+          else
+            printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts
+          fi | tee -a "$GITHUB_OUTPUT"
 
   # Copies listed images that the mirror lacks; every job that pulls a Docker Hub image needs it.
   # Drafts run only changes, setup, check, and gate. Keep the full-CI condition
@@ -188,7 +201,7 @@ jobs:
 
   unit:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
-    needs: [setup, mirror]
+    needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -212,7 +225,8 @@ jobs:
       # took up to about 5 min during the Actions incident of 19 October 2026.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        # The full set's 14 shards are fullShards.unit in scripts/affected-workspaces.ts.
+        shard: ${{ fromJSON(needs.changes.outputs.unitshards) }}
     # API-level unit tests go through the rate limiter, whose Bun redis client
     # waits for a server; a throwaway Valkey keeps them honest and fast.
     services:
@@ -242,7 +256,7 @@ jobs:
         # the test then reuses Bun's cached target runtime.
         timeout-minutes: 7
         run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run packages/cloud-cli/scripts/build.ts
-      - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
           APP_SECRET: ${{ env.TEST_SECRET }}
@@ -270,7 +284,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+        # The full set's 26 shards are fullShards.webkit in scripts/affected-workspaces.ts.
+        shard: ${{ fromJSON(needs.changes.outputs.webkitshards) }}
     env:
       TEST_BROWSER: webkit
       TEST_BROWSER_ENDPOINT: ws://127.0.0.1:3333/
@@ -289,7 +304,7 @@ jobs:
         with:
           name: ui-dist
           path: packages/ui/dist
-      - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - if: always()
         run: |
           "$GITHUB_WORKSPACE/.github/process-crashes.sh" report
@@ -298,7 +313,7 @@ jobs:
 
   integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
-    needs: [setup, mirror]
+    needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -308,7 +323,8 @@ jobs:
       # 43926823665, 43925976959 and 43925118899 total 70.9 min: 5 shards
       # need 14.2 min, 6 need 11.8 min and leave room for growth.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        # The full set's 6 shards are fullShards.integration in scripts/affected-workspaces.ts.
+        shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
     services:
       clickhouse:
         image: ghcr.io/k2b-dev/mirror/clickhouse/clickhouse-server:26.9.19.9@sha256:bdb5c911a23d92fd364e246ab20b5a0a485f00112f3663fa626b083fb46c146b
@@ -457,7 +473,7 @@ jobs:
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
           docker logs ci-stalwart || true
           exit 1
-      - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - name: Stop Postgres storage and host pressure sampler and print samples
         if: always()
         env:

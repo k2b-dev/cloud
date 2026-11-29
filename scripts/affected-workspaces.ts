@@ -1,0 +1,170 @@
+/**
+ * Which workspaces a change can break, and how many CI test shards they need.
+ *
+ *   git diff --name-only <base> HEAD | bun scripts/affected-workspaces.ts   changed files on stdin
+ *   bun scripts/affected-workspaces.ts --all                                 the full set
+ *
+ * It prints GitHub step outputs: `workspaces` (`all`, or the affected workspace
+ * directories separated by spaces) and `unitshards`, `webkitshards`, and
+ * `integrationshards` (JSON arrays of shard numbers for the CI matrices).
+ *
+ * A changed file inside a workspace affects that workspace and every workspace
+ * that depends on it, transitively, through `dependencies`, `devDependencies`,
+ * `peerDependencies`, or `optionalDependencies`. The full set runs when a
+ * changed file lies outside every workspace (root configuration, `scripts/`,
+ * `tests/`, `patches/`, `.github/`, the lockfile, `styles.css`, …) or inside a
+ * shared workspace (`fullSetWorkspaces`). The workspace root suites under
+ * `tests/` and `scripts/` run in every selection.
+ */
+import { readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { planShards, shardTargetMinutes, type TestSuite, type TestWeights } from "./run-tests";
+import committedWeights from "./test-weights.json";
+import { workspacePackages, workspaceRoot } from "./workspace";
+
+/** Shared workspaces: nearly every other workspace builds on them, so a change there runs everything. */
+export const fullSetWorkspaces = [
+  "packages/cloud",
+  "packages/core",
+  "packages/editor",
+  "packages/gateway",
+  "packages/ssr",
+  "packages/stdlib",
+  "packages/ui",
+];
+
+/** The shard counts of the full set; ci.yml's matrix comments explain each budget. */
+export const fullShards = { unit: 14, webkit: 26, integration: 6 } as const;
+
+type Kind = keyof typeof fullShards;
+type PackageJson = { name?: string } & Partial<
+  Record<"dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies", Record<string, string>>
+>;
+
+const dependencyFields = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+
+const sourceFiles = new Bun.Glob("**/*.{ts,tsx,js,jsx,mjs}");
+const ignoredSource = /(^|\/)(node_modules|dist|build|_ssr)\//;
+/** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. */
+const quoted = /["'`]([^"'`\n]+)["'`]/g;
+
+/**
+ * The other workspaces one workspace's source reaches without a declared dependency: a quoted
+ * relative path that resolves into another workspace (an import or a file a test reads), a quoted
+ * workspace directory, or an import of another workspace's package name.
+ */
+const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>): string[] => {
+  const byLength = dirs.toSorted((a, b) => b.length - a.length);
+  const owner = (path: string) => byLength.find((candidate) => path === candidate || path.startsWith(`${candidate}/`));
+  const found = new Set<string>();
+  for (const file of sourceFiles.scanSync({ cwd: join(root, dir), onlyFiles: true })) {
+    if (ignoredSource.test(file)) continue;
+    const source = readFileSync(join(root, dir, file), "utf8");
+    for (const [, text] of source.matchAll(quoted)) {
+      const target = text!.startsWith("../")
+        ? owner(relative(root, resolve(dirname(join(root, dir, file)), text!)))
+        : (owner(text!.replace(/^\.?\//, "")) ?? dirByName.get(/^(@[^/]+\/)?[^/]+/.exec(text!)?.[0] ?? ""));
+      if (target && target !== dir) found.add(target);
+    }
+  }
+  return [...found];
+};
+
+/**
+ * Workspace directory → package name, the workspace directories it declares as dependencies, and
+ * those its source reaches without one (`references`).
+ */
+export const workspaceGraph = (root = workspaceRoot) => {
+  const dirs = workspacePackages(root);
+  const manifests = new Map(dirs.map((dir) => [dir, JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as PackageJson]));
+  const dirByName = new Map([...manifests].map(([dir, pkg]) => [pkg.name ?? dir, dir]));
+  return new Map(
+    [...manifests].map(([dir, pkg]) => [
+      dir,
+      {
+        name: pkg.name ?? dir,
+        dependsOn: [
+          ...new Set(
+            dependencyFields.flatMap((field) =>
+              Object.keys(pkg[field] ?? {}).flatMap((name) => (dirByName.has(name) ? [dirByName.get(name)!] : [])),
+            ),
+          ),
+        ].filter((dependency) => dependency !== dir),
+        references: sourceReferences(root, dir, dirs, dirByName),
+      },
+    ]),
+  );
+};
+
+type Graph = ReturnType<typeof workspaceGraph>;
+
+/**
+ * The workspaces a change to these files can break, or `all` when the full set must run: the changed
+ * workspaces, their consumers through declared dependencies, transitively, and every workspace whose
+ * source references one of those. A reference is mostly a test reading another package's file, so it
+ * selects the referencing workspace's tests but not that workspace's consumers.
+ */
+export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | "all" => {
+  const dirs = [...graph.keys()].sort((a, b) => b.length - a.length);
+  const touched = new Set<string>();
+  for (const file of changed.map((line) => line.trim()).filter(Boolean)) {
+    const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
+    if (!dir || fullSetWorkspaces.includes(dir)) return "all";
+    touched.add(dir);
+  }
+  const consumers = new Map<string, string[]>();
+  for (const [dir, { dependsOn }] of graph)
+    for (const dependency of dependsOn) consumers.set(dependency, [...(consumers.get(dependency) ?? []), dir]);
+  const affected = new Set(touched);
+  const queue = [...touched];
+  while (queue.length > 0) {
+    for (const consumer of consumers.get(queue.pop()!) ?? []) {
+      if (!affected.has(consumer)) {
+        affected.add(consumer);
+        queue.push(consumer);
+      }
+    }
+  }
+  const referencing = [...graph].filter(([, { references }]) => references.some((target) => affected.has(target)));
+  return [...new Set([...affected, ...referencing.map(([dir]) => dir)])].sort();
+};
+
+const rootSuitePrefix = "workspace root ";
+
+/** Whether a weight table entry belongs to one of these package names or to the workspace root suites. */
+const ownsSuite = (names: string[], suite: string) =>
+  suite.startsWith(rootSuitePrefix) || names.some((name) => suite === name || suite.startsWith(`${name} `));
+
+/**
+ * The shards one kind needs: the smallest count whose planned slowest shard fits the
+ * target the full matrix is planned to, at most the full count, at least one.
+ */
+export const shardsFor = (kind: Kind, workspaces: string[] | "all", graph: Graph, weights: TestWeights = committedWeights): number[] => {
+  const total = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+  if (workspaces === "all") return total(fullShards[kind]);
+  const table = kind === "webkit" ? weights.browser : weights[kind];
+  const names = workspaces.map((dir) => graph.get(dir)?.name ?? dir);
+  // Grids runs its integration suites in its own job (`--exclude grids`).
+  const suites: TestSuite[] = Object.keys(table)
+    .filter((name) => ownsSuite(names, name) && !(kind === "integration" && name.includes("grids")))
+    .map((name) => ({ name, cwd: "", command: [] }));
+  const target = shardTargetMinutes(kind === "webkit") * 60;
+  for (let count = 1; count < fullShards[kind]; count += 1) {
+    if (Math.max(...planShards(suites, count, table).map((shard) => shard.seconds)) <= target) return total(count);
+  }
+  return total(fullShards[kind]);
+};
+
+if (import.meta.main) {
+  const args = Bun.argv.slice(2);
+  if (args.includes("--help") || args.some((arg) => arg !== "--all")) {
+    console.log(
+      "usage: git diff --name-only <base> HEAD | bun scripts/affected-workspaces.ts\n       bun scripts/affected-workspaces.ts --all",
+    );
+    process.exit(args.includes("--help") ? 0 : 2);
+  }
+  const graph = workspaceGraph();
+  const workspaces = args.includes("--all") ? "all" : affectedWorkspaces((await Bun.stdin.text()).split("\n"), graph);
+  console.log(`workspaces=${workspaces === "all" ? "all" : workspaces.join(" ")}`);
+  for (const kind of Object.keys(fullShards) as Kind[]) console.log(`${kind}shards=${JSON.stringify(shardsFor(kind, workspaces, graph))}`);
+}
