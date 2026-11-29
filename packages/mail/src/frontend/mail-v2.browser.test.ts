@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
@@ -324,6 +324,35 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // A right click and Shift+F10 on a row offer v1's row menu (mailConversationRowMenuItems); a deed acts on that row's
+  // conversation and leaves the list where it is.
+  test("a row's right click and Shift+F10 offer the conversation's menu, and a deed acts on that row without opening it", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
+      // the deed reaches the server for this row's conversation
+      const acted = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" && new URL(request.url()).pathname.endsWith("/mailboxes/Box001/conversations/Demo01/actions"),
+      );
+      await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).click();
+      await acted;
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+      expect(errorsOf.get(page)).toEqual([]);
+      // the same menu from the keyboard, for another row: Shift+F10 on its link. Safari (WebKit) fires no context menu
+      // event for Shift+F10, a key macOS does not know (as the ui's own menu test says); there the row's "…" is the
+      // way with the keys, which comes with the Row's end (see the PR).
+      if (browserName === "webkit") return;
+      await rowLink(page, "Jonas Hartwig").focus();
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
   test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
     const page = await open(MAIL_V2_PATH);
@@ -443,6 +472,44 @@ describe("Mail on the v2 pilot", () => {
       }
     }, 60_000);
 
+  // Notes as v1's reader keeps them: one's own note can be edited (a dialog) and deleted (after a question), another's
+  // cannot; earlier notes load on request.
+  test("one's own note is edited in a dialog and deleted after a question; earlier notes load on request", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&notes=more`);
+    try {
+      const sent: string[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", async (route) => {
+        const request = route.request();
+        sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ""}`);
+        if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
+        return route.fallback();
+      });
+      const own = page.locator('[data-k2-part="Notice"]', { hasText: "Ich rufe Brandt morgen früh an" });
+      const other = page.locator('[data-k2-part="Notice"]', { hasText: "zwei Tage zu spät" });
+      expect(await other.getByRole("button").count()).toBe(0);
+      expect(await page.locator('[data-k2-part="Notice"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
+
+      await own.getByRole("button", { name: "Bearbeiten" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
+      const saved = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/comments/DemoNote2"));
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
+
+      await own.getByRole("button", { name: "Löschen" }).click();
+      const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
+      await page.getByRole("button", { name: "Kommentar löschen" }).click();
+      await removed;
+
+      const earlier = page.waitForRequest((request) => request.method() === "GET" && request.url().includes("/comments"));
+      await page.getByRole("button", { name: "Frühere Notizen laden" }).click();
+      expect((await earlier).url()).toContain("notes-earlier");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
   test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
     for (const [state, button, mode] of [
@@ -452,13 +519,22 @@ describe("Mail on the v2 pilot", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
       try {
         const asked: unknown[] = [];
+        // The answer waits until the page has said "being written": after it, the page asks the fixture server for the
+        // workspace again, which knows nothing of this request and brings the summary back as it was (#4703). The page
+        // shows the words only while it asks, so the test looks while the request is open, never after it.
+        let answer = () => {};
+        const answered = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
         await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
           asked.push(route.request().postDataJSON());
+          await answered;
           await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
         });
         const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
-        await summary.getByRole("button", { name: button }).click();
+        await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
         await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
+        await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
         expect(asked).toEqual([expect.objectContaining({ mode })]);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
