@@ -5469,10 +5469,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* place and time on the quiet line, joined by "·" */
-.k2-ui .k2-digest-place + .k2-digest-time::before {
-  content: " \00b7  ";
-}
 /* what the person wrote (ActivityEntry note): a soft box under the sentence, before place and time */
 .k2-ui .k2-digest > .k2-row[data-activity] > .k2-digest-note {
   grid-column: 2 / -1;
@@ -5514,8 +5510,14 @@
     text-align: right;
     white-space: nowrap;
   }
-  .k2-ui .k2-digest-place + .k2-digest-time::before {
-    content: none;
+  /* the "·" between place and time stays in the text (a screen reader, a copy), out of sight */
+  .k2-ui .k2-digest > .k2-row[data-activity] .k2-digest-sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .k2-ui .k2-digest > .k2-row[data-activity]:not(:has(.k2-digest-place, .k2-digest-note)) {
     min-height: var(--k2-h-row);

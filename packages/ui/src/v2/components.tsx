@@ -1096,7 +1096,14 @@ export const Digest = (props: DigestProps) => {
                 {/* place and time on a quiet line; where the list is wide the time stands at the end of the sentence's
                     line (the stylesheet moves it), and an entry without a place keeps one line */}
                 <span class="k2-row-l2">
-                  <Show when={entry.place}>{(place) => <span class="k2-digest-place">{place()}</span>}</Show>
+                  <Show when={entry.place}>
+                    {(place) => (
+                      <>
+                        <span class="k2-digest-place">{place()}</span>
+                        <span class="k2-digest-sep"> · </span>
+                      </>
+                    )}
+                  </Show>
                   <span class="k2-digest-time">{entry.time}</span>
                 </span>
               </div>
