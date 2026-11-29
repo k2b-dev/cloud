@@ -264,7 +264,7 @@ describe("Venue guest page on v2", () => {
           const rate = tab.getByRole("link", { name: "Bewerten" });
           if (state === "nofeedback") expect(await rate.count()).toBe(0);
           else {
-            expect(await rate.isVisible()).toBe(true);
+            await rate.waitFor({ state: "visible" });
             expect(await rate.getAttribute("href")).toMatch(/\/app\/venue\/public\/\w+\/feedback$/);
           }
           // the guest page reads without a script: the server's page is all there is
@@ -801,7 +801,7 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
         expect(head.bar).toBeLessThanOrEqual(lines === 2 ? 73 : 57);
         // the café's logo stands in its mark; the bar without a logo shows its icon on its colour
         expect(head.picture).toBe(state === "open");
-        expect(await tab.getByRole("link", { name: "Bewerten" }).isVisible()).toBe(true);
+        await tab.getByRole("link", { name: "Bewerten" }).waitFor({ state: "visible" });
       } finally {
         await context.close();
       }
@@ -820,8 +820,8 @@ describe("Venue feedback page on v2", () => {
       const { context, tab, errors } = await open(view, feedbackHtml(cafe()), { island: islandProps() });
       try {
         await expectClean(tab, view.width);
-        expect(await tab.getByText("Wie war dein Besuch?").isVisible()).toBe(true);
-        expect(await tab.getByText("Wähle 1 bis 5 Sterne.").isVisible()).toBe(true);
+        await tab.getByText("Wie war dein Besuch?").waitFor({ state: "visible" });
+        await tab.getByText("Wähle 1 bis 5 Sterne.").waitFor({ state: "visible" });
         expect(await tab.getByRole("button", { name: "Feedback senden" }).isDisabled()).toBe(true);
         // nothing is chosen before the guest chooses
         expect(await tab.getByRole("radio", { checked: true }).count()).toBe(0);
@@ -842,11 +842,11 @@ describe("Venue feedback page on v2", () => {
       });
       try {
         await tab.getByRole("radio", { name: "4 von 5 Sternen" }).click();
-        expect(await tab.getByText("4 von 5 · Gut").isVisible()).toBe(true);
+        await tab.getByText("4 von 5 · Gut").waitFor({ state: "visible" });
         await tab.getByRole("textbox", { name: "Kommentar" }).fill(comment);
         await send(tab);
         await tab.getByText("Nicht gesendet").waitFor();
-        expect(await tab.getByText("Die Verbindung ist abgebrochen. Deine Sterne und dein Kommentar sind noch da.").isVisible()).toBe(true);
+        await tab.getByText("Die Verbindung ist abgebrochen. Deine Sterne und dein Kommentar sind noch da.").waitFor({ state: "visible" });
         expect(await tab.getByRole("radio", { name: "4 von 5 Sternen" }).isChecked()).toBe(true);
         expect(await tab.getByRole("textbox", { name: "Kommentar" }).inputValue()).toBe(comment);
         await expectClean(tab, view.width);
@@ -914,7 +914,7 @@ describe("Venue feedback page on v2", () => {
       await tab.getByRole("radio", { name: "3 von 5 Sternen" }).click();
       await send(tab);
       await tab.getByRole("heading", { name: "Feedback ist gerade geschlossen" }).waitFor();
-      expect(await tab.getByText("Campus-Café Nord nimmt im Moment keine Bewertungen an.").isVisible()).toBe(true);
+      await tab.getByText("Campus-Café Nord nimmt im Moment keine Bewertungen an.").waitFor({ state: "visible" });
       expect(await tab.getByRole("link", { name: "Campus-Café Nord ansehen" }).getAttribute("href")).toBe("/app/venue/public/Cafe01");
     } finally {
       await context.close();
@@ -927,7 +927,7 @@ describe("Venue feedback page on v2", () => {
       const { context, tab, errors } = await open(view, feedbackHtml(closed));
       try {
         await expectClean(tab, view.width);
-        expect(await tab.getByText("Feedback ist gerade geschlossen").isVisible()).toBe(true);
+        await tab.getByText("Feedback ist gerade geschlossen").waitFor({ state: "visible" });
         expect(await tab.getByRole("link", { name: "Campus-Café Nord ansehen" }).getAttribute("href")).toBe("/app/venue/public/Cafe01");
         expect(await tab.locator("main solid-island").count()).toBe(0);
         await shoot(tab, `feedback-closed-${view.name}`);
@@ -1091,7 +1091,7 @@ describe("Venue feedback page on v2", () => {
     });
     try {
       await expectClean(tab, phone.width);
-      expect(await tab.getByRole("link", { name: "Zur Seite des Orts" }).isVisible()).toBe(true);
+      await tab.getByRole("link", { name: "Zur Seite des Orts" }).waitFor({ state: "visible" });
       await shoot(tab, "feedback-worst-390");
       expect(errors).toEqual([]);
     } finally {
