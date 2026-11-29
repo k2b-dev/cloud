@@ -812,8 +812,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   in the head's row with a few parts that never wrap, chosen by CSS alone
   (the server's page is the page the browser keeps): "+ Filter", `quick`,
   `results` and one menu with the order, the grouping and `display`; the
-  rest of `end` waits for the bar's own row. In a list under 600 px and on
-  the phone "+ Filter" is its symbol and `quick` waits too; the head's fold
+  rest of `end` waits for the bar's own row. In a list under 900 px
+  "+ Filter" is its symbol; under 600 px and on the phone `quick` waits
+  too; the head's fold
   gives up its buttons before these parts. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
   head. `quick` is a quick way into a filter that matters now, a pressable
@@ -825,6 +826,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   `required` and `quiet: true` is the list's scope at
   that value (a space's active cards): no statement, and `results` names
   it ("41 offen"); another value is a filter with ×, which returns to it.
+  A state the app takes in late (after it has loaded) is fine: a new
+  statement and its open editor stay until `state` holds the value. Tests
+  find the statements at `[data-slot="statements"]` and the end at
+  `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,

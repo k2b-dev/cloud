@@ -101,6 +101,16 @@ for (const width of [1440, 1024, 390])
       const found = await look(page);
       expect(found.block).toBe("");
       expect(found.statements.length).toBe(1);
+      // the public hooks apps' tests read: the statements and the end of the bar
+      expect(
+        await page.evaluate(() => {
+          const bar = document.querySelector('[data-k2-part="FilterBar"]')!;
+          return [
+            bar.querySelectorAll('[data-slot="statements"] [data-k2-part="Statement"]').length,
+            bar.querySelector('[data-slot="end"]')?.textContent?.includes("2 fehlgeschlagen"),
+          ];
+        }),
+      ).toEqual([1, true]);
       expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
       // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)

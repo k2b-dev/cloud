@@ -377,6 +377,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     fields().filter(([key, definition]) => filters()[key] !== undefined && !(definition.quiet && isDefault(key, definition))),
   );
   const [draft, setDraft] = createSignal<string>();
+  /** The draft whose value was written and is on its way to the app's state. */
+  let settling: string | undefined;
   const [open, setOpen] = createSignal<string>();
   const [sheet, setSheet] = createSignal<SheetPlace>();
   // The sheet opens in the task after the press that asks for it: WebKit can deliver the end of a tap after its click,
@@ -430,7 +432,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     if (!definition) return false;
     const text = encode(definition, value);
     const applied = apply((params) => (text === undefined ? params.delete(key) : params.set(key, text)));
-    if (applied && text !== undefined && draft() === key) setDraft(undefined);
+    // a draft that got its value stays until the app's state holds it (the effect below): an app may take the change in
+    // only once it has loaded, and a statement gone meanwhile would take its open editor, and an Escape, with it
+    if (applied) settling = text !== undefined && draft() === key ? key : undefined;
     // emptying every bound in the open editor keeps that editor: the filter waits as a dashed draft that does not apply
     if (applied && text === undefined && open() === key && definition.required === undefined) setDraft(key);
     return applied;
@@ -507,6 +511,20 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     ];
   };
 
+  // the draft is done once the app's state holds a value for it; only a new state decides, so the old value of a field
+  // just emptied in its editor does not end the draft that waits for the new one
+  createEffect(
+    on(
+      filters,
+      () => {
+        const key = draft();
+        if (key === undefined || filters()[key] === undefined) return;
+        settling = undefined;
+        setDraft(undefined);
+      },
+      { defer: true },
+    ),
+  );
   const shown = createMemo(() => {
     const list = active().map(([key]) => key);
     const extra = draft();
@@ -547,7 +565,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           <span class="k2-fbar-n">{fieldCount()}</span>
         </Show>
       </Button>
-      <div class="k2-fbar-flow">
+      <div class="k2-fbar-flow" data-slot="statements">
         <For each={shown()}>
           {(key, index) => {
             const definition = () => props.query.fields[key];
@@ -569,7 +587,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
                       onOpenChange={(next) => {
                         if (next && isPhone()) return;
                         setOpen(next ? key : undefined);
-                        if (!next && draft() === key) setDraft(undefined);
+                        // a draft whose value is on its way to the state stays; the state ends it
+                        if (!next && draft() === key && settling !== key) setDraft(undefined);
                       }}
                       onRemove={() => {
                         removeField(key);
@@ -636,7 +655,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         </span>
       </Show>
       <Show when={hasTail()}>
-        <div class="k2-fbar-tail">
+        <div class="k2-fbar-tail" data-slot="end">
           <Show when={quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
           <Show when={props.results}>
             <span class="k2-fbar-results">{props.results}</span>
