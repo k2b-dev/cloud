@@ -342,8 +342,9 @@ test("encrypting and decrypting with the same key gives the text back", async ()
     await page.getByRole("textbox", { name: "Inhalt" }).fill("Zugang Werkstatt: 4711");
     await page.getByLabel("Schlüssel / Passwort").fill("korrekt Pferd Batterie");
     await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
-    const output = factValue(page, "Ausgabe");
-    await page.waitForFunction(() => document.querySelector('[data-k2-part="Facts"]')?.textContent?.includes("–") === false);
+    // the output stands once it is set: no placeholder of a value not set any more (Facts names that one "nicht angegeben")
+    const output = factValue(page, "Ausgabe").locator(".k2-fact-value");
+    await output.locator(".k2-fact-empty").waitFor({ state: "detached" });
     const sealed = (await output.textContent())?.trim() ?? "";
     expect(sealed.length).toBeGreaterThan(20);
     expect(sealed).not.toContain("Zugang");

@@ -29,6 +29,9 @@ const controlMessages = i18n.define({
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Saturation ${saturation} %, brightness ${brightness} %`,
       imageChosen: "Image chosen",
+      notSet: "not set",
+      copyFailed: "Could not copy",
+      opensInNewTab: "(opens in a new tab)",
       stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
     },
     de: {
@@ -55,6 +58,9 @@ const controlMessages = i18n.define({
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Sättigung ${saturation} %, Helligkeit ${brightness} %`,
       imageChosen: "Bild gewählt",
+      notSet: "nicht angegeben",
+      copyFailed: "Kopieren nicht möglich",
+      opensInNewTab: "(öffnet in einem neuen Tab)",
       stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
     },
   },

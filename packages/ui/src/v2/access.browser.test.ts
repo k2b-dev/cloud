@@ -232,7 +232,7 @@ test("facts: the label column takes the longest label, a token is monospace and 
       const value = token!.querySelector(".k2-fact-value")!;
       const style = getComputedStyle(value);
       return {
-        // one line of 20 px between the paddings of 6 px
+        // a side column's dense pair: one line of 20 px between the paddings of 4 px (pairs of 28 px)
         label: label.getBoundingClientRect().height,
         mono: style.fontFamily.includes("monospace"),
         wordBreak: style.wordBreak,
@@ -241,7 +241,7 @@ test("facts: the label column takes the longest label, a token is monospace and 
         inside: value.getBoundingClientRect().right <= token!.querySelector("dd")!.getBoundingClientRect().right + 0.5,
       };
     });
-    expect(found).toEqual({ label: 32, mono: true, wordBreak: "break-all", select: "all", inside: true });
+    expect(found).toEqual({ label: 28, mono: true, wordBreak: "break-all", select: "all", inside: true });
   });
 });
 
