@@ -3,6 +3,7 @@ import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-
 import { announce } from "./announce";
 import { Button } from "./button";
 import type { Draft } from "./draft";
+import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { useUnsavedMessages } from "./unsaved-messages";
 
@@ -20,7 +21,8 @@ export type UnsavedBarProps<T extends object> = {
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
 
 /**
- * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung · Verwerfen · Speichern" at
+ * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung nicht gespeichert · Verwerfen ·
+ * Speichern", light with a warning dot, at
  * the bottom of its pane, in the middle; on the phone across the pane, above the safe area. It is there while the
  * draft differs from what is stored, renders nothing otherwise (also on the server), and stands at the end of the
  * pane's column, so it covers no last row and nothing moves when it comes. Put it last in the `Pane` of the form.
@@ -107,8 +109,21 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
   return (
     <Show when={shown()}>
       <section ref={bar} class="k2-unsaved" data-k2-part="UnsavedBar" aria-label={t().region} data-failed={failure() ? "" : undefined}>
+        {/* a warning dot, red once a save failed */}
+        <Dot status={failure() ? "bad" : "warn"} />
         <span class="k2-unsaved-text" role={failure() ? "alert" : undefined}>
-          {failure() ? t().failed({ reason: failure() ?? "" }) : t().changes({ count: props.draft.changes() })}
+          <Show
+            when={failure()}
+            fallback={
+              <>
+                <b>{t().changes({ count: props.draft.changes() })}</b>
+                {/* where it does not fit beside the count, the bar shows the count alone (v2.css) */}
+                <span class="k2-unsaved-more"> {t().notSaved}</span>
+              </>
+            }
+          >
+            {(reason) => t().failed({ reason: reason() })}
+          </Show>
         </span>
         <Button variant="ghost" disabled={saving()} onClick={discard}>
           {t().discard}
