@@ -276,7 +276,7 @@ export default function SpacesCalendarRoute(props: Props) {
       <Canvas label={t.calendar} height="fill">
         {/* the calendar takes the drawing's whole height: its days scroll inside it; the look is the port of the approved
             mockup v7 ("6 · Calendar"), in styles/calendar.port.css */}
-        <div class="sp-cal" data-view={state().view} data-k2-accent={accent() ? "" : undefined} style={accent()}>
+        <div class="sp-cal" data-port data-view={state().view} data-k2-accent={accent() ? "" : undefined} style={accent()}>
           <Calendar
             spaceId={props.spaceId}
             items={shown().items}
