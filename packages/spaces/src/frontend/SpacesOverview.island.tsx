@@ -412,9 +412,9 @@ export default function SpacesOverview(props: Props) {
                             <Row
                               // The item's kind on the colour of its Space.
                               mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
-                              lines={[item.title, item.spaceName]}
-                              // Its status, quiet after the title.
-                              meta={item.status}
+                              // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
+                              // column waits for the row columns of UP).
+                              lines={[item.title, item.status ? `${item.spaceName} · ${item.status}` : item.spaceName]}
                               time={whenLabel(group.id, item)}
                               // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
                               end={

@@ -241,8 +241,8 @@ describe("Spaces overview", () => {
     expect(textOf(html)).toContain("Urgent");
     expect(textOf(html)).toContain("High");
     expect(textOf(html)).not.toContain("Medium");
-    // The status stands quiet after the title; the stack shows the first people and "+n" for the rest the count holds.
-    expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listWaiting");
+    // The status stands quiet under the title, after the Space; the stack shows the first people and "+n" for the rest the count holds.
+    expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listLaunch · Waiting");
     expect(groups[0]?.[2]).toContain('aria-label="Alex Example, Kim Example, Sam Example"');
     expect(textOf(groups[0]?.[2] ?? "")).toContain("+2");
   });
