@@ -60,7 +60,8 @@ const quoted = /(["'`])((?:(?!\1)[^\n])+)\1/g;
  * for every app's `src/skills.ts`. The glob continues with a brace or a named folder, so a cron line (every five
  * minutes) or the MIME type for any file does not count.
  */
-const everyWorkspace = /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
+const everyWorkspace =
+  /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
 /** A file that starts a browser through packages/ui/test/browser, as the changes job's WebKit filter finds them. */
 const browserImport = '/test/browser"';
 /** Rule files: a change to one runs only the workspaces that import it (see the module comment). */
