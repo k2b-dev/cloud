@@ -1041,8 +1041,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the bar and the board share the one hairline between them
         expect(client.board.top).toBeGreaterThanOrEqual(client.toolbar.top + client.toolbar.height - 1);
         expect(client.documentScroll.width).toBe(client.documentScroll.client);
-        // The folded column is a narrow strip; open columns keep their width and scroll sideways on a phone.
-        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [280, 280, 40, 280]);
+        // The folded column is a narrow strip; open columns keep their width (224 px, the approved board of mockup v6) and
+        // scroll sideways on a phone.
+        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [224, 224, 40, 224]);
         if (view === phone) expect(client.boardScroll.width).toBeGreaterThan(client.boardScroll.client);
         expect(await page.locator('[role="region"]').getAttribute("aria-describedby")).toBe("spaces-kanban-shortcuts-Space1");
         expect(await page.locator("#spaces-kanban-shortcuts-Space1").textContent()).toContain("Pfeiltasten");
@@ -2509,12 +2510,15 @@ const reactionScenario = (canWrite = true): Scenario => ({
         assignees: [me, kim],
         // A tag fills the line now that the status of an automatic column is read out but not shown (mockup v6).
         tags: [{ id: "Tag020", spaceId: "Space1", name: "Main stage and sound", color: "#f59e0b" }],
+        // And a reaction: the count chip shares the one line with the long date, the tag and two people.
+        reactions: cardReactions.slice(0, 2),
       }),
     ]),
   ],
 });
 const reactionCard = (page: Page, id = "React01") => page.locator(`article:has(a[data-spaces-kanban-card][data-item-id="${id}"])`);
-const reactionChip = (page: Page, emoji = "👍", id = "React01") => reactionCard(page, id).locator(`[data-reaction-key="${emoji}"]`);
+// The card shows its reactions as one count chip: the most used emoji and the total (approved board, mockup v6).
+const reactionCount = (page: Page, id = "React01") => reactionCard(page, id).locator("[data-spaces-reaction-count]");
 const watchReactionNavigation = (page: Page) =>
   page.evaluate(() => {
     history.replaceState(null, "", window.location.pathname);
@@ -2537,8 +2541,8 @@ const pickedReaction = async (page: Page, id: string) => {
 };
 const waitForReactionAnswer = (page: Page, id: string) =>
   page.waitForFunction((id) => {
-    const chip = document.querySelector(`article:has([data-item-id="${id}"]) [data-reaction-key="👍"]`);
-    return chip && !chip.hasAttribute("aria-busy");
+    const count = document.querySelector(`article:has([data-item-id="${id}"]) [data-spaces-reaction-count]`);
+    return count && !count.hasAttribute("aria-busy");
   }, id);
 type ReloadWindow = Window & { spacesReloads?: Promise<unknown>[] };
 /**
@@ -2579,55 +2583,42 @@ const waitForReloadsAfter = async (page: Page, from: number) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
 };
+/** Each card's box and the top of its first facts line, in page pixels. */
+const cardBoxes = (page: Page) =>
+  page.locator("article").evaluateAll((cards) =>
+    cards.map((card) => {
+      const { x, y, width, height } = card.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
 
+// The approved board (mockup v6, frame "kanban"): a card is two title lines and ONE line of facts that never wraps –
+// urgency and date give way first, the people and one count chip of the reactions stand at its right edge. "Add
+// reaction" is an overlay in the card's top-right corner on hover and focus. Reactions are toggled in the detail.
 describePart("cards", "Spaces Kanban reactions", () => {
-  test("chips are sibling controls, toggle without navigation, and +n and footer background open the item", async () => {
+  test("the reactions show as one count chip, the most used emoji and the total; a click on it opens the item", async () => {
     reactionRequests.splice(0);
     const page = await open(desktop, reactionScenario());
     try {
       await watchReactionNavigation(page);
-      expect(await page.locator("a[data-spaces-kanban-card] button").count()).toBe(0);
-      expect(await reactionCard(page).locator(".k2b-reaction-bar__chip").count()).toBe(3);
-      const href = page.url();
-      for (const [emoji, method] of [
-        ["👍", "PUT"],
-        ["❤️", "DELETE"],
-      ] as const) {
-        const answer = page.waitForResponse((response) => response.url().includes("/reactions/") && response.request().method() === method);
-        const from = await reloadsSoFar(page);
-        await reactionChip(page, emoji).click();
-        expect((await answer).ok()).toBe(true);
-        // The saved reaction reloads the column; the next step reads the reloaded card.
-        await waitForReloadsAfter(page, from);
-        await page.waitForFunction(() => !document.querySelector('article:has([data-item-id="React01"]) [aria-busy="true"]'));
-      }
-      expect(reactionRequests).toEqual([
-        { method: "PUT", item: "React01", emoji: "👍" },
-        { method: "DELETE", item: "React01", emoji: "❤️" },
-      ]);
-      expect(page.url()).toBe(href);
-      expect(await page.locator("body").getAttribute("data-reaction-navigation")).toBe("[]");
-      // Pointer-transparent text must hit the stretched link under it; Locator.click would correctly see an overlay.
-      const more = reactionCard(page).locator(".k2b-reaction-bar__more");
-      expect(await more.textContent()).toContain("+2");
-      const at = await center(more);
+      expect(await reactionCard(page).locator(".k2b-reaction-bar__chip").count()).toBe(0);
+      const count = reactionCount(page);
+      // ❤️ twice, four others once: six in all.
+      expect((await count.textContent())?.replace(/\s+/g, " ").trim()).toBe("❤️ 6");
+      expect(await count.getAttribute("role")).toBe("img");
+      expect(await count.getAttribute("aria-label")).toContain("6");
+      // A card without reactions shows none, and keeps no room for one.
+      expect(await reactionCount(page, "React03").count()).toBe(0);
+      const at = await center(count);
       await page.mouse.click(at.x, at.y);
       await page.waitForFunction(() => document.body.dataset.reactionNavigation === '["React01"]');
-      await page.evaluate(() => {
-        history.replaceState(null, "", location.pathname);
-        document.body.dataset.reactionNavigation = "[]";
-      });
-      const footer = (await reactionCard(page).locator("[data-spaces-kanban-card-footer]").boundingBox())!;
-      // The reserved strip left of the claim control is footer background, clear of the chips and +n.
-      await page.mouse.click(footer.x + footer.width - 28, footer.y + footer.height - 2);
-      await page.waitForFunction(() => document.body.dataset.reactionNavigation === '["React01"]');
-      expect(reactionRequests).toHaveLength(2);
+      expect(reactionRequests).toEqual([]);
     } finally {
       await page.context().close();
     }
   }, 30_000);
 
-  test("a first reaction fits beside a deadline and one assignee without moving any card", async () => {
+  test("a first reaction never moves a card: the count chip takes room the line already gives", async () => {
     const page = await open(desktop, reactionScenario());
     let release = () => {};
     const answered = new Promise<void>((resolve) => {
@@ -2641,20 +2632,20 @@ describePart("cards", "Spaces Kanban reactions", () => {
       });
       const before = await layout(page);
       await pickedReaction(page, "React02");
-      expect(await reactionChip(page, "👍", "React02").getAttribute("aria-busy")).toBe("true");
+      expect(await reactionCount(page, "React02").getAttribute("aria-busy")).toBe("true");
       expect(await layout(page)).toEqual(before);
       const from = await reloadsSoFar(page);
       release();
       await waitForReloadsAfter(page, from);
       await waitForReactionAnswer(page, "React02");
       expect(await layout(page)).toEqual(before);
+      // The chip stands on the facts line, not on a row of its own.
       const centers = await reactionCard(page, "React02")
         .locator("[data-spaces-kanban-card-footer]")
         .evaluate((footer) => {
-          // The metadata wrapper takes no box; its first item is the deadline.
-          const first = footer.querySelector('[id^="spaces-kanban-card-meta-"]')!.firstElementChild!.getBoundingClientRect();
-          const group = footer.querySelector(".spaces-card-reactions")!.getBoundingClientRect();
-          return [first.top + first.height / 2, group.top + group.height / 2];
+          const facts = footer.querySelector('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
+          const chip = footer.querySelector("[data-spaces-reaction-count]")!.getBoundingClientRect();
+          return [Math.round(facts.top + facts.height / 2), Math.round(chip.top + chip.height / 2)];
         });
       expect(centers[1]).toBe(centers[0]);
     } finally {
@@ -2664,113 +2655,65 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("a full footer wraps the reaction group once and grows by one row", async () => {
+  test("one line of facts: a long date, urgency, two people and the count chip keep the card one height", async () => {
     const page = await open(desktop, reactionScenario());
-    let release = () => {};
-    const answered = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     try {
-      const card = reactionCard(page, "ReactFull");
-      const footer = card.locator("[data-spaces-kanban-card-footer]");
-      expect(await footer.locator("[data-spaces-kanban-card-status]").count()).toBe(1);
-      // The deadline, a tag and two avatars leave room for "Add reaction" but not for a chip beside it.
-      await page.route("**/reactions/*", async (route) => {
-        const response = await route.fetch();
-        await answered;
-        await route.fulfill({ response });
-      });
-      const geometry = () =>
-        footer.evaluate((row) => {
-          const group = row.querySelector(".spaces-card-reactions")!;
-          const chip = group.querySelector(".k2b-reaction-bar__chip");
-          // The metadata wrapper takes no box; its items are the row's other flex items.
-          const meta = Array.from(row.querySelector('[id^="spaces-kanban-card-meta-"]')!.children);
-          const first = meta[0]!.getBoundingClientRect();
-          const bar = group.getBoundingClientRect();
-          return {
-            height: row.closest("article")!.getBoundingClientRect().height,
-            firstTop: first.top,
-            firstRowBottom: Math.max(...meta.map((child) => child.getBoundingClientRect().bottom)),
-            groupTop: bar.top,
-            groupHeight: bar.height,
-            gap: Number.parseFloat(getComputedStyle(row).rowGap),
-            chipHeight: chip?.getBoundingClientRect().height,
-          };
-        });
-      const before = await geometry();
-      expect(before.groupTop).toBeLessThan(before.firstRowBottom);
-      await pickedReaction(page, "ReactFull");
-      const pending = await geometry();
-      expect(pending.groupTop).toBeGreaterThan(pending.firstTop);
-      expect(pending.groupHeight).toBe(pending.chipHeight!);
-      expect(pending.groupTop).toBe(before.firstRowBottom + before.gap);
-      expect(pending.height - before.height).toBe(pending.groupHeight + pending.gap);
-      const from = await reloadsSoFar(page);
-      release();
-      await waitForReloadsAfter(page, from);
-      await waitForReactionAnswer(page, "ReactFull");
-      expect(await geometry()).toEqual(pending);
+      const full = reactionCard(page, "ReactFull");
+      const plain = reactionCard(page, "React03");
+      // The footer is one line of 24 px: nothing wrapped to a second row.
+      const footer = await full.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
+      expect(footer).toBe(24);
+      expect(await reactionCount(page, "ReactFull").count()).toBe(1);
+      expect((await full.boundingBox())!.height).toBe((await plain.boundingBox())!.height);
     } finally {
-      release();
-      await page.unrouteAll({ behavior: "wait" });
       await page.context().close();
     }
   }, 30_000);
 
-  test("desktop hover and keyboard focus reveal Add reaction without shifting boxes; touch hides it", async () => {
+  test("Add reaction is an overlay in the top-right corner: hover and keyboard focus show it without moving any box; touch hides it", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       const card = reactionCard(page);
-      const add = card.locator(".k2b-reaction-bar__add");
-      const boxes = async () => ({
-        card: await card.boundingBox(),
-        chips: await card.locator(".k2b-reaction-bar__chip").evaluateAll((chips) =>
-          chips.map((chip) => {
-            const { x, y, width, height } = chip.getBoundingClientRect();
-            return { x, y, width, height };
-          }),
-        ),
-        // getBoundingClientRect also measures its reserved place while visibility is hidden on touch.
-        add: await add.locator("button").evaluate((button) => {
-          const { x, y, width, height } = button.getBoundingClientRect();
-          return { x, y, width, height };
-        }),
-      });
+      const add = card.locator("[data-spaces-kanban-card-react]");
       await page.mouse.move(0, 0);
       await settled(page);
       expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
-      const before = await boxes();
+      const before = await cardBoxes(page);
       await hoverInPlace(card);
       await settled(page);
       expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
-      expect(await boxes()).toEqual(before);
+      expect(await cardBoxes(page)).toEqual(before);
+      // In the card's top-right corner, over the title's reserved room, not in the facts line.
+      const corner = await card.evaluate((article) => {
+        const box = article.getBoundingClientRect();
+        const button = article.querySelector("[data-spaces-kanban-card-react] button")!.getBoundingClientRect();
+        return {
+          top: button.top - box.top,
+          right: box.right - button.right,
+          position: getComputedStyle(article.querySelector("[data-spaces-kanban-card-react]")!).position,
+        };
+      });
+      expect(corner.position).toBe("absolute");
+      expect(corner.top).toBeLessThanOrEqual(12);
+      // Beside the grip, clear of its touch reach and of its own (48 px from the right).
+      expect(corner.right).toBeLessThanOrEqual(52);
       await page.mouse.move(0, 0);
-      await reactionChip(page).focus();
+      await card.locator("a[data-spaces-kanban-card]").focus();
       await settled(page);
       expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
-      expect(await boxes()).toEqual(before);
+      expect(await cardBoxes(page)).toEqual(before);
       await page.evaluate(() => (document.documentElement.dataset.k2bInput = "touch"));
       expect(await add.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
-      expect(await boxes()).toEqual(before);
+      expect(await cardBoxes(page)).toEqual(before);
     } finally {
       await page.context().close();
     }
   }, 30_000);
 
-  test("iPad landscape: holding a chip shows names without lifting; holding the body still lifts", async () => {
+  test("iPad landscape: holding the card's body still lifts it", async () => {
     const page = await open(iPadLandscape, reactionScenario());
     try {
       await page.evaluate(() => (document.documentElement.dataset.k2bInput = "touch"));
-      const chip = reactionChip(page);
-      const point = await center(chip);
-      await touchPointer(chip, "pointerdown", 71, point);
-      await page.waitForTimeout(600);
-      const hint = page.locator(".k2b-reaction-bar__hint:popover-open");
-      expect(await hint.count()).toBe(1);
-      expect(await hint.textContent()).toContain("Kim Example");
-      expect(await liftedCards(page)).toEqual([]);
-      await touchPointer(chip, "pointerup", 71, point);
       const body = reactionCard(page).locator("a[data-spaces-kanban-card] p").first();
       const from = await center(body);
       await touchPointer(body, "pointerdown", 72, from);
@@ -2786,7 +2729,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("a moved card keeps its chips although the move response carries no reactions", async () => {
+  test("a moved card keeps its count although the move response carries no reactions", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       // Hold the refresh after the drop, so the card shows what the move response left.
@@ -2799,61 +2742,21 @@ describePart("cards", "Spaces Kanban reactions", () => {
       await page.keyboard.press("Space");
       await moved;
       await waitForCards(page, "column:Col001", ["React02", "React01", "React03"]);
-      expect(await reactionCard(page).locator(".k2b-reaction-bar__chip").count()).toBe(3);
-      expect(await reactionCard(page).locator(".k2b-reaction-bar__more").textContent()).toContain("+2");
+      expect((await reactionCount(page).textContent())?.replace(/\s+/g, " ").trim()).toBe("❤️ 6");
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await page.context().close();
     }
   }, 30_000);
 
-  test("keyboard: a chip keeps the focus and its element when its saved reaction reloads the column, and Enter again removes it", async () => {
-    reactionRequests.splice(0);
-    const page = await open(desktop, reactionScenario());
-    try {
-      await reactionCard(page).locator("[data-dnd-card-handle]").focus();
-      for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-reaction-key"))).toBe("👍");
-      const chip = await page.evaluateHandle(() => document.activeElement);
-      const from = await reloadsSoFar(page);
-      const saved = page.waitForResponse((response) => response.url().includes("/reactions/") && response.request().method() === "PUT");
-      await page.keyboard.press("Enter");
-      await saved;
-      await waitForReloadsAfter(page, from);
-      // The reload keeps the card, so the focused chip stays the same element.
-      expect(await chip.evaluate((element) => element !== null && element === document.activeElement && element.isConnected)).toBe(true);
-      await chip.dispose();
-      await page.waitForFunction(
-        () =>
-          document.activeElement?.getAttribute("data-reaction-key") === "👍" &&
-          Boolean(document.activeElement.closest('article:has([data-item-id="React01"])')),
-      );
-      const removed = page.waitForResponse(
-        (response) => response.url().includes("/reactions/") && response.request().method() === "DELETE",
-      );
-      await page.keyboard.press("Enter");
-      await removed;
-      expect(reactionRequests.map(({ method, emoji }) => `${method} ${emoji}`)).toEqual(["PUT 👍", "DELETE 👍"]);
-    } finally {
-      await page.context().close();
-    }
-  }, 30_000);
-
-  test("writer Tab order is grip, claim, card link, chips, Add reaction", async () => {
+  test("writer Tab order is grip, claim, card link, Add reaction", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       const card = reactionCard(page);
       const grip = card.locator("[data-dnd-card-handle]");
       await grip.focus();
       expect(await grip.evaluate((element) => element === document.activeElement)).toBe(true);
-      for (const selector of [
-        "[data-spaces-claim-action]",
-        "a[data-spaces-kanban-card]",
-        '[data-reaction-key="👍"]',
-        '[data-reaction-key="❤️"]',
-        '[data-reaction-key="🎉"]',
-        'button[aria-label="Add reaction"]',
-      ]) {
+      for (const selector of ["[data-spaces-claim-action]", "a[data-spaces-kanban-card]", 'button[aria-label="Add reaction"]']) {
         await page.keyboard.press("Tab");
         expect(await card.locator(selector).evaluate((element) => element === document.activeElement)).toBe(true);
       }
@@ -2862,59 +2765,17 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("readers get labelled images, no add button or chip tab stops, and no reserved empty row", async () => {
+  test("readers see the count as a labelled image, no Add reaction, no tab stop on it, and no reserved row", async () => {
     const page = await open(desktop, reactionScenario(false));
     try {
-      const chips = reactionCard(page).locator(".k2b-reaction-bar__chip");
-      expect(await chips.count()).toBe(3);
-      expect(
-        await chips.evaluateAll((elements) =>
-          elements.every(
-            (element) =>
-              element.getAttribute("role") === "img" &&
-              Boolean(element.getAttribute("aria-label")) &&
-              (element as HTMLElement).tabIndex < 0,
-          ),
-        ),
-      ).toBe(true);
-      expect(await page.locator(".k2b-reaction-bar__add").count()).toBe(0);
+      const count = reactionCount(page);
+      expect(await count.getAttribute("role")).toBe("img");
+      expect(await count.evaluate((element) => (element as HTMLElement).tabIndex < 0)).toBe(true);
+      expect(await page.locator('button[aria-label="Add reaction"]').count()).toBe(0);
+      // A reader's card without reactions is its title and its facts line, nothing more.
       const plain = reactionCard(page, "React03");
-      const geometry = await plain.evaluate((card) => {
-        const footer = card.querySelector<HTMLElement>("[data-spaces-kanban-card-footer]")!;
-        const style = getComputedStyle(card);
-        const link = card.querySelector("a[data-spaces-kanban-card]")!;
-        const facts = footer.querySelector<HTMLElement>('[id^="spaces-kanban-card-meta-"]')!;
-        return {
-          minHeight: getComputedStyle(footer).minHeight,
-          footerHeight: footer.getBoundingClientRect().height,
-          // Nobody is assigned: the line holds the empty dashed face (mockup v6) and nothing else.
-          factsHeight: facts.getBoundingClientRect().height,
-          nobody: facts.querySelectorAll(".spaces-kanban-card-nobody").length,
-          // The old reader card had the same text, padding, borders, and empty footer margin.
-          expectedHeight:
-            link.getBoundingClientRect().height +
-            Number.parseFloat(style.paddingTop) +
-            Number.parseFloat(style.paddingBottom) +
-            Number.parseFloat(style.borderTopWidth) +
-            Number.parseFloat(style.borderBottomWidth) +
-            Number.parseFloat(getComputedStyle(footer).marginTop),
-          height: card.getBoundingClientRect().height,
-        };
-      });
-      expect(geometry.minHeight).toBe("0px");
-      // No reserved empty row: the footer is exactly the one line of facts, which holds the nobody face (mockup v6:
-      // every card shows its people or the dashed face, so cards keep one height).
-      expect(geometry.nobody).toBe(1);
-      expect(geometry.footerHeight).toBe(geometry.factsHeight);
-      expect(geometry.height).toBe(geometry.expectedHeight + geometry.footerHeight);
-      const link = reactionCard(page).locator("a[data-spaces-kanban-card]");
-      await link.focus();
-      await page.keyboard.press("Tab");
-      expect(
-        await reactionCard(page, "React02")
-          .locator("a[data-spaces-kanban-card]")
-          .evaluate((element) => element === document.activeElement),
-      ).toBe(true);
+      const footer = await plain.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
+      expect(footer).toBe(24);
     } finally {
       await page.context().close();
     }

@@ -193,17 +193,13 @@
 .spaces-pwa-comment { display: flex; align-items: flex-end; gap: .5rem; }
 .spaces-pwa-comment > .k2b-field { flex: 1; min-width: 0; }
 
-/* A Kanban card's footer lets the pointer through to the card link; only the reaction chips and "Add reaction" catch it.
-   "+n" stays text the pointer passes, so a click on it opens the item like the rest of the card. */
-.k2b-ui .spaces-card-reactions :is(.k2b-reaction-bar__chip, .k2b-reaction-bar__add) { pointer-events: auto; }
 
 /* Kanban on the workspace's surface (approved mockup v6, frame "kanban"): no column trays and no lines between columns;
-   columns stand 12 px apart, set off by their cards and a clear head (dot, name, count). */
+   columns of 224 px stand 12 px apart, set off by their cards and a clear head (dot, name, count). */
 .spaces-kanban-columns { --spaces-kanban-gap: 0.75rem; gap: var(--spaces-kanban-gap); }
 /* The cards (6 px inside their column) start at the pane's text edge, clear of the sidebar's line and its grip. */
 .spaces-kanban-columns { padding-inline: 0.875rem; }
-/* 280 px for now: at the frame's 224 px a first reaction moves its card to a second row (decision pending). */
-.spaces-kanban-column { width: 17.5rem; }
+.spaces-kanban-column { width: 14rem; }
 /* A card is an object you drag and open: one flat neutral surface with a 1 px edge (study B: no shadow, no tint);
    colour on it stands only in its dots and an overdue deadline. The surface uses the island tokens, which the drag
    ghost (a clone on the body, outside the v2 page) still has.
@@ -251,9 +247,6 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
   line-height: 16px;
   color: var(--k2b-text-muted);
 }
-/* Beside the reactions the line leaves room for "Add reaction" (24 px and the gap), which waits there unseen until
-   hover: a wide line never pushes it to a second row, so only real chips can grow a card. */
-.spaces-kanban-card-facts:has(+ * > .spaces-card-reactions) { max-width: calc(100% - 1.75rem); }
 /* Each part carries the "·" before it in its own box, so a part that leaves takes its separator with it. */
 .spaces-kanban-card-facts > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before,
 .spaces-kanban-card-fact + .spaces-kanban-card-fit > .spaces-kanban-card-fact:first-child::before,
@@ -288,8 +281,31 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
 [data-spaces-kanban-card-urgency="urgent"] { color: var(--k2b-danger-text); }
 [data-spaces-kanban-card-urgency="high"] { color: var(--k2b-warning-text); }
 [data-spaces-kanban-card-urgency]:is([data-spaces-kanban-card-urgency="urgent"], [data-spaces-kanban-card-urgency="high"]) > .spaces-kanban-card-urgency-dot { background: currentColor; }
-/* The people stand last on the line; nobody assigned is an empty dashed face of the same size.
-   Kept inline: at the card's right edge, as the frame sets them, a first reaction would move to a second row at 224 px. */
+/* ONE line of facts that never wraps (approved board, mockup v6): urgency and date give way first; the people (or the
+   empty dashed face for nobody) and the reactions' count chip stand at its right edge, so a first reaction never moves
+   the card. */
+.spaces-kanban-card-line { flex-wrap: nowrap; height: 24px; }
+.spaces-kanban-card-line > .spaces-kanban-card-facts { flex: 1 1 auto; }
+.k2b-ui .spaces-kanban-card-facts > :is(.spaces-kanban-card-people, .spaces-kanban-card-nobody) { margin-inline-start: auto; }
+.spaces-card-reaction-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding-inline: 6px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2b-text-muted);
+  background: color-mix(in srgb, var(--k2b-text) 6%, transparent);
+}
+/* "Add reaction" waits in the card's corner as an overlay; a touch screen reacts in the item's detail instead. */
+:where(html[data-k2b-input="touch"]) .k2b-ui .spaces-kanban-card-react { visibility: hidden; }
+@media (any-hover: none) {
+  :where(html:not([data-k2b-input="trackpad"])) .k2b-ui .spaces-kanban-card-react { visibility: hidden; }
+}
+/* The people stand last on the line; nobody assigned is an empty dashed face of the same size. */
 .spaces-kanban-card-nobody { flex: none; width: 20px; height: 20px; border-radius: 9999px; border: 1px dashed var(--k2b-border-strong); }
 /* An empty column says one quiet sentence at the cards' text edge; its "+" stands in the head. */
 .spaces-kanban-column-empty { font-size: 12px; line-height: 16px; color: var(--k2b-text-muted); }

@@ -38,6 +38,7 @@ import { type ClaimFields, claimTask, releaseTask, resolveCompletionClaim, resol
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
+import ReactionCount from "../shared/reactions/ReactionCount";
 import { onReactionAnswer } from "../shared/reactions/reaction-queue";
 import CreateItemButton from "../sidebar/CreateItemButton";
 import {
@@ -1776,7 +1777,7 @@ export default function KanbanBoard(props: Props) {
                                         row keeps the chips' height, so the first reaction does not grow a card whose row has room. */}
                                     <div
                                       data-spaces-kanban-card-footer
-                                      class={`pointer-events-none relative z-[1] mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 ${props.canWrite ? "min-h-6 pr-6 any-pointer-coarse:pr-8" : ""}`}
+                                      class={`spaces-kanban-card-line pointer-events-none relative z-[1] mt-1 flex items-center gap-x-1 ${props.canWrite ? "pr-6 any-pointer-coarse:pr-8" : ""}`}
                                     >
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
                                           deadline, and people. The reactions are their own controls and stay out of it. It is one line
@@ -1900,23 +1901,31 @@ export default function KanbanBoard(props: Props) {
                                           />
                                         </Show>
                                       </span>
-                                      <Show when={props.canWrite || (cardReactions(item())?.length ?? 0) > 0}>
+                                      {/* The reactions as one count chip at the line's right edge (approved board, mockup v6); its room is
+                                          the line's own, so a first reaction never moves the card. */}
+                                      <ReactionCount spaceId={props.spaceId} itemId={id} reactions={cardReactions(item())} />
+                                    </div>
+                                    {/* "Add reaction" is an overlay in the card's top-right corner on hover and focus, beside the grip; it
+                                        takes no room on the card and stays clear of the grip's touch reach. The item's detail keeps the whole reactions row. */}
+                                    <Show when={props.canWrite}>
+                                      <div
+                                        data-spaces-kanban-card-react
+                                        class="spaces-kanban-card-react k2b-progressive-action absolute right-12 top-1.5 z-[2] flex"
+                                      >
                                         <ItemReactions
                                           spaceId={props.spaceId}
                                           itemId={id}
                                           reactions={cardReactions(item())}
-                                          canReact={props.canWrite}
+                                          canReact
+                                          chips={false}
                                           picker={reactionPicker}
                                           retryToast={retryToast}
                                           density="compact"
-                                          add="progressive"
-                                          max={3}
-                                          // A removed chip with nothing left to focus beside it, such as on touch without Add reaction.
+                                          add="always"
                                           focusFallback={() => cardLink}
-                                          class="spaces-card-reactions"
                                         />
-                                      </Show>
-                                    </div>
+                                      </div>
+                                    </Show>
                                   </article>
                                 </>
                               );
