@@ -578,22 +578,75 @@ describe("assistant CLI", () => {
         memoryEnabled: body && typeof body === "object" && "memoryEnabled" in body ? body.memoryEnabled : true,
         memoryLearningEnabled: body && typeof body === "object" && "memoryLearningEnabled" in body ? body.memoryLearningEnabled : false,
         selection: null,
+        about: { name: "", role: "", answerStyle: null },
       });
     };
 
     const status = createContext(["personalization", "status"], fetcher, "json");
     expect(await assistantCli.run(status.ctx)).toBeUndefined();
-    expect(JSON.parse(status.stdout.join(""))).toEqual({ memoryEnabled: true, memoryLearningEnabled: false });
+    expect(JSON.parse(status.stdout.join(""))).toEqual({
+      memoryEnabled: true,
+      memoryLearningEnabled: false,
+      about: { name: "", role: "", answerStyle: null },
+    });
 
     const configure = createContext(["personalization", "configure"], fetcher, "json");
     configure.ctx.flags.use = "off";
     configure.ctx.flags.learning = "on";
     expect(await assistantCli.run(configure.ctx)).toBeUndefined();
-    expect(JSON.parse(configure.stdout.join(""))).toEqual({ memoryEnabled: false, memoryLearningEnabled: true });
+    expect(JSON.parse(configure.stdout.join(""))).toEqual({
+      memoryEnabled: false,
+      memoryLearningEnabled: true,
+      about: { name: "", role: "", answerStyle: null },
+    });
     expect(requests).toEqual([
       { method: "GET", body: null },
       { method: "PUT", body: { memoryEnabled: false, memoryLearningEnabled: true } },
     ]);
+  });
+
+  test("tells Assistant about the person: sends only the given fields and shows them", async () => {
+    const requests: unknown[] = [];
+    let about = { name: "Mira", role: "Runs the books\nfor two shops", answerStyle: "detailed" as string | null };
+    const fetcher: CloudCliContext["fetch"] = async (_path, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      requests.push(body);
+      if (body?.about) about = { ...about, ...body.about };
+      return json({
+        userId: "22222222-2222-4222-8222-222222222222",
+        memoryEnabled: true,
+        memoryLearningEnabled: true,
+        selection: null,
+        about,
+      });
+    };
+
+    const status = createContext(["personalization", "status"], fetcher);
+    expect(await assistantCli.run(status.ctx)).toBeUndefined();
+    const shown = status.stdout.join("");
+    expect(shown).toContain("Name\tMira");
+    expect(shown).toContain("Role\tRuns the books for two shops");
+    expect(shown).toContain("Answer style\tdetailed");
+
+    const rename = createContext(["personalization", "configure"], fetcher, "json");
+    rename.ctx.flags.name = "Mira Solberg";
+    rename.ctx.flags["answer-style"] = "none";
+    expect(await assistantCli.run(rename.ctx)).toBeUndefined();
+    expect(JSON.parse(rename.stdout.join("")).about).toEqual({
+      name: "Mira Solberg",
+      role: "Runs the books\nfor two shops",
+      answerStyle: null,
+    });
+
+    const clear = createContext(["personalization", "configure"], fetcher, "json");
+    clear.ctx.flags.role = "";
+    expect(await assistantCli.run(clear.ctx)).toBeUndefined();
+
+    // A field left out is never sent, so the server keeps it; "" and none clear.
+    expect(requests).toEqual([null, { about: { name: "Mira Solberg", answerStyle: null } }, { about: { role: "" } }]);
+
+    const nothing = createContext(["personalization", "configure"], fetcher);
+    await expect(assistantCli.run(nothing.ctx)).rejects.toThrow("Supply --use, --learning, --name, --role, or --answer-style.");
   });
 
   test("creates a chat and writes only streamed assistant text to stdout", async () => {

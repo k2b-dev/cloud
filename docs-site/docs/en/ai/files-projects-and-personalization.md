@@ -562,7 +562,11 @@ themselves: how to address them (at most 80 characters), what they do (at most
 detail, or no preference. Cloud stores the three fields with the person's other
 Assistant settings (`PUT /api/ai/prefs` with `about`) under their own user id;
 nobody else reads or changes them. A field that a request leaves out keeps its
-value, and `answerStyle: null` clears the style.
+value, and `answerStyle: null` clears the style. In a terminal,
+`cld assistant personalization configure --name "Mira" --role "Runs the books"
+--answer-style short` sets the same fields (`--name ""` clears a field,
+`--answer-style none` clears the style), and `cld assistant personalization
+status` shows them.
 
 Assistant reads the fields in every chat of that person as an "About the
 person" block before personalization. Like personalization, the block is the
