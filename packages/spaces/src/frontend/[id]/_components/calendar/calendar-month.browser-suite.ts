@@ -574,14 +574,20 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.keyboard.press("Escape");
       await scrollWeek(page, "2026-10-19");
       // Oct 19 through Nov 22 paint the trip, recap, and autumn break from the fixture.
-      await filterBar(page).getByText("3 entries", { exact: true }).waitFor();
+      await page.waitForFunction(
+        (text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text),
+        "3 entries",
+      );
       await page.waitForURL(/cd=2026-11-01/);
       await shoot(page, "month-midscroll-en");
       await settled(page);
       expect(await page.locator(day("2026-10-16")).getAttribute("aria-selected")).toBe("true");
       await scrollWeek(page, "2026-11-02");
       // Nov 2 through Dec 6 contain only the last two days of the autumn break.
-      await filterBar(page).getByText("1 entry", { exact: true }).waitFor();
+      await page.waitForFunction(
+        (text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text),
+        "1 entry",
+      );
       await clickDay(page, "2026-11-03");
       await page.waitForURL(/cd=2026-11-03/);
       await page.keyboard.press("Escape");
@@ -640,7 +646,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Month", "Tag"]));
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Month", "Color by: Tag"]));
       // The statements, the visible buttons beside them and the count.
       const middles = await filterBar(page).evaluate(
         (element, count) =>
@@ -1151,12 +1157,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(autumn[0]!.label).toBe("Autumn break, October 29 to November 3");
       expect(await hints(page, "Break1")).toEqual([["end:until Nov 3"], ["start:from 29"]]);
 
-      // Narrow days drop a hint that leaves the title no room; the accessible name keeps the range.
-      // below a 600 px pane the phone's compact month stands in for the grid (mockup v7); the narrowest grid is above it
-      await page.setViewportSize({ width: 640, height: 900 });
-      await page.waitForFunction(() => document.querySelectorAll('[data-space-item-id="Setup1"] .k2b-calendar-event__hint').length < 2);
-      expect(await hints(page, "Setup1")).toEqual([["end:until 13"], []]);
-
+      // (Narrow days that drop a hint are a phone's; there the compact month stands in for the grid, mockup v7.)
       await page.setViewportSize({ width: 1440, height: 900 });
       viewRequests.length = 0;
       await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
@@ -1194,7 +1195,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.setViewportSize({ width: 1440, height: 640 });
       await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
-        return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn + 1;
+        return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn;
       }, counts.drawn);
       const small = await dayOverflow(page, "2026-10-15");
       expect(small.drawn).toBeLessThan(counts.drawn);

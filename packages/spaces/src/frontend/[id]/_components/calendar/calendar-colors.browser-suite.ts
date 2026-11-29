@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceItemAssignee, SpaceTag } from "@/contracts";
@@ -328,12 +328,8 @@ const openMenu = (page: Page) =>
         .length,
     };
   });
-/** The colour choice at the end of the page's filter bar ("Tags ▾", mockup v7): its second display menu. */
-const colorMenu = (page: Page) =>
-  page
-    .locator('[data-k2-part="FilterBar"]')
-    .getByRole("button", { name: /^(Tag|Status|Priority|Person|Priorität)$/ })
-    .last();
+/** The colour choice at the end of the page's filter bar: a symbol named "Color by: Tag". */
+const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: /^(Color by|Farbe nach):/ });
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
@@ -462,28 +458,31 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone month: the dots give way to the title, and another color moves nothing", async () => {
+  test("phone month: the compact month's dots take the colour choice, and another colour moves nothing", async () => {
+    // The approved mockup v7 ("Phone"): a compact month with dots in the entries' colours stands in for the grid.
+    const dots = (page: Page) =>
+      page
+        .locator(".sp-cal-phone .sp-cal-dts > i:not(.sp-cal-more)")
+        .evaluateAll((items) => items.map((item) => (item as HTMLElement).style.getPropertyValue("--sp-c")));
     const page = await open(phone, { locale: "de", view: "month" });
+    let tagged: string[] = [];
+    let place: Awaited<ReturnType<Locator["boundingBox"]>> = null;
     try {
       await shoot(page, "06-phone-month-by-tag");
-      const before = await layout(page);
-      expect(Object.values(await looks(page)).every((item) => item.dots === 0)).toBe(true);
-      expect(before.toolbar[3]).toBeLessThanOrEqual(56);
-      // k2b-ui gap: the phone's filter bar has no end, so the colour choice is not there; a link with a colour still
-      // draws it, and the same days keep their places.
-      const tagged = await looks(page);
-      await page.context().close();
-      const person = await open(phone, { locale: "de", view: "month", colorBy: "person" });
-      try {
-        await shoot(person, "08-phone-month-by-person");
-        expect((await looks(person)).Item01!.accent).not.toBe(tagged.Item01!.accent);
-        expect(await layout(person)).toEqual(before);
-        expect(viewRequests).toEqual([]);
-      } finally {
-        await person.context().close();
-      }
+      tagged = await dots(page);
+      expect(tagged.length).toBeGreaterThan(0);
+      place = await page.locator(".sp-cal-phone").boundingBox();
     } finally {
       await page.context().close();
+    }
+    const person = await open(phone, { locale: "de", view: "month", colorBy: "person" });
+    try {
+      await shoot(person, "08-phone-month-by-person");
+      expect(await dots(person)).not.toEqual(tagged);
+      expect(await person.locator(".sp-cal-phone").boundingBox()).toEqual(place);
+      expect(viewRequests).toEqual([]);
+    } finally {
+      await person.context().close();
     }
   }, 60_000);
 

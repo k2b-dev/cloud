@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Failed, FilterBar, Pane, pageAccent } from "@k2b/ui/v2";
+import { Canvas, Failed, FilterBar, Menu, Pane, pageAccent } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -345,20 +345,30 @@ export default function SpacesCalendarRoute(props: Props) {
                         icon: view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month",
                       })),
                     },
-                    {
-                      title: t.colorBy,
-                      choice: state().filter.colorBy,
-                      onChoose: (value) => {
-                        const colorBy = (["tag", "status", "priority", "person"] as const).find((entry) => entry === value);
-                        if (colorBy) controls()?.setColorBy(colorBy);
-                      },
-                      items: (["tag", "status", "priority", "person"] as const).map((colorBy) => ({
-                        label: colorLabel(colorBy),
-                        value: colorBy,
-                        icon: "palette",
-                      })),
-                    },
                   ]}
+                  end={
+                    // The colour choice is its symbol with its whole name, so another colour never moves the row.
+                    // Approved mockup v7 names it "Tags ▾" in words; a word of the choice's width would shift the row.
+                    <Menu
+                      variant="ghost"
+                      icon="palette"
+                      label={`${t.colorBy}: ${colorLabel(state().filter.colorBy)}`}
+                      items={[
+                        {
+                          title: t.colorBy,
+                          choice: state().filter.colorBy,
+                          onChoose: (value) => {
+                            const colorBy = (["tag", "status", "priority", "person"] as const).find((entry) => entry === value);
+                            if (colorBy) controls()?.setColorBy(colorBy);
+                          },
+                          items: (["tag", "status", "priority", "person"] as const).map((colorBy) => ({
+                            label: colorLabel(colorBy),
+                            value: colorBy,
+                          })),
+                        },
+                      ]}
+                    />
+                  }
                 />
               </div>
             }

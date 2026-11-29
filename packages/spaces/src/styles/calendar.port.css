@@ -129,25 +129,15 @@
   flex: none;
 }
 
-/* ── month: six weeks share the height, so today's week is in the first picture ── */
-.sp-cal[data-view] .k2b-calendar-month-viewport {
-  --k2b-calendar-weekday-row: 28px;
-}
-.sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__track {
-  height: calc(var(--k2b-calendar-weeks) * max(4.5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px)));
-}
-.sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__week {
-  top: calc(
-    var(--k2b-calendar-weekday-row) + var(--k2b-calendar-week-index) *
-      max(4.5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px))
-  );
-  height: max(4.5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px));
-}
+/* ── month ── */
+/* Six weeks sharing the height (today's week in the first picture) belong to the calendar itself: its scroll anchors,
+   focus and Page Down count the rows in view (lane K2, fix/calendar-first-picture). Drawing six here alone moved the
+   grid by a pixel on every colour change and broke the month's URL, so the port waits for that fix. */
 .sp-cal[data-view] :is(.k2b-calendar-month__weekdays, .k2b-calendar-month__week)[data-week-numbers="true"] {
   grid-template-columns: 32px repeat(7, minmax(0, 1fr));
 }
 .sp-cal[data-view] .k2b-calendar-month__weekdays {
-  border-bottom: 0;
+  border-bottom-color: var(--sp-cal-n150);
 }
 .sp-cal[data-view] .k2b-calendar-month__weekday {
   padding: 0 0 0 10px;
@@ -163,9 +153,9 @@
   font-weight: 400;
   text-align: center;
 }
+/* the calendar's own lines keep their place (its scroll anchors on them); they take the mockup's tone */
 .sp-cal[data-view] .k2b-calendar-month__week {
-  border-top: 1px solid var(--sp-cal-n150);
-  border-bottom: 0;
+  border-bottom-color: var(--sp-cal-n150);
 }
 .sp-cal[data-view] .k2b-calendar-month__week > * + * {
   border-left: 1px solid var(--sp-cal-hair);
@@ -324,7 +314,8 @@
   font-size: 12px;
   font-weight: 500;
 }
-@container sp-cal (max-width: 1100px) {
+/* the mockup hides times below a 1200 px window, a pane of about 900 px */
+@container sp-cal (max-width: 900px) {
   .sp-cal :is(.sp-cal-tm, .sp-cal-dots) {
     display: none;
   }
@@ -418,7 +409,8 @@
 .sp-cal-phone {
   display: none;
 }
-@container sp-cal (max-width: 600px) {
+/* the phone, by the viewport as the calendar's own phone rules: a desktop pane beside an open item keeps the grid */
+@media (max-width: 47.999rem) {
   .sp-cal[data-view="month"] > .sp-cal-main,
   .sp-cal[data-view="week"] > .sp-cal-main {
     flex: none;
