@@ -51,8 +51,9 @@ const ListRow = (props: { item: WidgetListItem; accent?: string }) => {
         : item.color || item.time
           ? { mark: { icon: iconName(item.icon) ?? "calendar-event", color: item.color } }
           : { icon: iconName(item.icon) })}
-      time={units ? `${units.filled}/${units.total}` : (item.time ?? item.meta)}
-      meta={units || item.time ? item.meta : undefined}
+      // the quiet note stands after the name ("vor 12 min", "möchte ein Konto"); the row's end keeps its time or count
+      time={units ? `${units.filled}/${units.total}` : item.time}
+      meta={item.meta}
       current={item.state === "current" ? true : undefined}
       href={item.href}
       action={item.action ? { label: item.action.label, href: item.action.href } : undefined}
