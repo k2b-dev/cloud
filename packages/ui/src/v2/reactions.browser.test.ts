@@ -82,7 +82,7 @@ for (const width of [1440, 1024, 390])
       await page.getByRole("button", { name: "🙏", exact: true }).click();
       await settled(page);
       expect(await read()).toEqual(["👍2 false", "🎉1 false", "👀12 false", "🙏1 true"]);
-      await expect(page.getByRole("button", { name: "😄", exact: true }).count()).resolves.toBe(0);
+      expect(await page.getByRole("button", { name: "😄", exact: true }).count()).toBe(0);
       expect(await log(page)).toEqual(["toggle:👍", "pick:🙏"]);
     });
   }, 20_000);
@@ -92,7 +92,7 @@ test("an app's own picker opens at the +, and reactions without onToggle are no 
     await page.getByRole("button", { name: "Weitere Reaktion" }).click();
     expect(await log(page)).toEqual(["open:Weitere Reaktion"]);
     const read = page.getByRole("group", { name: "Reaktionen zum Lesen" });
-    await expect(read.getByRole("button").count()).resolves.toBe(0);
-    await expect(read.locator(".k2-chip").textContent()).resolves.toBe("❤️5");
+    expect(await read.getByRole("button").count()).toBe(0);
+    expect(await read.locator(".k2-chip").textContent()).toBe("❤️5");
   });
 });
