@@ -224,3 +224,17 @@ test("390 px: the line gives way to the name, and the head keeps its one row of 
     },
   );
 });
+
+// #4547: the record's name is where focus goes once a detail opens (J/K, Back on the phone): `focus()` takes it,
+// the Tab key passes it by, and it draws no ring of a control
+for (const meta of [undefined, "Job · Notizbücher"])
+  test(`1440 px, the name${meta ? " with its line" : ""} takes focus from a script, never from the Tab key`, async () => {
+    await withPage({ kinds: false, width: 1440, name: "Suchindex nachziehen", meta }, async (page) => {
+      const found = await page.evaluate(() => {
+        const name = document.querySelector<HTMLElement>(`h1[data-k2-part="RecordHead"]`)!;
+        name.focus();
+        return { focused: document.activeElement === name, tab: name.tabIndex, outline: getComputedStyle(name).outlineStyle };
+      });
+      expect(found).toEqual({ focused: true, tab: -1, outline: "none" });
+    });
+  });
