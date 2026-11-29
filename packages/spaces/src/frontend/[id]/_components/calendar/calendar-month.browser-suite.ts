@@ -1085,6 +1085,21 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("desktop: the view is a quiet value menu that keeps the width of its longest view", async () => {
+    const page = await open(desktop);
+    try {
+      const width = async () => (await page.locator(".sp-cal-view.sp-cal-wide").boundingBox())!.width;
+      const month = await width();
+      expect(await page.locator(".k2b-calendar-header").getByRole("button", { name: "Month", exact: true }).count()).toBe(1);
+      await chooseView(page, "Day");
+      await page.waitForURL(/cv=day/);
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Day", exact: true }).waitFor();
+      expect(await width()).toBe(month);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("desktop: the views open at the selected day, the week number opens its week, and Page Down aligns the next month with the keys", async () => {
     const page = await open(desktop);
     try {
