@@ -50,6 +50,8 @@ describe("a Space's settings on v2", () => {
       const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
       try {
         const list = tab.getByRole("listbox", { name: "Color" });
+        // the field says what the colour marks, as the mockup's hint does
+        expect(await tab.getByText("Marks the Space, its board and its calendar entries.").count()).toBe(1);
         expect(await list.getByRole("option").count()).toBe(10);
         expect(await tab.getByRole("textbox", { name: "Colour code" }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);

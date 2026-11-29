@@ -106,6 +106,7 @@ export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirt
         <Setting
           label={m.color}
           name="space-color"
+          hint={m.colorHint}
           was={
             color() !== base().color
               ? spaceColorOptions(locale(), base().color).find((option) => option.value === base().color)?.label
