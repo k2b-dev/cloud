@@ -40,6 +40,8 @@ export const filterResources = (
   );
 };
 
-/** `groups` when the base has curated groups and the address does not ask for every entry. */
-export const homeTab = (params: URLSearchParams, hasGroups: boolean): "groups" | "resources" =>
-  params.get("tab") === "resources" || !hasGroups ? "resources" : "groups";
+/**
+ * `groups` (the base's own groups, or its kinds when it has none, then "Auswertung") unless the address asks for every
+ * place by kind (`tab=resources`, "All resources").
+ */
+export const homeTab = (params: URLSearchParams): "groups" | "resources" => (params.get("tab") === "resources" ? "resources" : "groups");

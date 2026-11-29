@@ -21,6 +21,14 @@ export type HomeActivity = {
   recent: HomeRecentChange[];
   /** Per public table id with records: who changed its newest record, and when. */
   last: Record<string, { updatedAt: string; person: HomeRecentChange["person"] }>;
+  /** The base's documents, when the viewer may browse them: how many, how many since Monday, the newest and who made it. */
+  documents?: {
+    total: number;
+    sinceMonday: number;
+    last: { createdAt: string; person: HomeRecentChange["person"]; workflow: string | null } | null;
+  } | null;
+  /** Per public workflow id: its runs that failed in the last 24 hours, and when it last ran. */
+  workflows?: Record<string, { failed24h: number; lastRunAt: string | null }>;
 };
 
 /**
@@ -38,7 +46,30 @@ const personOf = (user: BaseActivity["recent"][number]["user"]): HomeRecentChang
       }
     : null;
 
-export const toHomeActivity = (activity: BaseActivity, publicTableIds: ReadonlyMap<string, string>): HomeActivity => ({
+export const toHomeActivity = (
+  activity: BaseActivity,
+  publicTableIds: ReadonlyMap<string, string>,
+  publicWorkflowIds: ReadonlyMap<string, string> = new Map(),
+): HomeActivity => ({
+  documents: activity.documents
+    ? {
+        total: activity.documents.total,
+        sinceMonday: activity.documents.sinceMonday,
+        last: activity.documents.last
+          ? {
+              createdAt: activity.documents.last.createdAt,
+              person: personOf(activity.documents.last.user),
+              workflow: activity.documents.last.workflow,
+            }
+          : null,
+      }
+    : null,
+  workflows: Object.fromEntries(
+    Object.entries(activity.workflows).flatMap(([id, runs]) => {
+      const publicId = publicWorkflowIds.get(id);
+      return publicId ? [[publicId, runs]] : [];
+    }),
+  ),
   total: activity.total,
   points: activity.points,
   tables: Object.fromEntries(
