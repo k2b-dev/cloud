@@ -7,6 +7,25 @@ import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../..
 import type { VersionSample } from "./version-history.browser-harness";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+declare global {
+  interface Window {
+    axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+  }
+}
+const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
+/** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
+const axeViolations = async (page: Page) => {
+  await page.addScriptTag({ content: axeSource });
+  return page.evaluate(async () => {
+    const result = await window.axe!.run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // the harness page has no title of its own; the app's Layout gives every page one
+      rules: { "document-title": { enabled: false } },
+    });
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -96,13 +115,13 @@ const viewports: { name: string; options: BrowserContextOptions }[] = [
   { name: "phone", options: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "light" } },
 ];
 const labels = {
-  en: { primary: "Restore", copy: "Restore as copy", menu: "More restore options", locked: "Locked", back: "Saved versions" },
+  en: { primary: "Restore this version", copy: "As new note", locked: "Locked", back: "Saved versions", note: "Note" },
   de: {
-    primary: "Wiederherstellen",
-    copy: "Als Kopie wiederherstellen",
-    menu: "Weitere Optionen zum Wiederherstellen",
+    primary: "Diese Version wiederherstellen",
+    copy: "Als neue Notiz",
     locked: "Gesperrt",
     back: "Gespeicherte Versionen",
+    note: "Notiz",
   },
 };
 /** Pins only Date in the page (timers and frames stay real), from this instant on. */
@@ -172,6 +191,14 @@ for (const viewport of viewports) {
           expect(outline.includes("Problems (") ? outline : "").toBe("");
           // the panes; the sidebar keeps the v1 note tree (k2b-ui gap: Nav tree)
           expect((await measureV2Layout(page, { root: '[data-k2-part="Pane.Split"]' })).problems).toEqual([]);
+          // the note's tinted head names the page (its one h1 outside the saved content's own article) and offers its
+          // views; axe finds nothing
+          expect(await page.locator("h1:not(article h1)").allTextContents()).toEqual(["Runbook"]);
+          if (viewport.name === "desktop") {
+            await page.locator(".nb-vhead nav").getByRole("link", { name: labels[locale].note, exact: true }).waitFor();
+            expect(await page.locator('.nb-vhead nav a[aria-current="page"]').textContent()).toMatch(/3$/);
+          }
+          expect(await axeViolations(page)).toEqual([]);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
           if (viewport.name === "phone") {
             // on the phone the open version is the page, and its way back returns to the list
@@ -213,7 +240,7 @@ for (const viewport of viewports) {
         }
       }, 60_000);
 
-      test("Restore has its translated name, stays put on hover and its menu restores as a copy", async () => {
+      test("Restore has its translated name and stays put on hover, and As new note stands beside it or in the head's fold", async () => {
         const page = await open(viewport.options, locale, false, "Version01");
         try {
           await article(page).waitFor();
@@ -222,8 +249,12 @@ for (const viewport of viewports) {
           await hoverInPlace(restore);
           await settle(page);
           sameBox(before, await restore.boundingBox(), "hover restore");
-          await page.getByRole("button", { name: labels[locale].menu, exact: true }).click();
-          await page.getByRole("menuitem").filter({ hasText: labels[locale].copy }).waitFor();
+          // the mockup's "Als neue Notiz": a button of its own, or, where the head has no room for it, in the bar's "…"
+          const copy = head(page).getByRole("button", { name: labels[locale].copy, exact: true });
+          if (!(await copy.isVisible())) {
+            await head(page).locator('button[aria-haspopup="menu"]').last().click();
+            await page.getByRole("menuitem").filter({ hasText: labels[locale].copy }).waitFor();
+          }
         } finally {
           await page.context().close();
         }
@@ -234,7 +265,6 @@ for (const viewport of viewports) {
         try {
           await article(page).waitFor();
           expect(await page.getByRole("button", { name: labels[locale].primary, exact: true }).count()).toBe(0);
-          expect(await page.getByRole("button", { name: labels[locale].menu, exact: true }).count()).toBe(0);
           // the state of the version stands under its head, beside the views
           await page
             .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Bar"]')

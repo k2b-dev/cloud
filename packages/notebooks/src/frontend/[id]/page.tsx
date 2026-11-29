@@ -168,6 +168,7 @@ export default ssr<AuthContext>(async (c) => {
           ctx={ctx}
           noteId={selectedNote?.id ?? selectedNoteId}
           noteTitle={selectedNote?.title ?? ""}
+          noteCreatedAt={selectedNote?.createdAt}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
           dateConfig={dateConfig}

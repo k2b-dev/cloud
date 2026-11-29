@@ -46,9 +46,32 @@ export const buildDiffRows = (parts: DiffPart[]): DiffRow[] => {
 
 export type DiffItem = { kind: "row"; row: DiffRow } | { kind: "gap"; count: number };
 
+const heading = /^#{1,6}\s/;
+
+/** Unchanged lines that a gap hides, as the reader sees them: the last heading before the next change stays. */
+const hide = (rows: DiffRow[], from: number, to: number, beforeChange: boolean): DiffItem[] => {
+  const gap = (count: number): DiffItem[] =>
+    count <= 0 ? [] : count === 1 ? [{ kind: "row", row: rows[to - 1]! }] : [{ kind: "gap", count }];
+  let at = beforeChange ? to - 1 : -1;
+  while (at >= from && !heading.test(rows[at]!.value)) at -= 1;
+  if (at < from) {
+    const count = to - from;
+    return count === 1 ? [{ kind: "row", row: rows[from]! }] : [{ kind: "gap", count }];
+  }
+  // the gap before the heading, the heading, and the gap between it and the change's own context
+  const before = at - from;
+  const after = to - at - 1;
+  return [
+    ...(before === 1 ? [{ kind: "row", row: rows[from]! } as const] : before > 1 ? [{ kind: "gap", count: before } as const] : []),
+    { kind: "row", row: rows[at]! },
+    ...gap(after),
+  ];
+};
+
 /**
  * The diff as a reader scans it: every changed line with `context` unchanged lines around it, and each longer run of
  * unchanged lines as one gap that says how many it holds ("8 Zeilen ohne Änderung"). A gap of one line shows the line.
+ * The heading a change stands under shows above it, also when it lies inside a gap (the mockup's "Ablauf an Rampe 2").
  */
 export const foldUnchanged = (rows: DiffRow[], context = 1): DiffItem[] => {
   const items: DiffItem[] = [];
@@ -67,7 +90,7 @@ export const foldUnchanged = (rows: DiffRow[], context = 1): DiffItem[] => {
     if (hidden <= 1) for (let line = index; line < end; line++) items.push({ kind: "row", row: rows[line]! });
     else {
       for (let line = index; line < index + before; line++) items.push({ kind: "row", row: rows[line]! });
-      items.push({ kind: "gap", count: hidden });
+      items.push(...hide(rows, index + before, end - after, end < rows.length));
       for (let line = end - after; line < end; line++) items.push({ kind: "row", row: rows[line]! });
     }
     index = end;

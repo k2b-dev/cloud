@@ -54,7 +54,7 @@ Markiere eine Stelle im Text. Über der Auswahl erscheint eine kleine Leiste mit
 
 **Diese Version wiederherstellen** macht sie zum aktuellen Inhalt für alle, die in der Notiz arbeiten. Danach öffnet sich die Notiz in der Ansicht **Bearbeiten**. Der vorherige Inhalt bleibt im Verlauf. Wähle **Rückgängig** in der Bestätigung, um ihn zurückzuholen.
 
-**Als Kopie wiederherstellen** erstellt eine neue Notiz direkt unter dem Original auf derselben Ebene. Das Original bleibt unverändert.
+**Als neue Notiz** erstellt eine neue Notiz direkt unter dem Original auf derselben Ebene. Das Original bleibt unverändert.
 
 Zum Wiederherstellen brauchst du Zugriff **Bearbeiten**. Eine gesperrte Notiz kannst du nur als Kopie wiederherstellen.
 

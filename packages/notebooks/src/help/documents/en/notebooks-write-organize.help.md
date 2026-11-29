@@ -54,7 +54,7 @@ Open the note details and choose **Version history**. Pick a version to see its 
 
 **Restore this version** makes it the current content for everyone working in the note. The note then opens in **Write**. The previous content stays in the history. Choose **Undo** in the confirmation to bring it back.
 
-**Restore as copy** creates a new note directly below the original, under the same parent. The original stays unchanged.
+**As new note** creates a new note directly below the original, under the same parent. The original stays unchanged.
 
 You need **Edit** access to restore. A locked note can only be restored as a copy.
 
