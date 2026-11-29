@@ -466,34 +466,11 @@
   margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
     calc(var(--k2-edge) - 10px);
 }
-/* A sidebar the person put away (Workspace sidebarCollapse), from 768 px: it leaves with its line, and the head's
-   button brings it back, as it opens the drawer on a narrower screen. */
-@media (min-width: 768px) {
-  .k2-ui .k2-ws[data-collapsed] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) {
-    display: none;
-  }
-  .k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] {
-    --k2-ws-toggle: inline-flex;
-    --k2-ws-drawer: 1;
-  }
-}
-/* the button that puts the sidebar away, at the end of the Nav's title row; never in the drawer */
 /* a person's place leads with their face, 20 px like a mark in the sidebar */
 .k2-ui .k2-ni > .k2-av {
   width: 20px;
   height: 20px;
   font-size: 9px;
-}
-.k2-ui .k2-nav-away {
-  flex: none;
-  margin-inline-start: auto;
-  font-weight: normal;
-}
-.k2-ui .k2-nav-primary + .k2-nav-away {
-  margin-inline-start: 0;
-}
-.k2-ui .k2-drawer .k2-nav-away {
-  display: none;
 }
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {

@@ -25,11 +25,7 @@ handler moves history with `push` or `replaceWith`, or loads the page with
 The working surface of an app: one per screen.
 
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
-  (name of its grip), `sidebarCollapse={collapsibleSidebar({ collapsed,
-  onChange })}` (the person may put the sidebar away on a wide screen: a
-  button at the end of the `Nav`'s title row, the head's button brings it
-  back, the focus goes with each; the page holds `collapsed` as a setting,
-  so a reload shows the same; its own module).
+  (name of its grip).
 - `head`: a `Bar` across the main column (56 px).
 - `primary`: the main `Action`. It floats bottom right on the phone only;
   also put the same action as `Button variant="primary" floats` in the head

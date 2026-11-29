@@ -18,7 +18,6 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { Button, type ButtonProps } from "./button";
-export { collapsibleSidebar, type SidebarCollapse } from "./collapsible-sidebar";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,

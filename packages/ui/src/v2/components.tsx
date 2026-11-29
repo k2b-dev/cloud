@@ -15,14 +15,12 @@ import {
   children as resolveChildren,
   Show,
   untrack,
-  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
-import { SidebarCollapseContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -300,7 +298,6 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
-  const collapse = useContext(SidebarCollapseContext);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -313,7 +310,6 @@ export const Nav = (props: NavProps) => {
             </span>
           )}
         </Show>
-        <Show when={collapse?.()}>{(sidebar) => sidebar().button()}</Show>
       </div>
       <Show when={props.search}>
         {(search) => (
