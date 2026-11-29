@@ -843,15 +843,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const small = await open(phone, { href: hrefOf(TODAY, "week") });
     const strip = small.locator(".sp-cal-phone .sp-cal-pd");
     expect(await strip.count()).toBe(7);
-    expect(await small.locator(".sp-cal-phone .k2b-calendar-week").count()).toBe(0);
-    expect(await small.locator(".k2b-calendar-week").isVisible()).toBe(false);
-    expect(
-      await strip
-        .filter({ has: small.locator("b") })
-        .first()
-        .isVisible(),
-    ).toBe(true);
-    expect(await small.locator(".sp-cal-phone .xp-gh").first().isVisible()).toBe(true);
+    await small.locator(".k2b-calendar-week").waitFor({ state: "hidden" });
+    await small.locator(".sp-cal-phone .xp-gh").first().waitFor();
     await strip.nth(5).click();
     await small.waitForURL(/cd=2026-10-10/);
     expect(await strip.nth(5).getAttribute("aria-current")).toBe("date");

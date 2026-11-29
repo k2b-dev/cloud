@@ -389,7 +389,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     try {
       expect(await page.locator(TRAY).count()).toBe(0);
       // the page's view menu ("Monat ▾", mockup v7) opens the day
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-display').first().getByRole("button").click();
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Monat", exact: true }).click();
       await page.locator('[data-k2-part="Menu"]').getByText("Tag", { exact: true }).click();
       await page.locator(`${TRAY}[aria-busy="true"]`).waitFor();
       const before = await rounded(page, DAY);

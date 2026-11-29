@@ -329,7 +329,11 @@ const openMenu = (page: Page) =>
     };
   });
 /** The colour choice at the end of the page's filter bar ("Tags ▾", mockup v7): its second display menu. */
-const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .k2-fbar-display').nth(1).getByRole("button");
+const colorMenu = (page: Page) =>
+  page
+    .locator('[data-k2-part="FilterBar"]')
+    .getByRole("button", { name: /^(Tag|Status|Priority|Person|Priorität)$/ })
+    .last();
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
@@ -487,7 +491,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     const page = await open(desktop, { locale: "en", view: "month", search: "?view=calendar&cv=timeline&cd=2026-10-12" });
     try {
       // The four views are the page's view menu ("Month ▾", mockup v7), with the month chosen.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-display').first().getByRole("button").click();
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Month", exact: true }).click();
       const views = await page
         .getByRole("menu")
         .locator("[role='menuitemradio']")

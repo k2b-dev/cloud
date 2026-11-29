@@ -126,7 +126,7 @@ function MonthContent(props: {
       <Show when={props.flag}>
         {(flag) => (
           <i
-            class="ti ti-flag-filled sp-cal-flag"
+            class="ti ti-flag sp-cal-flag"
             style={{ color: flag().high ? CALENDAR_PRIORITY_COLORS.high : CALENDAR_PRIORITY_COLORS.urgent }}
             title={flag().label}
             aria-hidden="true"

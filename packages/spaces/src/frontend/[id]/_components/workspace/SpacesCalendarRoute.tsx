@@ -328,8 +328,9 @@ export default function SpacesCalendarRoute(props: Props) {
                       )}
                     </Show>
                   }
-                  // No entry in the days shown: the count says so; picking a time or New event plans one.
-                  results={shownCount() > 0 ? `${shownCount()} ${t.calendarEntries({ count: shownCount() })}` : t.emptyCalendarHint}
+                  // The count is quiet words beside the filters, gone on the phone as in the mockup's toolbar; no entry in the days
+                  // shown says so, and picking a time or New event plans one.
+                  note={shownCount() > 0 ? `${shownCount()} ${t.calendarEntries({ count: shownCount() })}` : t.emptyCalendarHint}
                   display={[
                     {
                       title: t.calendarView,

@@ -97,25 +97,8 @@
   min-width: 0;
   flex: 1;
 }
-/* The calendar's bar lies in its header row: no edge or rows of its own; its menus are quiet, as the mockup's. */
-.sp-cal[data-view] .sp-cal-tools .k2-fbar {
-  min-height: 0;
-  padding: 0;
-  border-bottom: 0;
-  align-items: center;
-  flex-wrap: nowrap;
-}
-.sp-cal[data-view] .sp-cal-tools .k2-fbar > .k2-fbar-flow {
-  flex: 0 1 auto;
-}
-.sp-cal[data-view] .sp-cal-tools .k2-fbar > .k2-fbar-tail {
-  flex-wrap: nowrap;
-}
-.sp-cal[data-view] .sp-cal-tools .k2-fbar-display > .k2-btn {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
+/* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
+   display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
 .sp-cal-exc {
   display: inline-flex;
   align-items: center;
@@ -454,9 +437,6 @@
   .sp-cal[data-view] .k2b-calendar-header__title {
     flex: 1 1 auto;
     min-width: 3rem;
-  }
-  .sp-cal[data-view] .sp-cal-tools .k2-fbar .k2-fbar-tail > .k2-fbar-results {
-    display: none;
   }
   .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-content-calendar > :not(.k2b-calendar-header) {
     display: none;
