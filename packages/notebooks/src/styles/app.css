@@ -450,7 +450,7 @@
 .notebook-book-content blockquote {
   color: var(--color-zinc-600);
   padding-left: 1rem;
-  border-left: 3px solid var(--ui-border-strong);
+  border-left: 2px solid var(--ui-border-strong);
 }
 .notebook-book-content :is(img, svg) {
   max-width: 100%;
@@ -543,6 +543,7 @@
   color: var(--color-zinc-400);
 }
 .notebook-book-diagnostic {
+  /* accent-stripes: allow a diagnostic box's rule, until Notebooks sets it off by its tint (decision open) */
   border-left: 3px solid var(--ui-border);
   padding: 0.75rem 1rem;
 }
