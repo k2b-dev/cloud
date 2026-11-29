@@ -98,6 +98,8 @@ if (isServer) {
     const picker = dom.document.querySelector('[data-k2-part="ColorInput"]');
     expect(picker?.hasAttribute("data-swatches-only")).toBe(true);
     expect(picker?.querySelectorAll(".k2-color-preset").length).toBe(10);
+    // the Space's mark in the chosen colour stands before the swatches (#4687 `preview`)
+    expect(picker?.querySelector(".k2-color-preview > .k2-mk")).not.toBeNull();
     expect(picker?.querySelector(".k2-color-head, input:not([type=hidden])")).toBeNull();
   });
 

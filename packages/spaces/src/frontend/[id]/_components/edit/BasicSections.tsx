@@ -12,6 +12,7 @@ import {
   Facts,
   Field,
   Input,
+  Mark,
   Notice,
   Section,
   Select,
@@ -24,6 +25,7 @@ import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
 import type { SpaceSettingsContext } from "@/settings-context";
 import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-colors";
+import { SPACE_MARK_ICON } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import {
   type EventsDaysAhead,
@@ -115,7 +117,13 @@ export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirt
               : undefined
           }
         >
-          <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} custom={false} />
+          <ColorInput
+            value={color()}
+            onChange={setColor}
+            swatches={SPACE_SWATCHES}
+            custom={false}
+            preview={<Mark icon={SPACE_MARK_ICON} color={color()} />}
+          />
         </Setting>
       </Section>
       {/* A failed save follows the section as the buttons do: inside it, the notice's line would stand on its end line. */}

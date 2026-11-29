@@ -57,6 +57,17 @@ describe("a Space's settings on v2", () => {
         expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);
         for (const box of await list.getByRole("option").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON())))
           expect(box.left >= 0 && box.right <= view.width).toBe(true);
+        // square swatches, and the Space's mark in the colour before them (#4687 `preview`), centred on their row
+        expect(
+          await list
+            .getByRole("option")
+            .first()
+            .evaluate((option) => getComputedStyle(option).borderRadius),
+        ).toBe("6px");
+        const mark = tab.locator('[data-k2-part="ColorInput"] .k2-color-preview > .k2-mk');
+        const [markBox, firstBox] = [await mark.boundingBox(), await list.getByRole("option").first().boundingBox()];
+        expect(markBox && firstBox && markBox.x + markBox.width <= firstBox.x).toBe(true);
+        expect(markBox && firstBox && Math.abs(markBox.y + markBox.height / 2 - (firstBox.y + firstBox.height / 2)) <= 1).toBe(true);
         const chosen = list.locator('[role="option"][aria-selected="true"]');
         expect(await chosen.count()).toBe(0);
         const save = tab.getByRole("button", { name: "Save" });
