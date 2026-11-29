@@ -339,8 +339,9 @@ content, a list and its detail, one section and the next. A `Row`:
   line then takes its column), so give the
   row the same deeds through `Menu.Context` (a long press). Use it for a
   long list whose every row has a "…".
-- states: `unread`, `strong`, `current` (the open one, app tint),
-  `yours` (you are next).
+- states: `unread` (a dot, the first two lines in 600), `strong` (the title
+  in 500, such as a task; unread stays 600), `current` (the open one, app
+  tint), `yours` (you are next).
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
