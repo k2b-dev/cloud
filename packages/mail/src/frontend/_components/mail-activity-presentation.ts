@@ -51,6 +51,8 @@ export const mailActivityLabel = (event: MailActivityEvent, locale = "en"): stri
   if (event.action === "conversation.collaboration_updated" || event.action === "conversation.work_state_changed")
     return collaborationPresentation(event, locale).label;
   if (event.action === "draft.discarded" && event.metadata.reason === "reply_draft_consolidation") return t.activityDraftConsolidated;
+  if (event.action === "draft.discarded" && event.metadata.reason === "moved") return t.activityDraftMovedAway;
+  if (event.action === "draft.created" && event.metadata.moved === "in") return t.activityDraftMovedIn;
   if (event.action === "conversation.kept" && event.metadata.carriedFrom) return t.activityKeptCarried;
   const labels: Readonly<Record<string, string>> = {
     "conversation.comment_created": t.activityCommentCreated,
@@ -90,6 +92,7 @@ export const mailActivityIcon = (event: MailActivityEvent): string => {
   if (event.action === "conversation.kept") return "ti-lock";
   if (event.action === "conversation.keep_released") return "ti-lock-open";
   if (event.action === "conversation.summary_updated") return "ti-pencil";
+  if (event.action.startsWith("draft.") && (event.metadata.reason === "moved" || event.metadata.moved === "in")) return "ti-file-export";
   if (event.action.startsWith("draft.")) return event.action === "draft.discarded" ? "ti-file-x" : "ti-file-pencil";
   if (event.action === "conversation.reference_allocated") return "ti-hash";
   if (event.action === "conversation.merged") return "ti-git-merge";
