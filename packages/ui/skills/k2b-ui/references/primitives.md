@@ -594,6 +594,9 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  `custom={false}`: the colour is one of `swatches` (a space's colour):
+  only the row of swatches, named by its field, one Tab stop, the arrows
+  move and Enter or Space picks, the chosen one carries its ring.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
   edge in the colour of wrong, a row per deed, its button in that colour at
