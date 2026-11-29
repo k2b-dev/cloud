@@ -125,6 +125,10 @@ export type WorkspaceQueryResultViewRoute = {
   canEditActiveView: boolean;
   initialCursor: string | null;
   initialResult: DslQueryPreviewResponse | null;
+  /** The base's saved queries (views whose source groups or aggregates), in catalog order: the tabs of the query screen. */
+  savedQueryIds: string[];
+  /** A changed source of this view that the address keeps (`q`), not saved yet: the editor opens with it. */
+  initialDraft: string | null;
 };
 
 export type WorkspaceRecordDetail = {
@@ -194,6 +198,8 @@ type WorkspaceQueryRoute = {
   initialCursor: string | null;
   initialPreview?: DslQueryPreviewResponse | null;
   queryPath: string;
+  /** The base's saved queries (views whose source groups or aggregates), in catalog order: the tabs of the query screen. */
+  savedQueryIds: string[];
   currentSource?:
     | { kind: "table"; tableId: string; label: string; ref: string }
     | { kind: "view"; viewId: string; label: string; ref: string };

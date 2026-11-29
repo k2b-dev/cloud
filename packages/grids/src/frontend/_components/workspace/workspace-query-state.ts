@@ -1,6 +1,7 @@
 import type { Table } from "../../../service";
 import { gridsService } from "../../../service";
 import { resolveWorkspaceMessages } from "./messages";
+import { savedQueryViewIds } from "./workspace-saved-queries";
 import { okState } from "./workspace-state-helpers";
 import type { GridsWorkspaceState, WorkspaceCommon } from "./workspace-state-model";
 
@@ -37,6 +38,7 @@ export const loadQueryState = async (
       initialQuery: common.chrome.url.searchParams.get("q") ?? "",
       initialCursor: common.chrome.url.searchParams.get("cursor"),
       queryPath: common.chrome.url.pathname,
+      savedQueryIds: savedQueryViewIds(common.catalog),
       ...(currentSource ? { currentSource } : {}),
     },
     [

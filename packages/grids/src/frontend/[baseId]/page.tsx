@@ -8,6 +8,7 @@ import { getBaseActivity } from "../../service/base-activity";
 import BaseHome from "../_components/frame/BaseHome.island";
 import { toHomeActivity } from "../_components/frame/base-activity-model";
 import { homeTab, resourcesQuery } from "../_components/frame/resources-query";
+import QueryScreen from "../_components/query/QueryScreen.island";
 import { parseDocumentViewMode, parseNavigationExpansion } from "../_components/sidebar/GridsSettingsStore";
 import RememberGridsPath from "../_components/sidebar/RememberGridsPath.island";
 import GridsWorkspace from "../_components/workspace/GridsWorkspace";
@@ -116,6 +117,15 @@ export default ssr<AuthContext>(async (c) => {
       </Layout>
     );
   }
+
+  // a base's query and its saved queries are one screen on v2: `/query` and a saved query's view address
+  if (state.route.kind === "query" || state.route.kind === "queryResultView")
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
+        <RememberGridsPath />
+        <QueryScreen state={state} />
+      </Layout>
+    );
 
   return () => (
     <Layout c={c} fullWidth title={state.title} context={{ scope }}>

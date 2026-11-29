@@ -10,6 +10,7 @@ import { parseRecordsState, type RecordsState } from "../records-view/query-url"
 import { resolveWorkspaceMessages } from "./messages";
 import { emptyRecordDetail, loadRecordDetailData, writableDocumentTemplates } from "./workspace-record-detail-state";
 import { compileViewSource, isComputedColumn, loadInitialRecords, outputFieldsForQuery } from "./workspace-records-query";
+import { savedQueryViewIds } from "./workspace-saved-queries";
 import { canReadBase, resolveBaseLevel } from "./workspace-state-access";
 import { buildViewer, okState } from "./workspace-state-helpers";
 import type {
@@ -222,6 +223,8 @@ const buildQueryResultViewRoute = async (
     canEditActiveView: view.canEditActiveView,
     initialCursor: common.chrome.url.searchParams.get("cursor"),
     initialResult: null,
+    savedQueryIds: savedQueryViewIds(common.catalog),
+    initialDraft: common.chrome.url.searchParams.get("q"),
   };
 };
 

@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { queryRowsFixture, savedQueryResultFixture } from "../query/query.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant } from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
@@ -419,4 +420,278 @@ describe("a base home on v2", () => {
   // change grows the row past 52 px; a three-line Row already cuts each line with an ellipsis.
   // A Spark (from #4208) scales to its own highest bar, so a table with 2 new records a day
   // looks as busy as one with 11; the rows of one list need one shared top to be told apart at a glance.
+});
+
+describe("the query of a base on v2", () => {
+  const query = `/app/grids/Bas001/query?q=${encodeURIComponent("from table Aufträge")}`;
+  const view = "/app/grids/Bas001/table/T1/view/V9";
+  const edited = `${view}?q=${encodeURIComponent("from table Aufträge\ngroup by Montuer")}`;
+  /** The query's runs answer from the fixtures, a page of 100 from the cursor on; a text naming "Montuer" fails. */
+  const answerQueries = async (tab: Page, variant: FixtureVariant = "plain") => {
+    const seen: Array<string | null> = [];
+    await tab.route(`${origin}/api/grids/gql/by-base/Bas001/**`, (route) => {
+      const url = new URL(route.request().url());
+      const body = route.request().postDataJSON() as { cursor?: string; query?: string };
+      const start = body.cursor ? Number(body.cursor.replace("cursor-", "")) : 0;
+      seen.push(body.cursor ?? null);
+      if (url.pathname.endsWith("/views/V9/execute")) return route.fulfill({ json: savedQueryResultFixture(variant, start) });
+      if (url.pathname.endsWith("/execute"))
+        return body.query?.includes("Montuer")
+          ? route.fulfill({
+              json: { ok: false, diagnostics: [{ line: 2, column: 10, message: "„Montuer“ gibt es in Aufträge nicht." }] },
+            })
+          : route.fulfill({ json: queryRowsFixture(variant, start) });
+      return route.fulfill({ status: 404, json: { message: "Not found" } });
+    });
+    return seen;
+  };
+  const toolbar = (tab: Page) => tab.locator("[data-k2-canvas] .gq-tool");
+
+  for (const variant of ["plain", "worst"] as const)
+    test(`keeps the v2 rules at 1440, 1024 and 390 px (${variant})`, async () => {
+      for (const each of [wide, narrow, phone])
+        for (const [name, address] of [
+          // the saved query read, the common case; a changed text open in the editor; a new query; nothing yet
+          ["query", view],
+          ["query-edit", edited],
+          ["query-new", query],
+          ["query-empty", "/app/grids/Bas001/query"],
+        ] as const) {
+          const { context, tab, errors } = await open(each, address, variant);
+          try {
+            await shoot(tab, `grids-${name}-${variant}-light-${each.name}`);
+            await expectClean(tab);
+            // the server rendered the result: no loader on the first view
+            expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
+            // a long name cuts with "…": the figures of a saved query never leave the pane's width
+            if (name === "query" || name === "query-edit")
+              expect(await tab.locator(".gq-query").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(
+                0,
+              );
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+    }, 240_000);
+
+  test("the ported body passes axe at 1440, 1024 and 390 px: reading, editing, a failed run, also with the worst data", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const each of [wide, narrow, phone])
+        for (const address of [view, edited, `${view}?failed=1`, query]) {
+          const { context, tab, errors } = await open(each, address, variant);
+          try {
+            expect({ address, view: each.name, found: await axeViolations(tab) }).toEqual({ address, view: each.name, found: [] });
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+  }, 240_000);
+
+  test("a saved query reads as its tab: the source in one line, one share per group and the total", async () => {
+    const { context, tab, errors } = await open(wide, view);
+    try {
+      const tabs = tab.getByRole("navigation", { name: "Gespeicherte Abfragen" });
+      expect(await tabs.locator("[aria-current=page]").textContent()).toBe("Umsatz je Monteur4");
+      // the source stands in one calm line; the words say what came, from how many records and how fresh
+      expect(await tab.locator(".gq-src code").textContent()).toBe(
+        "from table Aufträge where Status != 'Abgeholt' group by Monteur aggregate count() as Aufträge, count() as Überfällig, sum(Betrag) as Umsatz sort Umsatz desc",
+      );
+      expect(await toolbar(tab).locator(".gq-count").textContent()).toBe("4 Gruppen · aus 22 Datensätzen · gerade eben");
+      expect(await toolbar(tab).locator(".gq-order").textContent()).toBe("Umsatz ↓");
+      const table = tab.getByRole("table", { name: "Abfrageergebnisse" });
+      expect(await table.getByRole("columnheader").allTextContents()).toEqual([
+        "Monteur",
+        "Aufträge",
+        "Überfällig",
+        "Anteil an Umsatz",
+        "Umsatz",
+      ]);
+      expect(await table.getByRole("columnheader", { name: "Umsatz", exact: true }).getAttribute("aria-sort")).toBe("descending");
+      expect(await table.getByRole("img", { name: "41 % von Umsatz" }).count()).toBe(1);
+      const total = table.getByRole("row").last();
+      // amounts keep the currency sign on their line (a non-breaking space)
+      expect((await total.getByRole("cell").allTextContents()).map((each) => each.trim().replace(/ /g, " "))).toEqual([
+        "Summe",
+        "22",
+        "3",
+        "",
+        "3.603,40 €",
+      ]);
+      expect(await table.getByText("nicht zugewiesen").count()).toBe(1);
+      // a count of late orders reads red above zero, quiet at zero
+      expect(await table.locator(".gq-late").allTextContents()).toEqual(["2", "1"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the keyboard goes from the head's Bearbeiten into the editor, then to the help and the sources", async () => {
+    const { context, tab, errors } = await open(wide, view);
+    try {
+      const active = () =>
+        tab.evaluate(() => {
+          const element = document.activeElement;
+          return element ? `${element.tagName.toLowerCase()} ${element.getAttribute("aria-label") ?? element.textContent?.trim()}` : null;
+        });
+      let seen = await active();
+      for (let step = 0; step < 60 && seen !== "button Bearbeiten"; step++) {
+        await tab.keyboard.press("Tab");
+        seen = await active();
+      }
+      expect(seen).toBe("button Bearbeiten");
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "GQL-Abfrage");
+      const order: (string | null)[] = [];
+      for (let step = 0; step < 2; step++) {
+        await tab.keyboard.press("Tab");
+        order.push(await active());
+      }
+      expect(order).toEqual(["a Hilfe: Abfragen schreiben", "button Quellen"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Bearbeiten opens the editor over the result; ⌘↵ runs it, Verwerfen returns to the saved query", async () => {
+    const { context, tab, errors } = await open(wide, view);
+    const seen = await answerQueries(tab);
+    try {
+      await tab.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+      const editor = tab.getByRole("textbox", { name: "GQL-Abfrage" });
+      await editor.fill("from table Aufträge\nlimit 5");
+      // a changed text is a dot on its tab and stays in the address; the last result stays, faded, until the run
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q")?.includes("limit 5"));
+      const current = tab.getByRole("navigation", { name: "Gespeicherte Abfragen" }).locator("[aria-current=page]");
+      expect(await current.textContent()).toBe("Umsatz je Monteur●");
+      expect(await toolbar(tab).textContent()).toBe("Letztes Ergebnis von gerade eben bleibt stehen, bis die Abfrage läuft");
+      expect(await tab.locator(".gq-result.gq-faded").count()).toBe(1);
+      await shoot(tab, "grids-query-editing-plain-light-1440");
+      await editor.press("ControlOrMeta+Enter");
+      await tab.locator(".gq-faded").waitFor({ state: "detached" });
+      expect(seen).toEqual([null]);
+      await tab.getByRole("button", { name: "Verwerfen", exact: true }).click();
+      expect(await editor.count()).toBe(0);
+      expect(new URL(tab.url()).searchParams.has("q")).toBe(false);
+      expect(await current.textContent()).toBe("Umsatz je Monteur4");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed run stands at its line in the editor box; a failed saved query offers the way into the editor", async () => {
+    const { context, tab, errors } = await open(wide, edited);
+    await answerQueries(tab);
+    try {
+      await tab.getByRole("textbox", { name: "GQL-Abfrage" }).press("ControlOrMeta+Enter");
+      const finding = tab.locator(".gq-qed .gq-qerr");
+      await finding.waitFor();
+      expect(await finding.textContent()).toBe("Zeile 2: „Montuer“ gibt es in Aufträge nicht.");
+      // the editor marks the line in its gutter; the last result stays until a run succeeds
+      expect(await tab.locator(".gq-qed [data-marked=true]").textContent()).toBe("2");
+      expect(await tab.locator(".gq-result.gq-faded").count()).toBe(1);
+      await tab.goto(`${origin}${view}?failed=1`);
+      await settled(tab);
+      expect(await tab.locator(".gq-qfail .gq-qerr").textContent()).toBe("Zeile 3: „Montuer“ gibt es in Aufträge nicht.");
+      await tab.locator(".gq-qfail").getByRole("button", { name: "Bearbeiten" }).click();
+      await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "GQL-Abfrage");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone the floating Bearbeiten opens the editor in a sheet", async () => {
+    const { context, tab, errors } = await open(phone, view);
+    try {
+      // the result reads as rows of two lines: name, what it holds, the share under it, the figure on the right
+      const first = tab.locator(".gq-rows .gq-r").first();
+      expect(await first.locator(".gq-nm").textContent()).toBe("Jonas Kern");
+      expect(await first.locator(".gq-meta").textContent()).toBe("9 Aufträge · 2 überfällig");
+      expect((await first.locator(".gq-amt").textContent())?.replace(/ /g, " ")).toBe("1.486,20 €");
+      await tab.locator(".k2-fab").click();
+      const sheet = tab.getByRole("dialog", { name: "Abfrage bearbeiten" });
+      await sheet.getByRole("textbox", { name: "GQL-Abfrage" }).waitFor();
+      expect(await sheet.getByRole("textbox", { name: "GQL-Abfrage" }).inputValue()).toContain("group by Monteur");
+      await settled(tab);
+      await shoot(tab, "grids-query-sheet-plain-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a source puts its from line in the query, a field its name at the caret", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001/query");
+    try {
+      const editor = tab.getByRole("textbox", { name: "GQL-Abfrage" });
+      // the sources and their fields wait in the editor's menu
+      await tab.getByRole("button", { name: "Quellen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: /^Ersatzteile/ }).click();
+      await tab.getByRole("menuitem", { name: "Als Quelle nehmen" }).click();
+      expect(await editor.inputValue()).toBe("from table Ersatzteile");
+      await editor.fill("from table Aufträge\nlimit 5");
+      await editor.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(19, 19));
+      await tab.getByRole("button", { name: "Quellen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: /^Aufträge/ }).click();
+      await tab.getByRole("menuitem", { name: /^Status/ }).click();
+      expect(await editor.inputValue()).toBe("from table AufträgeStatus\nlimit 5");
+      // the query stays in the address, so reload shows the same
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q")?.includes("limit 5"));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Next loads the next page of rows under them and keeps its cursor in the address", async () => {
+    const { context, tab, errors } = await open(wide, query, "huge");
+    const seen = await answerQueries(tab, "huge");
+    try {
+      expect(await toolbar(tab).locator(".gq-count").textContent()).toBe("Zeilen 1–100 · gerade eben");
+      await tab.locator(".gq-pages").getByRole("button", { name: "Weiter", exact: true }).click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("cursor") === "cursor-100");
+      expect(await toolbar(tab).locator(".gq-count").textContent()).toBe("Zeilen 101–200 · gerade eben");
+      expect(seen).toEqual(["cursor-100"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a saved query of 1,000 groups pages by its view: no share and no total for one page of it", async () => {
+    const { context, tab, errors } = await open(wide, view, "huge");
+    const seen = await answerQueries(tab, "huge");
+    try {
+      // a result that is not whole on the page has no share and no total: they would describe one page only
+      expect(await tab.getByRole("columnheader", { name: "Anteil an Umsatz" }).count()).toBe(0);
+      expect(await tab.locator(".gq-sum").count()).toBe(0);
+      await tab.getByRole("button", { name: "Weiter", exact: true }).click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("cursor") === "cursor-100");
+      expect(seen).toEqual(["cursor-100"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,000 rows stay bounded: a page of 100, ready quickly", async () => {
+    for (const address of [query, view]) {
+      const { context, tab, errors, readyMs } = await open(wide, address, "huge");
+      try {
+        const rows = await tab.locator(".gq-tbl tbody tr").count();
+        const count = await elements(tab);
+        console.info(`grids query huge ${address}: ${count} elements, ${rows} rows in the page, ready ${readyMs} ms`);
+        expect(rows).toBe(100);
+        expect(readyMs).toBeLessThan(1500);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 });

@@ -2,6 +2,8 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import BasesOverview from "../overview/BasesOverview";
 import { basesQuery, parseBasesAddress } from "../overview/bases-query";
+import QueryScreen from "../query/QueryScreen";
+import { queryFixture, savedQueryFixture } from "../query/query.browser-fixture";
 import BaseHome from "./BaseHome";
 import { baseHomeFixture, basesFixture, type FixtureVariant, homeActivityFixture } from "./frame.browser-fixture";
 import { homeTab, resourcesQuery } from "./resources-query";
@@ -20,6 +22,10 @@ render(
     <LocaleProvider locale="de">
       {location.pathname === "/app/grids" ? (
         <BasesOverview state={parseBasesAddress(basesQuery("de"), params).state} {...basesFixture(variant, params)} />
+      ) : location.pathname.endsWith("/query") ? (
+        <QueryScreen {...queryFixture(variant, params)} />
+      ) : location.pathname.endsWith("/view/V9") ? (
+        <QueryScreen {...savedQueryFixture(variant, params)} />
       ) : (
         (() => {
           const state = baseHomeFixture(variant, { edit: params.get("edit") === "true", groups: params.has("groups") });

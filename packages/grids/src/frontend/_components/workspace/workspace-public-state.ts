@@ -42,6 +42,12 @@ const required = <T>(value: T | null | undefined, resource: string): T => {
   return value;
 };
 
+/** The public IDs of the base's saved queries, in their order; one read for all of them. */
+const publicViewIds = async (ids: readonly string[]): Promise<string[]> => {
+  const projected = await projectPublicIds("view", ids);
+  return ids.map((id) => required(projected.get(id), "saved query"));
+};
+
 const rekey = <T>(values: Record<string, T>, ids: ReadonlyMap<string, string>): Record<string, T> =>
   Object.fromEntries(Object.entries(values).map(([id, value]) => [required(ids.get(id), `map key ${id}`), value]));
 
@@ -251,6 +257,7 @@ const projectRoute = async (
       activeView: required(activeView, "query result view"),
       fields: await toPublicFields(route.fields),
       initialResult: route.initialResult ? await toPublicGqlResponse(route.initialResult) : null,
+      savedQueryIds: await publicViewIds(route.savedQueryIds),
     };
   }
   if (route.kind === "query") {
@@ -262,6 +269,7 @@ const projectRoute = async (
     return {
       ...route,
       currentSource,
+      savedQueryIds: await publicViewIds(route.savedQueryIds),
       initialPreview: route.initialPreview ? await toPublicGqlResponse(route.initialPreview) : route.initialPreview,
     };
   }

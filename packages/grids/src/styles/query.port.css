@@ -1,0 +1,463 @@
+/* cloud-dev/w4-grids-rest v3, section p-query: a base's query and its saved queries as one screen, the mockup's markup
+   and CSS (taste.css and the page's own style, the parts p-query uses) ported nearly 1:1 into the screen's Canvas.
+   Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens
+   and never names a v2 class. The editor inside the box stays the app's own.
+   Scope: `.gq-query`, inside the query screen's Canvas (query/QueryScreen.tsx, query/QueryResults.tsx). */
+
+.gq-query {
+  container: gq-query / inline-size;
+  /* the code mark of a query, the mockup's violet (no token: the kind colour of a view, KIND_MARKS.view) */
+  --gq-code: #7c3aed;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gq-query :where(p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.gq-query :where(ul) {
+  list-style: none;
+}
+.gq-query :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gq-query :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the toolbar: the source in one calm mono line, what came and how fresh, the order ── */
+.gq-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px var(--k2-edge) 12px;
+  flex: none;
+  border-bottom: 1px solid var(--k2-line);
+  min-height: 46px;
+}
+.gq-query[data-editing] .gq-tool {
+  padding-top: 10px;
+}
+.gq-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 62%;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.gq-src > i {
+  font-size: 15px;
+  color: var(--gq-code);
+  flex: none;
+}
+.gq-src code {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-muted);
+}
+.gq-stat {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.gq-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gq-count b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.gq-count.gq-muted {
+  color: var(--k2-subtle);
+}
+.gq-tsep {
+  width: 1px;
+  height: 16px;
+  background: var(--k2-line);
+}
+.gq-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.gq-order > i {
+  font-size: 14px;
+  color: var(--k2-subtle);
+}
+
+/* ── the result: a tight table, the share as a bar in the app's tone, the total under it ── */
+.gq-result {
+  flex: none;
+}
+/* the last result while the editor is open: faded as the mockup draws it (opacity .55), the words in the subtle ink
+   so they still read (a faded word would fall under 4.5:1); marks and bars at the mockup's opacity. The faces keep
+   theirs: their initials would fall under 4.5:1 as well */
+.gq-result.gq-faded :is(td, th, .gq-nm, .gq-meta, .gq-amt, .gq-late),
+.gq-result.gq-faded .gq-tbl tr.gq-sum b {
+  color: var(--k2-subtle);
+}
+.gq-result.gq-faded :is(.gq-ghost, .gq-mark, .gq-meter) {
+  opacity: 0.55;
+}
+.gq-tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gq-tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gq-tbl th.gq-sorted {
+  color: var(--k2-text);
+}
+.gq-tbl th > i {
+  font-size: 13px;
+  vertical-align: -2px;
+  margin-left: 2px;
+}
+.gq-tbl th.gq-share {
+  width: 34%;
+}
+.gq-tbl td {
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  color: var(--k2-text-2);
+}
+.gq-tbl td + td,
+.gq-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gq-tbl tr:last-child td {
+  border-bottom: 0;
+}
+.gq-tbl .gq-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gq-tbl :is(td, th):first-child {
+  padding-left: var(--k2-edge);
+}
+.gq-tbl :is(td, th):last-child {
+  padding-right: 24px;
+}
+.gq-tbl td.gq-muted {
+  color: var(--k2-subtle);
+}
+.gq-tbl tr.gq-sum td {
+  border-top: 1px solid var(--k2-line);
+  background: var(--k2-n50);
+}
+.gq-tbl tr.gq-sum b {
+  color: var(--k2-text);
+}
+.gq-strong {
+  font-weight: 600;
+}
+/* the first column takes about the mockup's share of the width (no token) and cuts a long name with "…", so the
+   figures always stay in view */
+.gq-tbl td:first-child {
+  width: 28%;
+  max-width: 0;
+}
+.gq-inl {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.gq-inl > :is(.gq-name, .gq-tiny) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gq-name {
+  font-weight: 500;
+}
+.gq-tiny {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gq-late {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+
+/* faces: 22 px in the table, 32 on the phone; no one is a grey "?" */
+.gq-av {
+  display: contents;
+}
+.gq-query .gq-av.gq-s22 > * {
+  width: 22px;
+  height: 22px;
+  font-size: 8.5px;
+}
+.gq-query .gq-av.gq-s32 > * {
+  width: 32px;
+  height: 32px;
+  font-size: 11.5px;
+}
+.gq-ghost {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--k2-r-round);
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--k2-n100);
+  border: 1px dashed var(--k2-n300);
+  color: var(--k2-n500);
+  font-size: 14px;
+  font-weight: 600;
+}
+.gq-ghost.gq-s32 {
+  width: 32px;
+  height: 32px;
+}
+/* the source table's mark before a row of records */
+.gq-mark {
+  --c: var(--k2-app, var(--k2-blue));
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+  flex: none;
+}
+
+/* one data figure: the share in the app's tone; what belongs to no one stays grey */
+.gq-meter {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--k2-n100);
+  display: flex;
+  overflow: hidden;
+}
+.gq-meter > i {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 42%, var(--k2-surface));
+}
+.gq-meter > i.gq-none {
+  background: var(--k2-n300);
+}
+
+/* the phone's rows: hidden beside the table */
+.gq-rows {
+  display: none;
+}
+
+/* the pages under the rows */
+.gq-pages {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px var(--k2-edge) 16px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+
+/* ── the editor over the result: line numbers, the finding at its line, how to run it ── */
+.gq-qed {
+  margin: 12px var(--k2-edge) 0;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 10px;
+  padding: 10px 0 8px;
+  background: var(--k2-surface);
+  font-family: var(--k2-font-mono);
+  font-size: 12.5px;
+  flex: none;
+}
+.gq-qerr {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 14px 0;
+  padding: 8px 10px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+  font-family: var(--k2-font);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.gq-qerr > i {
+  font-size: 16px;
+  flex: none;
+}
+.gq-qerr b {
+  font-weight: 600;
+}
+.gq-qhint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 14px 0;
+  font-family: var(--k2-font);
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gq-qhint a:hover {
+  text-decoration: underline;
+}
+.gq-qhint kbd {
+  font-family: var(--k2-font);
+  font-size: 11px;
+  border: 1px solid var(--k2-line-control);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0 4px;
+  margin-right: 2px;
+  color: var(--k2-muted);
+  background: var(--k2-surface);
+}
+/* a run that failed while the editor is closed: what it found, and the way back into the editor */
+.gq-qfail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px var(--k2-edge) 12px;
+}
+.gq-qfail .gq-qerr {
+  margin: 0;
+  align-self: stretch;
+}
+/* in the phone's sheet the box is the sheet's own */
+.gq-insheet {
+  height: auto;
+  overflow: visible;
+}
+.gq-insheet .gq-qed {
+  margin: 0;
+}
+
+/* ── the phone: the source a line of its own, the result as rows of two lines with the share under them ── */
+@container gq-query (max-width: 600px) {
+  .gq-tool {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding: 8px 16px 10px;
+  }
+  .gq-src {
+    flex: 1 1 100%;
+    max-width: 100%;
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+  .gq-stat {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .gq-stat .gq-tsep {
+    display: none;
+  }
+  .gq-stat .gq-order {
+    margin-left: auto;
+  }
+  .gq-from {
+    display: none;
+  }
+  .gq-tbl {
+    display: none;
+  }
+  .gq-rows {
+    display: flex;
+    flex-direction: column;
+  }
+  .gq-r {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    padding: 9px 16px;
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .gq-r:first-child {
+    border-top: 0;
+  }
+  .gq-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+  }
+  .gq-nm {
+    font-weight: 500;
+    color: var(--k2-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .gq-nm.gq-off {
+    color: var(--k2-n600);
+  }
+  .gq-meta {
+    color: var(--k2-subtle);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .gq-main .gq-meter {
+    align-self: stretch;
+    margin-top: 6px;
+    max-width: 180px;
+  }
+  .gq-amt {
+    margin-left: auto;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    color: var(--k2-muted);
+  }
+  .gq-qed {
+    margin: 12px 16px 0;
+  }
+  .gq-pages {
+    padding: 12px 16px 16px;
+  }
+}
