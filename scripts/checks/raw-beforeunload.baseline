@@ -1,0 +1,16 @@
+# Source files that still guard unsaved input with a raw beforeunload listener, one file per line.
+# Moving a file to protectUnsavedInput from @k2b/ssr/nav removes its entry; the rule never adds lines.
+# `bun scripts/check.ts raw-beforeunload --fix` removes the files that no longer listen to beforeunload.
+packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx
+packages/filesv2/src/frontend/Settings.tsx
+packages/grids/src/frontend/_components/custom-apps/CustomAppBuilder.tsx
+packages/grids/src/frontend/_components/forms/PublicFormSubmit.tsx
+packages/grids/src/frontend/_components/settings/NavigationSettingsSection.tsx
+packages/mail/src/frontend/_components/mail-draft-session.ts
+packages/mail/src/lib/draft-document-client.ts
+packages/notebooks/src/frontend/[id]/_components/editor/NoteEditor.client.tsx
+packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx
+packages/tools/src/frontend/tools/ImageProcessor.island.tsx
+packages/ui/src/text-editor/TextEditor.tsx
+packages/ui/src/text-editor/table.ts
+packages/weather/src/frontend/_components/WeatherSettingsForm.island.tsx

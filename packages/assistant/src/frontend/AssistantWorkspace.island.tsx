@@ -51,7 +51,7 @@ import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { type AiModelRequest, type AiPeopleModels, aiModelClassFallbackChain } from "@k2b/cloud/shared";
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
-import { navigate, navigateTo } from "@k2b/ssr/nav";
+import { navigate, navigateTo, protectUnsavedInput } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   AppWorkspace,
@@ -1492,14 +1492,12 @@ export default function AssistantWorkspace(props: Props) {
     else if (initialQuestion && !mainView() && !projectView()) void landOnQuestion(initialQuestion);
     artifactWorkspace.restore();
     setWorkspaceMounted(true);
-    const guardUnsaved = (event: BeforeUnloadEvent) => {
-      if (hasUnsavedPanelState()) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", guardUnsaved);
-    onCleanup(() => window.removeEventListener("beforeunload", guardUnsaved));
+    // Every way out asks while input is unsaved: a page swap with this dialog, a document load with the browser's (#4765).
+    protectUnsavedInput({
+      dirty: () => hasUnsavedPanelState() || dictation.unsaved(),
+      confirm: () =>
+        prompts.confirm(t().leaveUnsavedDescription, { title: t().leaveUnsavedTitle, confirmText: t().leaveUnsaved, variant: "danger" }),
+    });
     const initialConversationId = chat.activeConversationId();
     if (initialConversationId && !mainView()) commitConversationUrl(initialConversationId, true);
     if (props.initialArtifactPath) requestAnimationFrame(() => void openFiles(props.initialArtifactPath!));
@@ -2207,6 +2205,8 @@ export default function AssistantWorkspace(props: Props) {
   const dictationTarget = () => (activeProject() ? (pendingProjectChats()[activeProject()!.id]?.id ?? null) : chat.activeConversationId());
   const liveDictationSource = createLiveDictationSource({ app: "assistant" });
   const dictation = createAssistantDictation({
+    // The page's leave guard includes the recording, so one way out asks once.
+    protectLeave: false,
     // At a place the first sent message creates the chat (O2); dictation needs a chat to upload to, so it starts there
     // once the chat exists.
     configured: () => Boolean(props.status.audioModelConfigured) && canUseComposer() && !(emptyPlace() && !chat.activeConversationId()),

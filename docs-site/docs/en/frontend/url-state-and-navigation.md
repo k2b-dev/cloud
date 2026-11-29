@@ -422,6 +422,13 @@ ask again on its way out, also when the swap falls back to a document load.
 Declining keeps the page, its input and, for Back or Forward, its history
 entry.
 
+Do not add a `beforeunload` listener of your own: a page swap never fires it,
+so the input would be lost without a question. The `raw-beforeunload` check
+rejects such a listener in workspace code; `protectUnsavedInput()` already
+asks the browser before a document load. Forms built with
+`createSettingsDraft()` from `@k2b/cloud/ssr/settings-draft` protect their
+unsaved draft this way without further code.
+
 For your own decision logic, call `onBeforeLeave()` while an island renders or in `onMount` to protect
 unsaved input before an in-scope link click, `swapPage()`, or a Back/Forward
 swap leaves its page:

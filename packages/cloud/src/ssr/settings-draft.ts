@@ -1,5 +1,7 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import type { SaveStatusState } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { settingsDraftMessages } from "./settings-draft-messages";
 
 /**
  * A settings form saves with the button in its level head, outside the form island. Both islands read this store: the
@@ -121,15 +123,21 @@ export const createSettingsDraft = <T>(options: Options<T>) => {
     setDraft(() => merged as T);
   };
 
-  // Leaving the page with unsaved changes asks first, as the settings pages did before.
-  if (typeof window !== "undefined") {
-    const guard = (event: BeforeUnloadEvent) => {
-      if (state() === "saved") return;
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", guard);
-    onCleanup(() => window.removeEventListener("beforeunload", guard));
-  }
+  // Every way out with unsaved changes asks first: a page swap with this dialog, a document load with the browser's (#4765).
+  protectUnsavedInput({
+    dirty: () => state() !== "saved",
+    confirm: async () => {
+      // The form's island has loaded @k2b/ui already; a static import would load its browser build wherever this
+      // module is imported, also on the server and in tests without a DOM.
+      const { prompts } = await import("@k2b/ui");
+      const { t } = settingsDraftMessages.resolve([options.locale()]);
+      return prompts.confirm(t.lost({ count: options.changes?.(draft(), stored()) }), {
+        title: t.leaveTitle,
+        confirmText: t.leave,
+        variant: "danger",
+      });
+    },
+  });
 
   createEffect(() =>
     setControls({

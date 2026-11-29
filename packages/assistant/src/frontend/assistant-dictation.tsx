@@ -1,5 +1,6 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { Button, Dropdown, IconButton, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import { Button, Dropdown, IconButton, prompts, type ToastHandle, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
 import { type AssistantLiveInvalidation, type createAssistantLiveHub, matchesAssistantInvalidation } from "./assistant-live";
 import { audioMessages } from "./audio-messages";
@@ -48,6 +49,8 @@ export const createAssistantDictation = (props: {
   apply: (key: string, target: string, id: string) => Promise<boolean>;
   /** Shows failures only through `problem` and the control, without a toast; for a surface with a line of its own. */
   quiet?: boolean;
+  /** `false` when the host's own leave guard includes `unsaved()`; else the dictation asks before a way out itself. */
+  protectLeave?: boolean;
 }) => {
   const locale = useLocale();
   const t = () => audioMessages.resolve([locale()]).t;
@@ -363,23 +366,25 @@ export const createAssistantDictation = (props: {
                   : !props.configured()
                     ? t().microphoneUnavailable
                     : t().dictate;
-  const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (recording || own()?.blob || own()?.canceled) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  };
-  if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeUnload);
+  /** A recording that is running, or recorded and not inserted or discarded yet, would be lost by leaving. */
+  const unsaved = () => Boolean(recording || own()?.blob || own()?.canceled);
+  // A page swap asks with this dialog, a document load with the browser's (#4765). A host whose own guard
+  // includes `unsaved` turns this off, so one way out asks once.
+  if (props.protectLeave !== false)
+    protectUnsavedInput({
+      dirty: unsaved,
+      confirm: () => prompts.confirm(t().leaveDescription, { title: t().leaveTitle, confirmText: t().leave, variant: "danger" }),
+    });
   onCleanup(() => {
     disposed = true;
     recording?.discard();
     own()?.upload?.abort();
     notice?.dismiss();
     unregister();
-    if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeUnload);
   });
   return {
     busy,
+    unsaved,
     /** A recording result waits to be inserted or discarded. */
     pendingResult: () => Boolean(pending()),
     /** Records instead of live dictation, as the way out when live dictation is busy. */
