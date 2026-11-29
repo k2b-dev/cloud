@@ -174,6 +174,7 @@
   flex: 1 1 0;
   min-width: 0;
   /* the statements stand on the row's own edge and line: the bar's padding and hairline fold into the row's */
+  align-self: stretch;
   margin: -6px calc(-1 * var(--k2-edge)) -7px;
 }
 .gf-sp {
@@ -426,11 +427,8 @@
 }
 
 /* ── the phone: a smaller sign, the sentence of when it starts in full, three facts, rows of two lines; an open run
-   is a page of its own, so the workflow's head gives way to it ── */
+   is a page of its own (the runs' column with its head gives way to it) ── */
 @media (max-width: 767.98px) {
-  .gp-flow[data-run-open] {
-    display: none;
-  }
   .gf-ohead {
     padding: 14px 16px;
   }

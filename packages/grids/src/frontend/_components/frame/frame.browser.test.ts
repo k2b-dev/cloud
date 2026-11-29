@@ -556,7 +556,12 @@ describe("a workflow on v2", () => {
       expect(await tab.locator("[data-k2-part=FilterBar]").textContent()).toContain("Fehlgeschlagen");
       // the row's own "+ Filter" gives way to the bar's
       expect(await row.locator("[data-k2-part=FilterBar]").count()).toBe(1);
-      expect(await row.getByRole("button", { name: "Filter" }).count()).toBe(1);
+      expect(
+        await row
+          .locator(":scope > [data-k2-part=Menu], :scope > [data-k2-part=Button]")
+          .filter({ hasText: /^Filter$/ })
+          .count(),
+      ).toBe(0);
       await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 4, runRows);
       expect(asked.some((each) => each.includes("status=failed"))).toBe(true);
       expect(errors).toEqual([]);
@@ -646,13 +651,13 @@ describe("a workflow on v2", () => {
       await answerWorkflowApi(tab, "plain");
       expect(await tab.locator("[data-k2-canvas] .gf-ometa").isVisible()).toBe(true);
       // the main action floats in thumb reach
-      expect(await tab.getByRole("button", { name: "Ausführen" }).isVisible()).toBe(true);
+      expect(await tab.getByRole("button", { name: "Ausführen" }).filter({ visible: true }).count()).toBe(1);
       await tab.locator(runRows).first().click();
       await tab.locator(detail).getByText("Schritte").waitFor();
       expect(await tab.locator(runRows).first().isVisible()).toBe(false);
       // the run is the page: the workflow's head gives way; "Ausführen" stays the main action
       expect(await tab.locator("[data-k2-canvas] .gf-ohead").isVisible()).toBe(false);
-      expect(await tab.getByRole("button", { name: "Ausführen" }).isVisible()).toBe(true);
+      expect(await tab.getByRole("button", { name: "Ausführen" }).filter({ visible: true }).count()).toBe(1);
       await shoot(tab, "grids-workflow-run-page-plain-light-390");
       await tab.getByRole("link", { name: "Läufe", exact: true }).first().click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("run"));

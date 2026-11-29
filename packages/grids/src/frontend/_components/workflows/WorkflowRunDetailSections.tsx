@@ -129,10 +129,9 @@ export const workflowStepFace = (step: PublicWorkflowStepRun, locale: string): W
   // a step has no name of its own in the definition: its action names it, else its place in the definition
   const name =
     (step.action ? t.stepAction({ action: step.action }) : "") || (step.sourcePath.length > 0 ? step.sourcePath.join(".") : step.key);
-  const where =
-    sign.tone === "skip"
-      ? ""
-      : [durationText(stepMs(step), locale), ...(error || summary || effects ? [name] : [])].filter((part) => part !== "–").join(" · ");
+  // how long it ran; a step that did not run has no duration
+  const duration = sign.tone === "skip" ? "–" : durationText(stepMs(step), locale);
+  const where = duration === "–" ? "" : duration;
   return { ...sign, name, error, text: summary || effects || name, where };
 };
 

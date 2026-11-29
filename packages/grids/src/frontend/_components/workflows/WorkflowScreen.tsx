@@ -611,7 +611,6 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
 
   const sentence = (workflow: PublicWorkflow) => workflowSentence(workflow, triggerState(), props.tables, locale());
   const mark = kindMark("workflow");
-  const runOpen = () => Boolean(selectedRunId());
 
   return (
     <GridsFrame
@@ -641,134 +640,132 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
         }
       >
         {(workflow) => (
-          <Pane label={workflow().name} scrollKey={`grids-workflow-${workflow().id}`}>
-            <LiveNotice />
-            <Show when={loadError()}>
-              {(message) => (
-                <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadAll }]}>
-                  {message()}
-                </Notice>
-              )}
-            </Show>
-            {/* a trigger that does not fire as it should is the one problem of the workflow, with its way to the details */}
-            <Show when={triggerTrouble()}>
-              {(problem) => (
-                <Notice tone="bad" actions={[{ label: t().triggerDetails, icon: "bolt", onClick: () => setTriggersOpen(true) }]}>
-                  {problem()}
-                </Notice>
-              )}
-            </Show>
-            {/* The head is the approved mockup's markup and CSS ported nearly 1:1 (cloud-dev/w4-grids-home v3, p-flow
-                .ohead; styles in styles/workflow.port.css): one block on the app's tint with the sign, the name and its
-                state, when it starts, "Testlauf" and "…", and the health as four facts. It stays (head rule): it carries
-                identity and facts; search and "Ausführen" live at the top of the sidebar. */}
-            <Canvas label={workflow().name}>
-              <div class="gp-flow" data-run-open={runOpen() ? "" : undefined}>
-                <div class="gf-ohead">
-                  <div class="gf-orow">
-                    <span class="gf-mark gf-m40" style={{ "--c": mark.color }}>
-                      <Icon name={mark.icon} />
-                    </span>
-                    <div class="gf-oname">
-                      <h1>
-                        <span class="gf-title">{workflow().name}</span>
-                        <span class="gf-state" data-tone={workflow().enabled ? "ok" : undefined}>
-                          <span class="gf-dot" data-tone={workflow().enabled ? "ok" : undefined} />
-                          {workflow().enabled ? t().workflowActive : t().workflowOff}
-                        </span>
-                      </h1>
-                      <p class="gf-ometa">{sentence(workflow())}</p>
+          <Pane.Split>
+            <Pane label={t().workflowRuns} width={{ min: 320, default: 540 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
+              <LiveNotice />
+              <Show when={loadError()}>
+                {(message) => (
+                  <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadAll }]}>
+                    {message()}
+                  </Notice>
+                )}
+              </Show>
+              {/* a trigger that does not fire as it should is the one problem of the workflow, with its way to the details */}
+              <Show when={triggerTrouble()}>
+                {(problem) => (
+                  <Notice tone="bad" actions={[{ label: t().triggerDetails, icon: "bolt", onClick: () => setTriggersOpen(true) }]}>
+                    {problem()}
+                  </Notice>
+                )}
+              </Show>
+              {/* The body is the approved mockup's markup and CSS ported nearly 1:1 (cloud-dev/w4-grids-home v3, p-flow;
+                styles in styles/workflow.port.css). The head (.ohead) is one block on the app's tint with the sign, the
+                name and its state, when it starts, "Testlauf" and "…", and the health as four facts; it stays (head
+                rule): it carries identity and facts, while search and "Ausführen" live at the top of the sidebar. It
+                leads the runs' column, so the column scrolls on its own beside the open run. Then the filter row and the
+                runs. */}
+              <Canvas label={workflow().name}>
+                <div class="gp-flow">
+                  <div class="gf-ohead">
+                    <div class="gf-orow">
+                      <span class="gf-mark gf-m40" style={{ "--c": mark.color }}>
+                        <Icon name={mark.icon} />
+                      </span>
+                      <div class="gf-oname">
+                        <h1>
+                          <span class="gf-title">{workflow().name}</span>
+                          <span class="gf-state" data-tone={workflow().enabled ? "ok" : undefined}>
+                            <span class="gf-dot" data-tone={workflow().enabled ? "ok" : undefined} />
+                            {workflow().enabled ? t().workflowActive : t().workflowOff}
+                          </span>
+                        </h1>
+                        <p class="gf-ometa">{sentence(workflow())}</p>
+                      </div>
+                      <div class="gf-acts2">
+                        <Show when={props.canRunActiveWorkflow}>
+                          <For each={scannerLaunchers()}>
+                            {(launcher) => (
+                              <Button icon="barcode" onClick={() => void openScanner(workflow(), launcher)}>
+                                {launcher.name}
+                              </Button>
+                            )}
+                          </For>
+                          <Button icon="flask" disabled={runMut.loading()} onClick={() => void runWorkflow("dryRun")}>
+                            {t().dryRun}
+                          </Button>
+                        </Show>
+                        <Menu items={more(workflow())} />
+                      </div>
                     </div>
-                    <div class="gf-acts2">
-                      <Show when={props.canRunActiveWorkflow}>
-                        <For each={scannerLaunchers()}>
-                          {(launcher) => (
-                            <Button icon="barcode" onClick={() => void openScanner(workflow(), launcher)}>
-                              {launcher.name}
-                            </Button>
-                          )}
-                        </For>
-                        <Button icon="flask" disabled={runMut.loading()} onClick={() => void runWorkflow("dryRun")}>
-                          {t().dryRun}
-                        </Button>
-                      </Show>
-                      <Menu items={more(workflow())} />
-                    </div>
+                    {/* the health in the window as four facts, on the name's edge */}
+                    <dl class="gf-facts" aria-busy={health() ? undefined : "true"}>
+                      <div>
+                        <dt>{t().runsFact({ window: statsWindowLabel(statsWindow(), locale()) })}</dt>
+                        <dd class="gf-num">{health()?.total}</dd>
+                      </div>
+                      <div>
+                        <dt>{t().failed}</dt>
+                        <dd>
+                          <Show when={health()}>
+                            {(counts) => (
+                              <Show when={counts().failed > 0} fallback={number(0)}>
+                                <span class="gf-bad">{number(counts().failed)}</span>
+                                <Show when={counts().share}>{(share) => <span class="gf-quiet">· {share()}</span>}</Show>
+                              </Show>
+                            )}
+                          </Show>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{t().toReview}</dt>
+                        <dd>
+                          <Show when={health()}>
+                            {(counts) => (
+                              <Show when={counts().review > 0} fallback={number(0)}>
+                                <span class="gf-warn">
+                                  <span class="gf-dot" data-tone="warn" />
+                                  {number(counts().review)}
+                                </span>
+                              </Show>
+                            )}
+                          </Show>
+                        </dd>
+                      </div>
+                      <div class="gf-usual">
+                        <dt>{t().usualDuration}</dt>
+                        <dd class="gf-num">{health()?.duration}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  {/* the health in the window as four facts, on the name's edge */}
-                  <dl class="gf-facts" aria-busy={health() ? undefined : "true"}>
-                    <div>
-                      <dt>{t().runsFact({ window: statsWindowLabel(statsWindow(), locale()) })}</dt>
-                      <dd class="gf-num">{health()?.total}</dd>
-                    </div>
-                    <div>
-                      <dt>{t().failed}</dt>
-                      <dd>
-                        <Show when={health()}>
-                          {(counts) => (
-                            <Show when={counts().failed > 0} fallback={number(0)}>
-                              <span class="gf-bad">{number(counts().failed)}</span>
-                              <Show when={counts().share}>{(share) => <span class="gf-quiet">· {share()}</span>}</Show>
-                            </Show>
-                          )}
-                        </Show>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t().toReview}</dt>
-                      <dd>
-                        <Show when={health()}>
-                          {(counts) => (
-                            <Show when={counts().review > 0} fallback={number(0)}>
-                              <span class="gf-warn">
-                                <span class="gf-dot" data-tone="warn" />
-                                {number(counts().review)}
-                              </span>
-                            </Show>
-                          )}
-                        </Show>
-                      </dd>
-                    </div>
-                    <div class="gf-usual">
-                      <dt>{t().usualDuration}</dt>
-                      <dd class="gf-num">{health()?.duration}</dd>
-                    </div>
-                  </dl>
-                </div>
-                {/* the filter's statements with an active filter (FilterBar), else "+ Filter"; the runs' count and window */}
-                <div class="gf-tool">
-                  <Show
-                    when={filtered()}
-                    fallback={
-                      <Menu variant="ghost" icon="plus" items={filterChoices()}>
-                        {t().filter}
-                      </Menu>
-                    }
-                  >
-                    <div class="gf-fbar">
-                      <FilterBar
-                        query={runsQuery()}
-                        state={runsListState(runsQuery(), currentUrlState())}
-                        onChange={changeRuns}
-                        icons={{ status: "circle-dashed", channel: "route" }}
-                        results={t().runCount({ count: runs().length, more: Boolean(nextCursor()) })}
-                      />
-                    </div>
-                  </Show>
-                  <span class="gf-sp" />
-                  <span class="gf-count">{t().runCount({ count: runs().length, more: Boolean(nextCursor()) })}</span>
-                  <span class="gf-tsep" />
-                  <Menu variant="ghost" icon="calendar" items={windowChoice()}>
-                    {statsWindowLabel(statsWindow(), locale())}
-                  </Menu>
-                </div>
-              </div>
-            </Canvas>
-            <Pane.Split>
-              <Pane label={t().workflowRuns} width={{ min: 320, default: 520 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
-                {/* a run: its state's dot, what it did or what went wrong, how it started; when and how long at the end */}
-                <Canvas label={t().workflowRuns}>
-                  <div class="gp-flow">
+                  {/* the filter's statements with an active filter (FilterBar), else "+ Filter"; the runs' count and window */}
+                  <div class="gf-tool">
+                    <Show
+                      when={filtered()}
+                      fallback={
+                        <Menu variant="ghost" icon="plus" items={filterChoices()}>
+                          {t().filter}
+                        </Menu>
+                      }
+                    >
+                      <div class="gf-fbar">
+                        <FilterBar
+                          query={runsQuery()}
+                          state={runsListState(runsQuery(), currentUrlState())}
+                          onChange={changeRuns}
+                          icons={{ status: "circle-dashed", channel: "route" }}
+                          results={t().runCount({ count: runs().length, more: Boolean(nextCursor()) })}
+                        />
+                      </div>
+                    </Show>
+                    <span class="gf-sp" />
+                    <span class="gf-count">{t().runCount({ count: runs().length, more: Boolean(nextCursor()) })}</span>
+                    <span class="gf-tsep" />
+                    <Menu variant="ghost" icon="calendar" items={windowChoice()}>
+                      {statsWindowLabel(statsWindow(), locale())}
+                    </Menu>
+                  </div>
+                  {/* a run: its state's dot, what it did or what went wrong, how it started; when and how long at the end */}
+                  <div>
                     <Show
                       when={runs().length > 0}
                       fallback={
@@ -828,38 +825,38 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
                       </div>
                     </Show>
                   </div>
-                </Canvas>
-              </Pane>
-              <Show keyed when={selectedRunId()}>
-                {(runId) => (
-                  <WorkflowRunDetailPanel
-                    runId={runId}
-                    initialDetail={props.initialSelectedRun?.run.id === runId ? props.initialSelectedRun : null}
-                    workflows={props.workflows}
-                    workflowLevels={props.workflowLevels}
-                    tables={props.tables}
-                    liveCursor={props.liveCursor}
-                    onRunUpdated={setRunUpdate}
-                    onSelectRun={selectRun}
-                    onClose={() => selectRun(null)}
-                    back={{ label: t().runs, href: runHref(null) }}
-                  />
+                </div>
+              </Canvas>
+              <Show when={triggerState()}>
+                {(state) => (
+                  <Dialog
+                    title={t().automaticTriggers}
+                    open={triggersOpen()}
+                    onOpenChange={setTriggersOpen}
+                    foot={<Button onClick={() => setTriggersOpen(false)}>{t().close}</Button>}
+                  >
+                    <WorkflowAutomaticTriggerState state={state()} tables={props.tables} />
+                  </Dialog>
                 )}
               </Show>
-            </Pane.Split>
-            <Show when={triggerState()}>
-              {(state) => (
-                <Dialog
-                  title={t().automaticTriggers}
-                  open={triggersOpen()}
-                  onOpenChange={setTriggersOpen}
-                  foot={<Button onClick={() => setTriggersOpen(false)}>{t().close}</Button>}
-                >
-                  <WorkflowAutomaticTriggerState state={state()} tables={props.tables} />
-                </Dialog>
+            </Pane>
+            <Show keyed when={selectedRunId()}>
+              {(runId) => (
+                <WorkflowRunDetailPanel
+                  runId={runId}
+                  initialDetail={props.initialSelectedRun?.run.id === runId ? props.initialSelectedRun : null}
+                  workflows={props.workflows}
+                  workflowLevels={props.workflowLevels}
+                  tables={props.tables}
+                  liveCursor={props.liveCursor}
+                  onRunUpdated={setRunUpdate}
+                  onSelectRun={selectRun}
+                  onClose={() => selectRun(null)}
+                  back={{ label: t().runs, href: runHref(null) }}
+                />
               )}
             </Show>
-          </Pane>
+          </Pane.Split>
         )}
       </Show>
     </GridsFrame>
