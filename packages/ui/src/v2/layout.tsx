@@ -233,14 +233,6 @@ const HeadBlockContext = createContext<HeadBlock>();
  * sidebar, made while it is open: its scroll position and open folds start fresh. The rule is a `<style>` of the
  * workspace; a page whose content security policy allows no inline style keeps the sidebar as a column.
  */
-/** Without scripts nothing measures: a head that has no room in one line takes more lines, and nothing is cut. */
-const noScriptHeads = [
-  '.k2-ui .k2-bar[data-k2-part="Bar"]:not([data-k2-fitted]){flex-wrap:wrap;height:auto}',
-  '.k2-ui .k2-bar[data-k2-part="Bar"]:not([data-k2-fitted])>.k2-bar-end{flex-wrap:wrap;overflow:visible}',
-  '.k2-ui [data-slot="head"][data-block]>.k2-bar:not([data-k2-fitted]){grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"start" "end" "status"}',
-  ".k2-ui .k2-bar:not([data-k2-fitted]) .k2-tabs{overflow:visible;height:auto}",
-].join("");
-
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
   const width = () => props.sidebarWidth ?? sidebarDefault;
@@ -418,9 +410,8 @@ export const Workspace = (props: WorkspaceProps) => {
       {/* Before the browser first paints, every head folds as the live page will (fold-measure.ts): the browser runs
           the server's script once, where it stands, after every rule of the workspace (a rule after it would change
           the room it measures); made again in the browser, it is empty and runs nowhere. Without scripts the heads
-          take more lines instead, so every tab and every button stays whole. */}
+          take more lines instead (v2.css, `scripting: none`), so every tab and every button stays whole. */}
       <script innerHTML={isServer ? prepaintScript() : ""} />
-      <noscript innerHTML={isServer ? `<style>${noScriptHeads}</style>` : ""} />
     </div>
   );
 };
@@ -893,6 +884,8 @@ export const Bar = (props: BarProps) => {
   const [twin, setTwin] = createSignal(false);
   let bar: HTMLDivElement | undefined;
   let watch: Fold | undefined;
+  // the bar's own "…", sent hidden; the page's script may have shown it before the first paint (fold-measure.ts)
+  let own: HTMLSpanElement | undefined;
   // menus that offered themselves before the bar watched (children mount before the bar's effect runs)
   const waiting = new Map<HTMLElement, () => void>();
   const offer = (trigger: HTMLElement) => {
@@ -912,16 +905,19 @@ export const Bar = (props: BarProps) => {
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
+  // where the page hydrates, Solid keeps what it found: the "…" starts hidden again, as the state does, and the first
+  // fold (the effect below, in the same task) shows it where the end still folds
+  onMount(() => own?.setAttribute("hidden", ""));
   createEffect(() => {
     if (!bar || !hasEnd()) return;
-    const own = t().moreActions;
+    const name = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
       setHost(menu);
       setTwin(
         !menu &&
           [...(bar?.querySelectorAll('.k2-bar-end [aria-haspopup="menu"][data-icon-only]') ?? [])].some(
-            (other) => !other.closest(".k2-bar-fold") && other.getAttribute("aria-label") === own,
+            (other) => !other.closest(".k2-bar-fold") && other.getAttribute("aria-label") === name,
           ),
       );
     });
@@ -948,7 +944,13 @@ export const Bar = (props: BarProps) => {
         <div class="k2-bar-end">
           {end()}
           {/* sent hidden, so the page can show it before it is alive where the end folds (fold-measure.ts) */}
-          <span class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+          <span
+            ref={(element: HTMLSpanElement) => {
+              own = element;
+            }}
+            class="k2-bar-fold"
+            hidden={folded().length === 0 || host() !== undefined}
+          >
             <BarFold.Provider value={undefined}>
               <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
             </BarFold.Provider>

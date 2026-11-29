@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-space-head.client";
+import type {} from "../../test/v2-space-head.render";
 
 // A space's list head (W3, #4671; test/v2-space-head.fixture.tsx): tabs of views, a search, people, the space's "…" and
 // the primary. In a head the open tab and the primary never give way, and the page the server sends is the page the
@@ -139,6 +140,52 @@ for (const { width, which, extra = "", pane } of cases)
       },
       { live: true, extra },
     );
+  });
+
+// What every head shows, as a few words: its tabs (+ in sight, - hidden), "Mehr", its folded parts and its own "…".
+const heads = () =>
+  [...document.querySelectorAll<HTMLElement>('.k2-bar[data-k2-part="Bar"]')]
+    .map((bar) =>
+      [
+        [...bar.querySelectorAll(".k2-tabs > .k2-tab")]
+          .map((tab) => `${tab.hasAttribute("data-overflow") ? "-" : "+"}${tab.textContent?.trim()}`)
+          .join(" "),
+        [...bar.querySelectorAll<HTMLElement>(".k2-tab[data-k2-more]")]
+          .map((more) => (more.hidden ? "no more" : more.textContent?.trim()))
+          .join(""),
+        bar.querySelectorAll(":scope > .k2-bar-end [data-k2-folded]").length,
+        bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold")?.hidden ? "no …" : "…",
+      ].join(" | "),
+    )
+    .join(" / ");
+
+// Cloud mounts an island by rendering it anew over the server's markup (`@k2b/ssr`): the first frame of the new
+// markup shows the heads as the page's script left them, and so does the page once it has settled.
+let rendered = "";
+beforeAll(async () => {
+  rendered = await bundleV2Entry("v2-space-head.render.tsx", "dom");
+}, launchHookMs);
+for (const { width, extra = "", pane } of cases.filter((entry) => entry.which === "list" || entry.extra))
+  test(`${width} px${pane ? ` with a list of ${pane} px` : ""}, an island made anew: its first frame and its settled page are the server's`, async () => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(2000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss} ${extra}</style></head><body class="k2-ui"><div id="root"><solid-island data-id="space-head">${server.html}</solid-island></div></body></html>`,
+      );
+      const sent = await page.evaluate(heads);
+      await page.evaluate(`window.__k2Heads = ${heads.toString()}`);
+      await page.addScriptTag({ content: rendered });
+      await page.waitForFunction(() => window.__k2First !== undefined);
+      const first = await page.evaluate(() => window.__k2First);
+      await settled(page);
+      expect([first, await page.evaluate(heads)]).toEqual([sent, sent]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
   });
 
 for (const { width, which, extra = "", pane } of cases)

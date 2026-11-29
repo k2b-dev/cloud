@@ -9,12 +9,17 @@
  * outside their own body, so the server can send them as their own text.
  */
 
-/** What a bar folds: the parts of its end that go, and the "…" of the end that takes them (else the bar's own). */
-export type BarFound = { folded: HTMLElement[]; host: HTMLElement | undefined };
+/**
+ * What a bar folds: the parts of its end that go, the "…" of the end that takes them (else the bar's own), and whether
+ * any of them is listed in a "…" (people who give way alone are not).
+ */
+export type BarFound = { folded: HTMLElement[]; host: HTMLElement | undefined; listed: boolean };
 
 /** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
 export const foldable =
   '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+/** What stands after a "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu. */
+export const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
 
 /**
  * What one bar folds, read while it is measured (`data-k2-measuring`: every part at its whole width): the parts of the
@@ -40,7 +45,7 @@ export function measureBar(bar: HTMLElement): BarFound {
       if (style.display === "contents" || child.classList.contains("k2-inline")) return laidOut(child);
       return style.position === "absolute" || style.position === "fixed" ? [] : [child];
     });
-  const none: BarFound = { folded: [], host: undefined };
+  const none: BarFound = { folded: [], host: undefined, listed: false };
   const start = bar.querySelector<HTMLElement>(":scope > .k2-bar-start");
   const end = bar.querySelector<HTMLElement>(":scope > .k2-bar-end");
   if (!end) return none;
@@ -84,7 +89,9 @@ export function measureBar(bar: HTMLElement): BarFound {
   });
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
-  const last = [...controls].reverse().find((control) => offers(control) || folds(control) || !control.matches(neverFolds));
+  const last = [...controls]
+    .reverse()
+    .find((control) => offers(control) || control.hasAttribute("data-k2-submenu") || !control.matches(neverFolds));
   const host = last && offers(last) ? last : undefined;
   // the bar's own "…" (the server sends it hidden) is as wide as it is drawn, else a button of the bar's own height
   // for controls, as square as an icon button, not as low a chip as the end may hold
@@ -120,7 +127,8 @@ export function measureBar(bar: HTMLElement): BarFound {
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   if (saved <= 0) return none;
   // a "…" takes only what it lists: people who gave way alone leave it as it is
-  return { folded, host: folded.some(folds) ? host : undefined };
+  const listed = folded.some(folds);
+  return { folded, host: listed ? host : undefined, listed };
 }
 
 /** How many tabs of a row stand, from the first on (`fit`, Infinity for all), and the open tab that stays (`kept`). */
@@ -157,18 +165,45 @@ export function measureTabs(row: HTMLElement): TabsFound {
 }
 
 /**
- * Before the first paint: every bar of the page folds as the live page will, and every row of tabs shows as it will.
- * It sets attributes and the count of "Mehr" only, never makes or moves a node, and does nothing twice: a bar already
- * measured (`data-k2-fitted`) is left as it is. The measuring functions come as arguments, so its text can be sent.
+ * A row of tabs measured until nothing changes, at most four times: "Mehr" and its count change the room it stands in.
+ * `apply` shows each result; the live `Tabs` and the page's script show it each their own way, in one task, so the
+ * browser paints only the last.
  */
-export function prepaint(bars: typeof measureBar, tabs: typeof measureTabs): void {
+export function settleTabs(row: HTMLElement, tabs: (row: HTMLElement) => TabsFound, apply: (found: TabsFound) => void): void {
+  let last = "";
+  for (let round = 0; round < 4; round++) {
+    const found = tabs(row);
+    const key = `${found.fit} ${found.kept}`;
+    if (key === last) return;
+    last = key;
+    apply(found);
+  }
+}
+
+/**
+ * Before the first paint: every bar that comes alive folds as the live page will, and every row of tabs shows as it
+ * will. A bar comes alive inside an island (`solid-island`, `solid-client`) or on a page that hydrates whole (Solid's
+ * hydration script, `_$HY`); a bar of a page without scripts of its own is left as it is, since nothing would ever
+ * open its "…". It sets attributes and the counts of "Mehr" only, never makes or moves a node, and does nothing twice:
+ * a bar already measured (`data-k2-fitted`) is left as it is. The measuring functions come as arguments, so its text
+ * can be sent.
+ */
+export function prepaint(bars: typeof measureBar, tabs: typeof measureTabs, settle: typeof settleTabs): void {
   const doc = document;
-  // the tabs first: a row that already hides what has no room gives the bar the width it will have
+  const live = (element: Element) => element.closest("solid-island, solid-client") !== null || "_$HY" in globalThis;
   const showTabs = (row: HTMLElement) => {
     const nav = row.parentElement;
     const more = nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
-    // "Mehr" and its count change the room it stands in: measured again until nothing changes (at most four times),
-    // as the live page does frame by frame
+    // the views' own menu tab, which holds the hidden tabs where there is one: its count grows by them (`countWith`)
+    const own = [
+      ...(nav?.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]:not([data-k2-more]) .k2-tab-count[data-k2-base]") ?? []),
+    ].at(-1);
+    const grown = (base: string, hidden: number, locale: string) => {
+      if (hidden === 0) return /^\d+$/.test(base) ? Number(base).toLocaleString(locale) : base;
+      if (/^\d+$/.test(base)) return (Number(base) + hidden).toLocaleString(locale);
+      const plus = /^\+(\d+)$/.exec(base);
+      return plus ? `+${Number(plus[1]) + hidden}` : base;
+    };
     // measured from every tab in sight, as the live `Tabs` starts: marks of an earlier measuring shrink the start to
     // what they leave, and the measuring would only confirm them
     for (const tab of row.children) {
@@ -176,36 +211,41 @@ export function prepaint(bars: typeof measureBar, tabs: typeof measureTabs): voi
       tab.removeAttribute("data-kept");
     }
     if (more) more.hidden = true;
-    let last = "";
-    for (let round = 0; round < 4; round++) {
-      const { fit, kept } = tabs(row);
-      if (`${fit} ${kept}` === last) return;
-      last = `${fit} ${kept}`;
+    settle(row, tabs, ({ fit, kept }) => {
       let hidden = 0;
+      let open = false;
       [...row.children].forEach((tab, index) => {
         const away = index >= fit && index !== kept;
         tab.toggleAttribute("data-overflow", away);
         tab.toggleAttribute("data-kept", index === kept);
         if (away) hidden += 1;
+        if (away && tab.getAttribute("aria-current") === "page") open = true;
       });
-      if (!more) return;
-      more.hidden = hidden === 0;
-      const count = more.querySelector(".k2-tab-count");
-      if (count) count.textContent = `+${hidden}`;
-    }
+      if (own) own.textContent = grown(own.dataset.k2Base ?? "", hidden, own.dataset.k2Locale ?? "");
+      else if (more) {
+        more.hidden = hidden === 0;
+        // "Mehr" stands for the open tab where even it has no room
+        if (open) more.setAttribute("aria-current", "page");
+        else more.removeAttribute("aria-current");
+        const count = more.querySelector(".k2-tab-count");
+        if (count) count.textContent = `+${hidden}`;
+      }
+    });
   };
-  for (const row of doc.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs")) showTabs(row);
+  // the tabs first: a row that already hides what has no room gives the bar the width it will have
+  for (const row of doc.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs")) if (live(row)) showTabs(row);
   for (const bar of doc.querySelectorAll<HTMLElement>('.k2-bar[data-k2-part="Bar"]:not([data-k2-fitted])')) {
+    if (!live(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
     bar.setAttribute("data-k2-measuring", "");
-    const { folded, host } = bars(bar);
+    const { folded, host, listed } = bars(bar);
     bar.removeAttribute("data-k2-measuring");
     for (const part of folded) part.setAttribute("data-k2-folded", "");
-    const own = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold");
-    if (own) own.hidden = host !== undefined || !folded.some((part) => !part.matches(":is(.k2-av, .k2-avs):not(button, a)"));
+    const fold = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold");
+    if (fold) fold.hidden = host !== undefined || !listed;
     bar.setAttribute("data-k2-fitted", "");
     for (const row of bar.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs")) showTabs(row);
   }
 }
 
 /** The script a page runs before its first paint: `prepaint` with the measuring functions, as text. */
-export const prepaintScript = () => `(${prepaint})(${measureBar},${measureTabs})`;
+export const prepaintScript = () => `(${prepaint})(${measureBar},${measureTabs},${settleTabs})`;

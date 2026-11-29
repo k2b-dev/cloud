@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { foldable, measureBar, prepaintScript } from "./fold-measure";
+import { foldable, measureBar, neverFolds, prepaintScript } from "./fold-measure";
 
 // The fold has one measuring (fold-measure.ts): bar-fold.ts, Tabs and the page's script before its first paint call the
 // same functions. The script is their own text, so they must name nothing outside their bodies; and the buttons that
@@ -7,7 +7,9 @@ import { foldable, measureBar, prepaintScript } from "./fold-measure";
 
 test("the buttons that fold are one list, the one the measuring reads", () => {
   // the text of the function, with its quotes as written (a string in double quotes escapes those inside)
-  expect(measureBar.toString().replaceAll('\\"', '"')).toContain(foldable);
+  const text = measureBar.toString().replaceAll('\\"', '"');
+  expect(text).toContain(foldable);
+  expect(text).toContain(neverFolds);
 });
 
 test("the page's script is one expression that names nothing but the page", () => {

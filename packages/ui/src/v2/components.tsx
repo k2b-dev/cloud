@@ -23,7 +23,7 @@ import { watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
-import { measureTabs } from "./fold-measure";
+import { measureTabs, settleTabs } from "./fold-measure";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -382,14 +382,21 @@ export type TabsProps = {
 };
 
 /** The words of a tab: its symbol, its name and its count. */
-const TabFace = (props: { tab: Tab }) => {
+/** A tab's face; `base`: the views' own menu tab, whose count grows by the hidden tabs, says its own for the page's script. */
+const TabFace = (props: { tab: Tab; base?: Tab["count"] }) => {
   const locale = useLocale();
   return (
     <>
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
+        <span
+          class="k2-tab-count"
+          data-k2-base={props.base === undefined ? undefined : String(props.base)}
+          data-k2-locale={props.base === undefined ? undefined : locale()}
+        >
+          {countIn(props.tab.count ?? "", locale())}
+        </span>
       </Show>
     </>
   );
@@ -454,21 +461,23 @@ export const Tabs = (props: TabsProps) => {
     if (!row || !nav || !held) return;
     if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
       [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
-    else if (fromMore && !held.isConnected) [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
+    // "Mehr" stays in the page, hidden, once every tab has room again
+    else if (fromMore && (!held.isConnected || held.closest("[hidden]") !== null))
+      [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
   };
   onMount(() => {
     if (!row) return;
-    // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts)
-    // the page's script showed the tabs before the first paint (fold-measure.ts); the state starts with every tab, so
-    // its marks go before the first measure, in the same task, and nothing shows in between
+    // The page's script showed the tabs before the first paint (fold-measure.ts). Where the page hydrates, Solid keeps
+    // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden)
+    // before the first measure, in the same task, and nothing shows in between.
     for (const tab of row.children) {
       tab.removeAttribute("data-overflow");
       tab.removeAttribute("data-kept");
     }
+    nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]")?.setAttribute("hidden", "");
+    // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts)
     const measure = () => {
-      if (!row) return;
-      const { fit, kept } = measureTabs(row);
-      place(fit, kept);
+      if (row) settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -481,7 +490,9 @@ export const Tabs = (props: TabsProps) => {
         measure();
       });
     };
-    measure();
+    // first once the bar around it has folded its end (its effect runs after this, in the same task): the tabs then
+    // measure the room they keep, as before the first paint, and the browser paints that
+    queueMicrotask(measure);
     const sizes = new ResizeObserver(later);
     sizes.observe(row);
     const watchAll = () => {
@@ -530,7 +541,10 @@ export const Tabs = (props: TabsProps) => {
             }
             current={tab().current}
           >
-            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()} />
+            <TabFace
+              tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()}
+              base={index === withMenu().length - 1 ? tab().count : undefined}
+            />
           </MenuTab>
         )}
       </Index>

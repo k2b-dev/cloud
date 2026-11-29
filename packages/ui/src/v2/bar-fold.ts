@@ -1,4 +1,4 @@
-import { foldable, measureBar } from "./fold-measure";
+import { foldable, measureBar, neverFolds } from "./fold-measure";
 import type { MenuEntry, MenuItem } from "./menu";
 
 /**
@@ -38,8 +38,6 @@ export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
 
 export { foldable } from "./fold-measure";
 
-/** What stands after a "…" that takes the folded buttons: a closing ×, the primary, a menu of its own. */
-const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
 /** Whether a part is listed in the "…": a button that folds, or an action with further choices (a submenu). */
 const folds = (part: Element) => part.matches(foldable) || part.hasAttribute("data-k2-submenu");
 
@@ -85,7 +83,8 @@ const fold = (bars: Iterable<Watched>) => {
     // a button that folds while it has the focus hands it to the "…" that now holds it, once that is drawn
     const focused = next.find((control) => control === document.activeElement && !entry.folded.includes(control));
     // the bar's own "…" that holds the focus and goes (every button has room again) hands it to the last button
-    const leaving = next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement);
+    const leaving =
+      next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold:not([hidden])")?.contains(document.activeElement);
     if (!same) {
       for (const control of entry.folded) if (!next.includes(control)) control.removeAttribute("data-k2-folded");
       for (const control of next) control.setAttribute("data-k2-folded", "");
@@ -106,7 +105,8 @@ const fold = (bars: Iterable<Watched>) => {
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement)) return;
+        // the "…" stays in the page, hidden, once nothing folds
+        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold:not([hidden])")?.contains(document.activeElement)) return;
         [...entry.bar.querySelectorAll<HTMLElement>(`:scope > .k2-bar-end :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)
@@ -157,7 +157,14 @@ export type Fold = {
 export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
   // what the page's script folded before the first paint (fold-measure.ts) is where the fold starts from, so the first
   // measure takes back what no longer folds
-  const entry: Watched = { bar, show, folded: [...bar.querySelectorAll<HTMLElement>(":scope > .k2-bar-end [data-k2-folded]")], shown: "" };
+  const entry: Watched = {
+    bar,
+    show,
+    folded: [...bar.querySelectorAll<HTMLElement>(":scope > .k2-bar-end [data-k2-folded]")].filter(
+      (part) => part.closest(".k2-bar") === bar,
+    ),
+    shown: "",
+  };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
