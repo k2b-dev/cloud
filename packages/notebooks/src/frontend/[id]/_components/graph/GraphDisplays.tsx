@@ -81,7 +81,7 @@ export default function GraphDisplays(props: {
     />
   );
   return (
-    <div class="notebook-graph" data-display={g().display() ?? undefined}>
+    <div class="notebook-graph nb-graph" data-display={g().display() ?? undefined}>
       <div class="notebook-graph__body">
         <Show
           when={g().display() !== "timeline"}

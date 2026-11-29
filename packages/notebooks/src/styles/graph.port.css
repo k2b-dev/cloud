@@ -1,0 +1,47 @@
+/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 4 (Verknüpfungen): the chosen note's card over the drawing
+   (notebooks.css `.gcard`) and the quiet line at the drawing's foot. Values map to @k2b/ui v2 tokens where one exists.
+   Scope: `.nb-graph`, the drawing's root inside its Canvas. The drawing itself (nodes, links, areas) keeps the graph's
+   own renderer; its colours are data colours (app.css `--notebook-graph-area-*`).
+
+   Mockup values without a token (kept as numbers):
+   - card 16 px from the drawing's edges, at most 360 px wide, 14/16 px inside, radius 12, 10 px between its lines;
+   - the card's title 15/600 px, its meta line 12 px. */
+
+.nb-graph .notebook-graph__selection {
+  right: auto;
+  bottom: 16px;
+  left: 16px;
+  max-width: min(360px, calc(100% - 32px));
+  padding: 14px 14px 14px 16px;
+  border: 1px solid var(--k2-line);
+  border-radius: 12px;
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+}
+.nb-graph .notebook-graph__selection-text {
+  gap: 2px;
+}
+.nb-graph .notebook-graph__selection-text strong {
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--k2-n950);
+}
+.nb-graph .notebook-graph__selection-text small {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.nb-graph .notebook-graph__status {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.nb-graph .notebook-graph__status strong {
+  color: var(--k2-n950);
+}
+/* On the phone the card spans the drawing's width above its foot. */
+@container k2b-app-area (max-width: 600px) {
+  .nb-graph .notebook-graph__selection {
+    right: 12px;
+    left: 12px;
+    max-width: none;
+  }
+}
