@@ -129,6 +129,11 @@ describe("the activity of a base", () => {
       expect(activity?.tables[fixture.secret]).toBeUndefined();
       expect(activity?.pendingFinalizations).toBe(1);
       expect(activity?.failedRuns24h).toBe(1);
+      // each readable workflow from the same statement: its failed runs of the last 24 hours and its newest run; the
+      // workflow the viewer may not read counts nowhere
+      expect(activity?.workflows).toEqual({ [fixture.workflowId]: { failed24h: 1, lastRunAt: "2026-10-26T07:00:00.000Z" } });
+      // documents are read only where the viewer may browse them
+      expect(activity?.documents).toBeNull();
       // the newest change of a readable table first, with its title and the person
       expect(activity?.recent[0]).toEqual({
         tableId: fixture.orders,
@@ -143,6 +148,51 @@ describe("the activity of a base", () => {
         [fixture.orders]: { updatedAt: "2026-10-26T09:50:00.000Z", user: { id: fixture.userId, name: "Mira Solberg", avatarHash: null } },
         [fixture.parts]: { updatedAt: "2026-10-25T12:00:00.000Z", user: { id: fixture.userId, name: "Mira Solberg", avatarHash: null } },
       });
+    },
+  );
+
+  postgresTest(
+    "counts a base's documents up to now, those since Monday, and names the workflow of the newest, in one statement",
+    async () => {
+      // documents cannot be deleted (immutable evidence), so they stand in a base of their own that this test leaves
+      const archive = uuid();
+      const invoicing = uuid();
+      await sql`INSERT INTO grids.bases (id, short_id, name) VALUES (${archive}::uuid, ${testShortId()}, 'Archiv')`;
+      await insertTestWorkflow({ id: invoicing, baseId: archive, name: "Rechnung stellen", shortId: testShortId(), enabled: true });
+      const document = async (createdAt: string) => {
+        const run = await insertTestWorkflowRun({
+          workflowId: invoicing,
+          baseId: archive,
+          state: "succeeded",
+          createdAt: new Date(createdAt),
+        });
+        await sql`
+        INSERT INTO grids.documents (short_id, base_id, workflow_run_id, workflow_step_key, document_number, filename,
+          primary_artifact_key, template_snapshot, render_data, renderer_kind, renderer_version, template_revision, issued_actor, created_at)
+        VALUES (${testShortId()}, ${archive}::uuid, ${run}::uuid, 'render', ${`RE-${run.slice(-8)}`}, 'rechnung.pdf',
+          'pdf', '{}'::jsonb, '{}'::jsonb, 'html', 'test-v1', 'r1', '{"kind":"system"}'::jsonb, ${createdAt}::timestamptz)
+      `;
+      };
+      // Sunday 23:30 in Berlin is last week; Monday 09:00 is this week; one after "now" counts nowhere
+      await document("2026-10-25T22:30:00Z");
+      await document("2026-10-26T08:00:00Z");
+      await document("2026-10-26T10:30:00Z");
+      const meter = await meterSql();
+      try {
+        let activity: BaseActivity | undefined;
+        const statements = await meter.during(async () => {
+          activity = await getBaseActivity(archive, [], [], { timeZone: "Europe/Berlin", now: NOW, documents: true });
+        });
+        // no readable table: the last changes are not read, the documents ride the counts statement
+        expect(statements).toHaveLength(1);
+        expect(activity?.documents).toEqual({
+          total: 2,
+          sinceMonday: 1,
+          last: { createdAt: "2026-10-26T08:00:00.000Z", user: null, workflow: "Rechnung stellen" },
+        });
+      } finally {
+        await meter.close();
+      }
     },
   );
 

@@ -339,30 +339,26 @@ describe("a base home on v2", () => {
       }
   }, 90_000);
 
-  test("the keyboard goes from the search through the way out of what is stuck to each place, and Enter opens it", async () => {
+  test("the keyboard goes from the head's way out of what is stuck to each place, and Enter opens it", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1");
     try {
-      // "/" opens the head's search; Tab leaves the head for the body: the way out of what failed, then the places
-      await tab.keyboard.press("/");
-      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("In dieser Base suchen");
       const focused = () =>
         tab.evaluate(() => {
           const element = document.activeElement;
-          return element?.closest("[data-k2-canvas]") ? `${element.tagName.toLowerCase()} ${element.textContent?.trim()}` : null;
+          return element?.closest("[data-k2-canvas]")
+            ? `${element.tagName.toLowerCase()} ${element.getAttribute("aria-label") ?? element.textContent?.trim()}`
+            : null;
         });
-      let seen = await focused();
-      for (let step = 0; step < 8 && !seen; step++) {
-        await tab.keyboard.press("Tab");
-        seen = await focused();
-      }
-      expect(seen).toBe("a Läufe ansehen");
-      const order: (string | null)[] = [];
-      for (let step = 0; step < 3; step++) {
+      // the head's "…" first, then the way out of what failed, then the places in the base's own groups
+      await tab.locator(".gp-ohead").getByRole("button", { name: "Mehr" }).focus();
+      const order: (string | null)[] = [await focused()];
+      for (let step = 0; step < 5; step++) {
         await tab.keyboard.press("Tab");
         order.push(await focused());
       }
-      // the places in the base's own groups: a table opens its page, a form opens to be filled out
-      expect(order).toEqual(["a Aufträge", "button Auftrag annehmen", "a Kunden"]);
+      // a table opens its page, a form opens to be filled out
+      expect(order).toEqual(["button Mehr", "a Läufe ansehen", "a Aufträge", "button Auftrag annehmen", "a Kunden", "a Ersatzteile"]);
+      await tab.keyboard.press("Shift+Tab");
       await tab.keyboard.press("Shift+Tab");
       await tab.keyboard.press("Shift+Tab");
       await tab.keyboard.press("Enter");
@@ -373,39 +369,209 @@ describe("a base home on v2", () => {
     }
   }, 60_000);
 
-  test("search and kind narrow the entries in the address; Back returns", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/Bas001");
+  test("Search and New stand at the top of the sidebar: named, in reach of the keyboard, search scoped to Grids", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1&edit=true");
     try {
-      const rows = () => tab.locator(PLACE_ROWS).count();
-      const all = await rows();
-      expect(all).toBeGreaterThan(5);
-      const search = tab.getByRole("searchbox", { name: "In dieser Base suchen" });
-      await search.fill("auftr");
-      await search.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "auftr");
-      expect(await rows()).toBeLessThan(all);
-      await tab.goBack();
-      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
-      await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector as string).length === count, [
-        PLACE_ROWS,
-        all,
-      ] as const);
+      // the page's search host stands in for the shell's: it takes the request and keeps what it was asked
+      await tab.evaluate(() => {
+        const seen: unknown[] = [];
+        (window as unknown as { searches: unknown[] }).searches = seen;
+        window.addEventListener("cloud.search.open", (event) => {
+          const request = (event as CustomEvent<{ options: unknown; accepted: boolean }>).detail;
+          seen.push(request.options);
+          request.accepted = true;
+        });
+      });
+      const top = tab.locator(".gp-navtop");
+      const search = top.getByRole("button", { name: "In Grids suchen" });
+      const create = top.getByRole("button", { name: "Neu in Werkstatt" });
+      // both in the row of the app's name, side by side, before the places
+      const [searchBox, createBox, title] = await Promise.all([
+        search.boundingBox(),
+        create.boundingBox(),
+        tab.locator("[data-k2-part=Nav]").getByText("Grids", { exact: true }).boundingBox(),
+      ]);
+      expect(Math.abs((searchBox?.y ?? 0) - (createBox?.y ?? 0))).toBeLessThan(1);
+      expect((searchBox?.x ?? 0) < (createBox?.x ?? 0)).toBe(true);
+      // seen, not clipped by the drawing they stand in: a press at their middle reaches them
+      for (const button of [search, create])
+        expect(
+          await button.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          }),
+        ).toBe(true);
+      expect(Math.abs((searchBox?.y ?? 0) + (searchBox?.height ?? 0) / 2 - ((title?.y ?? 0) + (title?.height ?? 0) / 2))).toBeLessThan(3);
+      // the keyboard: search, then New, which opens what can be created
+      await search.focus();
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => (window as unknown as { searches: unknown[] }).searches.length === 1);
+      expect(await tab.evaluate(() => (window as unknown as { searches: unknown[] }).searches[0])).toEqual({
+        query: "",
+        scope: { appId: "grids", label: "Grids", icon: "ti ti-table" },
+      });
+      await search.focus();
+      await tab.keyboard.press("Tab");
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Neu in Werkstatt");
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("menuitem", { name: "Tabelle" }).waitFor();
+      await tab.keyboard.press("Escape");
+      // outside edit mode nothing is created from here: only the search stands there
+      const { context: reading, tab: plain } = await open(wide, "/app/grids/Bas001?groups=1");
+      try {
+        expect(await plain.locator(".gp-navtop").getByRole("button").count()).toBe(1);
+      } finally {
+        await reading.close();
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("the sidebar names the base's places; tables carry their views one level in", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/Bas001");
+  test("one tinted head holds the base's sign, its facts and both exceptions; the sign is the base's own", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/Bas001?groups=1&edit=true");
+      try {
+        const head = tab.locator("[data-k2-canvas] .gp-ohead");
+        expect(await head.count()).toBe(1);
+        // the head bar of v2 is gone: the block is the head, with its name as the page's heading
+        expect(await tab.locator("[data-k2-part=RecordHead]").count()).toBe(0);
+        expect(await head.getByRole("heading", { level: 1, name: "Werkstatt" }).count()).toBe(1);
+        expect(await head.locator(".gp-ometa").textContent()).toBe(
+          "5 Tabellen · 2 Abfragen · 1 Formular · 1 Vorlage · 2 Workflows · 1 App",
+        );
+        // both exceptions inside the head block, errors first
+        const lines = head.locator(".gp-attn .gp-warn");
+        expect(await lines.count()).toBe(2);
+        expect(await lines.nth(0).getAttribute("data-tone")).toBe("bad");
+        expect(await lines.nth(0).textContent()).toContain("4 Läufe von „Rechnung stellen“ fehlgeschlagen");
+        expect(await lines.nth(1).textContent()).toContain("3 Datensätze warten auf Freigabe");
+        // tinted in the app's colour, not the surface
+        const [tint, surface] = await head.evaluate((element) => [
+          getComputedStyle(element).backgroundColor,
+          getComputedStyle(element.closest("[data-k2-canvas]") ?? document.body).backgroundColor,
+        ]);
+        expect(tint).not.toBe(surface);
+        expect(tint).not.toBe("rgba(0, 0, 0, 0)");
+        // the Werkstatt's sign: a wrench on its own colour
+        const sign = head.locator(".gp-mark.gp-m40");
+        expect(await sign.locator("i").getAttribute("data-name")).toBe("tool");
+        expect(await sign.evaluate((element) => getComputedStyle(element).getPropertyValue("--c").trim())).toBe("#c2410c");
+        // no search field and no "New" in the head (they stand at the top of the sidebar; on the phone New floats)
+        expect(await head.getByRole("searchbox").count()).toBe(0);
+        expect(await head.getByRole("button", { name: /^Neu/ }).count()).toBe(0);
+        if (view === phone) expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").isVisible()).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    // a base without a sign of its own shows the Grids sign in the app's colour
+    const { context, tab } = await open(wide, "/app/grids/Bas001?groups=1", "worst");
     try {
-      const nav = tab.locator("[data-k2-part=Nav]");
-      expect(await nav.getByRole("link", { name: "Übersicht" }).getAttribute("aria-current")).toBe("page");
-      expect(await nav.getByRole("link", { name: "Offene Aufträge" }).getAttribute("href")).toBe("/app/grids/Bas001/table/T1/view/V1");
-      expect(await nav.getByRole("link", { name: "Bearbeiten" }).getAttribute("href")).toBe("/app/grids/Bas001?edit=true");
+      const sign = tab.locator(".gp-ohead .gp-mark.gp-m40");
+      expect(await sign.locator("i").getAttribute("data-name")).toBe("database");
+      expect(await sign.getAttribute("style")).toBeFalsy();
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("Auswertung names how many queries are saved, the documents with who made the newest, and each workflow's runs", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1");
+    try {
+      const group = tab.locator("[data-k2-canvas] tbody[data-group=analysis]");
+      expect(await group.locator("tr.gp-grp").textContent()).toBe("Auswertung4");
+      const row = (name: string) => group.locator("tr", { has: tab.locator(".gp-open", { hasText: name }) });
+      const cells = (name: string) => row(name).locator("td").allTextContents();
+      // the queries: how many are saved and when the newest changed (who is not kept)
+      expect(await cells("Abfragen")).toEqual(["Abfragen2 gespeichert", "", "", "Fr", ""]);
+      // the documents: how many, new since Monday, and the workflow that made the newest
+      expect(await cells("Dokumente")).toEqual(["DokumenteRechnung", "214", "+11", "Rechnung stellen · vor 48 Minuten", ""]);
+      // each workflow: its failed runs and its newest run; the one that is off has not run
+      expect(await cells("Rechnung stellen")).toEqual(["Rechnung stellen4 fehlgeschlagen · Workflow", "", "", "Lauf · vor 5 Minuten", ""]);
+      expect(await row("Rechnung stellen").locator(".gp-bad").textContent()).toBe("4 fehlgeschlagen");
+      expect(await cells("Erinnerung")).toEqual(["ErinnerungWorkflow · aus", "", "", "", ""]);
+      // no "–" pairs under Auswertung
+      expect(await group.getByText("–", { exact: true }).count()).toBe(0);
+      // views are the tabs of their table: they are no places of the home
+      expect(await tab.locator(PLACE_ROWS, { hasText: "Offene Aufträge" }).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("the sidebar is as short as the mockup; every way it gave up stays one or two steps away", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1");
+    try {
+      const nav = tab.locator("[data-k2-part=Nav]");
+      expect(await nav.getByRole("link", { name: "Übersicht" }).getAttribute("aria-current")).toBe("page");
+      // the base, its groups with their places, and Auswertung; no foot, no "All resources", no views
+      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+      expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
+      for (const gone of ["Alle Ressourcen", "Bearbeiten", "Einstellungen", "Offene Aufträge"])
+        expect(await nav.getByRole("link", { name: gone, exact: true }).count()).toBe(0);
+      expect(await nav.getByRole("link", { name: "Abfragen" }).getAttribute("href")).toBe("/app/grids/Bas001/query");
+      expect(await nav.getByRole("link", { name: "Dokumente" }).getAttribute("href")).toBe("/app/grids/Bas001/documents");
+      // the base's "…": every place by kind, edit mode and the settings, beside the other bases
+      await nav.getByRole("button", { name: "Aktionen für die Base" }).click();
+      const menu = tab.getByRole("menu");
+      expect(await menu.getByRole("menuitem", { name: "Alle Ressourcen" }).getAttribute("href")).toBe("/app/grids/Bas001?tab=resources");
+      expect(await menu.getByRole("menuitem", { name: "Bearbeiten" }).getAttribute("href")).toBe("/app/grids/Bas001?edit=true");
+      expect(await menu.getByRole("menuitem", { name: "Einstellungen" }).count()).toBe(1);
+      expect(await menu.getByRole("menuitem", { name: "Alle Bases" }).count()).toBe(1);
+      await tab.keyboard.press("Escape");
+      // the head's "…" has the same ways beside how the places stand
+      await tab.locator(".gp-ohead").getByRole("button", { name: "Mehr" }).click();
+      const more = tab.getByRole("menu");
+      expect(await more.getByRole("menuitemradio", { name: "Nach Art" }).count()).toBe(1);
+      expect(await more.getByRole("menuitem", { name: "Bearbeiten" }).getAttribute("href")).toBe("/app/grids/Bas001?edit=true");
+      await tab.keyboard.press("Escape");
+      // every place by kind, the old address included, reaches each view and template
+      await tab.goto(`${origin}/app/grids/Bas001?tab=resources`);
+      await settled(tab);
+      expect(await tab.locator(PLACE_ROWS, { hasText: "Offene Aufträge" }).count()).toBe(1);
+      expect(await tab.locator(PLACE_ROWS, { hasText: "Annahme-Terminal" }).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("another screen in the frame: its main action is the sidebar's New, and the sidebar stays as short", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/Bas001/query?groups=1");
+      try {
+        if (view === phone) {
+          // the phone: the same action floats, and no head row stands empty above the screen
+          expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").getAttribute("href")).toBe("/app/grids/Bas001/query");
+          expect(await tab.locator("[data-slot=head]").evaluate((element) => element.getBoundingClientRect().height)).toBe(0);
+          continue;
+        }
+        const top = tab.locator(".gp-navtop");
+        expect(await top.getByRole("button", { name: "In Grids suchen" }).count()).toBe(1);
+        // an action with an address is a link, named by its label, reached by Tab after the search
+        const create = top.getByRole("link", { name: "Neue Abfrage" });
+        expect(await create.getAttribute("href")).toBe("/app/grids/Bas001/query");
+        await top.getByRole("button", { name: "In Grids suchen" }).focus();
+        await tab.keyboard.press("Tab");
+        expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Neue Abfrage");
+        // the short sidebar of every screen (mockups p-home, p-query, p-table, p-docs): the groups, then Auswertung
+        // with the saved queries and the documents counted; no views, no foot
+        const nav = tab.locator("[data-k2-part=Nav]");
+        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+        expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
+        expect(await nav.getByRole("link", { name: "Offene Aufträge" }).count()).toBe(0);
+        const queries = nav.getByRole("link", { name: /^Abfragen/ });
+        expect(await queries.getAttribute("aria-current")).toBe("page");
+        expect(await queries.textContent()).toBe("Abfragen2");
+        expect(await nav.getByRole("link", { name: /^Dokumente/ }).textContent()).toBe("Dokumente214");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

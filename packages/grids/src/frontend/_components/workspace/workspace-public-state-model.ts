@@ -63,6 +63,8 @@ export type PublicWorkspaceCatalog = {
   sidebarDocumentTemplates: Array<{ template: PublicDocumentTemplateSummary; table: PublicTable }>;
   /** Live records per public table id, counted up to one past the cap ("10.000+"); without it a page shows no counts. */
   recordCounts?: Record<string, number>;
+  /** The base's documents, counted up to one past the cap; without it the sidebar's "Dokumente" shows no count. */
+  documentCount?: number;
 };
 
 type PublicRuntimeView = PublicView & { query: RecordQuery; displayConfig: RecordDisplayConfig };
