@@ -261,6 +261,12 @@ export type ListProps = {
    * app inside another app; the app of the page by default.
    */
   color?: string;
+  /**
+   * Rows at levels (`Row level`) drawn as a tree, such as a note's headings: a thin line per ancestor level beside the
+   * rows of its subtree and a short elbow into each row; a line ends at the elbow of the last row of its subtree.
+   * Drawing only: the order of the Tab key and what assistive technology hears (`aria-level`) stay as they are.
+   */
+  treeLines?: boolean;
 };
 
 /**
@@ -336,6 +342,7 @@ export const List = (props: ListProps) => {
       class="k2-list"
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
+      data-tree-lines={props.treeLines ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role="list"
       aria-label={props.label}

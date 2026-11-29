@@ -2190,6 +2190,111 @@
 .k2-ui .k2-row[data-current] {
   background: var(--k2-app-tint);
 }
+/* Tree lines (List treeLines): beside the rows of a subtree a 1 px line per ancestor level, in the line's colour, and a
+   short elbow into each row at its first line; a line runs on to the next row only while that row stays in its subtree
+   (one row ahead: its level), else it ends at the elbow, so the last child ends it and no line runs past the list.
+   Background only: nothing moves, and the open row's tint stays. An outline: the tree lines carry the structure, so
+   its rows part with no line and stand at an outline's 32 px (44 for a finger on a touch screen). */
+.k2-ui .k2-list[data-tree-lines] > .k2-row {
+  --k2-tree-next: 0;
+  --k2-tree-mid: 50%;
+  --k2-tree-ink: linear-gradient(var(--k2-line), var(--k2-line));
+  background-repeat: no-repeat;
+  min-height: var(--k2-h-dense);
+  padding-block: 6px;
+  border-bottom: 0;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-list[data-tree-lines] > .k2-row {
+    min-height: 44px;
+  }
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:is([data-lines="2"], [data-lines="3"]) {
+  --k2-tree-mid: 18px;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="1"]) {
+  --k2-tree-next: 1;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="2"]) {
+  --k2-tree-next: 2;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="3"]) {
+  --k2-tree-next: 3;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="4"]) {
+  --k2-tree-next: 4;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="5"]) {
+  --k2-tree-next: 5;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="6"]) {
+  --k2-tree-next: 6;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row[data-level="2"] {
+  background-image: var(--k2-tree-ink), var(--k2-tree-ink);
+  background-position:
+    calc(var(--k2-edge) + 6px) 0,
+    calc(var(--k2-edge) + 6px) var(--k2-tree-mid);
+  background-size:
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 1, 1)),
+    10px 1px;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row[data-level="3"] {
+  background-image: var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink);
+  background-position:
+    calc(var(--k2-edge) + 6px) 0,
+    calc(var(--k2-edge) + 1 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 1 * var(--k2-level-step) + 6px) var(--k2-tree-mid);
+  background-size:
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 1, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 2, 1)),
+    10px 1px;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row[data-level="4"] {
+  background-image: var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink);
+  background-position:
+    calc(var(--k2-edge) + 6px) 0,
+    calc(var(--k2-edge) + 1 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 2 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 2 * var(--k2-level-step) + 6px) var(--k2-tree-mid);
+  background-size:
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 1, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 2, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 3, 1)),
+    10px 1px;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row[data-level="5"] {
+  background-image: var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink);
+  background-position:
+    calc(var(--k2-edge) + 6px) 0,
+    calc(var(--k2-edge) + 1 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 2 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 3 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 3 * var(--k2-level-step) + 6px) var(--k2-tree-mid);
+  background-size:
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 1, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 2, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 3, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 4, 1)),
+    10px 1px;
+}
+.k2-ui .k2-list[data-tree-lines] > .k2-row[data-level="6"] {
+  background-image: var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink), var(--k2-tree-ink);
+  background-position:
+    calc(var(--k2-edge) + 6px) 0,
+    calc(var(--k2-edge) + 1 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 2 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 3 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 4 * var(--k2-level-step) + 6px) 0,
+    calc(var(--k2-edge) + 4 * var(--k2-level-step) + 6px) var(--k2-tree-mid);
+  background-size:
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 1, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 2, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 3, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 4, 1)),
+    1px calc(var(--k2-tree-mid) + (100% - var(--k2-tree-mid)) * clamp(0, var(--k2-tree-next) - 5, 1)),
+    10px 1px;
+}
 .k2-ui .k2-row[data-yours] {
   background: var(--k2-blue-tint);
 }
