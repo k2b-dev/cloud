@@ -7,8 +7,9 @@ import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/c
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import Calendar, { buildCalendarHref, calendarCheckable, countOfRoute } from "../calendar";
+import Calendar, { countOfRoute } from "../calendar";
 import { type CalendarColorBy, type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
+import { buildCalendarHref, calendarCheckable } from "../calendar/links";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "../calendar/query";
 import {

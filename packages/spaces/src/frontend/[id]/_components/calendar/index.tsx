@@ -38,7 +38,8 @@ import { allDayEnd, allDayStart, instantFromLocalDateTime } from "../shared/item
 import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
 import { countCalendarEvents } from "./count";
-import { type CalendarColorBy, type CalendarFilter, writeCalendarFilter } from "./filter";
+import type { CalendarColorBy, CalendarFilter } from "./filter";
+import { buildCalendarHref, calendarCheckable } from "./links";
 import { CalendarItemContent } from "./ItemContent";
 import QuickCreate, {
   type CalendarDays,
@@ -62,30 +63,6 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
   (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
   eventStart(item, dateConfig);
 
-export const buildCalendarHref = (
-  baseUrl: string,
-  view: CalendarView,
-  date: Date,
-  filter: CalendarFilter,
-  item?: string,
-  occurrence?: string,
-  dateConfig?: DateContext,
-) => {
-  const url = new URL(baseUrl, "http://spaces.local");
-  url.searchParams.set("view", "calendar");
-  url.searchParams.set("cv", view);
-  url.searchParams.set("cd", calendar.formatDateKey(date, dateConfig));
-  writeCalendarFilter(url, filter);
-  if (item) {
-    url.searchParams.set("item", item);
-    if (occurrence) url.searchParams.set("occurrence", occurrence);
-    else url.searchParams.delete("occurrence");
-  } else {
-    url.searchParams.delete("item");
-    url.searchParams.delete("occurrence");
-  }
-  return `${url.pathname}?${url.searchParams.toString()}`;
-};
 
 /** Spaces never shows the compact mobile month, so its links name the month view. */
 const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
@@ -141,12 +118,6 @@ const toCalendarEvent = (
   };
 };
 
-/**
- * The calendar lists open items only, so a box is always unchecked: a task with a deadline, or one planned into a time
- * slot that keeps its deadline. A recurring or blocked task has none; it completes in its detail.
- */
-export const calendarCheckable = (item: CalendarItem) =>
-  Boolean(item.deadline) && !item.recurrence && !item.recurringEventId && !item.isRecurringInstance && item.activeBlockerCount === 0;
 
 type RecurringEditScope = "occurrence" | "future" | "series";
 
