@@ -943,13 +943,15 @@ const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateC
  */
 /** Up to three people assigned to a row, by name, read in the row's own statement. */
 export type RowPerson = { id: string; name: string; avatarHash: string | null };
+/** The claim on a row as the reader saw it: its id, and the holder's name when it is someone else. */
+export type RowClaim = { id: string; by: string | null };
 /** How many people a row shows in its stack before "+n" counts the rest. */
 const ROW_PEOPLE = 3;
 /**
  * A row's status (its column's name), its first people and how many there are, as columns of the row's own statement:
  * bounded correlated reads on the assignees' primary key, never a statement per row. Needs `i` and `c` in scope.
  */
-const rowFacts = () => sql`
+const rowFacts = (userId: string) => sql`
   c.name AS status_name,
   (
     SELECT COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name, 'avatarHash', p.avatar_hash) ORDER BY p.name, p.id), '[]'::json)
@@ -961,7 +963,20 @@ const rowFacts = () => sql`
       LIMIT ${ROW_PEOPLE}
     ) p
   ) AS people,
-  (SELECT COUNT(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count`;
+  (SELECT COUNT(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count,
+  (
+    SELECT json_build_object(
+      'id', tw.claim->>'id',
+      'by', CASE
+        WHEN tw.claim->'actor'->>'kind' = 'user' AND tw.claim->'actor'->>'id' = ${userId} THEN NULL
+        ELSE COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name,
+          CASE tw.claim->'actor'->>'kind' WHEN 'user' THEN 'Former user' ELSE 'Former service account' END)
+      END)
+    FROM spaces.task_work tw
+    LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id = (tw.claim->'actor'->>'id')::uuid
+    LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account' AND sa.id = (tw.claim->'actor'->>'id')::uuid
+    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL
+  ) AS claim`;
 
 export type DashboardItem = {
   id: string;
@@ -980,6 +995,7 @@ export type DashboardItem = {
   status: string;
   people: RowPerson[];
   peopleCount: number;
+  claim: RowClaim | null;
 };
 
 export const dashboardSnapshot = async (params: {
@@ -1074,6 +1090,7 @@ export const dashboardSnapshot = async (params: {
     status_name: string;
     people: RowPerson[];
     people_count: number;
+    claim: RowClaim | null;
   };
 
   // Today's events: starts_at within today's window OR deadline within today.
@@ -1084,7 +1101,7 @@ export const dashboardSnapshot = async (params: {
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
-           ${rowFacts()}
+           ${rowFacts(params.userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1107,7 +1124,7 @@ export const dashboardSnapshot = async (params: {
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
            i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
-           ${rowFacts()}
+           ${rowFacts(params.userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1137,6 +1154,7 @@ export const dashboardSnapshot = async (params: {
     status: r.status_name,
     people: r.people,
     peopleCount: r.people_count,
+    claim: r.claim,
   });
 
   return {
@@ -3286,6 +3304,7 @@ export type TaskItem = {
   status: string;
   people: RowPerson[];
   peopleCount: number;
+  claim: RowClaim | null;
 };
 
 /**
@@ -3335,11 +3354,12 @@ export const listMyTasks = async (params: {
       status_name: string;
       people: RowPerson[];
       people_count: number;
+      claim: RowClaim | null;
     }[]
   >`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
            i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at,
-           ${rowFacts()}
+           ${rowFacts(userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
@@ -3376,6 +3396,7 @@ export const listMyTasks = async (params: {
     status: r.status_name,
     people: r.people,
     peopleCount: r.people_count,
+    claim: r.claim,
   }));
 };
 

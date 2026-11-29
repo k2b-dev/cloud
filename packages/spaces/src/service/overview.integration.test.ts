@@ -259,6 +259,45 @@ testFor("database")("For me on the web lists and counts assigned events; the PWA
   }
 });
 
+// My work ticks a task off in its Space, which a claim guards: the row says which claim it saw, and whose when it is
+// someone else's, so My work sends the reader's own claim or asks before taking another one over, as the list does.
+testFor("database")("a work row names the claim it saw: the reader's own by its id, someone else's with their name", async () => {
+  const users = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Claim reader'), (${crypto.randomUUID()}, 'local', 'user', 'Claim holder')
+    RETURNING id`;
+  const reader = users[0]!;
+  const holder = users[1]!;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Claim fixture') RETURNING id`;
+  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+    VALUES (${reader.id}::uuid, 'write') RETURNING id`;
+  try {
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Doing') RETURNING id`;
+    const items = await sql<{ id: string; title: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline)
+      VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Mine', CURRENT_TIMESTAMP + INTERVAL '1 day'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Theirs', CURRENT_TIMESTAMP + INTERVAL '1 day'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Nobody on it', CURRENT_TIMESTAMP + INTERVAL '1 day')
+      RETURNING id, title`;
+    for (const item of items) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item.id}::uuid, ${reader.id}::uuid)`;
+    const own = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const claim = (id: string, actor: string) => ({ id, actor: { kind: "user", id: actor }, claimedAt: "2026-11-30T09:00:00.000Z" });
+    const mine = items[0]!;
+    const theirs = items[1]!;
+    await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${mine.id}::uuid, ${claim(own, reader.id)}::jsonb),
+      (${theirs.id}::uuid, ${claim(other, holder.id)}::jsonb)`;
+    const work = await loadOverviewWork({ userId: reader.id, view: "mine", kinds: "work", dateConfig: { locale: "en", timeZone: "UTC" } });
+    const byTitle = Object.fromEntries(work.items.map((item) => [item.title, item.claimed]));
+    expect(byTitle).toEqual({ Mine: { id: own }, Theirs: { id: other, by: "Claim holder" }, "Nobody on it": undefined });
+  } finally {
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
+    for (const user of [reader, holder]) await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+  }
+});
+
 // The overview passes every listed Space at once; binding the ids as a
 // comma-joined string would fail as soon as there are two Spaces.
 testFor("database")("computes sidebar stats for several Spaces in one query", async () => {

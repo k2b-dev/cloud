@@ -68,6 +68,7 @@ export async function loadOverviewWork(params: {
     status: item.status,
     assigned: item.people,
     assignedCount: item.peopleCount,
+    ...(item.claim ? { claimed: item.claim.by ? { id: item.claim.id, by: item.claim.by } : { id: item.claim.id } } : {}),
   });
   const counts = { mine: dashboard.assignedToMeCount, today: dashboard.todayCount, upcoming: dashboard.upcomingCount };
   const end = offset + items.length;

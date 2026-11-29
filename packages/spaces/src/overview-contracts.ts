@@ -20,6 +20,10 @@ const OverviewWorkItemSchema = z.object({
     .optional()
     .describe("The first three people assigned, by name"),
   assignedCount: z.number().int().min(0).optional().describe("How many people are assigned; the stack shows +n for the rest"),
+  claimed: z
+    .object({ id: z.string(), by: z.string().optional() })
+    .optional()
+    .describe("The claim the row saw: its id to send with a completion, and the holder's name when it is someone else"),
 });
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,

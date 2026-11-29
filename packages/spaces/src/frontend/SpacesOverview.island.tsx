@@ -9,6 +9,7 @@ import {
   Bar,
   Button,
   Chip,
+  confirm,
   Digest,
   Empty,
   Failed,
@@ -16,6 +17,8 @@ import {
   List,
   Loading,
   Mark,
+  NowLine,
+  nowIndex,
   Pane,
   Row,
   Section,
@@ -301,6 +304,19 @@ export default function SpacesOverview(props: Props) {
     return [group === "later" ? undefined : part("weekday"), part("day"), part("month"), part("year")].filter(Boolean).join(" ");
   };
   /** The faces the row shows and "+n" for the rest: the row carries the faces and how many more there are. */
+  /** Now, for the line between today's rows: the server's moment first, so its picture and the first render agree. */
+  const [now, setNow] = createSignal(Date.parse(props.initialWork.day?.at ?? props.now));
+  onMount(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    onCleanup(() => clearInterval(timer));
+  });
+  const nowTime = () => dates.formatTime(new Date(now()), props.dateConfig);
+  /** Where the line stands among the rows: before the first one after now; a row without a time stands after it. */
+  const nowAt = (rows: WorkRow[]) =>
+    nowIndex(
+      rows.map((row) => Date.parse(row.starts ?? row.due ?? "") || Number.POSITIVE_INFINITY),
+      now(),
+    );
   /** The tasks ticked off here, until My work reads again, and those whose change is on its way. */
   const [ticked, setTicked] = createSignal<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = createSignal<ReadonlySet<string>>(new Set());
@@ -315,10 +331,24 @@ export default function SpacesOverview(props: Props) {
   const tickOff = async (item: WorkRow, done: boolean) => {
     const key = rowKey(item);
     if (saving().has(key)) return;
+    // A claim guards completion, as in the Space's list: the reader's own goes along, someone else's is taken over
+    // only after one question; declining changes nothing.
+    const held = item.claim;
+    const name = held?.by;
+    if (name) {
+      const agreed = await confirm({
+        title: t().takeOverTitle,
+        description: done ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
+        confirm: done ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
+        cancel: t().cancel,
+      });
+      if (!agreed) return;
+    }
+    const claim = held ? { claimId: held.id, ...(name ? { force: true as const } : {}) } : {};
     setSaving((set) => toggled(set, key, true));
     setTicked((set) => toggled(set, key, done));
     try {
-      await setItemCompleted({ spaceId: item.space, itemId: item.id, completed: done }, t().completeFailed);
+      await setItemCompleted({ spaceId: item.space, itemId: item.id, completed: done, ...claim }, t().completeFailed);
       await invalidateSpacesData();
     } catch (error) {
       setTicked((set) => toggled(set, key, !done));
@@ -441,50 +471,59 @@ export default function SpacesOverview(props: Props) {
                     >
                       <List label={groupTitle(group.id)}>
                         <For each={group.rows}>
-                          {(item) => (
-                            <Row
-                              // The item's kind on the colour of its Space.
-                              // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
-                              // takes no colour, packages/ui/src/v2/content.tsx:344).
-                              icon={item.starts ? "calendar-event" : undefined}
-                              // A task leads with its round tick (#4656), as in a Space's list; closed where the reader may not.
-                              tick={
-                                item.starts
-                                  ? undefined
-                                  : {
-                                      done: ticked().has(rowKey(item)),
-                                      onChange: (done) => void tickOff(item, done),
-                                      disabled: item.readOnly,
-                                      saving: saving().has(rowKey(item)),
-                                    }
-                              }
-                              // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
-                              // column waits for the row columns of UP).
-                              lines={[
-                                item.title,
-                                item.status
-                                  ? `${current().spaces[item.space] ?? ""} · ${item.status}`
-                                  : (current().spaces[item.space] ?? ""),
-                              ]}
-                              time={whenLabel(group.id, item)}
-                              // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
-                              end={
-                                <>
-                                  <Show when={item.people?.length}>
-                                    <Avatar.Stack
-                                      people={stackOf(item)}
-                                      label={(item.people ?? []).map((person) => person.name).join(", ")}
-                                    />
-                                  </Show>
-                                  <Show when={item.urgency}>
-                                    {(priority) => <Chip status={priorityStatus[priority()]}>{priorityLabel(priority())}</Chip>}
-                                  </Show>
-                                </>
-                              }
-                              href={`/app/spaces/${item.space}?item=${item.id}`}
-                            />
+                          {(item, index) => (
+                            <>
+                              {/* "Now" between today's rows by their time (#4659), as in a Space's list */}
+                              <Show when={group.id === "today" && index() === nowAt(group.rows)}>
+                                <NowLine time={nowTime()} datetime={new Date(now()).toISOString()} />
+                              </Show>
+                              <Row
+                                // The item's kind on the colour of its Space.
+                                // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
+                                // takes no colour, packages/ui/src/v2/content.tsx:344).
+                                icon={item.starts ? "calendar-event" : undefined}
+                                // A task leads with its round tick (#4656), as in a Space's list; closed where the reader may not.
+                                tick={
+                                  item.starts
+                                    ? undefined
+                                    : {
+                                        done: ticked().has(rowKey(item)),
+                                        onChange: (done) => void tickOff(item, done),
+                                        disabled: item.readOnly,
+                                        saving: saving().has(rowKey(item)),
+                                      }
+                                }
+                                // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
+                                // column waits for the row columns of UP).
+                                lines={[
+                                  item.title,
+                                  item.status
+                                    ? `${current().spaces[item.space] ?? ""} · ${item.status}`
+                                    : (current().spaces[item.space] ?? ""),
+                                ]}
+                                time={whenLabel(group.id, item)}
+                                // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
+                                end={
+                                  <>
+                                    <Show when={item.people?.length}>
+                                      <Avatar.Stack
+                                        people={stackOf(item)}
+                                        label={(item.people ?? []).map((person) => person.name).join(", ")}
+                                      />
+                                    </Show>
+                                    <Show when={item.urgency}>
+                                      {(priority) => <Chip status={priorityStatus[priority()]}>{priorityLabel(priority())}</Chip>}
+                                    </Show>
+                                  </>
+                                }
+                                href={`/app/spaces/${item.space}?item=${item.id}`}
+                              />
+                            </>
                           )}
                         </For>
+                        <Show when={group.id === "today" && nowAt(group.rows) === group.rows.length}>
+                          <NowLine time={nowTime()} datetime={new Date(now()).toISOString()} />
+                        </Show>
                       </List>
                     </Section>
                   )}

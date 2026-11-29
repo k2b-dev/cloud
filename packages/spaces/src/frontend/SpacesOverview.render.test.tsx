@@ -249,6 +249,11 @@ describe("Spaces overview", () => {
     expect(groups.map(([, , body]) => metaOf(body ?? ""))).toEqual([null, "Thu, Aug 20", null, null]);
     // each group's head names its count after its title
     expect(groups.map(([, , body]) => body?.match(/<\/h3><span[^>]*>([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
+    // "Now" stands in Today between the rows before and after now (#4659 `NowLine`, mockup v6), and only there.
+    expect(groups.map(([, , body]) => (body ?? "").split('data-k2-part="NowLine"').length - 1)).toEqual([0, 1, 0, 0]);
+    const today = groups[1]?.[2] ?? "";
+    expect(today.indexOf("Weekly planning") < today.indexOf('data-k2-part="NowLine"')).toBe(true);
+    expect(today.indexOf('data-k2-part="NowLine"') < today.indexOf("Order name badges")).toBe(true);
     // Today's rows carry their time of day; urgency shows only for High and Urgent.
     expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
     // A date-only deadline shows its day only, never a time of its own (such as the day's end, 23:59).

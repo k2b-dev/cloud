@@ -371,3 +371,78 @@ test.skipIf(isServer)("My work's task rows lead with a tick that completes the t
     dom.cleanup();
   }
 });
+
+// A claim guards completion: My work sends the reader's own claim, and asks before taking someone else's over, as the
+// list does ("Claimed by … – take over and complete?"); declining sends nothing.
+test.skipIf(isServer)("My work's tick sends the reader's own claim and asks before taking someone else's over", async () => {
+  const dom = createDomTestHarness();
+  installV2Globals(dom);
+  delegateEvents(["click"], dom.document);
+  setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
+  const work = snapshot("mine");
+  const mine = { ...work.items[0]!, title: "my claimed task", claimed: { id: "00000000-0000-4000-8000-0000000000c1" } };
+  const theirs = {
+    ...work.items[0]!,
+    shortId: "Item02",
+    title: "their claimed task",
+    claimed: { id: "00000000-0000-4000-8000-0000000000c2", by: "Kim Example" },
+  };
+  const originalFetch = globalThis.fetch;
+  const sent: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/completed")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: "Item01" });
+      }
+      // My work reads again after each tick: the same two rows, so the second can still be ticked
+      if (url.pathname.endsWith("/overview/work")) return Response.json({ ...work, items: [mine, theirs] });
+      if (url.pathname.endsWith("/overview/activity")) return Response.json({ data: [], nextCursor: null });
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const dispose = render(
+    () =>
+      createComponent(SpacesOverview!, {
+        spaces: [],
+        initialView: "mine",
+        initialWork: toWorkPage({ ...work, items: [mine, theirs] }),
+        initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
+        initialActivity: { items: [], nextCursor: null },
+        initialActivityError: null,
+        dateConfig: { locale: "en", timeZone: "UTC" },
+        now: "2026-08-20T12:00:00.000Z",
+      }),
+    dom.root,
+  );
+  try {
+    const tick = (title: string) =>
+      [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+        (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+      )!;
+    tick("my claimed task").click();
+    await Bun.sleep(30);
+    expect(sent).toEqual([{ completed: true, claimId: "00000000-0000-4000-8000-0000000000c1" }]);
+    tick("their claimed task").click();
+    await Bun.sleep(30);
+    const question = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+    expect(question()?.textContent).toContain("Claimed by Kim Example – take over and complete?");
+    [...question()!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.trim() === "Take over and complete")!
+      .click();
+    await Bun.sleep(30);
+    expect(sent).toEqual([
+      { completed: true, claimId: "00000000-0000-4000-8000-0000000000c1" },
+      { completed: true, claimId: "00000000-0000-4000-8000-0000000000c2", force: true },
+    ]);
+  } finally {
+    dispose();
+    globalThis.fetch = originalFetch;
+    setSystemTime();
+    dom.cleanup();
+  }
+});

@@ -31,6 +31,8 @@ export type WorkRow = {
   more?: number;
   /** A task the reader may not change: its tick stays closed. */
   readOnly?: true;
+  /** The claim the row saw, to send with a completion; `by` names its holder when it is someone else. */
+  claim?: { id: string; by?: string };
 };
 
 /** A page of My work as the web page holds it: its rows, and each Space's name once. */
@@ -64,6 +66,7 @@ export const toWorkPage = ({ items, ...page }: OverviewWork): WorkPage => {
       ...(faces.length ? { people: faces } : {}),
       ...(more ? { more } : {}),
       ...(!item.canWrite && !item.startsAt ? { readOnly: true as const } : {}),
+      ...(item.claimed && !item.startsAt ? { claim: item.claimed } : {}),
     };
   });
   return { ...page, rows, spaces };
