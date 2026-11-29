@@ -125,6 +125,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   the ways to start, without a sidebar. The line stands centred over the
   cards, on the phone at the start. No line or box of its own; CSS
   alone, so the server's first render already stands there.
+- `phone="hidden"`: a column that only a wide screen shows, such as how a
+  converted text reads beside the text itself. On the phone it leaves with
+  its line, wherever it stands, so the columns that stay stand one under
+  the other with one line between them. CSS alone: the server's first
+  render already leaves it out. Never for what the page is about, nor for
+  the one way to an action.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split

@@ -491,6 +491,13 @@ export type PaneProps = {
    */
   side?: boolean | { from: number };
   /**
+   * `"hidden"`: a column that only a wide screen shows, such as how a converted text reads beside the text itself. On
+   * the phone it leaves with its line, so the columns that stay stand one under the other as if it were not there. It
+   * is CSS alone, so the server's first render already leaves it out. Never for what the page is about, nor for the
+   * one way to an action: the phone shows it nowhere else.
+   */
+  phone?: "hidden";
+  /**
    * A name under which the page keeps this column's scroll position, such as "mail-list": back and forward bring
    * the list back where it was (the page restores every `data-scroll-preserve` region, as v1's `ScrollArea` does).
    */
@@ -627,6 +634,7 @@ export const Pane = (props: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-phone={props.phone}
       data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
