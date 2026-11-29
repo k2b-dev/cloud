@@ -21,8 +21,11 @@ type Props = {
   baseUrl: string;
   wormholes: SpaceWormhole[];
   initialBuckets: KanbanBucketInitial[];
-  /** Board column keys this person folded away in this browser; read from the settings cookie for SSR. */
-  foldedColumns: string[];
+  /**
+   * Board column keys this person folded away in this browser, read from the settings cookie for SSR; none means no
+   * choice yet, and the done columns stand folded (spaces-v2-mockup v6).
+   */
+  foldedColumns?: string[];
   selectedItemId: string;
   dateConfig?: DateContext;
   canWrite: boolean;
@@ -60,7 +63,12 @@ export default function BoardPane(props: Props) {
     const board = boardFilter(filter);
     return { ...board, tagIds: board.tagIds.filter((tagId) => props.space.tags.some((tag) => tag.id === tagId)) };
   };
-  const [folded, setFolded] = createSignal(new Set(props.foldedColumns));
+  // The server and the first browser render derive the same set from the same props.
+  const [folded, setFolded] = createSignal(
+    new Set(
+      props.foldedColumns ?? props.initialBuckets.filter((bucket) => bucket.kind === "column" && bucket.isDone).map((bucket) => bucket.key),
+    ),
+  );
   const toggleFolded = (bucketKey: string) => {
     const next = new Set(folded());
     if (!next.delete(bucketKey)) next.add(bucketKey);
@@ -70,7 +78,10 @@ export default function BoardPane(props: Props) {
     setFolded(new Set(stored));
     writeSpaceSettings(props.space.id, { foldedColumns: stored });
   };
-  const total = () => view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" ? bucket.total : 0), 0);
+  // The open items, as the list counts them ("41 open"): status columns that are not done; automatic columns repeat them.
+  const open = () =>
+    view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" && !bucket.isDone ? bucket.total : 0), 0);
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
   return (
     <Pane
@@ -85,7 +96,7 @@ export default function BoardPane(props: Props) {
           onChange={change}
           base={base()}
           icons={{ assignedTo: "user", priority: "flag", deadline: "calendar-due", tags: "tag", activity: "activity" }}
-          results={view.failedElsewhere() ? undefined : t.itemCount({ count: total() })}
+          results={view.failedElsewhere() ? undefined : t.openCount({ count: number(open()) })}
           end={<ListOrder query={query()} state={state()} onChange={change} />}
         />
       }

@@ -1471,8 +1471,8 @@ export default function KanbanBoard(props: Props) {
                         }}
                         data-spaces-kanban-fold={key}
                         aria-expanded="false"
-                        aria-label={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
-                        title={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
+                        aria-label={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
+                        title={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
                         onClick={() => toggleFolded(key)}
                         class="sp-fold"
                         classList={{ "sp-target": isColumnTargetActive(key), "sp-bad": virtual === "overdue" }}
