@@ -197,28 +197,12 @@
    "+n" stays text the pointer passes, so a click on it opens the item like the rest of the card. */
 .k2b-ui .spaces-card-reactions :is(.k2b-reaction-bar__chip, .k2b-reaction-bar__add) { pointer-events: auto; }
 
-/* Kanban on the workspace's surface: no column trays, groups apart by space and a clear head (dot, name, count).
-   Each column takes the board's whole height; a subtle hairline in the middle of the gap shows where one ends, so the
-   room under short columns reads as the column's own and not as padding (identity study B: very subtle lines between
-   columns). Outside the flow, so nothing moves.
-   k2b-ui gap: no primitive draws lines between board columns, and an app stylesheet may not read the v2 line tokens
-   (css rule), so the line is v1's border; v2 also has only one line weight, none finer for such lines; owner Y. */
-.spaces-kanban-columns { --spaces-kanban-gap: 1rem; gap: var(--spaces-kanban-gap); }
+/* Kanban on the workspace's surface (approved mockup v6, frame "kanban"): no column trays and no lines between columns;
+   columns of 224 px stand 12 px apart, set off by their cards and a clear head (dot, name, count). */
+.spaces-kanban-columns { --spaces-kanban-gap: 0.75rem; gap: var(--spaces-kanban-gap); }
 /* The cards (6 px inside their column) start at the pane's text edge, clear of the sidebar's line and its grip. */
 .spaces-kanban-columns { padding-inline: 0.875rem; }
-.spaces-kanban-columns > section + section::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: calc(var(--spaces-kanban-gap) / -2);
-  width: 1px;
-  background: var(--k2b-border);
-  pointer-events: none;
-}
-/* A hairline that scrolls up to the pane's edge would stand beside the pane's own line (no double lines): the board
-   shows nothing in its outer 8 px. Its ends carry 14 px of padding, so a card is never cut there. */
-.spaces-kanban-scroll { clip-path: inset(0 0.5rem); }
-.spaces-kanban-column { width: 17.5rem; }
+.spaces-kanban-column { width: 14rem; }
 /* A card is an object you drag and open: one flat neutral surface with a 1 px edge (study B: no shadow, no tint);
    colour on it stands only in its dots and an overdue deadline. The surface uses the island tokens, which the drag
    ghost (a clone on the body, outside the v2 page) still has.
@@ -297,7 +281,14 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
 .spaces-kanban-card-fit > [data-spaces-kanban-card-tag] { flex: 1 1 4rem; max-width: max-content; overflow: hidden; }
 .spaces-kanban-card-urgency-dot { background: var(--k2b-border-strong); }
 /* Amber as the warning dot of study B; no v1 token names a dot colour. */
-[data-spaces-kanban-card-urgency="urgent"] > .spaces-kanban-card-urgency-dot { background: #f59e0b; }
+/* Urgency as dot and word in its colour (mockup v6): Urgent red, High amber; other priorities do not show on a card. */
+[data-spaces-kanban-card-urgency="urgent"] { color: var(--k2b-danger-text); }
+[data-spaces-kanban-card-urgency="high"] { color: var(--k2b-warning-text); }
+[data-spaces-kanban-card-urgency]:is([data-spaces-kanban-card-urgency="urgent"], [data-spaces-kanban-card-urgency="high"]) > .spaces-kanban-card-urgency-dot { background: currentColor; }
+/* The people stand at the end of the line; nobody assigned is an empty dashed face of the same size. */
+.spaces-kanban-card-facts { width: 100%; }
+.k2b-ui .spaces-kanban-card-facts > :is(.spaces-kanban-card-people, .spaces-kanban-card-nobody) { margin-inline-start: auto; }
+.spaces-kanban-card-nobody { flex: none; width: 20px; height: 20px; border-radius: 9999px; border: 1px dashed var(--k2b-border-strong); }
 /* An empty column says one quiet sentence at the cards' text edge; its "+" stands in the head. */
 .spaces-kanban-column-empty { font-size: 12px; line-height: 16px; color: var(--k2b-text-muted); }
 /* Red only for a deadline that has passed. */

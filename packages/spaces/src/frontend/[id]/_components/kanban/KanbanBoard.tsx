@@ -25,7 +25,6 @@ import {
 } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
 import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
-import { descriptionPreview } from "@/presentation/description-preview";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
 import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
@@ -1771,12 +1770,6 @@ export default function KanbanBoard(props: Props) {
                                       >
                                         {item().title}
                                       </p>
-
-                                      <Show when={descriptionPreview(item().description)}>
-                                        {(preview) => (
-                                          <p class="mt-1 line-clamp-3 break-words text-xs leading-4 text-dimmed">{preview()}</p>
-                                        )}
-                                      </Show>
                                     </a>
 
                                     {/* A sibling of the link, because its reaction chips and "Add reaction" are buttons. For writers the
@@ -1863,10 +1856,10 @@ export default function KanbanBoard(props: Props) {
                                                   data-overdue={overdue() ? "" : undefined}
                                                   class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0 items-center gap-1 tabular-nums"
                                                 >
-                                                  <i
-                                                    class={`ti ${item().startsAt && item().endsAt ? "ti-calendar-event" : "ti-clock"} shrink-0 text-xs`}
-                                                    aria-hidden="true"
-                                                  />
+                                                  {/* An event says so by its calendar glyph; a task's date stands bare (mockup v6). */}
+                                                  <Show when={item().startsAt && item().endsAt}>
+                                                    <i class="ti ti-calendar-event shrink-0 text-xs" aria-hidden="true" />
+                                                  </Show>
                                                   <span class="truncate">{label()}</span>
                                                 </span>
                                               )}
@@ -1893,13 +1886,19 @@ export default function KanbanBoard(props: Props) {
                                             </Show>
                                           </span>
                                         </Show>
-                                        <AssigneeAvatars
-                                          assignees={item().assignees ?? []}
-                                          claim={item().claim}
-                                          currentUserId={props.currentUserId}
-                                          max={3}
-                                          class="shrink-0"
-                                        />
+                                        {/* The people stand at the line's end; nobody assigned shows as an empty dashed face (mockup v6). */}
+                                        <Show
+                                          when={(item().assignees?.length ?? 0) > 0 || item().claim}
+                                          fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
+                                        >
+                                          <AssigneeAvatars
+                                            assignees={item().assignees ?? []}
+                                            claim={item().claim}
+                                            currentUserId={props.currentUserId}
+                                            max={3}
+                                            class="spaces-kanban-card-people shrink-0"
+                                          />
+                                        </Show>
                                       </span>
                                       <Show when={props.canWrite || (cardReactions(item())?.length ?? 0) > 0}>
                                         <ItemReactions

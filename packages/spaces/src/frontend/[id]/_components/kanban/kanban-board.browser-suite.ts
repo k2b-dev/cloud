@@ -2046,42 +2046,22 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
 });
 
 describePart("cards", "Spaces Kanban board in a browser", () => {
-  test("a card previews a Markdown description as plain text and still clamps it to three lines", async () => {
+  // Approved mockup v6 (frame "kanban"): a card is its title and one meta line; the description stands in the detail.
+  test("a card shows no description, whatever it holds", async () => {
     const raffle = item("Item11", "Col001", "Plan the raffle", {
       description: `**Goal:** sell every ticket before noon
-
-## Prizes
-- [ ] Ask the \`bike shop\` for a voucher
-- See [the list](https://example.com/prizes) and _confirm_ the hamper
 
 ${"Keep the stand calm and friendly. ".repeat(8)}`,
     });
     const buckets = unfiltered().map((entry) =>
       entry.key === "column:Col001" ? { ...entry, items: [raffle, ...entry.items], total: entry.total + 1 } : entry,
     );
-    const visible =
-      "Goal: sell every ticket before noon Prizes Ask the bike shop for a voucher See the list and confirm the hamper Keep the stand";
     for (const javaScript of [false, true]) {
       const page = await open(desktop, { locale: "en", buckets, served: true }, { javaScript });
       try {
-        const preview = await page
-          .locator('[data-spaces-kanban-card][data-item-id="Item11"] p')
-          .filter({ hasText: "Goal: sell every ticket before noon" })
-          .evaluate((element) => {
-            const style = getComputedStyle(element);
-            return {
-              text: element.textContent,
-              clamp: style.webkitLineClamp,
-              lines: Math.round(element.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
-              clipped: element.scrollHeight > element.clientHeight,
-            };
-          });
-        expect({ ...preview, text: preview.text?.slice(0, visible.length) }).toEqual({
-          text: visible,
-          clamp: "3",
-          lines: 3,
-          clipped: true,
-        });
+        const card = page.locator('[data-spaces-kanban-card][data-item-id="Item11"]');
+        expect(await card.textContent()).not.toContain("sell every ticket");
+        expect(await card.locator("p").count()).toBe(1);
       } finally {
         await page.context().close();
       }
