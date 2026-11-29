@@ -1,4 +1,6 @@
 import {
+  type Accessor,
+  createContext,
   createEffect,
   createMemo,
   createSignal,
@@ -10,6 +12,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  useContext,
 } from "solid-js";
 import { isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
@@ -331,6 +334,9 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   display?: readonly MenuSection[];
 };
 
+/** Whether the FilterBar around a part is quiet (nothing set): its `ListOrder` then stands as quiet words. */
+const QuietBar = createContext<Accessor<boolean>>();
+
 /**
  * The filters of a list as readable statements under its head: "Status ist Eingeliefert oder Fotografiert", "und",
  * "Preis ab 500 €". Each statement opens its editor; "+ Filter" adds one, "Zurücksetzen" returns to the view, "Ansicht
@@ -537,7 +543,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
-  const tail = resolveChildren(() => props.end);
+  // made inside the bar's quiet state, so a `ListOrder` in it stands as quiet words while nothing is set (mockup v6)
+  const tail = resolveChildren(() => <QuietBar.Provider value={quiet}>{props.end}</QuietBar.Provider>);
   // the quick filter too: made once, read from here
   const quick = resolveChildren(() => props.quick);
   const hasTail = () =>
@@ -665,7 +672,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         </For>
         <span class="k2-fbar-add">
           {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
-          <ActionMenu icon="plus" items={addEntries()}>
+          <ActionMenu variant={quiet() ? "text" : undefined} icon="plus" items={addEntries()}>
             {t().addFilter}
           </ActionMenu>
         </span>
@@ -1605,6 +1612,11 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
     props.onChange(next);
   };
   const words = () => orderWords(props.query, props.state, t());
+  // in a quiet FilterBar (nothing set, in its head's row) the order and the grouping are quiet words, as the count beside
+  // them: "41 offen · Fällig ↑ · Nach Tag" (mockup v6)
+  const quiet = useContext(QuietBar);
+  const variant = () => (quiet?.() ? "text" : undefined);
+  const icon = (name: string) => (quiet?.() ? undefined : name);
   return (
     <span class="k2-order" data-k2-part="ListOrder">
       <Show
@@ -1617,14 +1629,14 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
         }
       >
         {(section) => (
-          <Menu icon="arrows-sort" label={t().sort} items={[section()]}>
+          <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
             {words().sort}
           </Menu>
         )}
       </Show>
       <Show when={groupSection(props.query, props.state, t(), change)}>
         {(section) => (
-          <Menu icon="stack-2" label={t().group} items={[section()]}>
+          <Menu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
             {words().group ? t().groupBy({ field: words().group ?? "" }) : t().noGroups}
           </Menu>
         )}

@@ -809,8 +809,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   it. While entries are selected a
   `StatusRow selection` takes its place at the same height. While no
   filter is set the bar has no row of its own: in a pane's head it stands
-  in the head's row in one line that never wraps: "+ Filter", `results`,
-  `quick`, then `end` and `display` as their own controls. It gives way
+  in the head's row in one line that never wraps, one quiet block at the
+  row's end: "+ Filter" (a text button), `results`, `quick`, then `end`
+  and `display` as their own controls (a `ListOrder` in quiet words). It gives way
   first and has only what the head's start and end leave: "+ Filter"
   becomes its symbol, then the end's parts leave from the last one on (once
   the order, the grouping or `display` has left, one menu holds all three),
