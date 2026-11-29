@@ -544,6 +544,8 @@ export const notebookWorkspaceMessages = i18n.define({
       savedVersionsCount: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 saved version", other: `${count.toLocaleString("en")} saved versions` }),
       contributors: ({ names }: { names: string }) => `Contributors: ${names}`,
+      unchangedLines: ({ count }: { count: number }) =>
+        i18n.plural(count, "en", { one: "1 unchanged line", other: `${count.toLocaleString("en")} unchanged lines` }),
       loadingMore: "Loading more",
       loadMore: "Load more",
       comparing: "Comparing",
@@ -1119,6 +1121,8 @@ export const notebookWorkspaceMessages = i18n.define({
       savedVersionsCount: ({ count }) =>
         i18n.plural(count, "de", { one: "1 gespeicherte Version", other: `${count.toLocaleString("de")} gespeicherte Versionen` }),
       contributors: ({ names }) => `Mitwirkende: ${names}`,
+      unchangedLines: ({ count }) =>
+        i18n.plural(count, "de", { one: "1 Zeile ohne Änderung", other: `${count.toLocaleString("de")} Zeilen ohne Änderung` }),
       loadingMore: "Weitere werden geladen",
       loadMore: "Mehr laden",
       comparing: "Vergleich",

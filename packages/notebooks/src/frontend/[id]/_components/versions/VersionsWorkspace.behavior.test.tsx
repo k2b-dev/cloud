@@ -98,7 +98,7 @@ describe("version history pagination", () => {
 
       await waitFor(() => dom.document.body.textContent?.includes("The server returned an invalid version page") ?? false);
       // the loaded version stays, the failure stands after it with its retry, and the count still says 21
-      expect(dom.document.querySelectorAll('[data-k2-part="Row"]')).toHaveLength(1);
+      expect(dom.document.querySelectorAll(".nb-versions .nb-vr")).toHaveLength(1);
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);
       expect(dom.document.querySelector('[data-k2-part="StatusRow"]')?.textContent).toContain("21");
     } finally {
@@ -382,7 +382,7 @@ describe("version history restore", () => {
     mount(false, null);
     expect(dom.root.querySelector("article")).toBeNull();
     expect(dom.root.textContent).toContain("Its saved content opens here");
-    dom.root.querySelector<HTMLAnchorElement>('[data-k2-part="Row"] a')!.click();
+    dom.root.querySelector<HTMLAnchorElement>(".nb-versions a.nb-vr")!.click();
     await select();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(
       `${buildVersionsUrl("Book01", "Note01")}&version=Version01`,

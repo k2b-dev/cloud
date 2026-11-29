@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { diffLines } from "diff";
-import { buildDiffRows, orderComparison, summarizeDiff } from "./version-history";
+import { buildDiffRows, foldUnchanged, orderComparison, summarizeDiff } from "./version-history";
 
 describe("version history helpers", () => {
   test("numbers added, removed, and unchanged diff lines", () => {
@@ -55,5 +55,22 @@ describe("version history helpers", () => {
       fromId: "older",
       toId: "newer",
     });
+  });
+
+  test("folding keeps every change with one line around it and says how many unchanged lines a gap holds", () => {
+    const before = ["# Title", "a", "b", "c", "d", "e", "old", "f", "g"].join("\n");
+    const after = ["# Title", "a", "b", "c", "d", "e", "new", "f", "g"].join("\n");
+    const items = foldUnchanged(buildDiffRows(diffLines(before, after)));
+    expect(items.map((item) => (item.kind === "gap" ? `gap ${item.count}` : `${item.row.kind} ${item.row.value}`))).toEqual([
+      "gap 5",
+      "unchanged e",
+      "removed old",
+      "added new",
+      "unchanged f",
+      "unchanged g",
+    ]);
+    // one hidden line is shown, never folded into a gap that names one line
+    const short = foldUnchanged(buildDiffRows(diffLines("x\na\nb\nc\ny", "z\na\nb\nc\nw")));
+    expect(short.some((item) => item.kind === "gap")).toBe(false);
   });
 });

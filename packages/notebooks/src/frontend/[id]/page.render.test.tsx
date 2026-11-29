@@ -585,7 +585,7 @@ test("version history is a v2 workspace whose address names the open version", a
   ];
   const list = await renderEditorPage({ mode: "versions", versions });
   expect(await select(list, "[data-k2-workspace]")).toHaveLength(1);
-  const rows = await select(list, '[data-k2-part="Row"] a');
+  const rows = await select(list, ".nb-versions a.nb-vr");
   expect(rows.map((row) => row.attributes.href)).toEqual(
     versions.map((version) => `/app/notebooks/book01/notes/note01?mode=versions&amp;version=${version.id}`),
   );
@@ -593,10 +593,12 @@ test("version history is a v2 workspace whose address names the open version", a
   expect(await select(list, '[data-k2-part="Pane"][data-detail]')).toEqual([]);
   // no chart above the versions (notebooks-v2-mockup): the versions stand in groups of their day from the first picture
   expect(await select(list, '[data-k2-part="Cells"]')).toEqual([]);
-  expect((await select(list, '[data-k2-part="Section"]')).length).toBe(2);
+  expect((await select(list, ".nb-versions .nb-vgroup")).length).toBe(2);
+  // no location-only head above the versions (head rule, 29.11.)
+  expect(await select(list, ".k2-ws-main > [data-slot=head] [data-k2-part=Bar]")).toEqual([]);
   const opened = await renderEditorPage({ mode: "versions", versions, query: "&version=Version02" });
   expect(await select(opened, '[data-k2-part="Pane"][data-detail]')).toHaveLength(1);
-  expect((await select(opened, '[data-k2-part="Row"][data-current]')).length).toBe(1);
+  expect((await select(opened, ".nb-versions .nb-vr[aria-current]")).length).toBe(1);
 });
 
 test("Links from version history returns to version history", async () => {

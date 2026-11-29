@@ -4,6 +4,7 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Bar,
   Button,
   Canvas,
@@ -17,8 +18,6 @@ import {
   type MenuEntry,
   Pane,
   type Person,
-  Row,
-  Section,
   StatusRow,
   Tabs,
   Text,
@@ -89,7 +88,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const notebookId = () => props.ctx.notebook.id;
   const listUrl = () => buildVersionsUrl(notebookId(), props.noteId);
   const versionUrl = (id: string) => `${listUrl()}&${VERSION_PARAM}=${encodeURIComponent(id)}`;
-  const noteUrl = () => buildNoteUrl(notebookId(), props.noteId);
   const sidebar = useNotebookSidebar({
     ctx: props.ctx,
     graphBack: props.initialVersionId ? versionUrl(props.initialVersionId) : listUrl(),
@@ -329,36 +327,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     return days;
   };
   const contributorNames = (version: NoteVersion) => (version.contributors ?? []).map((one) => contributor(one).name).join(", ");
-  const versionRows = () => (
-    <For each={versionDays()}>
-      {(group) => (
-        // a day is a quiet section of its own, its line between the days (a Group would frame each day as a box)
-        <Section title={group.day} count={group.versions.length}>
-          <For each={group.versions}>{(version) => versionRow(version)}</For>
-        </Section>
-      )}
-    </For>
-  );
-  // a version: its time and who changed the note in it, the first of them by face
-  const versionRow = (version: NoteVersion) => {
-    const first = version.contributors?.[0];
-    const lines = [
-      dates.formatTime(version.createdAt, props.dateConfig),
-      contributorNames(version) || dates.formatDateTimeRelative(version.createdAt, props.dateConfig),
-    ] as const;
-    return (
-      <Row
-        {...(first ? { avatar: contributor(first) } : { icon: "history" })}
-        lines={lines}
-        current={selectedVersionId() === version.id}
-        href={versionUrl(version.id)}
-        onNavigate={({ push }) => {
-          open(version.id);
-          push();
-        }}
-      />
-    );
-  };
 
   return (
     <>
@@ -368,22 +336,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         sidebar={<NotebookSidebarBody sidebar={sidebar} />}
         detail={480}
         detailEmpty={{ icon: "file-search", text: t().selectVersionDescription }}
-        head={
-          <Bar
-            start={
-              <>
-                {/* k2b-ui gap: a Bar's texts share a shortage alike, so on the phone a long note title also shortens
-                    "Versionsverlauf" (both end in "…"); a text that keeps its width while the next one shortens is
-                    missing (v2 Bar/Text). The title keeps its full words as a tooltip meanwhile. */}
-                <Text weight="strong">{t().versionHistory}</Text>
-                <Text muted title={props.noteTitle || t().untitled}>
-                  {props.noteTitle || t().untitled}
-                </Text>
-              </>
-            }
-            end={<Button icon="x" label={t().backToEditor} href={noteUrl()} keep />}
-          />
-        }
+        // Head rule (29.11.): no location-only head; the sidebar's active note row leads back to the note, and the open
+        // version keeps its own head (its date, Restore).
       >
         <Pane.Split>
           <Pane
@@ -412,7 +366,45 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 </Show>
               }
             >
-              {versionRows()}
+              {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (versions.port.css): the versions by day, a day head
+                  with its count, then a row per version with the first person's face, the time in bold and who changed
+                  the note. A plain click opens a version in place and puts it in the address. */}
+              <Canvas label={t().savedVersions}>
+                <div class="nb-versions">
+                  <For each={versionDays()}>
+                    {(group) => (
+                      <section class="nb-vgroup" aria-label={group.day}>
+                        <h3 class="nb-vday">
+                          {group.day} <em>{group.versions.length}</em>
+                        </h3>
+                        <For each={group.versions}>
+                          {(version) => (
+                            <a
+                              class="nb-vr"
+                              href={versionUrl(version.id)}
+                              aria-current={selectedVersionId() === version.id ? "true" : undefined}
+                              onClick={(event) => {
+                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                                event.preventDefault();
+                                open(version.id);
+                                window.history.pushState({}, "", versionUrl(version.id));
+                              }}
+                            >
+                              <Show when={version.contributors?.[0]} fallback={<i class="ti ti-history nb-vicon" aria-hidden="true" />}>
+                                {(person) => <Avatar {...contributor(person())} decorative />}
+                              </Show>
+                              <span class="nb-vt">{dates.formatTime(version.createdAt, props.dateConfig)}</span>
+                              <span class="nb-vm">
+                                {contributorNames(version) || dates.formatDateTimeRelative(version.createdAt, props.dateConfig)}
+                              </span>
+                            </a>
+                          )}
+                        </For>
+                      </section>
+                    )}
+                  </For>
+                </div>
+              </Canvas>
               {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
               <Show when={versionPages.error()}>
                 <Failed text={versionPages.error()!.message} onRetry={() => void versionPages.loadMore()} />

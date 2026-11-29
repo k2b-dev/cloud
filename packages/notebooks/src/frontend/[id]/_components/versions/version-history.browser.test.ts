@@ -164,7 +164,7 @@ for (const viewport of viewports) {
       test("the list and the open version are a clean v2 workspace, and the open version is in the address", async () => {
         const page = await open(viewport.options, locale);
         try {
-          await page.locator('[data-k2-part="Row"] a').first().click();
+          await page.locator(".nb-versions a.nb-vr").first().click();
           await article(page).waitFor();
           expect(new URL(page.url()).searchParams.get("version")).toBe("Version01");
           await settle(page);
@@ -267,7 +267,7 @@ describe("version history under worst-case data", () => {
           });
           try {
             if (opened) await article(page).waitFor();
-            else await page.locator('[data-k2-part="Row"], [data-k2-part="Empty"]').first().waitFor();
+            else await page.locator('.nb-versions .nb-vr, [data-k2-part="Empty"]').first().waitFor();
             await settled(page);
             // the head with the note's title and the panes; k2b-ui gap: Nav tree – the v1 sidebar body stands in the
             // slot, so its inside is measured once v2 has the tree (the line it draws itself still counts)

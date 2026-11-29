@@ -6,6 +6,7 @@
 @import "./notes-list.port.css";
 @import "./note-details.port.css";
 @import "./note.port.css";
+@import "./versions.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

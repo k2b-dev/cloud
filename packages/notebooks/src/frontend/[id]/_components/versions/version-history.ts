@@ -44,6 +44,37 @@ export const buildDiffRows = (parts: DiffPart[]): DiffRow[] => {
   return rows;
 };
 
+export type DiffItem = { kind: "row"; row: DiffRow } | { kind: "gap"; count: number };
+
+/**
+ * The diff as a reader scans it: every changed line with `context` unchanged lines around it, and each longer run of
+ * unchanged lines as one gap that says how many it holds ("8 Zeilen ohne Änderung"). A gap of one line shows the line.
+ */
+export const foldUnchanged = (rows: DiffRow[], context = 1): DiffItem[] => {
+  const items: DiffItem[] = [];
+  let index = 0;
+  while (index < rows.length) {
+    if (rows[index]!.kind !== "unchanged") {
+      items.push({ kind: "row", row: rows[index]! });
+      index += 1;
+      continue;
+    }
+    let end = index;
+    while (end < rows.length && rows[end]!.kind === "unchanged") end += 1;
+    const before = index === 0 ? 0 : context;
+    const after = end === rows.length ? 0 : context;
+    const hidden = end - index - before - after;
+    if (hidden <= 1) for (let line = index; line < end; line++) items.push({ kind: "row", row: rows[line]! });
+    else {
+      for (let line = index; line < index + before; line++) items.push({ kind: "row", row: rows[line]! });
+      items.push({ kind: "gap", count: hidden });
+      for (let line = end - after; line < end; line++) items.push({ kind: "row", row: rows[line]! });
+    }
+    index = end;
+  }
+  return items;
+};
+
 export const summarizeDiff = (rows: DiffRow[]): { added: number; removed: number; hasChanges: boolean } => {
   const added = rows.filter((row) => row.kind === "added").length;
   const removed = rows.filter((row) => row.kind === "removed").length;

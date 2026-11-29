@@ -2,7 +2,8 @@ import { enhanceNotebookCharts } from "@k2b/editor/markdown/notebook-charts";
 import { useLocale } from "@k2b/ui";
 import { createEffect, For, onCleanup } from "solid-js";
 import { notebookChartOptions } from "../../../../lib/chart-options";
-import type { DiffRow } from "./version-history";
+import { notebookWorkspaceMessages } from "../../messages";
+import { type DiffRow, foldUnchanged } from "./version-history";
 
 /**
  * A saved version as the reader sees it: the note's rendered Markdown with its charts. It stands inside the
@@ -27,27 +28,28 @@ export const VersionContent = (props: { html: string }) => {
   );
 };
 
-/** The line diff between two versions: old and new line numbers, the sign, and the line. */
-export const VersionDiff = (props: { rows: DiffRow[] }) => (
-  <div class="min-w-max font-mono text-xs leading-5">
-    <For each={props.rows}>
-      {(row) => (
-        <div
-          class={`grid grid-cols-[2.5rem_2.5rem_1.5rem_minmax(20rem,1fr)] ${
-            row.kind === "added"
-              ? "bg-green-50 text-green-800 dark:bg-green-950/40 dark:text-green-300"
-              : row.kind === "removed"
-                ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300"
-                : "text-secondary"
-          }`}
-          data-diff={row.kind}
-        >
-          <span class="select-none px-1 text-right text-dimmed tabular-nums">{row.oldLine ?? ""}</span>
-          <span class="select-none px-1 text-right text-dimmed tabular-nums">{row.newLine ?? ""}</span>
-          <span class="select-none text-center text-dimmed">{row.kind === "added" ? "+" : row.kind === "removed" ? "-" : " "}</span>
-          <span class="whitespace-pre-wrap break-words pr-3">{row.value || " "}</span>
-        </div>
-      )}
-    </For>
-  </div>
-);
+/**
+ * The changes between two versions as the mockup draws them (cloud-dev/notebooks-v2-mockup v1, screen 3;
+ * versions.port.css): each changed line tinted, the old one struck through, with one unchanged line around it, and
+ * each longer unchanged stretch as one quiet line that says how many lines it holds.
+ */
+export const VersionDiff = (props: { rows: DiffRow[] }) => {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  return (
+    <div class="nb-vdiff">
+      <For each={foldUnchanged(props.rows)}>
+        {(item) =>
+          item.kind === "gap" ? (
+            <div class="nb-dgap">{t().unchangedLines({ count: item.count })}</div>
+          ) : (
+            <div class="nb-dl" data-diff={item.row.kind} data-heading={/^#{1,6}\s/.test(item.row.value) ? "" : undefined}>
+              <span class="sr-only">{item.row.kind === "added" ? "+" : item.row.kind === "removed" ? "-" : ""}</span>
+              {item.row.value.replace(/^#{1,6}\s+/, "") || " "}
+            </div>
+          )
+        }
+      </For>
+    </div>
+  );
+};
