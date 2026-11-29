@@ -61,8 +61,10 @@ runs before continuing.
 Earlier rule logs remain read-only under **Retired rule history** in the mailbox
 menu. Choose a UTC day and open an entry to inspect its recorded effects and
 decision chain. Earlier runs have a separate, paged read-only list; opening a run
-shows its source, receipt and step evidence. Whole-mailbox read access is
-required for run evidence, which may cover several conversations. Undo and Redo
+shows its source, receipt and step evidence. Run evidence needs the same
+whole-mailbox administrator access as the
+[mailbox export](/en/docs/operations/automation-definition-export); without it,
+the page shows the log but no earlier runs. Undo and Redo
 are unavailable. Existing run history and source names remain evidence; they grant no execution authority. The existing 30-day
 rule-log retention and shared engine payload expiry still apply. Back up evidence
 before upgrading if the installation requires a longer archive.

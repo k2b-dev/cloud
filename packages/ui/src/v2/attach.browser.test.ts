@@ -149,8 +149,8 @@ test("the server's markup is the frame: no toaster, dialog or drawer until the p
 test("in a narrow window the drawer holds the sidebar's own nodes and gives them back", async () => {
   await withPage(900, async (page) => {
     const toggle = page.locator(".k2-ws-toggle");
-    expect(await toggle.isVisible()).toBe(true);
-    expect(await page.locator(".k2-ws-collapse").isVisible()).toBe(false);
+    await toggle.waitFor({ state: "visible" });
+    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
     await toggle.click();
     const drawer = page.locator(".k2-drawer");
     await drawer.waitFor();
@@ -171,7 +171,7 @@ test("on a wide screen the sidebar collapses and expands by its button and Mod+A
   await withPage(1440, async (page) => {
     const collapse = page.locator(".k2-ws-collapse");
     const side = page.locator(".k2-ws-side");
-    expect(await page.locator(".k2-ws-toggle").isVisible()).toBe(false);
+    await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
     expect(await collapse.getAttribute("aria-expanded")).toBe("true");
     expect(await collapse.getAttribute("aria-label")).toBe("Seitenleiste ausblenden");
     await collapse.click();
@@ -248,7 +248,7 @@ test("a fold of the server's Nav opens and closes", async () => {
   await withPage(1440, async (page) => {
     const fold = page.getByRole("button", { name: "Archiv" });
     expect(await fold.getAttribute("aria-expanded")).toBe("false");
-    expect(await page.getByRole("link", { name: "2025" }).isVisible()).toBe(false);
+    await page.getByRole("link", { name: "2025" }).waitFor({ state: "hidden" });
     await fold.click();
     expect(await fold.getAttribute("aria-expanded")).toBe("true");
     await page.getByRole("link", { name: "2025" }).waitFor();
@@ -604,7 +604,7 @@ test("an island whose frame chunk does not load says so and offers to reload the
     await page.waitForFunction(() => window.__mounted === true);
     const failure = page.getByRole("alert").filter({ hasText: "Dieser Teil der Seite konnte nicht geladen werden." });
     await failure.waitFor();
-    expect(await failure.getByRole("button", { name: "Seite neu laden" }).isVisible()).toBe(true);
+    await failure.getByRole("button", { name: "Seite neu laden" }).waitFor({ state: "visible" });
     // the refused chunk is the page's own report, as a failed island chunk is
     expect(errors.filter((error) => !error.includes(islandSplit.liveChunk))).toEqual([]);
   } finally {
