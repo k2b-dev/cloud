@@ -1374,7 +1374,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                                     width: `${layout().imageWidth}px`,
                                     height: `${layout().imageHeight}px`,
                                     transform: cropActive() || editorMode() === "markup" ? "none" : cssTransform(),
-                                    "box-shadow": "0 1px 2px rgb(0 0 0 / 0.12), 0 8px 24px rgb(0 0 0 / 0.10)",
+                                    "box-shadow": "var(--k2b-shadow-float)",
                                   }}
                                 >
                                   <img
@@ -1528,7 +1528,6 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       "overflow-x": "auto",
                       "border-top": "1px solid rgb(255 255 255 / 0.08)",
                       background: STAGE,
-                      "scrollbar-width": "thin",
                     }}
                   >
                     <For each={images()}>

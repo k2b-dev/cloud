@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
@@ -447,6 +447,7 @@ test("the photo editor exports from a dialog, crops on the stage and writes a te
     // markup: the text tool asks for its words, and the mark counts on its tab
     await page.getByRole("button", { name: "Markieren" }).click();
     await page.getByRole("button", { name: "Text", exact: true }).click();
+    await settled(page);
     const stage = await page.getByAltText("Vorschau").boundingBox();
     if (!stage) throw new Error("The photo is not on the stage");
     await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
@@ -494,6 +495,7 @@ test('the photo editor\'s own picture tiles (the strip and its "+") show where t
     await page.keyboard.press("Shift");
     for (const index of [0, 2, 4]) {
       await tiles.nth(index).focus();
+      await settled(page);
       expect(await tiles.nth(index).evaluate((tile) => getComputedStyle(tile).outlineStyle)).toBe("solid");
     }
   } finally {
