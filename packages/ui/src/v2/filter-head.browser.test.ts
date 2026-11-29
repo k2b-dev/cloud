@@ -176,6 +176,34 @@ for (const width of [1440, 1024, 390])
     });
   });
 
+// W3 (#4671): Spaces' grouping of its own, now in `ListOrder`: its parameter `groupBy`, by day without one, its head
+// words "Nach Tag"; none is `groupBy=none`, and Back and a reload read the same grouping
+test("a grouping of the app's own keeps its parameter, its default and its words, and Back returns to it", async () => {
+  await withPage("?_own", 1440, async (page) => {
+    const group = page.locator('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn').nth(1);
+    expect((await group.textContent())?.trim()).toBe("Nach Tag");
+    await group.click();
+    // the menu names each grouping by its label
+    expect((await page.getByRole("menuitemradio").allTextContents()).map((entry) => entry.trim())).toEqual([
+      "Keine Gruppen",
+      "Termin",
+      "Tag",
+    ]);
+    await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).click();
+    await page.waitForURL((url) => url.searchParams.get("groupBy") === "none");
+    await page.getByText("ohne Gruppen").waitFor();
+    expect((await group.textContent())?.trim()).toBe("Keine Gruppen");
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has("groupBy"));
+    await page.getByText("nach day").waitFor();
+    expect((await group.textContent())?.trim()).toBe("Nach Tag");
+  });
+  // a saved link: the address alone says none
+  await withPage("?_own&groupBy=none", 1440, async (page) => {
+    await page.getByText("ohne Gruppen").waitFor();
+  });
+});
+
 // W3 (#4671): a menu in the quiet bar's end (the order, an app's own grouping) opens with its entries, and they can
 // be chosen: what the end's line marks out of sight is its parts, never the panel a menu opens
 for (const width of [1440, 1024])
