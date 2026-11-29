@@ -2189,6 +2189,13 @@
   width: max-content;
   min-width: 100%;
 }
+/* a column takes the rest of the row (Column rest): the table spans its place and never goes below every width
+   together (set by the table), so it scrolls sideways instead of squeezing a column */
+.k2-ui .k2-table[data-rest] {
+  --k2-table-least: 0px;
+  width: 100%;
+  min-width: max(100%, var(--k2-table-least));
+}
 .k2-ui .k2-table[data-grid] th {
   position: sticky;
   top: 0;
