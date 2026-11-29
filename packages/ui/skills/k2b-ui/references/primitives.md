@@ -191,8 +191,11 @@ key statements of a record or the home of a place.
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
-href?, onNavigate?, color? }[]`, `more` (an action after them), `label`.
-Never nested. With `color` the symbol becomes the thing's `Mark`.
+href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
+Never nested. With `color` the symbol becomes the thing's `Mark`. A plain
+tile carries its own deeds at its end: `copy: { label, value }` (a copy
+button, such as for an endpoint's address) and `menu` (its further deeds
+behind a "…" named for the tile); the name gives way before them.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the

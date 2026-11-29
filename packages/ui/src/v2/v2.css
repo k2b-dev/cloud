@@ -1149,6 +1149,14 @@
   flex-direction: column;
   min-width: 0;
 }
+/* a plain tile's deeds (Tile copy, Tile menu): small icon buttons at its end, the name giving way before them */
+.k2-ui .k2-tile > .k2-tile-end {
+  flex-direction: row;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: -8px;
+}
 .k2-ui .k2-tile > .k2-icon {
   font-size: 20px;
   color: var(--k2-subtle);
