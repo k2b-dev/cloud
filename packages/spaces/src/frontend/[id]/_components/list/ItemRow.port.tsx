@@ -246,7 +246,7 @@ export default function ItemRow(props: ItemRowProps) {
     }
   };
   return (
-    <li class="sl-it" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected, "sl-past": isPast() }}>
+    <li class="sl-it" data-port="" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected, "sl-past": isPast() }}>
       <span class="sl-when" classList={{ "sl-bad": isLate() }}>
         {when()}
       </span>

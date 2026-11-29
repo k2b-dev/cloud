@@ -199,7 +199,7 @@ export default function TaskAttachmentsSection(props: {
   return (
     // Ported from the approved mockup v6 (frame "task", item.port.css): the section's head counts the media and holds the
     // way to add one; the file grid, its drop target and the lightbox draw and play them, in the open item's Canvas.
-    <section class="it-sec" aria-label={t.attachments}>
+    <section class="it-sec" data-port="" aria-label={t.attachments}>
       <h3 class="it-sh">
         {t.attachments}
         <Show when={media().length > 0}>

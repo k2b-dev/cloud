@@ -116,7 +116,7 @@ export default function CommentsSection(props: Props) {
   // loads earlier ones; each comment its face, its writer, its time and its words; the composer with its foot (the hint
   // and "Post comment"), in the open item's Canvas.
   return (
-    <section class="it-sec" aria-label={props.recurrenceId ? t.occurrenceComments : t.comments}>
+    <section class="it-sec" data-port="" aria-label={props.recurrenceId ? t.occurrenceComments : t.comments}>
       <h3 class="it-sh">
         {props.recurrenceId ? t.occurrenceComments : t.comments}
         <em>{props.total}</em>

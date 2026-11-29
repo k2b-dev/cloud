@@ -97,7 +97,7 @@ export default function TaskChecklistSection(props: Props) {
   const done = () => entries().filter((entry) => entry.completed).length;
 
   return (
-    <section class="it-sec" aria-label={t.checklist}>
+    <section class="it-sec" data-port="" aria-label={t.checklist}>
       <h3 class="it-sh">
         {t.checklist}
         <Show when={entries().length > 0}>

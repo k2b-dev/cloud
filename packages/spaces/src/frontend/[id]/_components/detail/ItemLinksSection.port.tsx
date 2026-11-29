@@ -174,7 +174,7 @@ export default function ItemLinksSection(props: Props) {
     );
 
   return (
-    <section class="it-sec" aria-label={t.links}>
+    <section class="it-sec" data-port="" aria-label={t.links}>
       <h3 class="it-sh">
         {t.links}
         <em>{props.references.length + links().length}</em>

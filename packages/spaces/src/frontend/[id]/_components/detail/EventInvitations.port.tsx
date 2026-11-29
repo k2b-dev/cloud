@@ -378,7 +378,7 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
   // invited and holds the ways to prepare an invitation or a cancellation; where the invitation stands, then each person
   // as a row with the face, the name and the address. In the open item's Canvas.
   return (
-    <section class="it-sec" aria-label={t.invitations}>
+    <section class="it-sec" data-port="" aria-label={t.invitations}>
       <h3 class="it-sh">
         {t.invitations}
         <Show when={context()?.attendees.length}>{(count) => <em>{count()}</em>}</Show>

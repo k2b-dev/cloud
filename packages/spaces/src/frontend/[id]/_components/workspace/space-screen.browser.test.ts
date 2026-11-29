@@ -481,6 +481,29 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // Option A of v2-app-layout-css (W3 driver, 29.11.): each port component's root says it is port markup (data-port), and
+  // the open item renders them inside its Canvas.
+  test("an open item's port sections carry data-port inside the item's Canvas", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.locator('.it-sec[aria-label="Comments"]').waitFor();
+      for (const label of ["Checklist", "Links", "Attachments", "Comments", "History"]) {
+        const section = detail.locator(`.it-sec[aria-label="${label}"]`);
+        expect(await section.count()).toBe(1);
+        expect([label, await section.getAttribute("data-port")]).toEqual([label, ""]);
+        expect([label, await section.evaluate((element) => element.closest("[data-k2-canvas]") !== null)]).toEqual([label, true]);
+      }
+      await tab.goto(new URL("/app/spaces/Space1?view=list&item=Item06&mail", tab.url()).href);
+      const invitations = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
+      await invitations.waitFor();
+      expect(await invitations.getAttribute("data-port")).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
   // its head, where the invitation stands and the people invited as rows.
   test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {

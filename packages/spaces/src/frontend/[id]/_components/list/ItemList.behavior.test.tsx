@@ -178,6 +178,8 @@ domTest("a task's tick leads its row, named by its title, and there is no tick a
     const row = tick!.closest(".sl-it")!;
     // the port's root says it is port markup (data-port, #4731/#4721)
     expect(row.closest(".sl-port")?.hasAttribute("data-port")).toBe(true);
+    // and the row, a port component of its own (ItemRow.port.tsx), says so at its root
+    expect(row.getAttribute("data-port")).toBe("");
     // before the title in the row
     const name = document.getElementById(tick!.getAttribute("aria-labelledby") ?? "")!;
     expect(tick!.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
