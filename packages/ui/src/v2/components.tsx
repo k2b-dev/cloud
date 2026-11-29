@@ -260,7 +260,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         data-k2-part="Nav.Item"
         data-fold=""
         aria-expanded={open() ? "true" : "false"}
-        aria-controls={open() ? id : undefined}
+        aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
         data-level={props.level > 1 ? String(props.level) : undefined}
         onClick={() => setOpen(!open())}
@@ -268,17 +268,16 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         <Icon name={open() ? "chevron-down" : "chevron-right"} />
         <NavEnd item={props.item} />
       </button>
-      <Show when={open()}>
-        <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`}>
-          <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
-        </div>
-      </Show>
+      {/* always there and hidden while closed: `attachWorkspace` folds the server's Nav */}
+      <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
+        <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
+      </div>
     </>
   );
 };
 
-const groupMenu = (action: NavGroup["action"]) => (action && "items" in action ? action : undefined);
-const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action) ? action : undefined);
+const groupMenu = (action: NavGroup["action"]) => (action?.items ? { label: action.label, items: action.items } : undefined);
+const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? action : undefined);
 
 /**
  * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and
@@ -1191,6 +1190,12 @@ export type RecordHeadProps = {
    */
   wrap?: boolean;
   /**
+   * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
+   * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
+   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   */
+  meta?: string;
+  /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
    */
@@ -1225,9 +1230,24 @@ export const RecordHead = (props: RecordHeadProps) => (
     </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
     <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
-      {props.name}
-    </h1>
+    {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
+    <Show
+      when={props.meta}
+      fallback={
+        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
+          {props.name}
+        </h1>
+      }
+    >
+      {(meta) => (
+        <div class="k2-record-name" data-meta="">
+          <h1 class="k2-record-title" data-k2-part="RecordHead">
+            {props.name}
+          </h1>
+          <span class="k2-record-meta">{meta()}</span>
+        </div>
+      )}
+    </Show>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>
       {(id) => (
@@ -1235,10 +1255,13 @@ export const RecordHead = (props: RecordHeadProps) => (
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>
-          <Show when={id.label}>{id.label} </Show>
-          <Show when={id.label} fallback={id.value}>
-            <b>{id.value}</b>
-          </Show>
+          {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
+          <span class="k2-record-id-text">
+            <Show when={id.label}>{id.label} </Show>
+            <Show when={id.label} fallback={id.value}>
+              <b>{id.value}</b>
+            </Show>
+          </span>
           <Show when={id.copy}>
             <Icon name="copy" />
           </Show>

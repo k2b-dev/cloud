@@ -41,6 +41,7 @@ import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { showsConversationSummary } from "../mail-summary-presentation";
+import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { mailV2MenuEntries } from "./mail-v2-menu";
@@ -85,6 +86,8 @@ function MessageV2(props: {
   onRespond?: (intent: MailRespondIntent, message: MailWorkspaceMessage) => void;
   /** "Use as new" of the message's "…" (absent where the person cannot write). */
   onDerive?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
+  /** Opens a draft that a deed on the message's delivery brought back, in the conversation's reply. */
+  onOpenDraft?: ((draftId: string) => void) | undefined;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailMessageMessages.resolve([locale()]).t);
@@ -208,6 +211,21 @@ function MessageV2(props: {
           </>
         }
       />
+      {/* a message the person sent whose delivery needs them: undo, its planned time, or what went wrong */}
+      <Show when={props.message.delivery}>
+        {(delivery) => (
+          <MailDeliveryNoticeV2
+            mailboxId={props.mailboxId}
+            requestUrl={c().requestPath()}
+            delivery={delivery()}
+            canWrite={c().canWrite()}
+            dateConfig={props.dateConfig}
+            text={props.text}
+            onReconcile={() => c().reconcileWorkspace()}
+            onOpenDraft={props.onOpenDraft}
+          />
+        )}
+      </Show>
       <Show when={flagged()}>
         {(security) => (
           <Notice
@@ -520,6 +538,7 @@ export default function MailReaderV2(props: {
               onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
               onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
               onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
+              onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
             />
           ) : (
             <Show

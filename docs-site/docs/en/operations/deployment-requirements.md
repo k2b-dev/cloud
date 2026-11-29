@@ -1971,6 +1971,21 @@ everyone whose settings were already converted, because their old settings are
 empty. After the rollout, open the dashboard, select **Edit**, move a widget,
 select **Done**, and reload: the widget stays where you put it.
 
+### Render dashboard widgets on the server
+
+The Dashboard's server render now asks Core for the board's widgets with the
+signed-in person's own credentials, through the same `POST /api/widgets/v1`
+the browser uses, and waits at most 160 ms. Widgets that answer in time are in
+the first page; the others load in the browser as before. It needs no
+configuration change. Each dashboard page view now makes one widget request
+from the Dashboard to Core before the page is sent, and the browser then asks
+only for the widgets still missing. A widget that answers within the budget is
+called once per view, as before. A widget that misses it is called twice: Core
+starts it for the server render, which stops waiting after 160 ms, and the
+browser asks for it again. Count that second call when an application's widget
+is slow. A Core without `POST /api/widgets/v1` answers with an error, and
+every widget then loads in the browser.
+
 ### Hold back browser notifications during quiet time
 
 Deploy the updated platform package and Core together to enable

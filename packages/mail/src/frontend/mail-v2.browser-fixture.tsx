@@ -3,15 +3,17 @@ import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { DraftFolderItem, DraftFolderPage, ScheduledSendPage } from "../contracts";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
 import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
+import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
 import { mailTestRow } from "./_components/mail-list-test-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
+import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "./MailDraftReviewV2";
 import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspacePilot from "./MailWorkspaceV2.island";
 import { mailboxData, sidebar } from "./mail-shell.browser-fixture";
-
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailPageMessages } from "./pages-messages";
 
 /*
  * Mail's mailbox on the v2 pilot with the invented conversations of the approved v2 mockup (mail.html): the real
@@ -174,6 +176,64 @@ const quarantine = (url: URL, now: number, shown: MailWorkspaceMessage): MailWor
         },
       }
     : shown;
+
+/**
+ * `?delivery=<kind>`: the mailbox's own answer after the latest message, whose delivery needs the person, as the
+ * server reports it: `undo` (30 s left), `scheduled`, `retrying`, `signin`, `failed`, `partial`, `unclear` or `sentcopy`.
+ */
+const deliveries: Record<string, (now: number) => Partial<NonNullable<MailWorkspaceMessage["delivery"]>>> = {
+  undo: (now) => ({ state: "undo_window", undoUntil: new Date(now + 30_000).toISOString() }),
+  scheduled: (now) => ({ state: "scheduled", scheduledAt: new Date(now + 26 * 60 * 60_000).toISOString() }),
+  retrying: (now) => ({
+    state: "scheduled",
+    attempt: 2,
+    lastErrorCode: "SMTP_TEMPORARY_FAILURE",
+    scheduledAt: new Date(now + 10 * 60_000).toISOString(),
+  }),
+  signin: () => ({ state: "scheduled", lastErrorCode: "MAILBOX_AUTH_REQUIRED" }),
+  failed: () => ({ state: "failed", attempt: 5, lastErrorCode: "SMTP_NO_RECIPIENTS_ACCEPTED" }),
+  partial: () => ({
+    state: "needs_attention",
+    lastErrorCode: "SMTP_PARTIAL_ACCEPTANCE",
+    acceptedRecipients: ["einkauf@holzwerk-brandt.example"],
+    rejectedRecipients: ["lager@holzwerk-brandt.example"],
+  }),
+  unclear: () => ({ state: "unknown", lastErrorCode: "AMBIGUOUS_SMTP_OUTCOME" }),
+  sentcopy: () => ({ state: "needs_attention", lastErrorCode: "SENT_APPEND_FAILED" }),
+};
+
+const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
+  const delivery = deliveries[url.searchParams.get("delivery") ?? ""];
+  if (!delivery) return [];
+  const answer = message(now, "DemoMsg4", 5, "<p>Guten Tag Herr Brandt,</p><p>wir bestellen die 14 Platten wie angeboten.</p>", []);
+  return [
+    {
+      ...answer,
+      subject: `Re: ${answer.subject}`,
+      from: [{ name: "Kontakt", address: "kontakt@solberg-kramer.example" }],
+      to: [
+        { name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" },
+        { name: null, address: "lager@holzwerk-brandt.example" },
+      ],
+      folderId: "Sent1",
+      delivery: {
+        submissionId: "00000000-0000-4000-8000-0000000000d1",
+        draftId: "DrfSent",
+        state: "sent",
+        attempt: 1,
+        maxAttempts: 5,
+        scheduledAt: minutesAgo(now, 5),
+        undoUntil: null,
+        acceptedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        acceptedRecipients: [],
+        rejectedRecipients: [],
+        ...delivery(now),
+      },
+    },
+  ];
+};
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
@@ -395,6 +455,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       preview,
       latestMessageAt: minutesAgo(now, minutes),
       ...overrides,
+      // the answer `?delivery=` adds is one more message of the first conversation
+      ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
   );
   const german = url.searchParams.get("locale") !== "en";
@@ -460,6 +522,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
               },
             ]),
           ),
+          ...answerWithDelivery(url, now),
         ]
       : data.detailMessages,
     conversationSummary: open ? v2Summary(url, now) : data.conversationSummary,
@@ -568,6 +631,41 @@ export default function MailV2Fixture(props: {
 }) {
   const url = new URL(props.source, "http://mail.example.test");
   const locale = props.locale ?? "de";
+  // `?review=read|changed`: a draft as a review link shows it (read only), and a review whose version is gone
+  const review = url.searchParams.get("review");
+  const place = { mailbox: { name: "Kontakt", href: "/app/mail/Box001" }, subject: "Re: Treppe Haus am Hang" };
+  const pages = mailPageMessages.resolve([locale]).t;
+  const conversationText = mailConversationUiMessages.resolve([locale]).t;
+  if (review === "changed")
+    return (
+      <LocaleProvider locale={locale}>
+        <MailDraftReviewChangedV2
+          {...place}
+          title={pages.reviewChanged}
+          description={pages.reviewChangedDescription}
+          current={{ label: pages.openCurrentDraft, href: "/app/mail/Box001/drafts/Drf001" }}
+        />
+      </LocaleProvider>
+    );
+  if (review === "read")
+    return (
+      <LocaleProvider locale={locale}>
+        <MailDraftReviewV2
+          {...place}
+          note={pages.draftReadOnly}
+          facts={[
+            { label: "An", value: "Architekturbüro Winter <planung@architektur-winter.example>" },
+            { label: "Cc", value: "Jan Kroll <jan@solberg-kramer.example>" },
+          ]}
+          body={{
+            format: "markdown",
+            text: "Hallo Herr Winter,\n\ndie Stufenhöhe beträgt **17,8 cm** bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.\n\n- Lauflänge 3,40 m\n- Handlauf beidseitig\n\nViele Grüße\nJan Kroll",
+          }}
+          attachments={["Treppe-Hang-v3.pdf", "Stufenplan.png"]}
+          text={{ attachments: conversationText.attachments, noMessageBody: conversationText.noMessageBody, text: pages.draftText }}
+        />
+      </LocaleProvider>
+    );
   // `?landing=empty|failed`: /app/mail when it opens no mailbox (none yet, or the read failed)
   const landing = url.searchParams.get("landing");
   if (landing === "empty" || landing === "failed")
