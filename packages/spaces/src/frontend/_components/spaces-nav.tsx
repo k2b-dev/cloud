@@ -71,8 +71,6 @@ export function useSpacesNav(props: SpacesNavProps) {
       pinned: pinned(),
       recent: props.recentSpaceIds,
       currentId: props.current.kind === "space" ? props.current.id : undefined,
-      query: "",
-      locale: locale(),
       unlisted: props.unlistedSpaceCount,
     });
     return [
