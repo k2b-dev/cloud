@@ -182,17 +182,21 @@ weight 500; a failure a red dot with its word in red; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
-### 8. Five type steps
+### 8. Six type steps
 
 | Step | Value | For |
 | --- | --- | --- |
 | meta | 400 12px/16px | labels, counts, times, captions |
 | row | 400 13px/20px | rows and most text |
+| column | 400 12.5px/18px | quiet values in a row's columns: time, place, urgency |
 | body | 400 14px/20px | reading text, section heads (600) |
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
 
 Numbers use tabular figures. A count is meta text, never a heading.
+
+The sign of a thing (`Mark`) has a 6 px radius at 20 and 24 px
+(`--k2-r-sign`), a quarter of its size above.
 
 ### 9. Dense, not busy
 

@@ -49,6 +49,7 @@ test("the text edge is 20 px, 16 px below 768 px, and 24 px further in after an 
 test("there is one hairline of 1 px, and the radii and heights are the tokens", () => {
   expect(scope.get("--k2-hairline")).toBe("1px solid var(--k2-line)");
   expect(scope.get("--k2-r-mark")).toBe(`${radii.mark}px`);
+  expect(scope.get("--k2-r-sign")).toBe(`${radii.sign}px`);
   expect(scope.get("--k2-r-control")).toBe(`${radii.control}px`);
   expect(scope.get("--k2-r-overlay")).toBe(`${radii.overlay}px`);
   expect(scope.get("--k2-r-round")).toBe(`${radii.round}px`);

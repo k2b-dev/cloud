@@ -16,6 +16,7 @@ const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { typeRoles } = await import("./tokens");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -76,6 +77,11 @@ test("a centred pane and tiles that share a row are placed by the server's marku
   expect(tiles(-3)).toMatch(/--k2-per-row:\s*1;\s*--k2-per-row-half:\s*1"/);
   expect(tiles(undefined)).not.toContain("data-per-row");
   expect(tiles(undefined)).not.toContain("--k2-per-row");
+});
+
+test("every type role is a Text type, sent as its class: a quiet value of a row's column too", () => {
+  for (const role of Object.keys(typeRoles) as (keyof typeof typeRoles)[])
+    expect(renderToString(() => createComponent(Text, { type: role, children: "10:40" }))).toContain(`k2-t-${role}`);
 });
 
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
