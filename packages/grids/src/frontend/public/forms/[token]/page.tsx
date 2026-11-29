@@ -7,16 +7,18 @@ import { planFormComputedFields } from "../../../../form-computed-fields";
 import { gridsService } from "../../../../service";
 import { materializeFormRenderDefaults } from "../../../../service/form-render-defaults";
 import { resolveGridsMessages } from "../../../messages";
+import { resolvePublicMessages } from "../../messages";
+import { publicOrg } from "../../public-org";
 import { PublicFormScreen, PublicFormUnavailable } from "./PublicFormScreen";
 
 /**
  * Public form rendering page. Anonymous, no auth required.
  * URL: /share/grids/forms/:token
  *
- * Bare layout — NO `<Layout>` chrome (no header / nav / sidebar). The
- * form page is a single self-contained surface optimised for mobile;
- * MinimalLayout's footer carries the legal links and the language and
- * theme settings.
+ * Bare layout — NO `<Layout>` chrome (no header / nav / sidebar): the
+ * installation's name stands at the top, the form in a reading column on
+ * v2 controls; MinimalLayout's footer carries the legal links and the
+ * language and theme settings.
  *
  * SSR fetches the form by its public token + the parent table's fields,
  * then hands both to the inline-submit island. The island POSTs the user
@@ -28,15 +30,17 @@ export default ssr<AuthContext>(async (c) => {
   const token = c.req.param("token")!;
   const locale = getLocale(c);
   const { t } = resolveGridsMessages(locale);
+  const org = publicOrg(c.get("settings"));
 
   const form = await gridsService.form.getByPublicToken(token);
   if (!form || !form.isActive) {
     c.status(404);
     c.header("Cache-Control", "private, no-store");
     c.get("page").title = t.formNotFound;
+    const gone = resolvePublicMessages(locale).t;
     return () => (
       <MinimalLayout c={c} ui="v2">
-        <PublicFormUnavailable title={t.formNotFound} text={t.formUnavailable} />
+        <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
       </MinimalLayout>
     );
   }
@@ -88,6 +92,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <MinimalLayout c={c} ui="v2">
       <PublicFormScreen
+        org={org}
         publicToken={token}
         form={safeForm}
         fields={fields}

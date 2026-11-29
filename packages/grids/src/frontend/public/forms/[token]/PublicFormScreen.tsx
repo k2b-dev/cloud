@@ -1,26 +1,31 @@
-import { Bar, Canvas, Empty, Pane, RecordHead, Workspace } from "@k2b/ui/v2";
+import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import type { ComponentProps } from "solid-js";
-import PublicFormSubmit from "../../../_components/forms/PublicFormSubmit.island";
+import PublicForm from "../../../_components/forms/PublicForm.island";
+import { PublicGone } from "../../PublicGone";
+import { type PublicOrg, PublicTop } from "../../PublicTop";
 
 /**
- * A shared form for a visitor (recipe `public-page`): its title in the head, the form under it. The fields stay the
- * shared v1 form renderer (in-app forms use it too) inside a Canvas until the form controls are rebuilt on v2.
+ * A shared form for a visitor (mockup `p-pubform`, ported in `styles/public.port.css`): who asks at the top, then in a
+ * reading column of 680 px the form's sign, title and sentence and its fields on v2 controls; after sending, a
+ * thank-you in their place.
  */
-export function PublicFormScreen(props: ComponentProps<typeof PublicFormSubmit>) {
+export function PublicFormScreen(props: Omit<ComponentProps<typeof PublicForm>, "recipient"> & { org: PublicOrg }) {
   const title = () => props.form.config.title ?? props.form.name;
   return (
-    <Workspace>
+    <Workspace head={<PublicTop org={props.org} />}>
       <Pane label={title()}>
-        {/* k2b-ui slot (#4278 measure): until it lands, the form stands in a centred reading column of 640 px with its
-            title, like the shared document */}
         <Canvas label={title()}>
-          <div class="mx-auto w-full max-w-[640px] py-6">
-            <Bar start={<RecordHead name={title()} />} />
-          </div>
-          {/* the v1 form keeps the text edge of the page: 20 px, 16 px on a phone (textEdge) */}
-          <div class="mx-auto w-full max-w-[640px] px-4 pb-6 md:px-5">
-            {/* bare: the v2 page is the frame, so the form draws no card of its own (no box in a box) */}
-            <PublicFormSubmit {...props} showTitle={false} surface="bare" />
+          <div class="gp-pub">
+            <div class="gp-pub-col">
+              <PublicForm
+                publicToken={props.publicToken}
+                form={props.form}
+                fields={props.fields}
+                inlineTargetFields={props.inlineTargetFields}
+                dateConfig={props.dateConfig}
+                recipient={props.org.name}
+              />
+            </div>
           </div>
         </Canvas>
       </Pane>
@@ -28,13 +33,7 @@ export function PublicFormScreen(props: ComponentProps<typeof PublicFormSubmit>)
   );
 }
 
-/** A form link that no longer opens a form: one sentence, no form. */
-export function PublicFormUnavailable(props: { title: string; text: string }) {
-  return (
-    <Workspace head={<Bar start={<RecordHead name={props.title} />} />}>
-      <Pane label={props.title}>
-        <Empty icon="forms" text={props.text} />
-      </Pane>
-    </Workspace>
-  );
+/** A form link that no longer opens a form: who shared it, what happened and what the person can do, no form. */
+export function PublicFormUnavailable(props: { org: PublicOrg; title: string; text: string }) {
+  return <PublicGone org={props.org} icon="link-off" title={props.title} text={props.text} />;
 }

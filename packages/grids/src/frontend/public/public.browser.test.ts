@@ -94,7 +94,8 @@ const views: View[] = [
 ];
 
 const page = () =>
-  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8">` +
+  // the title the server sets from the file or the form (page.title)
+  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><title>RE-2026-0182.pdf</title>` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui"><div id="root"></div><script type="module" src="${harness.entry}"></script></body></html>`;
@@ -144,6 +145,7 @@ describe("the public pages of Grids on v2", () => {
   for (const [name, address] of [
     ["document", "/share/grids/documents/gdl_test"],
     ["document-worst", "/share/grids/documents/gdl_test?worst"],
+    ["document-today", "/share/grids/documents/gdl_test?today"],
     ["document-gone", "/share/grids/documents/gone"],
     ["form", "/share/grids/forms/frm_test"],
     ["form-worst", "/share/grids/forms/frm_test?worst"],
@@ -167,6 +169,50 @@ describe("the public pages of Grids on v2", () => {
       }
     }, 90_000);
 
+  test("the pages stand in a reading column of 680 px with the one action, across the column on the phone", async () => {
+    for (const [address, action] of [
+      ["/share/grids/documents/gdl_test", "Herunterladen"],
+      ["/share/grids/forms/frm_test", "Absenden"],
+    ] as const) {
+      for (const view of [views[0]!, views[2]!]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const column = await tab.locator(".gp-pub-col").boundingBox();
+          expect(column?.width).toBe(view.width >= 768 ? 680 : view.width);
+          const visible = tab.getByRole("link", { name: action }).or(tab.getByRole("button", { name: action }));
+          const box = await visible.locator("visible=true").boundingBox();
+          // from 768 px the action stands at the end of its line; on the phone it spans the column inside its edge
+          if (view.width < 768) expect(box?.width).toBe(view.width - 32);
+          else expect(box!.width).toBeLessThan(200);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 90_000);
+
+  test("two short fields share a row from 768 px, stack on the phone, and no field carries a prefix or a gap under it", async () => {
+    for (const view of [views[0]!, views[2]!]) {
+      const { context, tab } = await open(view, "/share/grids/forms/frm_test");
+      try {
+        const name = await tab.getByRole("textbox", { name: /^Name/ }).boundingBox();
+        const mail = await tab.getByRole("textbox", { name: /^E-Mail/ }).boundingBox();
+        if (view.width >= 768) expect(mail!.y).toBe(name!.y);
+        else expect(mail!.y).toBeGreaterThan(name!.y + name!.height);
+        // the number field has no symbol before its figures, the date field nothing under it
+        const count = tab.locator("[data-grids-form-field=F6]");
+        expect(await count.locator(".ti-number").count()).toBe(0);
+        // the date field is exactly as tall as the choice beside it: label and control, nothing under it
+        const date = await tab.locator("[data-grids-form-field=F4]").boundingBox();
+        const bike = await tab.locator("[data-grids-form-field=F3]").boundingBox();
+        expect(date!.height).toBe(bike!.height);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("the form sends nothing while a required field is empty, says what the server refused, and thanks once it is in", async () => {
     submissions.length = 0;
     const { context, tab, errors } = await open(views[0]!, "/share/grids/forms/frm_test");
@@ -174,15 +220,27 @@ describe("the public pages of Grids on v2", () => {
       const send = tab.getByRole("button", { name: "Absenden" });
       await send.click();
       expect(submissions).toHaveLength(0);
-      await tab.getByRole("textbox", { name: /^Name/ }).fill("Jonas Kern");
+      // the error stands at the field, and the send jumps to the first one
+      const name = tab.getByRole("textbox", { name: /^Name/ });
+      expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await name.getAttribute("aria-invalid")).toBe("true");
+      await name.fill("Mia Lindqvist");
+      await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
+      await tab.getByRole("textbox", { name: /^Anzahl/ }).fill("2");
       submitAnswer = { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
       await send.click();
       await tab.getByText("Diese Anzahl ist nicht verfügbar.").waitFor();
       expect(submissions).toHaveLength(1);
+      expect(submissions[0]).toMatchObject({ data: { F1: "Mia Lindqvist", F2: "mia.lindqvist@example.org", F6: "2" } });
       submitAnswer = { status: 200, json: {} };
       await send.click();
-      await tab.getByText("Danke, Ihre Anfrage ist angekommen.").waitFor();
+      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
+      await tab.getByText("Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.").waitFor();
       expect(submissions).toHaveLength(2);
+      await shoot(tab, "grids-public-form-thanks-light-1440");
+      // another answer starts from an empty form
+      await tab.getByRole("button", { name: "Noch eine Antwort senden" }).click();
+      expect(await tab.getByRole("textbox", { name: /^Name/ }).inputValue()).toBe("");
       // the refused request is the one error the browser reports
       expect(errors.filter((error) => !error.includes("422"))).toEqual([]);
     } finally {
@@ -190,4 +248,98 @@ describe("the public pages of Grids on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("an empty send shows each error at its field, on the phone too", async () => {
+    const { context, tab } = await open(views[2]!, "/share/grids/forms/frm_test");
+    try {
+      await tab.getByRole("button", { name: "Absenden" }).click();
+      await tab.locator("[data-grids-form-field=F2] [role=alert]").waitFor();
+      await shoot(tab, "grids-public-form-errors-light-390");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("no page breaks an accessibility rule (axe) at 1440, 1024 and 390 px, the thank-you included", async () => {
+    for (const address of [
+      "/share/grids/documents/gdl_test",
+      "/share/grids/documents/gone",
+      "/share/grids/forms/frm_test",
+      "/share/grids/forms/gone",
+    ])
+      for (const view of views) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          expect({ address, view: view.name, violations: await violations(tab) }).toEqual({ address, view: view.name, violations: [] });
+          if (address.includes("frm_test")) {
+            await tab.getByRole("textbox", { name: /^Name/ }).fill("Mia Lindqvist");
+            await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
+            await tab.getByRole("button", { name: "Absenden" }).click();
+            await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
+            if (view.name === "390") await shoot(tab, "grids-public-form-thanks-light-390");
+            expect({ address, view: view.name, violations: await violations(tab) }).toEqual({ address, view: view.name, violations: [] });
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 120_000);
+
+  test("the keyboard reaches the download, on the phone the one under the preview", async () => {
+    for (const view of [views[0]!, views[2]!]) {
+      const { context, tab } = await open(view, "/share/grids/documents/gdl_test");
+      try {
+        await tab.keyboard.press("Tab");
+        const focused = tab.locator(":focus");
+        expect(await focused.getAttribute("href")).toBe("/share/grids/documents/gdl_test/download");
+        expect(await focused.textContent()).toContain("Herunterladen");
+        await settled(tab);
+        // the one visible download, inside the column (the head's from 768 px, the one under the preview below)
+        const box = await focused.boundingBox();
+        const preview = await tab.locator(".gp-pub-prev").boundingBox();
+        if (view.width < 768) expect(box!.y).toBeGreaterThan(preview!.y + preview!.height);
+        else expect(box!.y).toBeLessThan(preview!.y);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the keyboard fills and sends the form, and starts another answer from the thank-you", async () => {
+    submissions.length = 0;
+    const { context, tab, errors } = await open(views[0]!, "/share/grids/forms/frm_test");
+    try {
+      await tab.keyboard.press("Tab");
+      expect(await tab.getByRole("textbox", { name: /^Name/ }).evaluate((input) => input === document.activeElement)).toBe(true);
+      await tab.keyboard.type("Mia Lindqvist");
+      await tab.keyboard.press("Tab");
+      expect(await tab.getByRole("textbox", { name: /^E-Mail/ }).evaluate((input) => input === document.activeElement)).toBe(true);
+      await tab.keyboard.type("mia.lindqvist@example.org");
+      // Enter in a field sends the form, as a form does
+      await tab.keyboard.press("Enter");
+      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
+      expect(submissions).toHaveLength(1);
+      await tab.keyboard.press("Tab");
+      const again = tab.getByRole("button", { name: "Noch eine Antwort senden" });
+      expect(await again.evaluate((button) => button === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("textbox", { name: /^Name/ }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });
+
+/** The rule violations axe finds on the page as it stands (the WCAG 2.1 AA and best-practice rules). */
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+const violations = async (tab: Page): Promise<string[]> => {
+  await tab.addScriptTag({ content: axeSource });
+  const found: unknown = await tab.evaluate(
+    `axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } })
+      .then((result) => result.violations.map((violation) => violation.id + ": " + violation.nodes.map((node) => node.target.join(" ")).join(", ")))`,
+  );
+  if (!Array.isArray(found) || !found.every((entry): entry is string => typeof entry === "string")) throw new Error("axe returned no list");
+  return found;
+};

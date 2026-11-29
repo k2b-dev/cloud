@@ -193,27 +193,30 @@ export const revokeDocumentLink = async (params: {
 export const resolveDocumentLinkDownload = async (
   token: string,
   locale?: string,
-): Promise<Result<{ link: DocumentLink; document: Document }>> => {
+): Promise<Result<{ link: DocumentLink; document: Document; sharedBy?: string }>> => {
   const t = documentServiceText(locale);
   const normalizedToken = normalizeDocumentLinkToken(token);
   if (!normalizedToken) return fail(err.notFound(t.documentLinkNotFound));
 
+  // who shared it, by the display name only (never the login): the visitor's page says from whom the file comes
   const [row] = await sql<DocumentDbRow[]>`
-    SELECT *
-    FROM grids.document_links
-    WHERE token_hash = ${hashDocumentLinkToken(normalizedToken)}
-      AND revoked_at IS NULL
-      AND expires_at > now()
+    SELECT link.*, NULLIF(BTRIM(sharer.display_name), '') AS shared_by_name
+    FROM grids.document_links link
+    LEFT JOIN auth.users sharer ON sharer.id = link.created_by
+    WHERE link.token_hash = ${hashDocumentLinkToken(normalizedToken)}
+      AND link.revoked_at IS NULL
+      AND link.expires_at > now()
   `;
   if (!row) return fail(err.notFound(t.documentLinkNotFound));
   const link = mapDocumentLink(row);
+  const sharedBy = typeof row.shared_by_name === "string" ? row.shared_by_name : undefined;
   const [documentRow] = await sql<DocumentDbRow[]>`
     SELECT * FROM grids.documents WHERE id = ${link.documentId}::uuid
   `;
   if (!documentRow) return fail(err.notFound(t.documentNotFound));
   const [document] = await hydrateDocuments([documentRow]);
   if (document && !documentAllowsPublicLinks(document)) return fail(err.notFound(t.documentLinkNotFound));
-  return document ? ok({ link, document }) : fail(err.internal(t.artifactsMissing));
+  return document ? ok({ link, document, sharedBy }) : fail(err.internal(t.artifactsMissing));
 };
 
 export const recordDocumentLinkAccess = async (

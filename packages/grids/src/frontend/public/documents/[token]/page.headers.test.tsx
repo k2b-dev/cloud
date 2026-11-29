@@ -12,8 +12,10 @@ const document = {
   id: "22222222-2222-4222-8222-222222222222",
   shortId: "DOC001",
   filename: "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf",
-  artifacts: [{ key: "pdf", filename: "rechnung.pdf", mimeType: "application/pdf" }],
+  artifacts: [{ key: "pdf", filename: "rechnung.pdf", mimeType: "application/pdf", sizeBytes: 84_000 }],
   primaryArtifactKey: "pdf",
+  templateSnapshot: { name: "Rechnung" },
+  createdAt: "2026-11-27T09:00:00.000Z",
 } as unknown as Document;
 const link = { id: "44444444-4444-4444-8444-444444444444", expiresAt: "2026-12-02T18:00:00.000Z" } as unknown as DocumentLink;
 
@@ -31,7 +33,9 @@ afterEach(() => {
 
 describe("the shared document page", () => {
   test("is never stored by caches, since it carries the link's download address", async () => {
-    spies.push(spyOn(gridsService.document, "resolveDocumentLinkDownload").mockResolvedValue(ok({ link, document })));
+    spies.push(
+      spyOn(gridsService.document, "resolveDocumentLinkDownload").mockResolvedValue(ok({ link, document, sharedBy: "Jonas Kern" })),
+    );
     const response = await app.request("/documents/gdl_token");
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
@@ -39,6 +43,8 @@ describe("the shared document page", () => {
     expect(html).toContain('href="/share/grids/documents/gdl_token/download"');
     // the whole file name stands on the page, also where the head cuts it
     expect(html).toContain(">Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf<");
+    // what it is and from whom, by the sharer's display name
+    expect(html).toContain("Rechnung · shared by Jonas Kern");
   });
 
   test("a link that is gone is not stored either", async () => {
