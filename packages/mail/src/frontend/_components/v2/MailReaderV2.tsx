@@ -1,9 +1,27 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Band, Bar, Button, Canvas, Chip, Inline, Menu, Notice, Pane, Row, Text, Tiles } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Band,
+  Bar,
+  Button,
+  Canvas,
+  Chip,
+  Dialog,
+  Inline,
+  Input,
+  Menu,
+  Notice,
+  Pane,
+  Row,
+  Text,
+  Tiles,
+  type TwoActions,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
+import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailMessageBody from "../MailMessageBody";
@@ -12,6 +30,7 @@ import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
 import { isOutgoingMessage } from "../mail-conversation-history";
 import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
+import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
@@ -313,7 +332,34 @@ export default function MailReaderV2(props: {
     ),
   );
   // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
-  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, data().comments).reverse());
+  // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
+  const notes = createMailConversationNotes({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    comments: () => data().comments,
+    cursor: () => data().commentsCursor,
+  });
+  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
+  // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
+  const [editing, setEditing] = createSignal<ConversationComment | null>(null);
+  const [noteDraft, setNoteDraft] = createSignal("");
+  const editNote = (note: ConversationComment) => {
+    setNoteDraft(note.body ?? "");
+    setEditing(note);
+  };
+  const saveNote = () => {
+    const note = editing();
+    const body = noteDraft().trim();
+    if (!note || !body) return;
+    setEditing(null);
+    if (body !== (note.body ?? "").trim()) void notes.save(note, body);
+  };
+  const noteActions = (note: ConversationComment): TwoActions | undefined => {
+    const edit = note.canEdit ? [{ label: readerText().editNote, onClick: () => editNote(note) }] : [];
+    const remove = note.canDelete ? [{ label: readerText().deleteNote, onClick: () => notes.remove(note) }] : [];
+    const actions = [...edit, ...remove];
+    return actions.length === 0 ? undefined : actions.length === 1 ? [actions[0]!] : [actions[0]!, actions[1]!];
+  };
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
   const readers = () => c().presence().participants;
@@ -495,16 +541,64 @@ export default function MailReaderV2(props: {
               onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
             />
           ) : (
-            <Notice
-              tone="note"
-              title={entry.note.body === null ? props.text.noteDeleted : props.text.noteBy({ name: entry.note.author.displayName })}
-              meta={mailV2MessageTime(entry.note.createdAt, props.dateConfig)}
+            <Show
+              when={!entry.note.deletedAt && entry.note.body !== null}
+              fallback={
+                <Notice tone="note" icon="lock" title={readerText().noteDeletedBy({ name: entry.note.author.displayName })}>
+                  {mailV2MessageTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}
+                </Notice>
+              }
             >
-              {entry.note.body ?? ""}
-            </Notice>
+              <Notice
+                tone="note"
+                title={props.text.noteBy({ name: entry.note.author.displayName })}
+                meta={mailV2MessageTime(entry.note.createdAt, props.dateConfig)}
+                actions={noteActions(entry.note)}
+              >
+                {entry.note.body ?? ""}
+              </Notice>
+            </Show>
           )
         }
       </For>
+      {/* earlier notes come on request, after the oldest message (the timeline is newest first) */}
+      <Show when={notes.earlierError()}>
+        {(error) => (
+          <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void notes.loadEarlier() }]}>
+            {error()}
+          </Notice>
+        )}
+      </Show>
+      <Show when={notes.hasEarlier() && !notes.earlierError()}>
+        <Band>
+          <Button variant="text" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
+            {readerText().earlierNotes}
+          </Button>
+        </Band>
+      </Show>
+      <Dialog
+        title={props.text.editNoteTitle}
+        open={editing() !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
+        foot={
+          <>
+            <Button onClick={() => setEditing(null)}>{readerText().cancel}</Button>
+            <Button variant="primary" disabled={!noteDraft().trim()} busy={notes.saving()} onClick={saveNote}>
+              {readerText().saveNote}
+            </Button>
+          </>
+        }
+      >
+        <Input
+          multiline
+          rows={6}
+          label={editing() ? props.text.noteBy({ name: editing()!.author.displayName }) : readerText().editNote}
+          value={noteDraft()}
+          onInput={setNoteDraft}
+        />
+      </Dialog>
     </Pane>
   );
 }

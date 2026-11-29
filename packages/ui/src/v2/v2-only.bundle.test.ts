@@ -117,6 +117,8 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "v2/row-drag.ts",
         "v2/accent.ts",
         "surfaces/person-color.ts",
+        "v2/board.tsx",
+        "v2/behavior/board.tsx",
       ].includes(module),
     ),
   ).toEqual([]);
@@ -177,4 +179,12 @@ test("a List of Rows that can be dragged loads no drop of a sidebar place", asyn
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
+}, 60_000);
+
+// A board (its grid, its drag and drop, its sizes and its words) comes with `Board`: a page without one loads none of it.
+test("Board brings the board along, and only it", async () => {
+  const modules = await islandModules(`import { Board } from ${v2Index};\nconsole.log(Board);\n`);
+  expect(modules["v2/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/behavior/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
 }, 60_000);
