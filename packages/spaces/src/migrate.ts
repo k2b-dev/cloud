@@ -13,12 +13,14 @@ const columnState = async (db: SQL, table: string, column: string): Promise<Colu
   return row ?? null;
 };
 
-/** The constraint's definition as `pg_get_constraintdef()` prints it, or null when it is missing or not validated. */
-const validatedConstraint = async (db: SQL, table: string, name: string): Promise<string | null> => {
-  const [row] = await db<{ definition: string }[]>`
-    SELECT pg_get_constraintdef(oid) AS definition FROM pg_catalog.pg_constraint
-    WHERE conrelid = to_regclass(${table}) AND conname = ${name} AND convalidated`;
-  return row?.definition ?? null;
+type ConstraintState = { definition: string; validated: boolean };
+
+/** The constraint's definition as `pg_get_constraintdef()` prints it and whether it is validated, or null when it is missing. */
+const constraintState = async (db: SQL, table: string, name: string): Promise<ConstraintState | null> => {
+  const [row] = await db<ConstraintState[]>`
+    SELECT pg_get_constraintdef(oid) AS definition, convalidated AS validated FROM pg_catalog.pg_constraint
+    WHERE conrelid = to_regclass(${table}) AND conname = ${name}`;
+  return row ?? null;
 };
 
 /**
@@ -46,14 +48,18 @@ const SHORT_ID_FORMAT = "CHECK ((short_id ~ '^[0-9A-Za-z]{6}$'::text))";
 
 /** Every backfilled `short_id` is NOT NULL and keeps the six-character format. */
 const requireShortId = (table: string, constraint: string) =>
-  alterWhenNeeded(table, async (db) => [
-    ...((await columnState(db, table, "short_id"))?.notNull ? [] : [`ALTER TABLE ${table} ALTER COLUMN short_id SET NOT NULL`]),
-    ...((await validatedConstraint(db, table, constraint)) === SHORT_ID_FORMAT
-      ? []
-      : [
-          `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${constraint}, ADD CONSTRAINT ${constraint} CHECK (short_id ~ '^[0-9A-Za-z]{6}$')`,
-        ]),
-  ]);
+  alterWhenNeeded(table, async (db) => {
+    const check = await constraintState(db, table, constraint);
+    return [
+      ...((await columnState(db, table, "short_id"))?.notNull ? [] : [`ALTER TABLE ${table} ALTER COLUMN short_id SET NOT NULL`]),
+      ...(check?.validated && check.definition === SHORT_ID_FORMAT
+        ? []
+        : [
+            ...(check ? [`ALTER TABLE ${table} DROP CONSTRAINT ${constraint}`] : []),
+            `ALTER TABLE ${table} ADD CONSTRAINT ${constraint} ${SHORT_ID_FORMAT}`,
+          ]),
+    ];
+  });
 
 /** Converges both fresh and upgraded assignee tables; schema is injectable for isolated migration tests. */
 export const migrateAssigneePrincipals = async ({
