@@ -110,7 +110,8 @@
   background: var(--k2-surface);
   border: 1px solid var(--k2-line);
   border-radius: var(--k2-r-mark);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  /* the drawn page lifts off its stage as an island does (mockup: 0 1px 2px at 4 %) */
+  box-shadow: var(--k2b-island-shadow);
   padding: 28px 26px;
   display: flex;
   flex-direction: column;
