@@ -1,29 +1,10 @@
-import { openCommand } from "@k2b/cloud/browser/commands";
-import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Avatar,
-  Bar,
-  Button,
-  Canvas,
-  confirm,
-  Empty,
-  Failed,
-  HeadSearch,
-  Icon,
-  Loading,
-  Menu,
-  Pane,
-  Tabs,
-  useToast,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, confirm, Empty, Failed, Icon, Loading, Menu, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { spaceCommandMessages } from "../commands";
 import type { OverviewView } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
 import { setItemCompleted } from "./[id]/_components/shared/completion";
@@ -196,23 +177,6 @@ export default function SpacesOverview(props: Props) {
     );
   });
 
-  /** A failed command (the Space no longer allows it, or the request failed) says so; the person starts it again. */
-  const composeTask = (): Promise<void> =>
-    openCommand("spaces.task.compose", {})
-      .then(() => undefined)
-      .catch((error: unknown) => {
-        toast(error instanceof Error && error.message ? error.message : spaceCommandMessages.resolve([locale()]).t.failed, {
-          status: "bad",
-          retry: composeTask,
-        });
-      });
-  // The head's search hands its words to the search of Spaces, which finds Spaces, tasks and events; the field folds
-  // back to its symbol (the mockup's search icon). As a head search it gives way on the phone, where the shell's bar opens it.
-  const [searchWords, setSearchWords] = createSignal("");
-  const openSearch = (query: string) => {
-    openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, ...(query ? { query } : {}) });
-    setSearchWords("");
-  };
   const viewLabel = (id: OverviewView) => (id === "mine" ? t().forMe : id === "today" ? t().today : t().upcomingView);
   const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -401,26 +365,11 @@ export default function SpacesOverview(props: Props) {
               }))}
             />
           }
-          end={
-            <>
-              <HeadSearch
-                label={t().searchTitle}
-                value={searchWords()}
-                onInput={setSearchWords}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.isComposing) return;
-                  event.preventDefault();
-                  openSearch(searchWords().trim());
-                }}
-              />
-              <Button variant="primary" icon="plus" floats onClick={() => void composeTask()}>
-                {t().newTask}
-              </Button>
-            </>
-          }
         />
       }
-      primary={{ label: t().newTask, icon: "plus", onClick: () => void composeTask() }}
+      // Head rule (maintainer, 29.11.): the head holds the views; the search and New task stand at the top of the Spaces
+      // sidebar, and on the phone New task floats.
+      primary={nav.newTask()}
     >
       <Pane label={t().myWork}>
         {/* EXPERIMENT XP (29.11., approved by the maintainer for this one screen only): the body is the approved
