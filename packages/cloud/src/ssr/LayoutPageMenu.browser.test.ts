@@ -139,23 +139,26 @@ const open = async (width: number, query = ""): Promise<Page> => {
   return page;
 };
 
-/** The names of the phone bar's buttons, left to right. */
+/** The names of the phone bar's buttons, left to right: the title menu by its words, the rest by their labels. */
 const barButtons = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>(".layout-header button")]
       .filter((button) => button.getBoundingClientRect().width > 0)
       .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
-      .map((button) => button.getAttribute("aria-label")),
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
   );
 
-/** The head's "…" while it is in sight, and the width its start has for the views. */
+/** The head's "…" while it is in sight, the width of the head's end, and whether all four views stand inside the bar. */
 const head = (page: Page) =>
   page.evaluate(() => {
     const bar = document.querySelector('.layout-content-main [data-slot="head"] > .k2-bar')!;
     const menu = bar.querySelector<HTMLElement>(".k2-bar-end > [data-hosted]");
+    const right = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+    const tabs = [...bar.querySelectorAll<HTMLElement>(".k2-tabs > .k2-tab")];
     return {
       menu: menu ? menu.getClientRects().length > 0 : null,
-      start: Math.round(bar.querySelector(".k2-bar-start")!.getBoundingClientRect().width),
+      end: Math.round(bar.querySelector(".k2-bar-end")?.getBoundingClientRect().width ?? 0),
+      views: tabs.filter((tab) => tab.getBoundingClientRect().right <= right + 0.5).length,
     };
   });
 
@@ -163,13 +166,14 @@ test("390 px: the page's menu stands in the phone bar beside the search, and the
   const [withMenu, without] = [await open(390), await open(390, "?menu=0")];
   try {
     // the server names the button generally; the page's own name follows once the shell runs
-    expect(await barButtons(withMenu)).toEqual(["Search", "More actions", "Open help", "Open apps"]);
-    expect(await barButtons(without)).toEqual(["Search", "Open help", "Open apps"]);
+    expect(await barButtons(withMenu)).toEqual(["Spaces, Menu", "Search", "More actions", "Open help", "Open apps"]);
+    expect(await barButtons(without)).toEqual(["Spaces, Menu", "Search", "Open help", "Open apps"]);
     const [shown, kept] = [await head(withMenu), await head(without)];
     expect(shown.menu).toBe(false);
     expect(kept.menu).toBe(true);
-    // the head's start takes the room the "…" gave up
-    expect(shown.start - kept.start).toBeGreaterThanOrEqual(36);
+    // the head's end gives its room to the start: all four views stand inside the bar
+    expect(kept.end - shown.end).toBeGreaterThanOrEqual(36);
+    expect(shown.views).toBe(4);
   } finally {
     await withMenu.close();
     await without.close();

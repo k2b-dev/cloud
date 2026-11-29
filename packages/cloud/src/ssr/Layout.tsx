@@ -500,16 +500,26 @@ export default function Layout(props: LayoutProps) {
               <ShellContentStateContext.Provider value={content}>
                 <PageTrailProvider trail={pageTrail} onOwnTitle={() => (content.ownTitle = true)}>
                   <PageTrailRow trail={pageTrail} />
-                  <main
-                    // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
-                    class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
-                    data-scroll-preserve={swap ? "cloud-main" : undefined}
-                    data-scroll-page={swap ? "" : undefined}
-                    // the phone bar's search opens the search of a v2 page's head, which then leaves that head
-                    data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
-                  >
-                    <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
-                  </main>
+                  {(() => {
+                    // the page renders before its element, so the element can say what the page holds (its menu)
+                    const body = (
+                      <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
+                    );
+                    return (
+                      <main
+                        // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
+                        class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
+                        data-scroll-preserve={swap ? "cloud-main" : undefined}
+                        data-scroll-page={swap ? "" : undefined}
+                        // the phone bar's search opens the search of a v2 page's head, which then leaves that head
+                        data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
+                        // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
+                        data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
+                      >
+                        {body}
+                      </main>
+                    );
+                  })()}
                 </PageTrailProvider>
               </ShellContentStateContext.Provider>
             );
@@ -521,8 +531,8 @@ export default function Layout(props: LayoutProps) {
                 data-k2b-title-host=""
                 data-k2b-own-title={content.ownTitle ? "" : undefined}
                 data-workspace-navigation={content.workspaceNavigation ? "" : undefined}
-                // the phone bar repeats the page's menu "…" beside its search; the v2 head's twin (`Menu hosted`) then leaves
-                data-k2-host-menu={content.pageMenu ? "" : undefined}
+                // the phone bar shows the page's menu "…" beside its search
+                data-page-menu={content.pageMenu && showRail ? "" : undefined}
               >
                 {script}
                 {header}

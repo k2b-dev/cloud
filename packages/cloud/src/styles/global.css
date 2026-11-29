@@ -543,13 +543,14 @@ solid-island {
   opacity: 0.7;
 }
 
-/* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). */
-.layout-header-page-menu {
+/* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
+   as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
+.k2b-ui .layout-header-page-menu {
   display: none;
 }
 
 @media not all and (min-width: 48rem) {
-  .layout-shell-content[data-k2-host-menu] .layout-header-page-menu {
+  .layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu {
     display: flex;
   }
   /* Layout marks a page with workspace navigation on its shell. */

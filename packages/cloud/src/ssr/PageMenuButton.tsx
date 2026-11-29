@@ -4,7 +4,7 @@ import { platformMessages } from "./platform-messages";
 import { observePageMenu, type PageMenu, readPageMenu } from "./workspace-navigation";
 
 /** The page's entries as the dropdown's: links stay links, the rest run the page's action. */
-const entries = (menu: PageMenu | undefined): DropdownAction[] =>
+export const pageMenuEntries = (menu: PageMenu | undefined): DropdownAction[] =>
   (menu?.items ?? []).map((item) => {
     const common = { label: item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.disabled ? { disabled: true } : {}) };
     if (item.href !== undefined) return { ...common, href: item.href };
@@ -28,7 +28,7 @@ export default function PageMenuButton() {
   });
   const label = () => menu()?.label || t().pageMenu;
   return (
-    <Dropdown.Root class="layout-header-page-menu" items={entries(menu())} label={label()} position="bottom-left">
+    <Dropdown.Root class="layout-header-page-menu" items={pageMenuEntries(menu())} label={label()} position="bottom-left">
       <Dropdown.Trigger iconOnly label={label()}>
         <i class="ti ti-dots text-base" aria-hidden="true" />
       </Dropdown.Trigger>
