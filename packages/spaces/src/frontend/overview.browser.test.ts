@@ -144,8 +144,8 @@ describe("the Spaces home on v2", () => {
   test("on the phone the work stands alone and the activity leaves, as the approved mockup shows", async () => {
     const { context, tab, errors } = await open(phone);
     try {
-      expect(await tab.locator(".xp-lpane .xp-it").first().isVisible()).toBe(true);
-      expect(await tab.locator(".xp-aside").isVisible()).toBe(false);
+      await tab.locator(".xp-lpane .xp-it").first().waitFor({ state: "visible" });
+      await tab.locator(".xp-aside").waitFor({ state: "hidden" });
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
@@ -165,7 +165,10 @@ describe("the Spaces home on v2", () => {
       // the row's actions show while the row holds the focus
       await tab.keyboard.press("Tab");
       expect(await tab.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("/app/spaces/Space1?item=Item03");
-      expect(await row.locator(".xp-acts").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+      await tab.waitForFunction(
+        (element) => element !== null && getComputedStyle(element).opacity === "1",
+        await row.locator(".xp-acts").elementHandle(),
+      );
       await tab.keyboard.press("Tab");
       expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
         "More actions for “Agree on the route plan for week 43”",
