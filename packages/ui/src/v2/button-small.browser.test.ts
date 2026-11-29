@@ -7,9 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-button-small.client";
 import { measureV2Layout } from "./testing";
 
-// The small size of a button by name (Button size="small", Menu size="small", test/v2-button-small.client.tsx): 28 px
-// as in a bar or a row, also where no v2 place sets it (markup ported from a mockup); with a touch screen its hit area is
-// 44 px without growing the button or moving anything beside it.
+// The controls of a bar in a ported head (test/v2-button-small.client.tsx): a plain v2 Bar in the port's markup makes them
+// 28 px as everywhere; with a touch screen each has a hit area of 44 px, without growing or moving anything beside it.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -38,7 +37,7 @@ const open = async (width: number, touch: boolean) => {
 
 const sizes = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-port] > .k2-btn")].map((button) => {
+    [...document.querySelectorAll<HTMLElement>("[data-port] .k2-bar .k2-btn")].map((button) => {
       const box = button.getBoundingClientRect();
       const hit = getComputedStyle(button, "::after");
       return {
@@ -50,7 +49,7 @@ const sizes = (page: Page) =>
   );
 
 for (const width of [1440, 390])
-  test(`at ${width} a small button stands 28 px high, its symbol alone square, and acts`, async () => {
+  test(`at ${width} a bar in a ported head makes its buttons 28 px, a symbol alone square, and they act`, async () => {
     const page = await open(width, false);
     try {
       const found = await sizes(page);
@@ -72,7 +71,7 @@ for (const width of [1440, 390])
     }
   });
 
-test("on a touch screen a small button keeps its 28 px and gives a finger 44 px around it", async () => {
+test("on a touch screen a bar's small button keeps its 28 px and gives a finger 44 px around it", async () => {
   const page = await open(390, true);
   try {
     const found = await sizes(page);
