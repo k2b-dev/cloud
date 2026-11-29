@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
+import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
 import { fixtureApps, invoiceRows, notesRows, previewViews } from "./global-search.mockup-fixture";
@@ -211,6 +212,16 @@ describe("global search v2 (mockup port)", () => {
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
         expect(await axe(page)).toEqual([]);
+        // the v2 layout rules hold in the port: edges, double lines, type roles (the mockup's key caps are glyphs). The
+        // reader view inside the preview is the block renderer's own, measured where it is owned.
+        const measured = await measureV2Layout(page, {
+          root: '[data-k2-part="SearchDialog"]',
+          untyped: "kbd",
+          skip: ".gs-pvb",
+          // the seam is @k2b/ui's own grip (`Seam`), measured with Workspace's grips there
+          grips: "[data-none]",
+        });
+        expect({ width: view.width, problems: measured.problems }).toEqual({ width: view.width, problems: [] });
         // the mockup's frame shows the Grids record selected
         if (view === desktop) {
           for (const _ of [1, 2, 3, 4]) await page.keyboard.press("ArrowDown");
