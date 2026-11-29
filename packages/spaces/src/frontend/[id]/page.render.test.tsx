@@ -198,7 +198,8 @@ test("the Space is named once: by its entry in the sidebar and the phone bar, no
   spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
   const html = await (await request()).text();
   // The head that holds the views: the work pane's, with the list's toolbar as one block.
-  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf('class="k2-scroll"'));
+  // (it ends where the pane's scrolling body begins, which keeps its place by the pane's scroll key)
+  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf("data-scroll-preserve="));
   expect(head).toContain('data-k2-part="Tabs"');
   expect(head).not.toContain(">Launch<");
   // The phone bar names it: its menu carries the Space's name.

@@ -224,14 +224,19 @@ describe("Spaces overview", () => {
     const sections = [...html.matchAll(/<section[^>]*data-k2-part="Section"[^>]*aria-label="([^"]+)"[^>]*>(.*?)<\/section>/gs)];
     const groups = sections.filter(([, label]) => label !== "Activity");
     expect(groups.map(([, label]) => label)).toEqual(["Overdue", "Today", "This week", "Later"]);
-    const titles = (body: string) => [...body.matchAll(/class="k2-row-title"[^>]*>([^<]+)</g)].map((match) => match[1]);
+    // a row's title is the text its link is labelled by
+    const titles = (body: string) =>
+      [...new Set([...body.matchAll(/aria-labelledby="([^"]+)"/g)].map((match) => match[1]))].map(
+        (id) => new RegExp(`id="${id}"[^>]*>([^<]+)<`).exec(body)?.[1],
+      );
     expect(groups.map(([, , body]) => titles(body ?? ""))).toEqual([
       ["Sign the venue contract", "Send the guest list"],
       ["Weekly planning", "Order name badges"],
       ["Book rooms for the offsite"],
       ["Prepare the yearly report", "Sort the archive"],
     ]);
-    expect(groups.map(([, , body]) => body?.match(/class="k2-sh-count">([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
+    // each group's head names its count after its title
+    expect(groups.map(([, , body]) => body?.match(/<\/h3><span[^>]*>([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
     // Today's rows carry their time of day; urgency shows only for High and Urgent.
     expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
     // A date-only deadline shows its day only, never a time of its own (such as the day's end, 23:59).

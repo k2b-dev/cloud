@@ -245,9 +245,9 @@ describe("J and K in a Space on v2", () => {
 const inView = (tab: Page, id: string) =>
   row(tab, id).evaluate((link) => {
     const pane = link.closest('[data-k2-part="Pane"]')!;
-    // The pane's own scroll body; its head (views, toolbar) stands above it.
+    // The pane's own scroll body (it keeps its place by the pane's scroll key); its head (views, toolbar) stands above it.
     const scroller =
-      pane.querySelector(":scope > .k2-scroll") ??
+      pane.querySelector(":scope > [data-scroll-preserve]") ??
       [pane, ...pane.querySelectorAll("*")].find(
         (element) => element.scrollHeight > element.clientHeight + 1 && getComputedStyle(element).overflowY !== "visible",
       );

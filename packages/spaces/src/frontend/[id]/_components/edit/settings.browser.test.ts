@@ -64,7 +64,7 @@ describe("a Space's settings on v2", () => {
             .first()
             .evaluate((option) => getComputedStyle(option).borderRadius),
         ).toBe("6px");
-        const mark = tab.locator('[data-k2-part="ColorInput"] .k2-color-preview > .k2-mk');
+        const mark = tab.locator('[data-k2-part="ColorInput"] [data-k2-part="Mark"]');
         const [markBox, firstBox] = [await mark.boundingBox(), await list.getByRole("option").first().boundingBox()];
         expect(markBox && firstBox && markBox.x + markBox.width <= firstBox.x).toBe(true);
         expect(markBox && firstBox && Math.abs(markBox.y + markBox.height / 2 - (firstBox.y + firstBox.height / 2)) <= 1).toBe(true);

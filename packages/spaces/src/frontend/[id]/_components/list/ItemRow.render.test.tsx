@@ -45,6 +45,16 @@ const task = (overrides: Partial<SpaceItem> = {}): SpaceItem => ({
   ...overrides,
 });
 
+// A row's parts found by what they are, not by the Row's inner classes: its title is what names its link, the lead
+// stands between the link and the title, and the quiet line follows the title's line.
+const titleId = (html: string) => /aria-labelledby="([^"]+)"/.exec(html)?.[1] ?? "";
+const leadOf = (html: string) => {
+  const id = titleId(html);
+  return html.slice(html.indexOf(`aria-labelledby="${id}"`), html.search(new RegExp(`\\sid="${id}"`)));
+};
+const quietLineOf = (html: string) =>
+  new RegExp(`\\sid="${titleId(html)}"[^>]*>[^<]*</span>(?:<span[^>]*>[^<]*</span>)?</span><span[^>]*>([^<]*)<`).exec(html)?.[1] ?? "";
+
 const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor: string | null = null, agenda = false) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -118,12 +128,12 @@ test("a list row has the row form of My work: mark, status and tags, people and 
       ],
     }),
   );
-  const lead = html.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1] ?? "";
+  const lead = leadOf(html);
   // A task leads with nothing until the tick moves to the start (UP): a glyph there would read as a second, fake tick.
   expect(lead).not.toContain('data-k2-part="Icon"');
   expect(lead).not.toContain('data-k2-part="Mark"');
   expect(lead).not.toContain('data-k2-part="Avatar"');
-  const line = html.match(/class="k2-row-l2">([^<]*)</)?.[1] ?? "";
+  const line = quietLineOf(html);
   expect(line.startsWith("To Do · ")).toBe(true);
   expect(line.endsWith("venue")).toBe(true);
   expect(line).not.toMatch(/Urgent|Robin|Kim/);
@@ -136,15 +146,15 @@ test("a list row has the row form of My work: mark, status and tags, people and 
 // Grouped by day, the group names the day and a timed task shows its time of day, as an event does (mockup v6, "12:00").
 test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
   const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
-  expect(timed).toMatch(/class="k2-row-time">12:00</);
+  expect(timed).toMatch(/>12:00</);
   // An event keeps its bare calendar mark.
   const event = renderRow(task({ startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" }), true, "en", null, true);
-  expect(event.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1]).toContain('data-name="calendar-event"');
+  expect(leadOf(event)).toContain('data-name="calendar-event"');
   const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
-  expect(dateOnly).not.toContain("k2-row-time");
+  expect(dateOnly).not.toMatch(/>\d{1,2}:\d{2}</);
   // The Overdue group holds many days: an overdue row says its day.
   const late = renderRow(task({ deadline: "2026-08-17T15:00:00.000Z" }), true, "en", null, true);
-  expect(late).toMatch(/class="k2-row-time">Mon, Aug 17/);
+  expect(late).toMatch(/>Mon, Aug 17(, \d{2}:\d{2})?</);
 });
 
 test("shows whoever works on the task once, first, as on it, with their picture", () => {
@@ -169,7 +179,7 @@ test("shows whoever works on the task once, first, as on it, with their picture"
   expect(html).toMatch(/data-place="1" role="img" aria-label="Mira Beck"/);
   expect(html.match(/aria-label="Mira Beck"/g)).toHaveLength(1);
   // The quiet line names nobody: the faces do.
-  expect(html.match(/class="k2-row-l2">([^<]*)</)?.[1]).not.toMatch(/Mira|Valentin/);
+  expect(quietLineOf(html)).not.toMatch(/Mira|Valentin/);
 });
 
 test("shows a claim holder even when the task has no assignees", () => {

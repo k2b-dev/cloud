@@ -85,7 +85,11 @@ describe("the Spaces home on v2", () => {
       try {
         const rows = tab.locator('[data-k2-part="Pane"]:not([data-side]) [data-k2-part="List"] [data-k2-part="Row"]:has(a[href*="item="])');
         const titles = await rows.evaluateAll((elements) =>
-          elements.map((element) => element.querySelector(".k2-row-title")?.textContent ?? ""),
+          // a row's title is what names its link
+          elements.map((element) => {
+            const id = element.querySelector("[aria-labelledby]")?.getAttribute("aria-labelledby") ?? "";
+            return document.getElementById(id)?.textContent ?? "";
+          }),
         );
         const expected = overviewWorkFor(view).items.map((item) => item.title);
         expect([...titles].sort()).toEqual([...expected].sort());
@@ -208,7 +212,7 @@ describe("the Spaces home on v2", () => {
     try {
       await tab.evaluate(() => document.body.setAttribute("data-k2-host-search", ""));
       const searches = await tab.evaluate(() => {
-        const head = document.querySelector('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]')!;
+        const head = document.querySelector('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]')!;
         const shown = (element: Element) => {
           const box = element.getBoundingClientRect();
           return box.width > 2 && box.height > 2;

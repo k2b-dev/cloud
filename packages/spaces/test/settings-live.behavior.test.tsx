@@ -197,7 +197,8 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     test(`the ${tab} area ends no section with a bar`, async () => {
       await mount(tab);
       expect(dom.root.querySelectorAll('[data-k2-part="Section"]').length).toBeGreaterThan(0);
-      expect(dom.root.querySelectorAll(".k2-sec > .k2-bar:last-child, .k2-sec-body > .k2-bar:last-child").length).toBe(0);
+      const inside = [...dom.root.querySelectorAll('[data-k2-part="Section"] [data-k2-part="Bar"]')];
+      expect(inside.filter((bar) => bar.nextElementSibling === null).length).toBe(0);
       expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(1);
     });
 
