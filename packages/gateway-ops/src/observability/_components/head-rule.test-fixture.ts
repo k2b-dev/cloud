@@ -3,8 +3,7 @@ import type { Page } from "playwright";
 /**
  * The head rule (maintainer, 29.11.): the admin bar is shared and its current entry names the place, so a screen of
  * Observability draws no head that only says where it stands. Without a workspace head the first pane starts at the
- * top of the main column at 1440 and 390 px: no row above it, also no empty one on the phone. (Between them, where
- * the admin bar becomes a drawer, the workspace keeps a row for the drawer's button; that row is the shell's.)
+ * top of the workspace on every width: no row above it, also no empty one on the phone.
  */
 export const paneStartsAtTop = (page: Page) =>
   page.evaluate(() => {

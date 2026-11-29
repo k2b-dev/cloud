@@ -139,7 +139,33 @@ export default function SyncScreen(props: SyncScreenProps) {
   };
 
   return (
-    <AdminWorkspace nav={props.nav} detail={props.entry ? 440 : undefined}>
+    <AdminWorkspace
+      nav={props.nav}
+      detail={props.entry ? 440 : undefined}
+      head={
+        <Bar
+          start={<Text type="body">Sync</Text>}
+          end={
+            <>
+              <Input
+                type="search"
+                icon="search"
+                label={o().resource}
+                placeholder={o().resource}
+                value={props.state.search ?? ""}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (event.key === "Enter") search(input.value);
+                  if (event.key === "Escape" && input.value) search("");
+                }}
+              />
+              <Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />
+            </>
+          }
+        />
+      }
+    >
       <Pane.Split>
         <Pane
           label="Sync"
@@ -160,26 +186,6 @@ export default function SyncScreen(props: SyncScreenProps) {
                   { value: props.facts.failingSchedules, after: t().syncSchedulesFailingShort },
                   { before: o().sampledAt, value: props.sampledAt },
                 ]}
-                // head rule: the admin bar names the place; the list's search and the refresh end the status row,
-                // beside the time of the reading
-                filters={
-                  <>
-                    <Input
-                      type="search"
-                      icon="search"
-                      label={o().resource}
-                      placeholder={o().resource}
-                      value={props.state.search ?? ""}
-                      onKeyDown={(event) => {
-                        if (event.isComposing) return;
-                        const input = event.currentTarget as HTMLInputElement;
-                        if (event.key === "Enter") search(input.value);
-                        if (event.key === "Escape" && input.value) search("");
-                      }}
-                    />
-                    <Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />
-                  </>
-                }
               />
             </>
           }

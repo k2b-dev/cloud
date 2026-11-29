@@ -94,7 +94,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
   };
 
   return (
-    <AdminWorkspace nav={props.nav} primary={create}>
+    <AdminWorkspace nav={props.nav}>
       <Pane
         label={t().metrics}
         scrollKey="gateway-ops-metrics"

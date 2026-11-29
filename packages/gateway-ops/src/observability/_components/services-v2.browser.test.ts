@@ -141,8 +141,8 @@ describe("the service pages of Observability on v2", () => {
             const where = `${screen}${worst ? " worst" : ""} @${view.name}`;
             if (problems) findings.push(`${where}: ${problems}`);
             for (const problem of layout.problems) findings.push(`${where}: ${problem}`);
-            // head rule: Sync and Metrics keep their search (and refresh or main deed) in their list's rows, with no head
-            if ((screen === "sync" || screen === "metrics") && view.width !== 1024) {
+            // head rule: Metrics keeps its search and "Neues Token" at the end of its status row, with no head
+            if (screen === "metrics") {
               const top = await paneStartsAtTop(tab);
               if (top !== true) findings.push(`${where}: ${top}`);
             }

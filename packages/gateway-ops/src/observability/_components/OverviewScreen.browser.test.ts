@@ -171,8 +171,7 @@ describe("the operations overview on v2", () => {
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, width: view.width, problems: layout.problems }).toEqual({ name, width: view.width, problems: [] });
         // head rule: the refresh stands beside the verdict it renews; no head above the overview
-        if (view.width !== 1024)
-          expect({ name, width: view.width, top: await paneStartsAtTop(tab) }).toEqual({ name, width: view.width, top: true });
+        expect({ name, width: view.width, top: await paneStartsAtTop(tab) }).toEqual({ name, width: view.width, top: true });
         if (state === "quiet") await tab.getByText("Keine aktiven Störungen").first().waitFor({ state: "visible" });
         await shoot(tab, `overview-${name}-${view.width}`);
         expect(errors).toEqual([]);

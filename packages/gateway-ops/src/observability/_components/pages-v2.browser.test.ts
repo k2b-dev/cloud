@@ -140,7 +140,7 @@ describe("gateway routes, notifications and capabilities on v2", () => {
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, problems: layout.problems }).toEqual({ name, problems: [] });
         // head rule: the routes' search and refresh end their status row; no head above them
-        if (view.width !== 1024 && screen === "routes") expect({ name, top: await paneStartsAtTop(tab) }).toEqual({ name, top: true });
+        if (screen === "routes") expect({ name, top: await paneStartsAtTop(tab) }).toEqual({ name, top: true });
         await shoot(tab, name);
         expect(errors).toEqual([]);
       } finally {
