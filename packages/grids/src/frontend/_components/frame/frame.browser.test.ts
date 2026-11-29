@@ -1145,14 +1145,14 @@ describe("a workflow on v2", () => {
     const { context, tab, errors } = await open(phone, `${workflow}?status=failed`);
     try {
       await answerWorkflowApi(tab, "plain");
-      expect(await tab.locator("[data-k2-canvas] .gf-ometa").isVisible()).toBe(true);
+      await tab.locator("[data-k2-canvas] .gf-ometa").waitFor({ state: "visible" });
       // the main action floats in thumb reach
       expect(await tab.getByRole("button", { name: "Ausführen" }).filter({ visible: true }).count()).toBeGreaterThan(0);
       await tab.locator(runRows).first().click();
       await tab.locator(detail).getByText("Schritte").waitFor();
-      expect(await tab.locator(runRows).first().isVisible()).toBe(false);
+      await tab.locator(runRows).first().waitFor({ state: "hidden" });
       // the run is the page: the workflow's head gives way; "Ausführen" stays the main action
-      expect(await tab.locator("[data-k2-canvas] .gf-ohead").isVisible()).toBe(false);
+      await tab.locator("[data-k2-canvas] .gf-ohead").waitFor({ state: "hidden" });
       expect(await tab.getByRole("button", { name: "Ausführen" }).filter({ visible: true }).count()).toBeGreaterThan(0);
       await shoot(tab, "grids-workflow-run-page-plain-light-390");
       await tab.getByRole("link", { name: "Läufe", exact: true }).first().click();
