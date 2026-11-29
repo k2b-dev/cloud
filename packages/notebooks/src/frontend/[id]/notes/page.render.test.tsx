@@ -88,6 +88,8 @@ function fixtures(permission: PermissionLevel = "read", total = 1) {
         createdAt: timestamp,
         updatedAt: timestamp,
         lockedAt: null,
+        parentId: null,
+        hasChildren: false,
         editors: [{ kind: "user", id: user.id, name: "Jana Berger", avatarHash: null }],
       },
     ],

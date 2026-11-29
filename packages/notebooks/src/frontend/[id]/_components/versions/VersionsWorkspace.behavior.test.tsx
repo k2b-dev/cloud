@@ -49,6 +49,65 @@ describe("version history pagination", () => {
     globalThis.fetch = originalFetch;
   });
 
+  test("the note's tinted head: its name as the page's h1, its meta line, three facts and the note's views", async () => {
+    const dom = createDomTestHarness();
+    const { VersionsWorkspace } = loaded!;
+    const person = (id: string, displayName: string) => ({ kind: "user" as const, id, displayName, avatarHash: null });
+    const dispose = render(
+      () =>
+        createComponent(VersionsWorkspace, {
+          ctx,
+          noteId: "Note01",
+          noteTitle: "Runbook",
+          noteCreatedAt: "2025-10-02T08:00:00.000Z",
+          isLocked: false,
+          currentContentMd: "Current",
+          dateConfig: { locale: "en", timeZone: "UTC" },
+          initialVersions: [
+            {
+              id: "Version01",
+              noteId: "Note01",
+              createdBy: null,
+              createdAt: "2026-08-11T10:00:00.000Z",
+              contributors: [person("u1", "Ada Renz"), person("u2", "Jonas Kern")],
+            },
+            {
+              id: "Version02",
+              noteId: "Note01",
+              createdBy: null,
+              createdAt: "2026-08-10T10:00:00.000Z",
+              contributors: [person("u1", "Ada Renz")],
+            },
+          ],
+          initialTotal: 2,
+          initialVersionId: null,
+        }),
+      dom.root,
+    );
+    try {
+      const head = dom.root.querySelector('[data-slot="head"] .nb-vhead');
+      expect(head).not.toBeNull();
+      // the page has no other h1: the note's name heads it
+      expect([...dom.root.querySelectorAll("h1")].map((title) => title.textContent)).toEqual(["Runbook"]);
+      expect(head?.querySelector(".nb-ometa .nb-wide")?.textContent).toBe(`Versions · ${ctx.notebook.name} · created Oct 2, 2025`);
+      expect(head?.querySelector(".nb-ometa .nb-narrow")?.textContent).toBe("2 saved versions · by 2 people");
+      expect([...(head?.querySelectorAll(".nb-facts dt") ?? [])].map((term) => term.textContent)).toEqual(["Versions", "By", "Last"]);
+      expect(head?.querySelector(".nb-facts dd")?.textContent).toBe("2");
+      // everyone who changed the loaded versions, each once
+      expect(head?.querySelector('[data-k2-part="Avatar.Stack"]')?.getAttribute("aria-label")).toBe("Ada Renz, Jonas Kern");
+      const views = [...(head?.querySelectorAll("nav a") ?? [])];
+      expect(
+        views.map((view) => [view.textContent?.replace(/\s+/g, " ").trim(), view.getAttribute("href"), view.getAttribute("aria-current")]),
+      ).toEqual([
+        ["Note", buildNoteUrl("Book01", "Note01"), null],
+        ["Versions 2", buildVersionsUrl("Book01", "Note01"), "page"],
+      ]);
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+
   test("keeps existing versions and shows a retryable error for an invalid next page", async () => {
     const dom = createDomTestHarness();
     const { VersionsWorkspace } = loaded!;
@@ -100,7 +159,7 @@ describe("version history pagination", () => {
       // the loaded version stays, the failure stands after it with its retry, and the count still says 21
       expect(dom.document.querySelectorAll(".nb-versions .nb-vr")).toHaveLength(1);
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);
-      expect(dom.document.querySelector('[data-k2-part="StatusRow"]')?.textContent).toContain("21");
+      expect(dom.document.querySelector(".nb-vhead .nb-facts dd")?.textContent).toBe("21");
     } finally {
       dispose();
       dom.cleanup();
@@ -178,7 +237,7 @@ describe("version history restore", () => {
   };
   const button = (label: string) =>
     Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button")).find((element) => element.textContent?.trim() === label);
-  const primary = () => button("Restore");
+  const primary = () => button("Restore this version");
   const select = async () => {
     await waitFor(() => dom.root.querySelector("article")?.textContent?.trim() === "Saved content");
   };
@@ -208,7 +267,7 @@ describe("version history restore", () => {
     // busy, so a second press does nothing, and the copy waits too
     expect(primary()!.getAttribute("aria-busy")).toBe("true");
     primary()!.click();
-    expect(dom.root.querySelector<HTMLButtonElement>('button[aria-label="More restore options"]')!.disabled).toBe(true);
+    expect(button("As new note")!.disabled).toBe(true);
     expect(posts()).toHaveLength(1);
     expect(navigateTo).not.toHaveBeenCalled();
     expect(sessionStorage.length).toBe(0);
@@ -236,18 +295,15 @@ describe("version history restore", () => {
     expect(sessionStorage.length).toBe(0);
   });
 
-  test("the restore menu restores a copy and navigates to its note", async () => {
+  test("As new note, beside the main action as in the mockup, restores a copy and navigates to its note", async () => {
     respond = async (request) =>
       request.method === "POST" ? Response.json({ id: "Copy01" }) : Response.json({ contentMd: "Saved content", yjsSnapshot: "" });
     mount();
     await select();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="More restore options"]')!.click();
-    await waitFor(() => !!dom.document.querySelector('[role="menuitem"]'));
-    const item = Array.from(dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((element) =>
-      element.textContent?.includes("Restore as copy"),
-    );
-    expect(item).toBeDefined();
-    item!.click();
+    // framed (secondary) beside the primary; the one-entry menu it stood in is gone
+    expect(button("As new note")!.dataset.variant).toBeUndefined();
+    expect(dom.root.querySelector('button[aria-label="More restore options"]')).toBeNull();
+    button("As new note")!.click();
     await waitFor(() => navigateTo.mock.calls.length === 1);
     expect(posts().map((request) => ({ path: new URL(request.url).pathname, method: request.method }))).toEqual([
       { path: `${path}/copy`, method: "POST" },
@@ -265,9 +321,9 @@ describe("version history restore", () => {
     expect(dom.root.querySelector('button[aria-label="More restore options"]')).toBeNull();
     expect(dom.root.textContent).toContain("Locked");
     // framed (secondary), the way a second deed looks
-    expect(button("Restore as copy")!.dataset.variant).toBeUndefined();
-    expect(button("Restore as copy")!.disabled).toBe(false);
-    button("Restore as copy")!.click();
+    expect(button("As new note")!.dataset.variant).toBeUndefined();
+    expect(button("As new note")!.disabled).toBe(false);
+    button("As new note")!.click();
     await waitFor(() => navigateTo.mock.calls.length === 1);
     expect(posts().map((request) => new URL(request.url).pathname)).toEqual([`${path}/copy`]);
     expect(navigateTo).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));

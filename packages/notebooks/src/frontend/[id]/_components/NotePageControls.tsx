@@ -124,10 +124,11 @@ export function NotePagePill(props: NotePageProps) {
 
 /**
  * The phone's way to the same things: one round button with the sliders sign, drawn by the server. It opens a sheet
- * with the views as one segmented row, the details, the comments and the version history. While the note has focus,
- * the writing tools stand above the keyboard instead and the button hides (note.port.css).
+ * with the views as one segmented row, in Write the writing tools ("Schreiben", which the editor hands in), the details,
+ * the comments and the version history. While the note has focus, the writing tools stand above the keyboard instead
+ * and the button hides (note.port.css).
  */
-export function NotePageSheet(props: NotePageProps & { comments?: NoteComments }) {
+export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; writing?: () => DropdownItem[] }) {
   const views = useViews(props);
   const t = views.t;
   const locale = useLocale();
@@ -144,6 +145,7 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments }
         action: () => views.open(entry.view),
       })),
     },
+    ...(props.writing?.() ?? []),
     {
       items: [
         ...(props.hasDetails ? [{ label: t().details, icon: "ti ti-layout-sidebar-right", action: toggleDetails }] : []),

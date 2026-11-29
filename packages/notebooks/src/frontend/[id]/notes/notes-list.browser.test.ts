@@ -134,6 +134,25 @@ const titles = (tab: Page) => tab.locator(".nb-notes .nb-tbl .nb-t").allTextCont
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `notebooks-notes-v2-${name}.png`) });
 };
+declare global {
+  interface Window {
+    axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+  }
+}
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", `${ui}/`), "utf8");
+/** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
+const axeViolations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    const result = await window.axe!.run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // the harness page has no title of its own; the app's Layout gives every page one
+      rules: { "document-title": { enabled: false } },
+    });
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
 const expectOutlineClean = async (tab: Page) => {
   await tab.mouse.move(0, 0);
   const outline = await describeV2Page(tab, "#root");
@@ -332,6 +351,79 @@ describe("the notes list on v2", () => {
       await tab.getByRole("link", { name: "Weiter" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("page") === "2");
       await tab.getByText("Seite 2 von 24").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the views, + Filter and the order share the head's row, as in the mockup, and axe finds nothing", async () => {
+    const { context, tab, errors } = await open(wide, PATH);
+    try {
+      const pane = tab.locator('[data-k2-part="Pane"]').filter({ has: tab.locator(".nb-notes") });
+      const views = await pane.getByRole("link", { name: "Alle Notizen" }).boundingBox();
+      const filter = await pane
+        .getByRole("button", { name: /Filter/ })
+        .first()
+        .boundingBox();
+      const order = await pane.locator(".k2-fbar-results").boundingBox();
+      // one row: the filter and the count stand beside the views, not in a row under them
+      expect(Math.abs(filter!.y + filter!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
+      expect(Math.abs(order!.y + order!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
+      expect(await axeViolations(tab)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a row's star and menu show on hover and focus, keep their room, reach the keyboard and leave the row its link", async () => {
+    const { context, tab, errors } = await open(wide, PATH);
+    const favorites: unknown[] = [];
+    await tab.route(`${origin}/api/notebooks/Lager1/notes/*/favorite`, async (route) => {
+      favorites.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    });
+    try {
+      await tab.mouse.move(0, 0);
+      const row = tab.locator(".nb-notes .nb-tbl tr.nb-row").first();
+      const star = row.getByRole("button", { name: "Favorit: Tourenplanung KW 48" });
+      const menu = row.getByRole("button", { name: "Aktionen für Tourenplanung KW 48" });
+      const opacity = (locator: typeof star) => locator.evaluate((element) => getComputedStyle(element).opacity);
+      const before = { row: await row.boundingBox(), title: await row.locator(".nb-t").boundingBox() };
+      // hidden until the row has the pointer or the focus; their room stays, so the row never moves
+      expect([await opacity(star), await opacity(menu)]).toEqual(["0", "0"]);
+      await row.locator(".nb-t").focus();
+      expect([await opacity(star), await opacity(menu)]).toEqual(["1", "1"]);
+      expect({ row: await row.boundingBox(), title: await row.locator(".nb-t").boundingBox() }).toEqual(before);
+      // the keyboard reaches the star in the row's order, after the title and its tags
+      for (let step = 0; step < 4 && !(await star.evaluate((element) => element === document.activeElement)); step++)
+        await tab.keyboard.press("Tab");
+      expect(await star.evaluate((element) => element === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Space");
+      await tab.waitForFunction(
+        () =>
+          document.querySelector('.nb-notes tr.nb-row button[aria-label="Favorit: Tourenplanung KW 48"]')?.getAttribute("aria-pressed") ===
+          "true",
+      );
+      expect(favorites).toEqual([{ favorite: true }]);
+      // a favourite keeps its star where the pointer is not
+      await row.locator(".nb-t").blur();
+      expect(await opacity(star)).toBe("1");
+      // the menu is the note's own (the sidebar's): it offers to remove the favourite just set
+      await menu.focus();
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("menuitem", { name: /Aus Favoriten entfernen/ }).waitFor();
+      await tab.keyboard.press("Escape");
+      // a press beside the actions still opens the note; a press on them is theirs
+      const hit = await tab.evaluate(() => {
+        const first = document.querySelector<HTMLElement>(".nb-notes tr.nb-row")!;
+        const about = first.querySelector<HTMLElement>(".nb-about")!.getBoundingClientRect();
+        const starBox = first.querySelector<HTMLElement>(".nb-acts button")!.getBoundingClientRect();
+        const at = (box: DOMRect) => document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return [at(about)?.closest("a")?.className, at(starBox)?.closest("button")?.getAttribute("aria-label")];
+      });
+      expect(hit).toEqual(["nb-t", "Favorit: Tourenplanung KW 48"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

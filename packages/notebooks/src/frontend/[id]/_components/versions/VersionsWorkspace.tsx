@@ -18,7 +18,6 @@ import {
   type MenuEntry,
   Pane,
   type Person,
-  StatusRow,
   Tabs,
   Text,
   useToast,
@@ -59,6 +58,8 @@ export type VersionsWorkspaceProps = {
   ctx: NotebookContext;
   noteId: string;
   noteTitle: string;
+  /** When the note was made, for the head's meta line; absent when the page has no note row. */
+  noteCreatedAt?: string;
   isLocked: boolean;
   currentContentMd: string | null;
   dateConfig: DateContext;
@@ -326,6 +327,22 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     }
     return days;
   };
+  /** Everyone who changed the loaded versions, the latest first, each once. */
+  const people = createMemo(() => {
+    const byId = new Map<string, Person>();
+    for (const version of versions())
+      for (const one of version.contributors ?? []) if (!byId.has(one.id)) byId.set(one.id, contributor(one));
+    return [...byId.values()];
+  });
+  const total = () => pagination()?.total ?? initialTotal();
+  const newest = () => versions()[0]?.createdAt;
+  /** Under the open version's time: who saved it, and against the live note while its changes show ("· gegenüber jetzt"). */
+  const versionByline = () => {
+    const version = selectedVersionMeta();
+    const names = version ? contributorNames(version) : "";
+    const versus = previewMode() === "changes" && comparisonTarget().id === CURRENT_ID ? t().versusNow : "";
+    return [names, versus].filter(Boolean).join(" · ");
+  };
   const contributorNames = (version: NoteVersion) => (version.contributors ?? []).map((one) => contributor(one).name).join(", ");
 
   return (
@@ -336,21 +353,74 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         sidebar={<NotebookSidebarBody sidebar={sidebar} />}
         detail={480}
         detailEmpty={{ icon: "file-search", text: t().selectVersionDescription }}
-        // Head rule (29.11.): no location-only head; the sidebar's active note row leads back to the note, and the open
-        // version keeps its own head (its date, Restore).
+        // The note's tinted object head as in notebooks-v2-mockup v1, screen 3 (versions.port.css `.nb-vhead`): its sign,
+        // its name as the page's heading, one meta line, three facts and the note's views; the versions are a view of
+        // the note. On the phone it heads the list and gives way to the open version's page.
+        head={
+          <Canvas label={t().versionHistory}>
+            <div class="nb-vhead">
+              <div class="nb-orow">
+                <span class="nb-sign" aria-hidden="true">
+                  <i class="ti ti-file-text" />
+                </span>
+                <div class="nb-oname">
+                  <h1 title={props.noteTitle || t().untitled}>{props.noteTitle || t().untitled}</h1>
+                  <p class="nb-ometa">
+                    <span class="nb-wide">
+                      {props.noteCreatedAt
+                        ? t().versionsMeta({
+                            notebook: props.ctx.notebook.name,
+                            date: dates.formatDate(props.noteCreatedAt, props.dateConfig),
+                          })
+                        : `${t().versions} · ${props.ctx.notebook.name}`}
+                    </span>
+                    <span class="nb-narrow">
+                      {[
+                        t().savedVersionsCount({ count: total() }),
+                        pagination()?.has_next || people().length === 0 ? "" : t().byPeople({ count: people().length }),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </p>
+                </div>
+                <Show when={total() > 0}>
+                  <dl class="nb-facts">
+                    <div>
+                      <dt>{t().versions}</dt>
+                      <dd>{new Intl.NumberFormat(locale()).format(total())}</dd>
+                    </div>
+                    <Show when={people().length > 0}>
+                      <div>
+                        <dt>{t().versionsBy}</dt>
+                        <dd>
+                          <Avatar.Stack people={people()} />
+                        </dd>
+                      </div>
+                    </Show>
+                    <Show when={newest()}>
+                      {(at) => (
+                        <div>
+                          <dt>{t().versionsLast}</dt>
+                          <dd>{dates.formatDateTimeRelative(at(), props.dateConfig)}</dd>
+                        </div>
+                      )}
+                    </Show>
+                  </dl>
+                </Show>
+              </div>
+              <nav class="nb-otabs" aria-label={t().noteViews}>
+                <a href={buildNoteUrl(notebookId(), props.noteId)}>{t().note}</a>
+                <a href={listUrl()} aria-current="page">
+                  {t().versions} <em>{new Intl.NumberFormat(locale()).format(total())}</em>
+                </a>
+              </nav>
+            </div>
+          </Canvas>
+        }
       >
         <Pane.Split>
-          <Pane
-            label={t().savedVersions}
-            width={{ min: 260, default: 320 }}
-            scrollKey="notebook-versions"
-            // the list's one count, above its days
-            status={
-              <Show when={pagination()?.total ?? initialTotal()}>
-                {(total) => <StatusRow lead={t().savedVersionsCount({ count: total() })} />}
-              </Show>
-            }
-          >
+          <Pane label={t().savedVersions} width={{ min: 260, default: 320 }} scrollKey="notebook-versions">
             <Show
               when={versions().length > 0}
               fallback={
@@ -434,12 +504,17 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
               }}
               head={
                 <Bar
-                  // k2b-ui gap: tinted object head (40 px sign, name 18, meta line) – lane DP; the version's mark and
-                  // date stand in the head bar until it lands.
+                  // As the mockup's head of the changes (`.vdhead`): the face of who saved it, when, and who it was, against
+                  // the live note while the changes show; then "As new note" and the one main action.
                   start={
                     <Inline>
-                      <Mark icon="history" color="var(--k2-app)" />
-                      <Text type="lead">{selectedVersionMeta() ? formatDate(selectedVersionMeta()!.createdAt) : t().versionPreview}</Text>
+                      <Show when={selectedVersionMeta()?.contributors?.[0]} fallback={<Mark icon="history" color="var(--k2-app)" />}>
+                        {(first) => <Avatar {...contributor(first())} decorative />}
+                      </Show>
+                      <Text weight="strong">
+                        {selectedVersionMeta() ? formatDate(selectedVersionMeta()!.createdAt) : t().versionPreview}
+                      </Text>
+                      <Show when={versionByline()}>{(line) => <Text type="meta">{line()}</Text>}</Show>
                     </Inline>
                   }
                   end={
@@ -458,6 +533,18 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                         </Button>
                       }
                     >
+                      {/* the copy stands as a button of its own, as in the mockup; where the head has no room, the bar
+                          folds it into its "…" */}
+                      <Button
+                        icon="copy"
+                        busy={restoreAsCopyMut.loading()}
+                        disabled={working()}
+                        title={t().restoreAsCopyHint}
+                        keep
+                        onClick={restoreAsCopy}
+                      >
+                        {t().restoreAsCopy}
+                      </Button>
                       <Button
                         variant="primary"
                         icon="history"
@@ -469,11 +556,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                       >
                         {t().restoreVersion}
                       </Button>
-                      <Menu
-                        label={t().moreRestoreOptions}
-                        disabled={working()}
-                        items={[{ label: t().restoreAsCopy, icon: "copy", meta: t().restoreAsCopyHint, onClick: restoreAsCopy }]}
-                      />
                     </Show>
                   }
                 />

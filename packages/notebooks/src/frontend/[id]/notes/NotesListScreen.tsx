@@ -1,14 +1,32 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
-import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, type Person, Tabs, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { type DropdownAction, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  FilterBar,
+  ListOrder,
+  Menu,
+  type MenuEntry,
+  type MenuItem,
+  Notice,
+  Pane,
+  type Person,
+  Tabs,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import type { SidebarNote } from "../../../lib/sidebar-tree";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
 import { buildNoteUrl } from "../../params";
 import NotebookSidebarBody from "../_components/sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
+import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notesListMessages } from "./messages";
 import { type NotesState, notesHref, notesListPath, notesQuery, notesViews } from "./query";
 
@@ -38,6 +56,21 @@ const personOf = (editor: { kind: string; id: string | null; displayName?: strin
       : undefined,
 });
 
+/** An entry of the notebook's note menu (the sidebar's) as an entry of a v2 menu: the same deed, words and symbol. */
+const menuItem = (item: DropdownAction | DropdownChoice): MenuItem => ({
+  label: item.label,
+  icon: item.icon?.replace(/^ti ti-/, ""),
+  disabled: item.disabled,
+  danger: item.variant === "danger",
+  meta: item.description,
+  href: item.href,
+  onClick: item.action,
+  checked: "checked" in item ? (typeof item.checked === "function" ? item.checked() : item.checked) : undefined,
+});
+/** The note menu in v2's entries, in its order; a section keeps its heading (none where it has none). */
+const menuEntries = (items: readonly DropdownItem[]): MenuEntry[] =>
+  items.map((item) => ("items" in item ? { title: item.sectionLabel ?? "", items: item.items.map(menuItem) } : menuItem(item)));
+
 /**
  * The notebook's notes as one calm table on v2 (notebooks-v2-mockup): all of them or the favorites (views in the
  * head), a tag and favorites as statements, the order in words (search and New note stand at the top of the nav). Sorted by a time, the rows
@@ -55,6 +88,16 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const query = createMemo(() => notesQuery(locale(), props.ctx.tags));
   const [state, setState] = createSignal<NotesState>(props.state);
   const [ignored, setIgnored] = createSignal(props.ignored);
+  // A note deleted from its menu here, or by someone else, leaves the list at once; the rest stays as the page showed it.
+  const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
+  onMount(() => {
+    const onEvent = (event: Event) => {
+      const change = (event as CustomEvent<WorkspaceEventDetail>).detail.event;
+      if (change.type === "note.deleted") setGone((ids) => new Set([...ids, change.noteId]));
+    };
+    window.addEventListener(WORKSPACE_EVENT, onEvent);
+    onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onEvent));
+  });
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
   const favoritesView = () => notesViews(query()).favorites;
@@ -83,7 +126,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   /** The rows in their groups, in the list's order; by title one group without a head. */
   const groups = createMemo(() => {
     const out: { key: string; head?: string; notes: PageListEntry[] }[] = [];
-    for (const note of props.items) {
+    for (const note of props.items.filter((entry) => !gone().has(entry.shortId))) {
       if (state().sort.field === "title") {
         if (!out[0]) out.push({ key: "all", notes: [] });
         out[0]!.notes.push(note);
@@ -113,6 +156,21 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
 
+  // ── A row's actions (notebooks-v2-mockup v1, screen 1): the star and the note's menu, the sidebar's own ──
+  /** The note as the note menu knows it: the sidebar's row where the tree has it loaded, else the list's own facts. */
+  const sidebarNote = (note: PageListEntry): SidebarNote =>
+    sidebar.tree.findNote(note.shortId) ?? {
+      id: note.shortId,
+      parentId: note.parentId,
+      title: note.title,
+      position: 0,
+      hasChildren: note.hasChildren,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+      lockedAt: note.lockedAt,
+    };
+  const favorite = (note: PageListEntry) => sidebar.favorites.favoriteNoteIds().has(note.shortId);
+
   return (
     <>
       {/* k2b-ui gap: Nav tree – the phone menu keeps the v1 navigation with the whole tree and its note menus. */}
@@ -120,21 +178,8 @@ export default function NotesListScreen(props: NotesListScreenProps) {
       <Workspace
         // k2b-ui gap: Nav tree (link + fold, lazy levels, drag and drop) – the v1 sidebar body stands in the slot.
         sidebar={<NotebookSidebarBody sidebar={sidebar} current="notes" />}
-        head={
-          <Bar
-            start={
-              <Tabs
-                label={t().views}
-                items={[
-                  { label: t().allNotes, icon: "list", href: notesListPath(notebookId()), current: state().view !== "favorites" },
-                  { label: t().favorites, icon: "star", href: href(favoritesView()), current: state().view === "favorites" },
-                ]}
-              />
-            }
-          />
-        }
-        // Head rule (29.11.): the head keeps the views; Search and New note stand at the top of the nav, and on the
-        // phone New note is the floating button.
+        // Head rule (29.11.): Search and New note stand at the top of the nav, and on the phone New note is the
+        // floating button. The views head the list's own pane, so "+ Filter" and the order join their row (below).
         primary={
           canWrite ? { label: sidebar.t().newNote, icon: "pencil-plus", onClick: () => sidebar.actions.handleCreateNote() } : undefined
         }
@@ -142,6 +187,22 @@ export default function NotesListScreen(props: NotesListScreenProps) {
         <Pane
           label={t().notes}
           scrollKey={`notebooks-notes-${notebookId()}`}
+          // As the mockup's head (screen 1): the views, and in the same row "+ Filter", the count and the order. The
+          // filter bar is the pane's status row, which joins its head's row where the pane is wide (from 1080 px) and
+          // stands right under it, as one block, where it is not; with a filter set its statements show there.
+          head={
+            <Bar
+              start={
+                <Tabs
+                  label={t().views}
+                  items={[
+                    { label: t().allNotes, icon: "list", href: notesListPath(notebookId()), current: state().view !== "favorites" },
+                    { label: t().favorites, icon: "star", href: href(favoritesView()), current: state().view === "favorites" },
+                  ]}
+                />
+              }
+            />
+          }
           status={
             <>
               <FilterBar
@@ -191,6 +252,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                     <col class="nb-c-tags" />
                     <col class="nb-c-who" />
                     <col class="nb-c-when" />
+                    <col class="nb-c-acts" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -208,6 +270,9 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                           <i class="ti ti-arrow-down" aria-hidden="true" />
                         </Show>
                       </th>
+                      <th scope="col">
+                        <span class="nb-sr">{t().actions}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -217,7 +282,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                           <Show when={group.head}>
                             {(head) => (
                               <tr class="nb-grp">
-                                <td colSpan={4}>
+                                <td colSpan={5}>
                                   <b>{head()}</b>
                                   <Show when={props.pages === 1}>{group.notes.length}</Show>
                                 </td>
@@ -260,6 +325,23 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                                   </Show>
                                 </td>
                                 <td class="nb-num">{timeOf(note)}</td>
+                                {/* shown while the pointer is on the row or the focus in it; their room is kept, so
+                                    nothing moves, and they stand over the row's link without taking its place */}
+                                <td>
+                                  <span class="nb-acts">
+                                    <Button
+                                      variant="ghost"
+                                      icon="star"
+                                      label={t().favoriteNote({ title: note.title || sidebar.t().untitled })}
+                                      pressed={favorite(note)}
+                                      onClick={() => void sidebar.favorites.toggleFavorite(sidebarNote(note))}
+                                    />
+                                    <Menu
+                                      label={sidebar.t().noteActions({ title: note.title || sidebar.t().untitled })}
+                                      items={menuEntries(sidebar.noteMenu(sidebarNote(note), null))}
+                                    />
+                                  </span>
+                                </td>
                               </tr>
                             )}
                           </For>

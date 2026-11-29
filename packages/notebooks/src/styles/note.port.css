@@ -14,7 +14,9 @@
    - docked bar 48 px with 12 px inside, controls 34 px;
    - the phone's round button 52 px, 16 px from the right, 20 px from the bottom, its icon 22 px;
    - the bar above the keyboard 44 px with 8 px inside, controls 36 px;
-   - the room below the text 88 px. */
+   - the room below the text 88 px;
+   - the sheet's writing tools (`.sheet2 .fmt`): six squares 44 px high in one row, 6 px apart, radius 10, symbol 18,
+     the pressed one a step darker. The sheet stands outside `.nb-note`, so these rules name its tools by their class. */
 
 .nb-note .notebook-editor-frame[data-notebook-pills] {
   --notebook-pill-room: 88px;
@@ -296,4 +298,41 @@
   .nb-note .notebook-editor-frame[data-notebook-pills] {
     --notebook-pill-room: 88px;
   }
+}
+
+/* ── the phone sheet's "Schreiben": the writing tools as one row of symbols (`.sheet2 .fmt`) ── */
+.k2b-ui .k2b-dropdown__row:has(> .nb-sheet-tool) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  background: none;
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--k2-n50);
+  box-shadow: none;
+  color: var(--k2-n800);
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool[data-selected="true"] {
+  background: var(--k2-n200);
+  color: var(--k2-n950);
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool > i {
+  display: block;
+  font-size: 18px;
+}
+/* the words stay the tool's name for assistive technology; the symbol shows */
+.k2b-ui .k2b-dropdown__item.nb-sheet-tool > :is(.k2b-dropdown__copy, .k2b-dropdown__checkbox) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

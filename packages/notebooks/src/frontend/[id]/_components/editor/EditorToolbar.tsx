@@ -2,7 +2,7 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom, type ToolbarMenu } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
-import { Button, type DictationSource, Dropdown, Tooltip, useLocale } from "@k2b/ui";
+import { Button, type DictationSource, Dropdown, type DropdownChoice, type DropdownItem, Tooltip, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import { children, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
@@ -43,8 +43,11 @@ type Props = {
   dictation?: DictationSource;
   /** The page half of the pill (views, people here, Details, ⋯), after the writing tools. */
   page?: JSX.Element;
-  /** The phone's round button beside the pill, which opens the rest as a sheet. */
-  sheet?: JSX.Element;
+  /**
+   * The phone's round button beside the pill, which opens the rest as a sheet; it is handed the writing tools that
+   * sheet offers ("Schreiben"), made here, where the note's formats and actions are.
+   */
+  sheet?: (writing: () => DropdownItem[]) => JSX.Element;
 };
 
 /**
@@ -94,7 +97,6 @@ export default function EditorToolbar(props: Props) {
   const keys = (spec: string) => shortcutLabel(spec, locale());
   // The page half and the round button come from the workspace once; resolving them here keeps one of each.
   const page = children(() => props.page);
-  const sheet = children(() => props.sheet);
   const view = () => props.editor.view();
   // A focused table cell takes inline formats; block formats would split its row, so they wait outside the table.
   const inCell = () => !!props.table?.tableActive();
@@ -376,6 +378,53 @@ export default function EditorToolbar(props: Props) {
       </Show>
     ),
   };
+  // The writing tools of the phone's sheet (cloud-dev/notebooks-editor-pill v1, `.sheet2` "Schreiben"): the pill's frequent
+  // ones as one row of symbols, each pressed as in the pill; each is one undo step and puts the caret back in the note.
+  const writing = (): DropdownItem[] => {
+    const tool = { class: "nb-sheet-tool" };
+    const pressed = (label: string, icon: string, checked: () => boolean, run: EditorAction): DropdownChoice => ({
+      ...tool,
+      choice: "checkbox",
+      label,
+      icon: `ti ${icon}`,
+      checked,
+      action: () => void props.editor.run(run),
+    });
+    return [
+      {
+        sectionLabel: t().writingTools,
+        layout: "row",
+        items: [
+          pressed(t().heading2, "ti-typography", () => props.format.heading === 2, {
+            ...action("heading2", "ti-typography", t().heading2, (view) => toggleHeadingLevel(view, 2)),
+            ...outsideCell,
+          }),
+          pressed(t().bold, "ti-bold", () => !!props.format.bold, bold()),
+          pressed(t().italic, "ti-italic", () => !!props.format.italic, italic()),
+          { ...tool, label: t().link, icon: "ti ti-link", action: () => void props.editor.run(link()) },
+          pressed(
+            t().checklist,
+            "ti-list-check",
+            () => props.format.list === "task",
+            list("task", "ti-checkbox", t().checklist, "Mod-Shift-9"),
+          ),
+          {
+            ...tool,
+            label: t().table,
+            icon: "ti ti-table",
+            disabled: inCell(),
+            action: () =>
+              void props.editor.run(
+                action("insert-table", "", "", (view) => {
+                  if (!view.state.readOnly) return insertTable(view, { rows: 3, cols: 3 }, locale());
+                }),
+              ),
+          },
+        ],
+      },
+    ];
+  };
+  const sheet = children(() => props.sheet?.(writing));
   // Which tools the pill shows: all frequent ones over a wide note, fewer beside the open details, and on the phone the
   // bar above the keyboard. The table picker always stays, because the slash menu opens it.
   const tools = () => {

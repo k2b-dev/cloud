@@ -78,29 +78,42 @@ const sectionTitles = (root: ParentNode) =>
   [...root.querySelectorAll('[data-k2-part="Section"] h3, .nb-dsec h3')].map((title) => (title.firstChild?.textContent ?? "").trim());
 
 describe("the note's details on v2", () => {
-  test("the open note's head: its mark and name, one meta line, and three key facts", () => {
-    inspect({ initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false } }, (document) => {
+  test("the open note's tinted head: its sign, its name as the pane's h2, one meta line and its actions", () => {
+    inspect({}, (document) => {
       const pane = document.querySelector('[data-k2-part="Pane"][data-detail]');
       expect(pane).not.toBeNull();
-      const head = pane?.querySelector('[data-slot="head"]');
-      expect(head?.querySelector('[data-k2-part="Mark"]')).not.toBeNull();
-      expect(text(head?.querySelector(".k2-t-lead"))).toBe("Wareneingang");
-      expect(text(pane?.querySelector('[data-k2-part="Band"] .k2-t-meta'))).toMatch(/^Bearbeitet vor 12 .* von Jana Berger$/);
-      const facts = pane?.querySelector('[data-k2-part="Band"]');
-      expect([...(facts?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual(["Erstellt", "Umfang", "Kommentare"]);
-      const values = [...(facts?.querySelectorAll("dd") ?? [])].map((value) => text(value));
+      const head = pane?.querySelector('[data-slot="head"] > [data-k2-part="Canvas"] > .nb-dhead');
+      expect(head?.querySelector(".nb-sign")).not.toBeNull();
+      // the note's own title is the page's h1: the pane names it one level below, and never as a second h1
+      expect(pane?.querySelector("h1")).toBeNull();
+      expect(text(head?.querySelector("h2"))).toBe("Wareneingang");
+      expect(text(head?.querySelector(".nb-ometa"))).toMatch(/^Jana Berger · zuletzt vor 12 /);
+      const actions = [...(head?.querySelectorAll(".nb-x button") ?? [])].map((button) => button.getAttribute("aria-label"));
+      expect(actions).toEqual(["Mit KI bearbeiten", "Weitere Aktionen", "Notizdetails schließen"]);
+    });
+  });
+  test("the three key facts lead the properties, before the size", () => {
+    inspect({ initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false } }, (document) => {
+      const properties = titled(document, "Eigenschaften");
+      expect([...(properties?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual([
+        "Erstellt",
+        "Umfang",
+        "Kommentare",
+        "Größe",
+      ]);
+      const values = [...(properties?.querySelectorAll("dd") ?? [])].map((value) => text(value));
       expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
       expect(values[1]).toMatch(/^1 Wort · /);
       expect(values[2]).toBe("3");
     });
-    inspect({}, (document) => expect(text(document.querySelectorAll('[data-k2-part="Band"] dd')[2])).toBe("Noch keine"));
+    inspect({}, (document) => expect(text(titled(document, "Eigenschaften")?.querySelectorAll("dd")[2])).toBe("Noch keine"));
   });
   test("calls the current editor and creator Du", () => {
     inspect({ currentUserId: jana.id }, (document) =>
-      expect(text(document.querySelector('[data-k2-part="Band"] .k2-t-meta'))).toMatch(/von dir$/),
+      expect(text(document.querySelector(".nb-dhead .nb-ometa"))).toMatch(/^Du · zuletzt /),
     );
     inspect({ currentUserId: creator.id }, (document) =>
-      expect(text(document.querySelector('[data-k2-part="Band"] dd'))).toMatch(/^Du · /),
+      expect(text(titled(document, "Eigenschaften")?.querySelector("dd"))).toMatch(/^Du · /),
     );
   });
   test("AI only for writers in Write on an unlocked note; locked and read-only say so in the state line", () => {
@@ -116,16 +129,16 @@ describe("the note's details on v2", () => {
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("sections in the mockup's order: what the note holds and links first, then who talks and is here, then the rest", () => {
+  test("sections in the mockup's order: what the note holds and links, who may see it, then who talks and is here, then the rest", () => {
     inspect({ accessVisible: true }, (document) => {
       expect(sectionTitles(document)).toEqual([
         "Inhalt",
         "Aufgaben",
         "Verknüpfungen",
         "Tags",
+        "Zugriff",
         "Kommentare",
         "Gerade hier",
-        "Zugriff",
         "Eigenschaften",
         "Aktivität",
       ]);
@@ -205,7 +218,12 @@ describe("the note's details on v2", () => {
   test("properties say only what the head does not, with the way to the version history", () => {
     inspect({}, (document) => {
       const properties = titled(document, "Eigenschaften");
-      expect([...(properties?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual(["Größe"]);
+      expect([...(properties?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual([
+        "Erstellt",
+        "Umfang",
+        "Kommentare",
+        "Größe",
+      ]);
       expect(properties?.querySelector('a[href="/app/notebooks/book01/notes/note01?mode=versions"]')).not.toBeNull();
     });
   });

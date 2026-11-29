@@ -1029,3 +1029,44 @@ test("every control icon in the editor toolbar has the same size", async () => {
     await page.context().close();
   }
 });
+
+// cloud-dev/notebooks-editor-pill v1, the phone's sheet (`.sheet2`): under the views it offers "Schreiben", the pill's
+// frequent tools as one row of symbols, each pressed as in the pill, each formatting the note and leaving it focused.
+test("the phone's sheet offers the writing tools under the views, and a tool formats the note", async () => {
+  const page = await open({ ...phone, viewport: { width: 390, height: 844 } });
+  try {
+    await load(page, "Hello world");
+    await select(page, "world");
+    await page.evaluate(async () => {
+      window.toolbarHarness.blur();
+      await window.toolbarHarness.settle();
+    });
+    await page.locator(".nb-fab-btn").tap();
+    // the sheet's own tools (the menu's other copy stands hidden while the sheet is open)
+    const tools = page.locator(".nb-sheet-tool:visible");
+    await tools.first().waitFor();
+    // six symbols in one row, named by their words, after the views
+    expect(await tools.evaluateAll((items) => items.map((item) => item.textContent?.trim()))).toEqual([
+      "Heading 2",
+      "Bold",
+      "Italic",
+      "Link",
+      "Checklist",
+      "Table",
+    ]);
+    const boxes = await tools.evaluateAll((items) =>
+      items.map((item) => ({ top: Math.round(item.getBoundingClientRect().top), height: Math.round(item.getBoundingClientRect().height) })),
+    );
+    // one row of equal squares at least as tall as the mockup's 44 px (the sheet keeps its touch height)
+    expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+    expect(new Set(boxes.map((box) => box.height)).size).toBe(1);
+    expect(boxes[0]!.height).toBeGreaterThanOrEqual(44);
+    const sections = await page.locator(".k2b-dropdown__label:visible").allTextContents();
+    expect(sections.map((label) => label.trim().toLowerCase()).slice(0, 2)).toEqual(["view", "write"]);
+    await page.locator(".nb-sheet-tool:visible", { hasText: "Bold" }).tap();
+    await page.waitForFunction(() => window.toolbarHarness.read().doc === "Hello **world**");
+    expect((await read(page)).hasFocus).toBe(true);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);

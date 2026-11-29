@@ -26,6 +26,10 @@ export type PageListEntry = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  /** The page it stands under in the tree (its public ID), or null at the top: its menu moves it from there. */
+  parentId: string | null;
+  /** Whether pages stand under it: its menu warns that deleting it deletes them too. */
+  hasChildren: boolean;
   /** Who changed the page lately, the last one first (from its last changes, not its whole history). */
   editors: PageEditor[];
 };
@@ -86,17 +90,21 @@ export const listPages = async (params: {
       created_at: Date;
       updated_at: Date;
       locked_at: Date | null;
+      parent_short_id: string | null;
+      has_children: boolean;
       tags: string[];
       editors: unknown;
     }[]
   >`
     WITH page AS MATERIALIZED (
-      SELECT n.id, n.short_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at
+      SELECT n.id, n.short_id, n.parent_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at
       FROM ${source} ${condition}
       ORDER BY ${order}
       LIMIT ${params.limit} OFFSET ${params.offset}
     )
     SELECT n.short_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at,
+      parent.short_id AS parent_short_id,
+      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children,
       ARRAY(SELECT nt.tag FROM notebooks.note_tags nt WHERE nt.note_id = n.id ORDER BY nt.tag) AS tags,
       (
         SELECT COALESCE(json_agg(json_build_object(
@@ -124,6 +132,7 @@ export const listPages = async (params: {
         WHERE editor.name IS NOT NULL
       ) AS editors
     FROM page n
+    LEFT JOIN notebooks.notes parent ON parent.id = n.parent_id
     ORDER BY ${order}
   `;
   const [count] = await sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM ${source} ${condition}`;
@@ -137,6 +146,8 @@ export const listPages = async (params: {
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
       lockedAt: row.locked_at?.toISOString() ?? null,
+      parentId: row.parent_short_id,
+      hasChildren: row.has_children,
       editors: parseEditors(row.editors),
     })),
   };
