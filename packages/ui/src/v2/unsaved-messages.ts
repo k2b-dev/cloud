@@ -10,6 +10,7 @@ const unsavedMessages = i18n.define({
     en: {
       region: "Unsaved changes",
       changes: ({ count }: { count: number }) => (count === 1 ? "1 change" : `${count} changes`),
+      notSaved: "not saved",
       unsaved: ({ count }: { count: number }) => (count === 1 ? "1 unsaved change" : `${count} unsaved changes`),
       discard: "Discard",
       save: "Save",
@@ -23,6 +24,7 @@ const unsavedMessages = i18n.define({
     de: {
       region: "Ungespeicherte Änderungen",
       changes: ({ count }: { count: number }) => (count === 1 ? "1 Änderung" : `${count} Änderungen`),
+      notSaved: "nicht gespeichert",
       unsaved: ({ count }: { count: number }) => (count === 1 ? "1 ungespeicherte Änderung" : `${count} ungespeicherte Änderungen`),
       discard: "Verwerfen",
       save: "Speichern",
