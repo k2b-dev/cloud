@@ -185,7 +185,7 @@ export const notesContext = (all: PageListEntry[], permission: "read" | "write" 
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     },
-    sidebarTree: { total: tree.length, levels: [{ parentId: null, total: tree.length, offset: 0, items: tree }], expandedIds: [] },
+    sidebarTree: { total: all.length, levels: [{ parentId: null, total: tree.length, offset: 0, items: tree }], expandedIds: [] },
     sidebarList: null,
     selectedNoteId: null,
     userId: "user01",

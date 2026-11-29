@@ -512,6 +512,11 @@ export type AppWorkspaceSidebarItemProps = {
    */
   expanded?: boolean;
   /**
+   * Makes a row without `href` a toggle, such as a quick filter: assistive technology hears whether it is on
+   * (`aria-pressed`). Pair it with `active` for the look.
+   */
+  pressed?: boolean;
+  /**
    * Marks the current page (`aria-current="page"`). On a page deeper than the
    * sidebar lists, pass `"ancestor"` for the item that contains it: it keeps
    * the highlight and, while the sidebar shows, is the way up, so the head
@@ -1591,6 +1596,7 @@ type AppWorkspaceSidebarRowProps = {
   onNavigate?: (event: LinkNavigateEvent) => void | Promise<void>;
   onClick?: (event: MouseEvent) => void;
   expanded?: boolean;
+  pressed?: boolean;
   active?: boolean | "ancestor";
   activeClass?: string;
   disabled?: boolean;
@@ -1709,6 +1715,7 @@ function AppWorkspaceSidebarRow(props: AppWorkspaceSidebarRowProps): JSX.Element
             tabIndex={props.tabIndex}
             disabled={props.disabled}
             aria-expanded={props.expanded}
+            aria-pressed={props.pressed}
             onClick={props.onClick}
           >
             {props.children}
@@ -1935,6 +1942,7 @@ function AppWorkspaceSidebarItem(props: AppWorkspaceSidebarItemProps): JSX.Eleme
       onNavigate={props.onNavigate}
       onClick={props.onClick}
       expanded={props.href ? undefined : props.expanded}
+      pressed={props.href ? undefined : props.pressed}
       active={props.active}
       activeClass={props.activeClass}
       disabled={props.disabled}

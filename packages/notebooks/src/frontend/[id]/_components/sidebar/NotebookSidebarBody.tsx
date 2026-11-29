@@ -112,12 +112,18 @@ export default function NotebookSidebarBody(props: {
           <AppWorkspace.SidebarItem
             icon="ti ti-star"
             active={filter().view === "favorites"}
+            pressed={filter().view === "favorites"}
             meta={favoriteCount() > 0 ? count(favoriteCount()) : undefined}
             onClick={() => toggleFilter("favorites")}
           >
             {t().favorites}
           </AppWorkspace.SidebarItem>
-          <AppWorkspace.SidebarItem icon="ti ti-clock" active={filter().view === "recents"} onClick={() => toggleFilter("recents")}>
+          <AppWorkspace.SidebarItem
+            icon="ti ti-clock"
+            active={filter().view === "recents"}
+            pressed={filter().view === "recents"}
+            onClick={() => toggleFilter("recents")}
+          >
             {t().recent}
           </AppWorkspace.SidebarItem>
           <Show when={tags().length > 0 || tagFilter()}>

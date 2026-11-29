@@ -50,6 +50,19 @@ describe("@k2b/ui complete advanced layout migrations", () => {
     ).not.toContain("aria-expanded");
   });
 
+  test("a sidebar row that toggles a filter says whether it is on; a link row never does", () => {
+    for (const pressed of [true, false]) {
+      const html = renderToString(() => createComponent(AppWorkspace.SidebarItem, { pressed, onClick: () => {}, children: "Favorites" }));
+      expect(html).toMatch(new RegExp(`<button[^>]*aria-pressed="${pressed}"`));
+    }
+    expect(renderToString(() => createComponent(AppWorkspace.SidebarItem, { onClick: () => {}, children: "More" }))).not.toContain(
+      "aria-pressed",
+    );
+    expect(
+      renderToString(() => createComponent(AppWorkspace.SidebarItem, { href: "/devices", pressed: true, children: "Devices" })),
+    ).not.toContain("aria-pressed");
+  });
+
   test("renders the page heading and exact-current navigation before hydration", () => {
     const html = renderToString(() =>
       createComponent(PageTrailProvider, {

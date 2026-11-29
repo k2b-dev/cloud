@@ -231,10 +231,12 @@ describe("notebook sidebar", () => {
     try {
       const favorites = view.button("Favorites")!;
       expect(favorites.classList.contains("is-active")).toBe(false);
+      expect(favorites.getAttribute("aria-pressed")).toBe("false");
       favorites.click();
       await settle();
 
       expect(favorites.classList.contains("is-active")).toBe(true);
+      expect(favorites.getAttribute("aria-pressed")).toBe("true");
       expect(window.location.search).toBe("?mode=write&view=favorites");
       expect(view.rows(null).map((row) => row.id)).toEqual(["Zeta01", "Alpha1"]);
       const descriptions = Array.from(view.dom.root.querySelectorAll(".k2b-app-workspace__sidebar-item-description")).map(
