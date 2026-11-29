@@ -819,12 +819,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   it. While entries are selected a
   `StatusRow selection` takes its place at the same height. While no
   filter is set the bar has no row of its own: in a pane's head it stands
-  in the head's row with a few parts that never wrap, chosen by CSS alone
+  in the head's row in one line that never wraps, chosen by CSS alone
   (the server's page is the page the browser keeps): "+ Filter", `quick`,
-  `results` and one menu with the order, the grouping and `display`; the
-  rest of `end` waits for the bar's own row. In a list under 900 px
-  "+ Filter" is its symbol; under 600 px and on the phone `quick` waits
-  too; the head's fold
+  `results`, then `end` and `display` as their own controls. In a list
+  under 1000 px `end` and `display` fold into one menu with the order, the
+  grouping and `display`; under 900 px "+ Filter" is its symbol; under
+  600 px and on the phone `quick` waits too; the head's fold
   gives up its buttons before these parts. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
   head. `quick` is a quick way into a filter that matters now, a pressable
