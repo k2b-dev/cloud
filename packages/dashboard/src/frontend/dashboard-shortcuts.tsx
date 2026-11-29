@@ -1,4 +1,4 @@
-import { Button, Chip, Choice, Dialog, Field, Inline, Input, Mark, Select, Text, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Choice, Dialog, Field, Input, Select, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import {
   DASHBOARD_MAX_HREF_LENGTH,
@@ -44,30 +44,36 @@ export function DashboardShortcuts(props: {
 }) {
   const t = useDashboardText();
   return (
-    <Inline>
-      <For each={resolveShortcuts(props.shortcuts, props.apps)}>
-        {(shortcut) => (
-          <Show
-            when={props.editing}
-            fallback={
-              <Text href={shortcut.href} weight="medium">
-                <Mark icon={iconName(shortcut.icon) ?? "link"} color={shortcut.color} /> {shortcut.title}
-              </Text>
-            }
-          >
-            <Chip
-              icon={iconName(shortcut.icon) ?? "link"}
-              remove={{ name: t().removeNamed({ name: shortcut.title }), onClick: () => props.onRemove(shortcut.id) }}
-            >
-              {shortcut.title}
-            </Chip>
-          </Show>
-        )}
-      </For>
-      <Button variant="text" icon="plus" disabled={props.disabled} onClick={() => props.onAdd()}>
-        {t().addShortcutShort}
-      </Button>
-    </Inline>
+    // ported from cloud-dev/w8-rest v4: each place with its tinted sign, one quiet line (start.port.css). While the board
+    // is arranged each place carries its ×, in the same line, so nothing moves.
+    <Canvas label={t().dashboardShortcuts}>
+      <nav class="db-port db-short" aria-label={t().dashboardShortcuts}>
+        <For each={resolveShortcuts(props.shortcuts, props.apps)}>
+          {(shortcut) => (
+            <span class="db-place">
+              <a href={shortcut.href} tabindex={props.editing ? -1 : undefined}>
+                <span class="db-mark" style={shortcut.color ? { "--k": shortcut.color } : undefined} aria-hidden="true">
+                  <i class={`ti ti-${iconName(shortcut.icon) ?? "link"}`} />
+                </span>
+                {shortcut.title}
+              </a>
+              <Show when={props.editing}>
+                <Button
+                  variant="ghost"
+                  icon="x"
+                  label={t().removeNamed({ name: shortcut.title })}
+                  disabled={props.disabled}
+                  onClick={() => props.onRemove(shortcut.id)}
+                />
+              </Show>
+            </span>
+          )}
+        </For>
+        <Button variant="text" icon="plus" disabled={props.disabled} onClick={() => props.onAdd()}>
+          {t().addShortcutShort}
+        </Button>
+      </nav>
+    </Canvas>
   );
 }
 
