@@ -702,13 +702,16 @@ function measureInPage(options: InPage): DomResult {
     }
     // 4f. Two things in sight that lie over each other: a control over another control, or over a part of a filter
     // bar's end, such as its count (W3 #4671: "Ansicht" over "41 offen", 18 px). One inside the other is no overlap; a
-    // panel that opens over the page, and a head's search open over its neighbours, lie over others on purpose.
+    // panel that opens over the page, a head's search open over its neighbours and what floats over the page (`fixed`,
+    // the phone's main action) lie over others on purpose.
     const overlays =
       "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .k2-bar-end[data-k2-open-search]";
     const inSight = Array.from(root.querySelectorAll(`${options.controls}, .k2-fbar-tail > *`)).filter(
       (element) =>
         !element.parentElement?.closest(options.skip) &&
         !element.closest(overlays) &&
+        !element.matches(".k2-fab") &&
+        getComputedStyle(element).position !== "fixed" &&
         element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
         element.getBoundingClientRect().width >= 1,
     );
