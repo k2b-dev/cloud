@@ -29,6 +29,9 @@ export {
   type NavItem,
   type NavProps,
   type NavSearch,
+  type NavSwitcher,
+  type NavSwitcherOption,
+  type NavSwitcherPart,
   Notice,
   type NoticeProps,
   Path,
@@ -168,6 +171,7 @@ export {
 } from "./menu";
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
+export { navSwitcher } from "./nav-switcher";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
