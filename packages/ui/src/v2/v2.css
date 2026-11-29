@@ -966,14 +966,15 @@
    the end: "+ Filter" in the head until a filter is set (Valentin 28.11.). With the first filter the toolbar takes its
    row under them (`""`); that pushes the list down once, the one change meant, and nothing in the head moves. */
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(min-content, 1fr) auto;
   grid-template-rows: var(--k2-h-block);
   grid-template-areas: "start status end";
 }
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   min-width: 0;
   margin-inline: 0;
-  padding-inline: 12px;
+  /* the head's columns keep their gap: the bar adds no edge of its own */
+  padding-inline: 0;
   /* the head row's own height, whatever it is (48, 52, or the height an app's head takes): no height of its own */
   padding-block: 0;
   min-height: 0;
@@ -983,6 +984,55 @@
 }
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   width: max-content;
+}
+/* In the head's row the quiet bar holds the same few parts on every width, decided by CSS alone, so the server's page
+   is the page the browser keeps: "+ Filter", the quick filter, the count and one menu of the order, the grouping and
+   the display. It never wraps and never scrolls; its column keeps the room of these parts (the head's fold
+   gives its buttons up first). The bar's end waits for the bar's own row. */
+.k2-ui [data-slot="head"][data-block="line"] > .k2-bar > [data-slot="status"] > .k2-fbar[data-quiet] {
+  flex-wrap: nowrap;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] {
+  gap: 4px;
+}
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > :is(.k2-fbar-flow, .k2-fbar-tail) {
+  flex-wrap: nowrap;
+  /* the few parts of one group stand close: the filter, the count and the menu */
+  gap: 4px;
+}
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > :is(.k2-fbar-order, .k2-fbar-view),
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-tail > :not(.k2-fbar-quick, .k2-fbar-results, .k2-fbar-more) {
+  display: none;
+}
+.k2-ui .k2-fbar-more {
+  display: none;
+}
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-more {
+  display: inline-flex;
+  flex: none;
+}
+/* a narrow list (a pane of 400 px beside an open item): the quiet row keeps "+ Filter" as its symbol, the count and the
+   menu; the quick filter waits for the bar's own row, as on the phone */
+@container k2-pane (max-width: 599.98px) {
+  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-tail > .k2-fbar-quick {
+    display: none;
+  }
+  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-add .k2-btn .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-add .k2-btn {
+    width: var(--k2-h-control-small);
+    padding-inline: 0;
+    justify-content: center;
+  }
 }
 /* the row keeps the height the block takes with a filter, so the head's start and end stand still when one comes */
 @container k2-pane (min-width: 1200px) {
@@ -7520,6 +7570,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* a list too narrow for the whole end (a pane of 400 px beside an open item) breaks it between its parts, at its end */
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 /* each choice of display is a menu of its own in the tail: its wrapper has no box, so the menu stands in the tail's gap */
 .k2-ui .k2-fbar-display {
@@ -8260,9 +8313,13 @@
   .k2-ui .k2-fbar-tail > :not(.k2-fbar-quick) {
     display: none;
   }
-  /* while nothing is set the bar is "+ Filter" in the head: the count stays beside it, as on the desktop */
+  /* while nothing is set the bar is "+ Filter" in the head: the count stays beside it, as on the desktop; the quick
+     filter waits for the bar's own row, where the head's row of a phone has no room for it */
   .k2-ui .k2-fbar[data-quiet] .k2-fbar-tail > .k2-fbar-results {
     display: inline;
+  }
+  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] .k2-fbar-tail > .k2-fbar-quick {
+    display: none;
   }
   .k2-ui .k2-stmt > .k2-stmt-b {
     padding-right: 12px;

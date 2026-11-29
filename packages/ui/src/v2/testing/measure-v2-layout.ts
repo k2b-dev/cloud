@@ -674,6 +674,25 @@ function measureInPage(options: InPage): DomResult {
         if (node === root) break;
       }
     }
+    // 4e. Controls that have no room: shown (not hidden on purpose) but squeezed to no width, or cut away whole by a box
+    // around them that clips; the overflow checks above see nothing of them, since nothing of them is left to stick out
+    // (W3 #4671: a filter bar of 24 px whose count had 0 px). A button a bar's end folds once the page is alive is no
+    // finding before that (as above).
+    for (const control of Array.from(root.querySelectorAll(options.controls))) {
+      if (control.parentElement?.closest(options.skip) || !control.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        continue;
+      const style = getComputedStyle(control);
+      if (style.position === "absolute" || style.position === "fixed") continue;
+      const folds =
+        control.closest('.k2-bar:is([data-k2-part="Bar"], [data-status-row]):not([data-k2-fitted]) > .k2-bar-end') !== null &&
+        control.matches(options.folds);
+      if (folds) continue;
+      const box = control.getBoundingClientRect();
+      const clip = hardClipX(control);
+      const seen = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
+      if (box.width < 1 || seen < 1)
+        sticksOut.push(`control ${name(control)} "${labelOf(control)}" has no room: it shows ${round(Math.max(0, seen))} px of itself`);
+    }
     // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
     // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
     // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside

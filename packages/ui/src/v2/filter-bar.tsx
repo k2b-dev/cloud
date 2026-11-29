@@ -522,7 +522,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const tail = resolveChildren(() => props.end);
   // the quick filter too: made once, read from here
   const quick = resolveChildren(() => props.quick);
-  const hasTail = () => tail() !== undefined || quick() !== undefined || Boolean(props.display?.length);
+  const hasTail = () =>
+    tail() !== undefined || quick() !== undefined || Boolean(props.display?.length) || (quiet() && props.results !== undefined);
   // The phone's one menu of how the list shows: the sort, the grouping, then the app's own choices (display).
   const viewSections = (): MenuEntry[] => {
     const sort = sortSection(props.query, props.state, t(), apply);
@@ -653,6 +654,13 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               );
             }}
           </For>
+          {/* in a head's row (quiet) the order, the grouping and the display stand in one menu, so the row keeps the
+              same few parts on every width and on the server; the end waits for the bar's own row (v2.css) */}
+          <Show when={quiet() && viewSections().length > 0}>
+            <span class="k2-fbar-more">
+              <Menu icon="adjustments-horizontal" label={t().view} items={viewSections()} />
+            </span>
+          </Show>
         </div>
       </Show>
       <Show when={props.views && props.views.stores.length > 0 ? props.views : undefined}>
