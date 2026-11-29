@@ -836,7 +836,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   workflow that did something is a person with its name ("Webformular").
 - `FilterBar`: the filters of a list as statements, in `Pane status` above
   its `StatusRow`: `query` (from `defineListQuery`), `state`, `onChange`;
-  optional `base` (the view's state, where "Zurücksetzen" returns),
+  optional `base` (the view's state, whose filters "Zurücksetzen" returns to; the
+  order and the grouping are no filters and stay),
   `icons`, `counts`, `names` (per field: lookup names the server resolved),
   `timeZone` (of points in time, "UTC" by default), `views` (`{ stores,
   current?: { key, label, query, scope? }, onSaved?, onRemoved? }`), `results` ("9 Artikel"

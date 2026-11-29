@@ -204,6 +204,26 @@ test("a grouping of the app's own keeps its parameter, its default and its words
   });
 });
 
+// The order and the grouping are choices of how the list shows, no filter (coordinator 29.11., W3): another grouping or
+// order alone keeps the bar quiet and brings no "Zurücksetzen"; with a filter, "Zurücksetzen" takes only the filter
+test("a grouping or an order of its own is no filter: no 'Zurücksetzen', and 'Zurücksetzen' keeps them", async () => {
+  for (const search of ["?_own&groupBy=tag", "?_own&groupBy=none", "?sort=title.asc", "?group=tag"])
+    await withPage(search, 1440, async (page) => {
+      const found = await page.evaluate(() => ({
+        quiet: document.querySelector(".k2-fbar")?.hasAttribute("data-quiet"),
+        block: document.querySelector('.k2-pane > [data-slot="head"]')?.getAttribute("data-block"),
+        reset: document.querySelectorAll(".k2-fbar-reset").length,
+      }));
+      expect([search, found]).toEqual([search, { quiet: true, block: "line", reset: 0 }]);
+    });
+  await withPage("?_own&groupBy=tag&tag=a", 1440, async (page) => {
+    await page.getByRole("button", { name: "Zurücksetzen", exact: true }).click();
+    await page.waitForURL((url) => !url.searchParams.has("tag"));
+    expect(new URL(page.url()).searchParams.get("groupBy")).toBe("tag");
+    await page.locator(".k2-fbar[data-quiet]").waitFor();
+  });
+});
+
 // W3 (#4671): a menu in the quiet bar's end (the order, an app's own grouping) opens with its entries, and they can
 // be chosen: what the end's line marks out of sight is its parts, never the panel a menu opens
 for (const width of [1440, 1024])

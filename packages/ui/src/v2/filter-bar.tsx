@@ -352,7 +352,12 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const fields = createMemo(() => Object.entries(props.query.fields));
   const filters = (): Readonly<Record<string, unknown>> => props.state.filters;
   const base = () => props.base ?? props.query.reset();
+  // whether the state differs from its view, with its order and grouping: what a saved view holds
   const changed = createMemo(() => stateText(props.query, props.state) !== stateText(props.query, base()));
+  // whether the filters differ from the view's: the order and the grouping are choices of how the list shows, no filter,
+  // so they bring no "Zurücksetzen" and keep the bar quiet; "Zurücksetzen" keeps them (coordinator 29.11., W3)
+  const ordered = (state: ListQueryState<F, S, G>) => ({ ...state, sort: base().sort, group: base().group });
+  const filtersChanged = createMemo(() => stateText(props.query, ordered(props.state)) !== stateText(props.query, base()));
   // Names of lookup codes, per field and code: two lookups may use the same code for different things. A list that
   // brings nothing new leaves the map as it is, so nothing that reads it runs again.
   const nameKey = (field: string, code: string) => `${field}\u0000${code}`;
@@ -455,7 +460,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     return follow(props.query, props.state, (params) => (text === undefined ? params.delete(key) : params.set(key, text))) !== undefined;
   };
   const canEdit = (edit: (params: URLSearchParams) => void) => follow(props.query, props.state, edit) !== undefined;
-  const reset = () => write(base(), true);
+  // back to the view's filters; the order and the grouping the person chose stay
+  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group }, true);
 
   const values = (key: string, definition: ListQueryField) => valueParts(definition, filters()[key], t(), format(), namesOf(key));
   const sentence = (key: string, definition: ListQueryField) => statementParts(definition, values(key, definition), t());
@@ -683,7 +689,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             {t().addFilter}
           </ActionMenu>
         </span>
-        <Show when={changed()}>
+        <Show when={filtersChanged()}>
           <span class="k2-fbar-reset">
             <Button variant="text" icon="filter-off" onClick={reset}>
               {t().reset}
@@ -771,7 +777,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         timeZone={timeZone()}
         canSet={canSet}
         canEdit={canEdit}
-        changed={changed()}
+        changed={filtersChanged()}
         results={props.results}
         canSave={(props.views?.stores.some((store) => store.writable) ?? false) && changed()}
         onSave={() => {
@@ -1949,6 +1955,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
   timeZone: string;
   canSet: (key: string, value: unknown) => boolean;
   canEdit: (edit: (params: URLSearchParams) => void) => boolean;
+  /** Whether the filters differ from the view's ("Zurücksetzen"); the order and the grouping do not count. */
   changed: boolean;
   results?: string;
   canSave: boolean;
