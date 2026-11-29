@@ -100,8 +100,8 @@ test("server HTML shows the SSR records as loaded on v2, with no loading placeho
   // head rule (29.11.): search and the main action stand at the top of the sidebar, not in the head
   expect(html).not.toContain('aria-label="Search records"');
   expect(html).not.toContain('data-k2-part="Loading"');
-  // outside the port's drawing only v2's own classes
-  expect(html).not.toMatch(/\bclass="(?!k2-|ti |gr-| *")[^"]*"/);
+  // outside the ports' drawings (the frame's sidebar top `gp-`, the table `gr-`) only v2's own classes
+  expect(html).not.toMatch(/\bclass="(?!k2-|ti |gr-|gp-| *")[^"]*"/);
 });
 
 test("server HTML shows a failed server read as its error with a retry, not as an empty table", () => {
