@@ -594,6 +594,50 @@ describe("Pulse on v2", () => {
     expect(found).toEqual([]);
   }, 300_000);
 
+  test("every state word stands whole at 1440, 1024 and 390, and the sources table spans its pane", async () => {
+    const found: string[] = [];
+    for (const view of [desktop, tablet, phone])
+      for (const address of [`/app/pulse/${baseId}`, `/app/pulse/${baseId}/sources/s7Ee8Ff9`]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const cut = await tab.evaluate(
+            (words) => {
+              const out: string[] = [];
+              for (const element of document.querySelectorAll<HTMLElement>('[data-k2-part="Text"]')) {
+                const text = element.textContent?.trim() ?? "";
+                if (!words.some((word) => text === word || text.startsWith(`● ${word}`))) continue;
+                if (element.scrollWidth > element.clientWidth + 1) out.push(`${text}: cut in its own box`);
+                // the nearest box that clips it must hold its whole width
+                for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+                  const style = getComputedStyle(box);
+                  if (style.overflowX === "visible" && style.textOverflow !== "ellipsis") continue;
+                  if (element.getBoundingClientRect().right > box.getBoundingClientRect().right + 1)
+                    out.push(`${text}: cut by ${box.tagName}`);
+                  break;
+                }
+              }
+              return out;
+            },
+            ["Noch keine Daten", "Fehler", "Pausiert", "Liefert", "Veraltet"],
+          );
+          found.push(...cut.map((entry) => `${view.width} ${address}: ${entry}`));
+          if (view === desktop && !address.includes("/sources/")) {
+            // the table reaches the end of its pane: no room is left after its last column (concept v3, image 01)
+            const gap = await tab.evaluate(() => {
+              const table = document.querySelector('[data-k2-part="Table"] table');
+              const pane = document.querySelector('[data-k2-part="Table"]')?.closest('[data-k2-part="Pane"]');
+              return table && pane ? pane.getBoundingClientRect().right - table.getBoundingClientRect().right : -1;
+            });
+            if (gap > 2 || gap < 0) found.push(`${view.width}: the table ends ${gap} px before its pane`);
+          }
+          found.push(...errors.map((error) => `${view.width} ${address}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 120_000);
+
   test("worst-case names, endpoints and counts keep their rows and break nothing (break-ui)", async () => {
     const found: string[] = [];
     // the worst names and counts, and a base without any source

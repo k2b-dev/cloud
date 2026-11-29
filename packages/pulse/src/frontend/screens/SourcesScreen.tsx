@@ -514,7 +514,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               columns={[
                 {
                   title: t().source,
-                  width: { min: 200, default: 240 },
+                  // no width of its own: with the last column it takes what the fixed columns leave, so the table
+                  // spans its pane (concept v3, image 01); k2-ui gap: `Column rest` (#4670) names this once it lands
                   mark: sourceMark,
                   // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
                   cell: (source) => ({
@@ -528,7 +529,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                 },
                 {
                   title: words().sourceStatusColumn,
-                  width: { min: 110, default: 140 },
+                  // as wide as its longest word, "● Noch keine Daten", so no state is ever cut
+                  width: { min: 160, default: 168 },
                   cell: (source) => stateWord(source, t(), store.down()),
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
@@ -559,6 +561,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                       {
                         title: words().hourlyColumn,
                         width: { min: 124, default: 132 },
+                        // the last column takes the rest with the name; its bars stand at the end of the row
+                        align: "end" as const,
                         drop: true,
                         cell: (source: PulseSource) =>
                           source.hourly ? (

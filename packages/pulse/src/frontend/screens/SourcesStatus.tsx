@@ -138,6 +138,8 @@ export function AttentionSection(props: {
               icon={source.state === "error" ? "circle-x" : "clock-exclamation"}
               lines={sourceLines(source)}
               href={props.sourceHref(source.id)}
+              // the way in, as the concept draws it on every entry
+              end={<Icon name="chevron-right" tone="subtle" />}
             />
           )}
         </For>
@@ -163,6 +165,7 @@ export function AttentionSection(props: {
                     disabled={props.pending}
                     items={[{ label: t().adjustWithGustav, icon: "sparkles", onClick: () => props.adjust(alert.reference) }]}
                   />
+                  <Icon name="chevron-right" tone="subtle" />
                 </>
               }
             />
