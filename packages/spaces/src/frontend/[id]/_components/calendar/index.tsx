@@ -62,7 +62,7 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
   (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
   eventStart(item, dateConfig);
 
-const buildCalendarHref = (
+export const buildCalendarHref = (
   baseUrl: string,
   view: CalendarView,
   date: Date,
@@ -397,7 +397,9 @@ export default function Calendar(props: CalendarProps) {
   };
   // The page's filter bar and colour menu change the calendar through its own route, which keeps the scrolled day;
   // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
-  props.onControls?.({ setFilter, setColorBy, choose: (choice) => chooseFromToolbar(choice) });
+  const setView = (view: CalendarView) =>
+    void navigateRoute(buildCalendarHref(props.baseUrl, view, shownDate(), props.filter, undefined, undefined, props.dateConfig));
+  props.onControls?.({ setFilter, setColorBy, setView, choose: (choice) => chooseFromToolbar(choice) });
   createEffect(() => props.onShownCount?.(shownCount()));
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
   const selectEvent = (event: CalendarEvent) => {
@@ -836,6 +838,8 @@ export default function Calendar(props: CalendarProps) {
         onCommandsChange={setCommands}
         controller={setController}
         withWeekNumbers
+        // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
+        viewSwitcher={false}
         dayBadges={dayBadges()}
         dateConfig={props.dateConfig}
         getViewHref={(view) =>

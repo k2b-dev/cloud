@@ -150,6 +150,7 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
       createComponent(CalendarFixture, {
         locale,
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: href,
         columns,
         tags,

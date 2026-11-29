@@ -56,6 +56,8 @@ export type CalendarProps = {
   onControls?: (controls: {
     setFilter: (patch: Partial<CalendarFilter>) => void;
     setColorBy: (colorBy: CalendarColorBy) => void;
+    /** Another view on the day the reader scrolled to, as the calendar's own view links did. */
+    setView: (view: CalendarView) => void;
     choose: (choice: CreateMenuChoice) => void;
   }) => void;
   /** The number of entries in view, for the page's status row. */

@@ -211,6 +211,7 @@ export const spacesService = {
     calendar: {
       list: items.listCalendar,
       listSourcePage: items.listCalendarSourcePage,
+      overdue: items.countCalendarOverdue,
       checkOverlap: items.checkOverlap,
     },
     tasks: {

@@ -47,6 +47,12 @@ const CalendarTrayListSchema = z.object({
 /** Tasks a day has no place for; null outside the day view and while the calendar shows only events. */
 const CalendarTraySchema = z.object({ overdue: CalendarTrayListSchema, undated: CalendarTrayListSchema }).nullable();
 export type CalendarTray = NonNullable<z.infer<typeof CalendarTraySchema>>;
+/**
+ * The month's and the week's overdue line: how many open tasks of the calendar's filter are past their day, and the
+ * one due longest ago. Null in the other views and while the calendar shows only events.
+ */
+const CalendarOverdueSchema = z.object({ total: z.number().int().nonnegative(), firstTitle: z.string().nullable() }).nullable();
+export type CalendarOverdue = NonNullable<z.infer<typeof CalendarOverdueSchema>>;
 
 const KanbanBucketInitialSchema = z.object({
   key: z.string(),
@@ -109,6 +115,7 @@ export const SpacesViewSnapshotSchema = z.discriminatedUnion("kind", [
     items: z.array(CalendarItemSchema),
     weather: z.record(z.string(), DayWeatherSchema),
     tray: CalendarTraySchema,
+    overdue: CalendarOverdueSchema.optional(),
   }),
 ]);
 export type SpacesViewSnapshot = z.infer<typeof SpacesViewSnapshotSchema>;
@@ -147,6 +154,8 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     calendarItems: z.array(CalendarItemSchema),
     calendarWeather: z.record(z.string(), DayWeatherSchema),
     calendarTray: CalendarTraySchema,
+    /** Left out by fixtures and older snapshots, as null. */
+    calendarOverdue: CalendarOverdueSchema.optional(),
     selectedItemDetail: SpaceItemDetailSchema.nullable(),
     /** Who has access, read with the open item so its first picture shows the list; null without an open item or access. */
     accessMembers: z.array(AccessMemberSchema).nullable().optional(),

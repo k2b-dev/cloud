@@ -127,6 +127,7 @@ const serverBody = (url: URL, locale: "en" | "de") => {
     createComponent(CalendarFixture, {
       locale,
       spaceId: "Space1",
+      spaceColor: "#15803d",
       baseUrl: buildSpacesItemLinkBaseUrl({
         baseSpaceUrl: "/app/spaces/Space1",
         currentView: "calendar",

@@ -377,6 +377,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             onCreateReady={(choose) => setCalendarChoose(() => choose)}
             spaceId={state.space.id}
             baseUrl={route.itemLinkBaseUrl}
+            spaceColor={state.space.color}
             columns={state.space.columns}
             tags={state.space.tags}
             templates={state.space.templates}
@@ -388,6 +389,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               items: state.calendarItems,
               weather: state.calendarWeather,
               tray: state.calendarTray,
+              overdue: state.calendarOverdue,
             }}
             selectedItemId={selectedCalendarEventId(state)}
             dateConfig={props.dateConfig}
