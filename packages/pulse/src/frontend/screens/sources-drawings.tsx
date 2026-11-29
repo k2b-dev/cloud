@@ -27,7 +27,15 @@ export const HourlyDrawing = (props: { hours: readonly number[]; label: string }
   const most = () => Math.max(1, ...props.hours);
   const width = () => props.hours.length * 5 - 1;
   return (
-    <svg width={width()} height="16" viewBox={`0 0 ${width()} 16`} role="img" aria-label={props.label}>
+    // the bars stand at the end of their cell, under the column's end-aligned title, also when the cell takes the rest
+    <svg
+      width={width()}
+      height="16"
+      viewBox={`0 0 ${width()} 16`}
+      role="img"
+      aria-label={props.label}
+      style={{ display: "block", "margin-inline-start": "auto" }}
+    >
       <path
         d={props.hours
           .map((value, index) => {

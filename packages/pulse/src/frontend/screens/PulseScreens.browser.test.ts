@@ -629,6 +629,18 @@ describe("Pulse on v2", () => {
               return table && pane ? pane.getBoundingClientRect().right - table.getBoundingClientRect().right : -1;
             });
             if (gap > 2 || gap < 0) found.push(`${view.width}: the table ends ${gap} px before its pane`);
+            // the hourly bars stand at the end of their cell, under the end-aligned title, not left in the wide rest
+            const loose = await tab.evaluate(() =>
+              [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] td:last-child svg')]
+                .map((drawing) => {
+                  const cell = drawing.closest("td");
+                  if (!cell) return -1;
+                  const end = cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
+                  return Math.round(end - drawing.getBoundingClientRect().right);
+                })
+                .filter((room) => room < 0 || room > 1),
+            );
+            if (loose.length) found.push(`${view.width}: hourly bars stand ${loose.join(", ")} px before their cell's end`);
           }
           found.push(...errors.map((error) => `${view.width} ${address}: ${error}`));
         } finally {
