@@ -45,7 +45,7 @@ const task = (overrides: Partial<SpaceItem> = {}): SpaceItem => ({
   ...overrides,
 });
 
-const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor: string | null = null) =>
+const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor: string | null = null, agenda = false) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
@@ -59,6 +59,7 @@ const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor:
           baseUrl: "/app/spaces/Space1",
           dateConfig: { timeZone: "Europe/Berlin", locale },
           canWrite,
+          agenda,
           currentUserId: "33333333-3333-4333-8333-333333333333",
           isListed: () => true,
           leaving: createLeavingItems<SpaceItem>(),
@@ -128,6 +129,14 @@ test("a list row has the row form of My work: mark, status and tags, people and 
   expect(html).not.toMatch(/k2b-ui gap|\/\/ /);
   expect(html).toContain('data-k2-part="Avatar.Stack"');
   expect(html).toMatch(/data-k2-part="Chip" data-status="bad"[^>]*>.*?Urgent/s);
+});
+
+// Grouped by day, the group names the day and a timed task shows its time of day, as an event does (mockup v6, "12:00").
+test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
+  const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
+  expect(timed).toMatch(/class="k2-row-time">12:00</);
+  const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
+  expect(dateOnly).not.toContain("k2-row-time");
 });
 
 test("shows whoever works on the task once, first, as on it, with their picture", () => {

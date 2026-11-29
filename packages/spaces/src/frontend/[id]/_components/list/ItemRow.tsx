@@ -4,7 +4,7 @@ import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Avatar, Button, Chip, Row } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
-import { formatDeadline } from "@/presentation/deadline";
+import { formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import type { RetryToast } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
@@ -144,7 +144,11 @@ export default function ItemRow(props: ItemRowProps) {
         : `${dates.formatTime(props.item.startsAt!, props.dateConfig)}–${dates.formatTime(props.item.endsAt!, props.dateConfig)}`;
       return props.agenda ? time : `${dates.formatDateRelative(props.item.startsAt!, props.dateConfig)}, ${time}`;
     }
-    return props.item.deadline && !props.agenda ? formatDeadline(props.item.deadline, props.dateConfig) : undefined;
+    const deadline = props.item.deadline;
+    if (!deadline) return undefined;
+    // Grouped by day, the group names the day: a timed task shows its time of day, a date-only one nothing.
+    if (props.agenda) return isDateOnlyDeadline(deadline) ? undefined : dates.formatTime(deadline, props.dateConfig);
+    return formatDeadline(deadline, props.dateConfig);
   };
   /** The second line: what the row says about the item besides its title, who and how urgent, in one quiet sentence. */
   const details = () => {
