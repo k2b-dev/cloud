@@ -16,6 +16,8 @@ import { normalizeEmailAddress, normalizeEmailDomain } from "./address-normaliza
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
 import { assessMailSecurityEvidence } from "./security-evidence";
 
+type SqlClient = typeof sql;
+
 type DbPolicy = {
   id: string;
   disposition: MailSecurityPolicy["disposition"];
@@ -102,25 +104,27 @@ const mapReport = (row: DbReport): MailSecurityReport => ({
 const requirePlatformAdmin = async (context: MailRequestContext): Promise<Result<void>> =>
   (await isCurrentPlatformAdmin(context)) ? ok() : fail(err.forbidden("Cloud administration access is required"));
 
-const loadConfiguration = async (): Promise<{
+const loadConfiguration = async (
+  db: SqlClient = sql,
+): Promise<{
   policies: MailSecurityPolicy[];
   protectedIdentities: MailProtectedIdentity[];
   trustedAuthservIds: string[];
 }> => {
   const [policies, identities, settings] = await Promise.all([
-    sql<DbPolicy[]>`
+    db<DbPolicy[]>`
       SELECT id, disposition, target, value, note, enabled, created_at, updated_at
       FROM mail.security_policies
       WHERE enabled
       ORDER BY disposition, target, value
     `,
-    sql<DbIdentity[]>`
+    db<DbIdentity[]>`
       SELECT id, name, allowed_domains, note, enabled, created_at, updated_at
       FROM mail.protected_identities
       WHERE enabled
       ORDER BY normalized_name
     `,
-    sql<{ trusted_authserv_ids: string[] }[]>`
+    db<{ trusted_authserv_ids: string[] }[]>`
       SELECT trusted_authserv_ids FROM mail.security_settings WHERE singleton = true
     `,
   ]);
@@ -135,8 +139,8 @@ const loadConfiguration = async (): Promise<{
  * Outgoing means Cloud itself produced the message, not that the From header claims a local identity.
  * A sender identity in From is attacker controlled, so it must never suppress the phishing assessment.
  */
-const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[]): Promise<Set<string>> => {
-  const rows = await sql<{ id: string }[]>`
+const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[], db: SqlClient = sql): Promise<Set<string>> => {
+  const rows = await db<{ id: string }[]>`
     SELECT message.id
     FROM mail.message_contents message
     WHERE message.mailbox_id = ${mailboxId}::uuid
@@ -159,10 +163,14 @@ const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[]): 
   return new Set(rows.map((row) => row.id));
 };
 
-export const assessMessages = async (mailboxId: string, messageIds: string[]): Promise<Result<Map<string, MailSecurityAssessment>>> => {
+export const assessMessages = async (
+  mailboxId: string,
+  messageIds: string[],
+  db: SqlClient = sql,
+): Promise<Result<Map<string, MailSecurityAssessment>>> => {
   if (messageIds.length === 0) return ok(new Map());
   const [messages, configuration, outgoingIds] = await Promise.all([
-    sql<
+    db<
       {
         id: string;
         selected_headers: Record<string, unknown> | string;
@@ -191,8 +199,8 @@ export const assessMessages = async (mailboxId: string, messageIds: string[]): P
     WHERE message.mailbox_id = ${mailboxId}::uuid
       AND message.id = ANY(${toPgUuidArray(messageIds)}::uuid[])
     `,
-    loadConfiguration(),
-    loadOutgoingMessageIds(mailboxId, messageIds),
+    loadConfiguration(db),
+    loadOutgoingMessageIds(mailboxId, messageIds, db),
   ]);
   const evaluatedAt = new Date().toISOString();
   const assessments = new Map<string, MailSecurityAssessment>();
@@ -217,6 +225,25 @@ export const assessMessage = async (mailboxId: string, messageId: string): Promi
   if (!result.ok) return result;
   const assessment = result.data.get(messageId);
   return assessment ? ok(assessment) : fail(err.notFound("Mail message"));
+};
+
+/**
+ * The refusal for a message whose links a policy turns off: its attachments, their copies into a draft, their public
+ * links and its exact source stay closed. A stable code lets the CLI and capabilities explain it.
+ */
+export const attachmentsBlocked = () =>
+  fail({ code: "ATTACHMENTS_BLOCKED" as const, status: 403 as const, message: "Attachments are blocked for this message" });
+
+/** Whether a policy turns off the links, and with them the attachments and the exact source, of a stored message. */
+export const messageLinksDisabled = async (mailboxId: string, messageId: string): Promise<Result<boolean>> => {
+  const assessment = await assessMessage(mailboxId, messageId);
+  return assessment.ok ? ok(assessment.data.linksDisabled) : assessment;
+};
+
+/** The same, for a message known only by its ID (a draft's source): its mailbox comes from the message. */
+export const sourceMessageLinksDisabled = async (messageId: string): Promise<Result<boolean>> => {
+  const [message] = await sql<{ mailbox_id: string }[]>`SELECT mailbox_id FROM mail.message_contents WHERE id = ${messageId}::uuid`;
+  return message ? messageLinksDisabled(message.mailbox_id, messageId) : fail(err.notFound("Mail message"));
 };
 
 export const getMessageAssessment = async (params: {

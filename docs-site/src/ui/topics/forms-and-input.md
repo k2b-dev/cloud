@@ -20,7 +20,7 @@ A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so 
 
 ## Settings with more than text
 
-The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. Switch the state: nothing set yet, and every control locked while a save runs or for a person who may only read.
+The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. The values live in a `createDraft`; a change brings the `UnsavedBar`. Switch the state: nothing set yet, every control locked while a save runs or for a person who may only read, and one change not saved yet.
 
 <Example recipe="settings" height="760" />
 
@@ -30,7 +30,8 @@ The sign-in settings of an app: a field that goes back to its default through th
 - **Required and optional:** `required` keeps the form from being sent empty, and the label shows nothing for it. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **One primary:** a form page without a head action has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: "1 Änderung · Verwerfen · Speichern". It stands at the end of the column, so it covers no last row and nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button. Settings with the `UnsavedBar` have no footer save.
 
 ## Choice or select?
 
@@ -124,6 +125,12 @@ One thing on or off; `switch` when it acts at once. A `description` says under i
 One choice from a few options, all visible.
 
 <Props of="Choice" />
+
+### Rating
+
+Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
+
+<Props of="Rating" />
 
 ## Not in v2 yet
 

@@ -113,7 +113,7 @@ const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navig
     return { ...fold, children, defaultExpanded: children.some(holdsCurrent) };
   };
   const items = groups.flatMap((group, index): NavigationItem[] => {
-    const own = group.action && "items" in group.action ? deeds(group.action.items, `group:${index}:menu`) : [];
+    const own = group.action?.items ? deeds(group.action.items, `group:${index}:menu`) : [];
     const entries = group.tree === undefined ? rows(group.items, `${index}`) : group.tree.items.map((node) => place(group.tree, node));
     const children = [...entries, ...own];
     return group.label ? [{ id: `group:${index}`, label: group.label, section: true, children }] : children;

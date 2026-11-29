@@ -12,6 +12,7 @@
 
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
+export { type PageAccent, pageAccent } from "./accent";
 // The bare address of a display form such as `"Berg, Anna" <anna@example.org>`, as an address field reads it.
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
@@ -90,6 +91,8 @@ export {
   Input,
   type InputProps,
   type InputSend,
+  Rating,
+  type RatingProps,
   Select,
   type SelectOption,
   type SelectProps,
@@ -101,6 +104,8 @@ export {
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
+// A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
+export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
@@ -137,6 +142,8 @@ export {
   type AvatarStackProps,
   Chip,
   type ChipProps,
+  Cover,
+  type CoverProps,
   Icon,
   type IconProps,
   Mark,
@@ -163,6 +170,7 @@ export {
   type TriggerProps,
 } from "./menu";
 export { menuPanel } from "./menu-panel";
+export { type NavDrop, navDrop } from "./nav-drop";
 export { navSwitcher } from "./nav-switcher";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // The overlays: v2 shapes on the behaviour layer.
@@ -173,3 +181,4 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, Status, TwoActions, Width } from "./types";
+export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";

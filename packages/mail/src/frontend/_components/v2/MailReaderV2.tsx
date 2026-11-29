@@ -19,8 +19,12 @@ import { mailMessageMessages } from "../mail-message-messages";
 import { normalizeContentId, referencedContentIds, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
 import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
 import { mailReaderMessages } from "../mail-reader-messages";
+import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
+import { showsConversationSummary } from "../mail-summary-presentation";
+import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
+import MailSummaryV2 from "./MailSummaryV2";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -63,10 +67,18 @@ function MessageV2(props: {
   onRespond?: (intent: MailRespondIntent, message: MailWorkspaceMessage) => void;
   /** "Use as new" of the message's "…" (absent where the person cannot write). */
   onDerive?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
+  /** Opens a draft that a deed on the message's delivery brought back, in the conversation's reply. */
+  onOpenDraft?: ((draftId: string) => void) | undefined;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailMessageMessages.resolve([locale()]).t);
   const outgoing = () => isOutgoingMessage(props.message, props.identities);
+  // A message the security check flags says so above its text; one whose links a policy disables shows no attachments.
+  const flagged = () => {
+    const security = props.message.security;
+    return security && security.risk !== "none" ? security : null;
+  };
+  const linksDisabled = () => props.message.security?.linksDisabled ?? false;
   const sender = () => props.message.from[0];
   const senderName = () => (outgoing() ? t().you : sender()?.name || sender()?.address || t().unknownSender);
   const route = () => {
@@ -180,6 +192,36 @@ function MessageV2(props: {
           </>
         }
       />
+      {/* a message the person sent whose delivery needs them: undo, its planned time, or what went wrong */}
+      <Show when={props.message.delivery}>
+        {(delivery) => (
+          <MailDeliveryNoticeV2
+            mailboxId={props.mailboxId}
+            requestUrl={c().requestPath()}
+            delivery={delivery()}
+            canWrite={c().canWrite()}
+            dateConfig={props.dateConfig}
+            text={props.text}
+            onReconcile={() => c().reconcileWorkspace()}
+            onOpenDraft={props.onOpenDraft}
+          />
+        )}
+      </Show>
+      <Show when={flagged()}>
+        {(security) => (
+          <Notice
+            tone={security().risk === "danger" ? "bad" : "warn"}
+            icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
+            title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
+            actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
+          >
+            {[
+              ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),
+              ...(security().linksDisabled ? [t().linksDisabled] : []),
+            ].join(" · ")}
+          </Notice>
+        )}
+      </Show>
       <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
         {(bodyFormat) => (
           <Canvas label={props.text.messageText}>
@@ -195,7 +237,7 @@ function MessageV2(props: {
                 plainText={props.message.plainText}
                 attachments={props.message.attachments}
                 remoteContent={props.message.remoteContent}
-                linksDisabled={props.message.security?.linksDisabled ?? false}
+                linksDisabled={linksDisabled()}
                 frameStyle={MAIL_V2_FRAME_STYLE}
                 sharedFontsOrigin={cloudUrl ?? undefined}
                 onSelectionChange={() => undefined}
@@ -204,7 +246,7 @@ function MessageV2(props: {
           </Canvas>
         )}
       </Show>
-      <Show when={attachments().length > 0}>
+      <Show when={attachments().length > 0 && !linksDisabled()}>
         <Tiles
           label={props.text.attachments}
           items={attachments().map((attachment) => ({
@@ -410,19 +452,20 @@ export default function MailReaderV2(props: {
         />
       }
     >
-      <Show when={data().conversationSummary?.summary}>
+      {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+      <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
         {(summary) => (
-          <Notice
-            tone="ai"
+          <MailSummaryV2
+            state={summary()}
             title={props.text.shortly}
-            actions={
-              c().canWrite()
-                ? [{ label: props.text.edit, disabled: menus.summary.saving(), onClick: () => void menus.summary.edit() }]
-                : undefined
-            }
-          >
-            {summary()}
-          </Notice>
+            editLabel={props.text.edit}
+            canEdit={c().canWrite()}
+            editing={menus.summary.saving()}
+            generating={menus.summaryGenerate.generating()}
+            onEdit={() => void menus.summary.edit()}
+            onGenerate={menus.summaryGenerate.generate}
+            onRemind={c().canWrite() ? menus.remind : undefined}
+          />
         )}
       </Show>
       <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
@@ -449,6 +492,7 @@ export default function MailReaderV2(props: {
               onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
               onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
               onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
+              onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
             />
           ) : (
             <Notice

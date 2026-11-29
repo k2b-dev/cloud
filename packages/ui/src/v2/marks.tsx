@@ -77,6 +77,8 @@ const createPicture = (src: () => string | undefined) => {
 };
 
 const faceColor = (color: string | undefined): JSX.CSSProperties | undefined => (color === undefined ? undefined : { "--k2-c": color });
+/** A person hue with its dark step, the hue 45 % towards white. */
+const personFace = (hue: string): JSX.CSSProperties => ({ "--k2-c": hue, "--k2-c-dark": `color-mix(in srgb, ${hue} 55%, #ffffff)` });
 
 // A face, and in a stack its place from 1 on, which the stylesheet reads to let the later ones give way (a sibling
 // count such as :nth-of-type cannot see through an island's wrapper). A button with a person uses the face alone, so
@@ -96,7 +98,9 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       aria-hidden={props.decorative ? "true" : undefined}
       // Every person has a colour: given, or the fixed one of their name, the same as everywhere in Cloud. A face reads
       // only the colour itself, none of the inks a mark derives from it; one that is no colour leaves it neutral.
-      style={faceColor(props.color === undefined ? personColor(props.name) : safeColor(props.color))}
+      // a person's own hue also brings its dark step, for soft initials on the dark surface: the step of
+      // `PERSON_COLORS_DARK`, mixed here so a v2 island carries the palette only once (person-color.test.ts pins both)
+      style={props.color === undefined ? personFace(personColor(props.name)) : faceColor(safeColor(props.color))}
     >
       {initialsOf(props)}
       <picture.Picture />
@@ -153,7 +157,7 @@ const AvatarStack = (props: AvatarStackProps) => {
 export const Avatar = /* @__PURE__ */ Object.assign((props: AvatarProps) => <Face {...props} />, { Stack: AvatarStack });
 
 export type MarkProps = {
-  /** A Tabler icon for the kind of thing, such as `table`, `folder-filled` or `tool`. */
+  /** A Tabler icon for the kind of thing, such as `table`, `folder` or `tool`. */
   icon: string;
   /**
    * The data colour of the thing: a base, a storage, a mailbox, or the colour of its type (a table, a form, a PDF).
@@ -177,12 +181,21 @@ export type MarkProps = {
  * size: 20 px in the sidebar and in a sentence, 24 px leading a row of one line, 32 px leading a row of two or three
  * lines, 36 px on a tile.
  */
-export const Mark = (props: MarkProps) => {
+export const Mark = (props: MarkProps) => <MarkFace {...props} />;
+
+/**
+ * The mark that leads a record's head (`RecordHead mark`): it says its place in its own markup, so the stylesheet
+ * sizes it without looking at what follows it.
+ */
+export const RecordMark = (props: Omit<MarkProps, "label">) => <MarkFace {...props} record />;
+
+const MarkFace = (props: MarkProps & { record?: boolean }) => {
   const picture = createPicture(() => props.image);
   return (
     <span
       class="k2-mk"
       data-k2-part="Mark"
+      data-record={props.record ? "" : undefined}
       data-image={props.image ? (picture.state() ?? "") : undefined}
       role="img"
       aria-label={props.label}
@@ -198,6 +211,63 @@ export const Mark = (props: MarkProps) => {
         </span>
       </Show>
     </span>
+  );
+};
+
+export type CoverProps = {
+  /** The address of the picture, such as the banner of a place. Without one there is no cover, and no empty band. */
+  src?: string;
+  /**
+   * What the picture shows, for people who cannot see it; `""` when it is decoration, such as a banner right above the
+   * name of its place.
+   */
+  alt: string;
+  /**
+   * The cover stands above a task, such as a form, and only says where the person is: 72 to 88 px high instead of 120
+   * to 180 px.
+   */
+  slim?: boolean;
+};
+
+/**
+ * A picture across its place, such as a place's banner at the top of its page or detail: from edge to edge, cut to its
+ * height. The height follows the width of the place alone (a third of it, 120 to 180 px; `slim` a sixth, 72 to 88 px),
+ * so the server's page already holds the room and nothing moves when the picture comes. While it loads, and when it
+ * fails, a quiet tint fills the room. Without a picture the cover is not there at all.
+ */
+export const Cover = (props: CoverProps) => {
+  const picture = createPicture(() => props.src);
+  return (
+    <Show when={props.src}>
+      {/* with words the cover is one picture named by them; as decoration it is hidden and has no role */}
+      <Show
+        when={props.alt}
+        fallback={
+          <div
+            class="k2-cover"
+            data-k2-part="Cover"
+            data-slim={props.slim ? "" : undefined}
+            data-image={picture.state() ?? ""}
+            aria-hidden="true"
+          >
+            <picture.Picture />
+          </div>
+        }
+      >
+        {(alt) => (
+          <div
+            class="k2-cover"
+            data-k2-part="Cover"
+            data-slim={props.slim ? "" : undefined}
+            data-image={picture.state() ?? ""}
+            role="img"
+            aria-label={alt()}
+          >
+            <picture.Picture />
+          </div>
+        )}
+      </Show>
+    </Show>
   );
 };
 

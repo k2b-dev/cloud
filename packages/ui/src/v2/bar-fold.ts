@@ -1,4 +1,4 @@
-import type { MenuItem } from "./menu";
+import type { MenuEntry, MenuItem } from "./menu";
 
 /**
  * The fold of a bar's end: the buttons of the end that do not fit beside the whole start move into a menu "…" at the
@@ -31,14 +31,27 @@ type Watched = {
   hosts: Set<HTMLElement>;
 };
 
+/**
+ * The entries of a menu made from an `Action` with `items`: it folds like a button and is then a submenu entry of the
+ * "…", with these entries.
+ */
+export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
+
 /** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
 export const foldable =
   '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+/**
+ * The people a head shows (an `Avatar` or its stack that is no button and no link): they give way with the buttons, in
+ * their place in the end, but have no deed, so the "…" lists nothing for them.
+ */
+const givesWay = ":is(.k2-av, .k2-avs):not(button, a)";
 /**
  * What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
  * of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
  */
 const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
+/** Whether a part folds: a button of `foldable`, or the menu of an action with further choices (`submenus`). */
+const folds = (part: Element) => part.matches(foldable) || submenus.has(part);
 
 /**
  * The parts of an element as laid out in its row: a wrapper of `display: contents` (an island) is looked through; the
@@ -76,6 +89,9 @@ const entryOf = (control: HTMLElement): MenuItem => {
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null ? undefined : pressed === "true",
   };
+  // an action with further choices is a submenu with them
+  const items = submenus.get(control)?.();
+  if (items) return { label: entry.label, icon: entry.icon, disabled: entry.disabled, items };
   // a link stays a link: a click with Ctrl or the middle button opens its page beside, a plain one goes as it goes
   return href !== null ? { ...entry, href, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };
@@ -103,9 +119,12 @@ const measure = (entry: Watched): Found => {
     (Number.parseFloat(endStyle.marginRight) || 0);
   const controls = laidOut(end).filter((control) => control.getClientRects().length > 0);
   // the room a part takes in the row: a head's search open over its neighbours takes its 36 px place, not its field
+  // (its negative margins). A positive margin is never counted: an `auto` one, such as the way out of a selection at
+  // the bar's end, reads back as the free room itself, and counting it folds the bar, frees room and unfolds it again
   const widths = controls.map((control) => {
     const own = getComputedStyle(control);
-    return control.getBoundingClientRect().width + (Number.parseFloat(own.marginLeft) || 0) + (Number.parseFloat(own.marginRight) || 0);
+    const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
+    return control.getBoundingClientRect().width + pulled;
   });
   // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
   // only) shares the room with the end: it counts whole, as the start does (v2.css measures it at its whole width), so
@@ -125,7 +144,7 @@ const measure = (entry: Watched): Found => {
   });
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
-  const last = [...controls].reverse().find((control) => entry.hosts.has(control) || !control.matches(neverFolds));
+  const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
   const host = last && entry.hosts.has(last) ? last : undefined;
   const more = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
@@ -144,19 +163,22 @@ const measure = (entry: Watched): Found => {
   // not a fraction over: the start would give that fraction, and a tab of it would hide
   for (let index = controls.length - 1; index >= 0 && used > room; index--) {
     const part = controls[index]!;
-    if (!part.matches(foldable)) continue;
+    const entry = folds(part);
+    if (!entry && !part.matches(givesWay)) continue;
     folded.unshift(part);
     used -= widths[index]! + gaps[index]!;
-    if (folded.length === 1 && moreWidth) used += moreWidth + endGap;
+    // the "…" comes with the first part that is listed in it
+    if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
   }
   // a fold that gives no room (one icon button into a "…" as wide) is none: the start gives way instead
   const saved =
     folded.reduce((sum, part) => {
       const index = controls.indexOf(part);
       return sum + widths[index]! + gaps[index]!;
-    }, 0) - (moreWidth ? moreWidth + endGap : 0);
+    }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   if (saved <= 0) return { folded: [], host: undefined };
-  return { folded, host: folded.length ? host : undefined };
+  // a "…" takes only what it lists: people who gave way alone leave it as it is
+  return { folded, host: folded.some(folds) ? host : undefined };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -179,7 +201,7 @@ const fold = (bars: Iterable<Watched>) => {
     }
     entry.bar.setAttribute("data-k2-fitted", "");
     // the words or the state of a button may have changed while it stayed folded
-    const entries = next.map(entryOf);
+    const entries = next.filter(folds).map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
       entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),

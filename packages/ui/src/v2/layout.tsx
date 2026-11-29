@@ -19,6 +19,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
+import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, watchFold } from "./bar-fold";
 import { useDrawer } from "./behavior/overlays";
@@ -178,6 +179,20 @@ export type WorkspaceProps = {
    */
   detailEmpty?: { icon: string; text: string; hero?: JSX.Element };
   /**
+   * The page's own accent, a colour from data (such as the colour a place or a team chose), as
+   * `pageAccent("#c2410c")` works it out (`#rrggbb` or `#rgb`): a part of its own, so a page without an accent loads
+   * none of its contrast work. It takes the place of the app's colour in this workspace: the primary action, the open
+   * row's tint, `Text` and `Band` `tone="app"`, and the bars of a `RangeBar` (the open row's the strongest). Its
+   * readable tones are worked out where the colour arrives, on the server too, so the first paint is final: the
+   * primary's words are white or near-black, whichever keeps 4.5:1 on it (a colour on which neither does is darkened
+   * until white does), and the colour as text is darkened in light and lightened in dark until it keeps 4.5:1 on the
+   * surface and on its tint. A bar's quiet tone keeps 3:1 also on a chosen row's tint, and a primary that would vanish
+   * on the surface gets an edge of its colour at 3:1. Focus rings and the colours of states stay; dialogs and menus
+   * rendered outside the Workspace keep the app's colour. Any other value (an `oklch()`, a custom property, no colour)
+   * gives no accent, and the app's colour stands.
+   */
+  accent?: PageAccent;
+  /**
    * A `Pane` or `Pane.Split`, written inside the Workspace: its columns tell it their widths, so it knows when the
    * sidebar becomes a drawer. A column made before the Workspace (kept in a variable) is not counted.
    */
@@ -252,6 +267,7 @@ export const Workspace = (props: WorkspaceProps) => {
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
   const id = createUniqueId();
+  const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
@@ -323,7 +339,9 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-workspace=""
       data-k2-part="Workspace"
       data-k2-ws={id}
+      data-k2-accent={accent() ? "" : undefined}
       style={custom({
+        ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,
         "--k2-ws-side-min": `${width().min}px`,
         "container-name": sidebar() ? `k2-ws-${id}` : undefined,
@@ -421,7 +439,7 @@ export type PaneProps = {
   /**
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
-   * one block: no line between them, close together; from 1200 px of the pane, or under a head of actions only, it
+   * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row.
    */
   status?: JSX.Element;
@@ -486,6 +504,14 @@ export type PaneProps = {
    * line and no box of its own, and it is CSS alone, so the server's first render already stands there.
    */
   center?: boolean;
+  /**
+   * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
+   * full length, with its head's title and its content, and without the page around it or its controls (buttons,
+   * menus, fields, tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light,
+   * also from a dark page. Any print prints it: the app's "Print" only calls `window.print()`, and Ctrl+P or the
+   * browser's menu do the same. One column of a page has it. It changes nothing on screen.
+   */
+  print?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -558,6 +584,20 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
+  // `print`: the column watches the browser's print (pane-print.ts), loaded only for such a column
+  createEffect(() => {
+    const pane = section;
+    if (!props.print || !pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-print").then(({ watchPanePrint }) => {
+      if (!gone) stop = watchPanePrint(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -587,6 +627,7 @@ export const Pane = (props: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,
@@ -908,8 +949,11 @@ export const Bar = (props: BarProps) => {
 // ── Band ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type BandProps = {
-  /** A tone only by meaning: a note, AI, "yours", wrong, waiting. */
-  tone?: "note" | "ai" | "yours" | "bad" | "warn";
+  /**
+   * A tone only by meaning: a note, AI, "yours", wrong, waiting, or `app`: the tint of the app's colour (the page's
+   * own with `Workspace accent`), for the one statement that belongs to it, such as a hero without a picture above it.
+   */
+  tone?: "note" | "ai" | "yours" | "bad" | "warn" | "app";
   /** A name for the band, for assistive technology. */
   label?: string;
   /** `Text`, `Row`s, `Prose`, `Tiles` or fields. */

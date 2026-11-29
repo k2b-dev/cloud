@@ -10,7 +10,7 @@ import type { Kind } from "../../test/v2-head-block.fixture";
 import { measureV2Layout } from "./testing";
 
 // Look rules 30 and 31 (Valentin 27.11.): a pane's head and its status row are one block, with one line under it and no
-// line between its rows; where the pane is wide (1200 px and more), or the head holds actions only, they stand in one
+// line between its rows; where the pane is wide (1080 px and more), or the head holds actions only, they stand in one
 // row. The head's search is its symbol on every width and opens in place when pressed. And a row of one line keeps its
 // height when it carries a deed beside its time. All of it is decided while the parts are made: the server's page and
 // the live one show the same. The window is set like Cloud's shell, 66 px beside the workspace.
@@ -85,11 +85,15 @@ const filter = '.k2-pane > [data-slot="head"] [data-slot="status"] .k2-status-le
 const search = '.k2-pane > [data-slot="head"] .k2-input[data-search]';
 
 describe("a pane's head and its status row are one block", () => {
-  // the fixture has no sidebar: its pane is the window less the shell's 66 px, wide from a window of 1266 px
+  // The fixture has no sidebar: its pane is the window less the shell's 66 px. A real app's pane also gives the
+  // sidebar its 248 px and the line beside it: 1125 px in a window of 1440 (the approved mockups' list heads stand in
+  // one row there), 1051 px in one of 1366. 1191 and 1117 px of window give this fixture those panes.
   for (const live of [false, true])
     for (const [width, oneRow] of [
       [390, false],
       [1024, false],
+      [1117, false],
+      [1191, true],
       [1440, true],
       [1920, true],
     ] as const)
@@ -131,6 +135,28 @@ describe("a pane's head and its status row are one block", () => {
             expect(Math.abs(gap)).toBeLessThan(4);
             expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
           } else expect(gap).toBeGreaterThan(30);
+        });
+      });
+});
+
+// A head with tabs takes the tabs' height on the phone; in a block that height cut the toolbar's row, which then lay over
+// the pane's first row (gateway-ops Läufe, 28.11.). The block keeps both rows, and the content starts under it.
+describe("a head with tabs above a toolbar", () => {
+  for (const live of [false, true])
+    for (const width of [390, 1440])
+      test(`keeps the toolbar's row in the block at ${width}px (${live ? "hydrated" : "server"})`, async () => {
+        await withPage(width, "tabs", live, async (page) => {
+          // the head slot is display: contents; its bar is the block's box
+          const block = await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar');
+          const tabs = await boxOf(page, '.k2-pane > [data-slot="head"] .k2-tabs-nav');
+          const lead = await boxOf(page, filter);
+          const first = await boxOf(page, ".k2-pane .k2-list > *");
+          if (!block || !tabs || !lead || !first) throw new Error("the fixture lacks a part");
+          // the toolbar stands in the block, under the tabs where they do not share a row, and nothing lies over the list
+          expect(lead.y + lead.height).toBeLessThanOrEqual(block.y + block.height);
+          if (width === 390) expect(lead.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1);
+          expect(first.y).toBeGreaterThanOrEqual(block.y + block.height - 1);
+          expect(await linesOf(page)).toBe(1);
         });
       });
 });
