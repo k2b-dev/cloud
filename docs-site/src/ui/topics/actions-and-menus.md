@@ -28,6 +28,7 @@ Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only
 - The person picks one deed or one option, and the menu closes.
 - Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red deed after a line.
 - The same entries go to the row's "…" and to its `Menu.Context`.
+- A deed with further choices, such as "Später" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
 
 ### Popover
 
