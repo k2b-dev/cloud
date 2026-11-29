@@ -39,8 +39,8 @@ import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRoute
 import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
 import { countCalendarEvents } from "./count";
 import type { CalendarColorBy, CalendarFilter } from "./filter";
-import { buildCalendarHref, calendarCheckable } from "./links";
 import { CalendarItemContent } from "./ItemContent";
+import { buildCalendarHref, calendarCheckable } from "./links";
 import QuickCreate, {
   type CalendarDays,
   type CalendarSlot,
@@ -62,7 +62,6 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
   item.endsAt ??
   (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
   eventStart(item, dateConfig);
-
 
 /** Spaces never shows the compact mobile month, so its links name the month view. */
 const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
@@ -117,7 +116,6 @@ const toCalendarEvent = (
         : undefined,
   };
 };
-
 
 type RecurringEditScope = "occurrence" | "future" | "series";
 
