@@ -113,6 +113,10 @@ describe("Spaces Kanban write responses", () => {
     const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
     const { invalidateSpacesData } = await import("../src/frontend/[id]/_components/workspace/workspace-events");
+    // The open item's detail toggles reactions through this queue, which the card's count reads too.
+    const { queueReaction } = await import("../src/frontend/[id]/_components/shared/reactions/reaction-queue");
+    const quiet = { failed: () => undefined, limitReached: () => undefined, refreshFailed: () => undefined };
+    const toggle = (on: boolean) => queueReaction({ spaceId: "Space1", itemId: "Item04" }, { emoji: "👍", on }, quiet);
     const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
     const dispose = render(
       () =>
@@ -204,12 +208,33 @@ describe("Spaces Kanban write responses", () => {
       // No loaded page contains the card now, but its board copy keeps the last known count.
       expect(dom.root.querySelector('[data-item-id="Item04"]')).not.toBeNull();
       expect(countNow()).toBe("👍 1");
-      // A column that holds the card wins over the board copy.
+      // A saved reaction's answer (the detail toggles through the queue the card reads) survives the reads that follow
+      // it and leave the card out: first the person's 👍, then taking it back.
+      toggle(true);
+      expect(calls).toEqual([`${action}:Item04`, "PUT:Item04"]);
+      waitingReactions.shift()!([{ emoji: "👍", count: 2, own: true, people: [] }]);
+      await flush();
+      expect(waitingReads).toHaveLength(2);
+      answerReads([]);
+      await flush();
+      expect(countNow()).toBe("👍 2");
+      toggle(false);
+      expect(calls).toEqual([`${action}:Item04`, "PUT:Item04", "DELETE:Item04"]);
+      waitingReactions.shift()!(reacted.reactions!);
+      await flush();
+      expect(waitingReads).toHaveLength(2);
+      answerReads([]);
+      await flush();
+      expect(countNow()).toBe("👍 1");
+      // A column that holds the card wins over the board copy and the last saved answer.
       await reload([{ ...reacted, reactions: [{ emoji: "👍", count: 2, own: true, people: [] }] }]);
       expect(countNow()).toBe("👍 2");
-      // A later read that leaves the card out keeps that newer read, not the board copy.
+      // A later read that leaves the card out keeps that newer read, not the board copy or an older answer.
       await reload([]);
       expect(countNow()).toBe("👍 2");
+      // The newer read's own reaction is what the next toggle takes back.
+      toggle(false);
+      expect(calls.at(-1)).toBe("DELETE:Item04");
     } finally {
       for (const answer of waitingReactions.splice(0)) answer(reacted.reactions!);
       await flush();
