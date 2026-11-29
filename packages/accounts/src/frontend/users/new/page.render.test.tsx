@@ -78,7 +78,8 @@ test("the form stands on the server's page with every account type on offer and 
       expect(response.status).toBe(200);
       const html = await response.text();
       expect(html).toContain('data-k2-part="Workspace"');
-      expect(html).toContain('data-k2-part="Choice"');
+      // the account type is the ported choice of three values: one radio per type, on the server's page already
+      expect(html.match(/name="category"/g)?.length).toBe(3);
       for (const type of ["FreeIPA", "Login", locale === "de" ? "Gast" : "Guest"]) expect(html).toContain(`>${type}<`);
       expect(html).toContain(locale === "de" ? "Konto erstellen" : "Create account");
       expect(html).not.toContain("Ida");

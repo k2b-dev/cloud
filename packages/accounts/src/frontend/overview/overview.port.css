@@ -179,7 +179,11 @@
 .ao-links {
   margin-left: auto;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 16px;
+  min-width: 0;
 }
 .ao-lnk {
   font-size: 12.5px;
@@ -287,6 +291,15 @@ a.ao-tli:hover b {
 
 /* ── phone: the statement stacks, one column, the history under what is mine ── */
 @container ao (max-width: 760px) {
+  /* the run status head: its title above, the logs and the two links in a row under it */
+  .ao-sec[aria-labelledby="ao-runs"] h3 {
+    flex-wrap: wrap;
+  }
+  .ao-sec[aria-labelledby="ao-runs"] .ao-links {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+  }
   .ao-sum {
     flex-wrap: wrap;
     gap: 12px;

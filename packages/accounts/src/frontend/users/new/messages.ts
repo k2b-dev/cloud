@@ -24,6 +24,11 @@ export const newUserMessages = i18n.define({
       factSignIn: "Sign-in",
       title: "New account",
       fromRequest: ({ date }: { date: string }) => `From the request of ${date}.`,
+      rowRequester: "Requested by",
+      rowContact: "Contact",
+      rowNote: "Note",
+      rowAdmin: "Administration",
+      rowWelcome: "Welcome mail",
     },
     de: {
       optional: "optional",
@@ -43,6 +48,11 @@ export const newUserMessages = i18n.define({
       factSignIn: "Anmeldung",
       title: "Neues Konto",
       fromRequest: ({ date }) => `Aus der Anfrage vom ${date}.`,
+      rowRequester: "Angefragt von",
+      rowContact: "Kontakt",
+      rowNote: "Hinweis",
+      rowAdmin: "Verwaltung",
+      rowWelcome: "Willkommens-Mail",
     },
   },
 });

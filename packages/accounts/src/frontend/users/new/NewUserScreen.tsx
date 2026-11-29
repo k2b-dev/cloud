@@ -1,25 +1,8 @@
 import type { AccountCategory, AccountCategoryPolicy } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Check,
-  Chip,
-  Choice,
-  Dialog,
-  Facts,
-  Field,
-  Input,
-  Notice,
-  Pane,
-  Prose,
-  Row,
-  Section,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { Avatar, Bar, Button, Canvas, Check, Chip, Dialog, Facts, Input, Notice, Pane, Prose, Row, Section, Workspace } from "@k2b/ui/v2";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type CreateUserResponse, CreateUserResponseSchema, ErrorResponseSchema } from "@/contracts";
 import AccountsNav from "../../AccountsNav";
@@ -182,164 +165,270 @@ export default function NewUserScreen(props: NewUserScreenProps) {
       sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
       // no head: it only named the page and held a close, which the form's own buttons at its end already offer
     >
-      {/* k2b-ui gap: a Field with its label at the left (the settings row of the taste study) is not in v2 yet; until it
-          lands the form is one column of Fields with their labels above. */}
       <Pane label={words().title} scrollKey="accounts-user-new">
-        <Show
-          when={created()}
-          fallback={
-            <>
-              <Show when={request}>
-                {(open) => (
-                  <Section
-                    title={t().freeIpaAccessRequest}
-                    summary={t().requestCompletesOnCreate}
-                    actions={[{ label: t().deny, icon: "x", onClick: () => setDenying(true), disabled: busy() }]}
-                  >
-                    <Row
-                      avatar={{ name: requesterName(open()) }}
-                      lines={[requesterName(open()), [open().email, open().phone].filter(Boolean).join(" · ")]}
-                    />
-                    {/* the requester's note in their words, inside the request: a note band would draw a second line */}
-                    <Show when={open().comment}>{(comment) => <Text type="body">{`${t().requesterNote}: „${comment()}“`}</Text>}</Show>
-                  </Section>
-                )}
-              </Show>
-              <Show when={categories.length === 0}>
-                <Notice tone="warn">{t().noAllowedAccountTypes}</Notice>
-              </Show>
-              <Show when={categories.length > 0}>
-                <Section title={words().account}>
-                  <Field
-                    name="category"
-                    label={t().accountType}
-                    hint={categoryHint(form().category)}
-                    error={missing()?.category ? t().chooseAccountType : undefined}
-                    required
-                  >
-                    <Choice
-                      name="category"
-                      value={form().category}
-                      disabled={busy()}
-                      options={categories.map((category) => ({ value: category, label: categoryLabel(category) }))}
-                      onChange={(value) => {
-                        if (value === "freeipa" || value === "login" || value === "guest") update({ category: value });
-                      }}
-                    />
-                  </Field>
-                </Section>
-              </Show>
-              <Section title={words().person}>
-                <Field
-                  name="givenname"
-                  label={t().firstName}
-                  error={missing()?.givenname ? t().firstNameRequired : lengthError("givenname")}
-                  required
-                >
-                  {/* k2b-ui gap: Input has no autocomplete (given-name, family-name, email). */}
-                  <Input
-                    value={form().givenname}
-                    disabled={busy()}
-                    onInput={(value) => update({ givenname: value })}
-                    onKeyDown={submitOnEnter}
-                  />
-                </Field>
-                <Field name="sn" label={t().lastName} error={missing()?.sn ? t().lastNameRequired : lengthError("sn")} required>
-                  <Input value={form().sn} disabled={busy()} onInput={(value) => update({ sn: value })} onKeyDown={submitOnEnter} />
-                </Field>
-                <Field
-                  name="email"
-                  label={t().email}
-                  optional={optionalEmail() ? words().optional : undefined}
-                  hint={
-                    [request ? words().fromRequest({ date: request.requested }) : "", optionalEmail() ? t().emailOptionalHelp : ""]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                  error={missing()?.email ? t().emailRequired : undefined}
-                  required={!optionalEmail()}
-                >
-                  <Input
-                    type="email"
-                    value={form().email}
-                    placeholder="name@example.com"
-                    disabled={busy()}
-                    onInput={(value) => update({ email: value })}
-                    onKeyDown={submitOnEnter}
-                  />
-                </Field>
-                <Field
-                  name="displayName"
-                  label={t().displayName}
-                  optional={words().optional}
-                  hint={t().displayNameHelp}
-                  error={lengthError("displayName")}
-                >
-                  <Input
-                    value={form().displayName}
-                    disabled={busy()}
-                    onInput={(value) => {
-                      setDisplayNameTouched(true);
-                      update({ displayName: value });
-                    }}
-                    onKeyDown={submitOnEnter}
-                  />
-                </Field>
-              </Section>
-              <Section title={words().access}>
-                <Show when={form().category === "login"}>
-                  <Check
-                    name="admin"
-                    label={t().grantAdminAccess}
-                    description={t().adminAccessDescription}
-                    checked={form().admin}
-                    disabled={busy()}
-                    onChange={(value) => update({ admin: value })}
-                  />
-                </Show>
-                <Check
-                  name="welcome"
-                  label={t().sendWelcomeAutomatically}
-                  description={
-                    withoutEmail()
-                      ? t().localWithoutEmailHelp
-                      : form().category === "freeipa"
-                        ? t().ipaWelcomeDescription
-                        : t().localWelcomeDescription
-                  }
-                  checked={form().welcome && !withoutEmail()}
-                  disabled={busy() || withoutEmail()}
-                  onChange={(value) => update({ welcome: value })}
-                />
-              </Section>
-              {/* what creating does for the chosen type: access, password, welcome mail */}
-              <Show when={form().category}>
-                <Section title={t().creationOutcome}>
-                  <Facts items={outcome()} />
-                </Section>
-              </Show>
-              <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-              <Bar
-                end={
-                  <>
-                    <Button onClick={() => void cancel()} disabled={busy()}>
-                      {t().cancel}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      icon="user-plus"
-                      busy={busy()}
-                      disabled={categories.length === 0}
-                      onClick={() => void create()}
-                    >
-                      {t().createAccount}
-                    </Button>
-                  </>
-                }
-              />
-            </>
-          }
-        >
+        {/* PORT (accounts-v2-mockup v4, "new"): the form is the approved mockup's markup and CSS, nearly 1:1 – sections
+            of label-left rows, the account type as a choice of three values, the two buttons always at the pane's foot.
+            v2 brings the controls (Input, Check, Button, Notice) and their behaviour. */}
+        <Show when={!created()}>
+          <Canvas label={words().title} height="fill">
+            <div class="nu">
+              <div class="nu-scroll">
+                <div class="nu-form">
+                  <Show when={request}>
+                    {(open) => (
+                      <section class="nu-sec" aria-labelledby="nu-request">
+                        <h3 id="nu-request">
+                          {t().freeIpaAccessRequest}
+                          <span class="nu-act">
+                            <Button variant="ghost" icon="x" disabled={busy()} onClick={() => setDenying(true)}>
+                              {t().deny}
+                            </Button>
+                          </span>
+                        </h3>
+                        <p class="nu-lead">{t().requestCompletesOnCreate}</p>
+                        <div class="nu-row">
+                          <span class="nu-label">{words().rowRequester}</span>
+                          <span class="nu-value">
+                            <Avatar name={requesterName(open())} />
+                            {requesterName(open())}
+                          </span>
+                        </div>
+                        <div class="nu-row">
+                          <span class="nu-label">{words().rowContact}</span>
+                          <span class="nu-value">{[open().email, open().phone].filter(Boolean).join(" · ")}</span>
+                        </div>
+                        <Show when={open().comment}>
+                          {(comment) => (
+                            <div class="nu-row">
+                              <span class="nu-label">{words().rowNote}</span>
+                              <span class="nu-value">{`„${comment()}“`}</span>
+                            </div>
+                          )}
+                        </Show>
+                      </section>
+                    )}
+                  </Show>
+                  <Show when={categories.length === 0}>
+                    <Notice tone="warn">{t().noAllowedAccountTypes}</Notice>
+                  </Show>
+                  <Show when={categories.length > 0}>
+                    <section class="nu-sec" aria-labelledby="nu-account">
+                      <h3 id="nu-account">{words().account}</h3>
+                      <div class="nu-row">
+                        <span class="nu-label" id="nu-type-label">
+                          {t().accountType}
+                        </span>
+                        <div class="nu-field">
+                          <fieldset class="nu-seg" aria-labelledby="nu-type-label" aria-describedby="nu-type-hint">
+                            <For each={categories}>
+                              {(category) => (
+                                <label>
+                                  <input
+                                    type="radio"
+                                    name="category"
+                                    value={category}
+                                    checked={form().category === category}
+                                    disabled={busy()}
+                                    onChange={() => update({ category })}
+                                  />
+                                  {categoryLabel(category)}
+                                </label>
+                              )}
+                            </For>
+                          </fieldset>
+                          <Show
+                            when={missing()?.category}
+                            fallback={
+                              <p class="nu-hint" id="nu-type-hint">
+                                {categoryHint(form().category)}
+                              </p>
+                            }
+                          >
+                            <p class="nu-error" id="nu-type-hint" role="alert">
+                              {t().chooseAccountType}
+                            </p>
+                          </Show>
+                        </div>
+                      </div>
+                    </section>
+                  </Show>
+                  <section class="nu-sec" aria-labelledby="nu-person">
+                    <h3 id="nu-person">{words().person}</h3>
+                    <div class="nu-row">
+                      <span class="nu-label">{t().firstName}</span>
+                      <div class="nu-field">
+                        <Input
+                          name="givenname"
+                          label={t().firstName}
+                          autocomplete="given-name"
+                          value={form().givenname}
+                          disabled={busy()}
+                          onInput={(value) => update({ givenname: value })}
+                          onKeyDown={submitOnEnter}
+                        />
+                        <Show when={missing()?.givenname ? t().firstNameRequired : lengthError("givenname")}>
+                          {(message) => (
+                            <p class="nu-error" role="alert">
+                              {message()}
+                            </p>
+                          )}
+                        </Show>
+                      </div>
+                    </div>
+                    <div class="nu-row">
+                      <span class="nu-label">{t().lastName}</span>
+                      <div class="nu-field">
+                        <Input
+                          name="sn"
+                          label={t().lastName}
+                          autocomplete="family-name"
+                          value={form().sn}
+                          disabled={busy()}
+                          onInput={(value) => update({ sn: value })}
+                          onKeyDown={submitOnEnter}
+                        />
+                        <Show when={missing()?.sn ? t().lastNameRequired : lengthError("sn")}>
+                          {(message) => (
+                            <p class="nu-error" role="alert">
+                              {message()}
+                            </p>
+                          )}
+                        </Show>
+                      </div>
+                    </div>
+                    <div class="nu-row">
+                      <span class="nu-label">
+                        {t().email}
+                        <Show when={optionalEmail()}>
+                          <em>{words().optional}</em>
+                        </Show>
+                      </span>
+                      <div class="nu-field">
+                        <Input
+                          type="email"
+                          name="email"
+                          label={t().email}
+                          autocomplete="email"
+                          value={form().email}
+                          placeholder="name@example.com"
+                          disabled={busy()}
+                          onInput={(value) => update({ email: value })}
+                          onKeyDown={submitOnEnter}
+                        />
+                        <Show
+                          when={missing()?.email}
+                          fallback={
+                            <Show
+                              when={[
+                                request ? words().fromRequest({ date: request.requested }) : "",
+                                optionalEmail() ? t().emailOptionalHelp : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}
+                            >
+                              {(hint) => <p class="nu-hint">{hint()}</p>}
+                            </Show>
+                          }
+                        >
+                          <p class="nu-error" role="alert">
+                            {t().emailRequired}
+                          </p>
+                        </Show>
+                      </div>
+                    </div>
+                    <div class="nu-row">
+                      <span class="nu-label">
+                        {t().displayName}
+                        <em>{words().optional}</em>
+                      </span>
+                      <div class="nu-field">
+                        <Input
+                          name="displayName"
+                          label={t().displayName}
+                          value={form().displayName}
+                          disabled={busy()}
+                          onInput={(value) => {
+                            setDisplayNameTouched(true);
+                            update({ displayName: value });
+                          }}
+                          onKeyDown={submitOnEnter}
+                        />
+                        <Show when={lengthError("displayName")} fallback={<p class="nu-hint">{t().displayNameHelp}</p>}>
+                          {(message) => (
+                            <p class="nu-error" role="alert">
+                              {message()}
+                            </p>
+                          )}
+                        </Show>
+                      </div>
+                    </div>
+                  </section>
+                  <section class="nu-sec" aria-labelledby="nu-access">
+                    <h3 id="nu-access">{words().access}</h3>
+                    <Show when={form().category === "login"}>
+                      <div class="nu-row">
+                        <span class="nu-label">{words().rowAdmin}</span>
+                        <div class="nu-field">
+                          <Check
+                            name="admin"
+                            label={t().grantAdminAccess}
+                            description={t().adminAccessDescription}
+                            checked={form().admin}
+                            disabled={busy()}
+                            onChange={(value) => update({ admin: value })}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                    <div class="nu-row">
+                      <span class="nu-label">{words().rowWelcome}</span>
+                      <div class="nu-field">
+                        <Check
+                          name="welcome"
+                          label={t().sendWelcomeAutomatically}
+                          description={
+                            withoutEmail()
+                              ? t().localWithoutEmailHelp
+                              : form().category === "freeipa"
+                                ? t().ipaWelcomeDescription
+                                : t().localWelcomeDescription
+                          }
+                          checked={form().welcome && !withoutEmail()}
+                          disabled={busy() || withoutEmail()}
+                          onChange={(value) => update({ welcome: value })}
+                        />
+                      </div>
+                    </div>
+                  </section>
+                  {/* what creating does for the chosen type: access, password, welcome mail */}
+                  <Show when={form().category}>
+                    <section class="nu-sec" aria-labelledby="nu-outcome">
+                      <h3 id="nu-outcome">{t().creationOutcome}</h3>
+                      <For each={outcome()}>
+                        {(fact) => (
+                          <div class="nu-row">
+                            <span class="nu-label">{fact.label}</span>
+                            <span class="nu-value nu-quiet">{fact.value}</span>
+                          </div>
+                        )}
+                      </For>
+                    </section>
+                  </Show>
+                  <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+                </div>
+              </div>
+              <footer class="nu-foot">
+                <Button onClick={() => void cancel()} disabled={busy()}>
+                  {t().cancel}
+                </Button>
+                <Button variant="primary" icon="user-plus" busy={busy()} disabled={categories.length === 0} onClick={() => void create()}>
+                  {t().createAccount}
+                </Button>
+              </footer>
+            </div>
+          </Canvas>
+        </Show>
+        <Show when={created()}>
           {(result) => {
             const { payload, data } = result();
             const ipa = payload.provider === "ipa";
