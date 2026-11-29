@@ -472,4 +472,8 @@ test("Prose with `images` sends the images of this site in the server's markup, 
   expect(shown.match(/<img [^>]*>/g)).toEqual([expect.stringContaining('src="/api/spaces/files/f1" alt="Plan"')]);
   expect(shown).toContain("Pixel");
   for (const props of [{}, { images: true, compact: true }]) expect(prose(props)).not.toContain("<img");
+  // the box of an image stands in the server's markup: unsized without the app's sizes, its size with them
+  expect(shown).toContain("data-unsized");
+  const sized = renderToString(() => createComponent(Prose, { markdown, images: true, imageSize: () => ({ width: 1600, height: 400 }) }));
+  expect(sized).toContain('width="1600" height="400"');
 });

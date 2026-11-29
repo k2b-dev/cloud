@@ -49,6 +49,17 @@ test("same-origin images load a path of this site only; any other source shows i
   expect(renderSafeMarkdown("![Pixel](https://example.com/pixel.png)")).toContain("<img");
 });
 
+// an image keeps its box before it loads: the size the caller knows as width and height, else a mark for its box
+test("imageSize gives an image its width and height, or marks it unsized; without it an image has neither", () => {
+  const size = (src: string) =>
+    src === "/plan" ? { width: 1600.4, height: 400 } : src === "/odd" ? { width: Number.NaN, height: 0 } : undefined;
+  const html = (source: string) => renderSafeMarkdown(source, { imageSize: size });
+  expect(html("![Plan](/plan)")).toContain('<img src="/plan" alt="Plan" width="1600" height="400">');
+  for (const source of ["/odd", "/other"]) expect(html(`![X](${source})`)).toContain(`<img src="${source}" alt="X" data-unsized>`);
+  const plain = renderSafeMarkdown("![Plan](/plan)");
+  expect([plain.includes("width="), plain.includes("data-unsized")]).toEqual([false, false]);
+});
+
 test("text after an inline pre, code, kbd or script tag stays escaped", () => {
   for (const tag of ["pre", "code", "kbd", "script"]) {
     const html = renderSafeMarkdown(

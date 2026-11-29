@@ -2667,12 +2667,20 @@
 .k2-ui .k2-prose :where(ol) {
   list-style: decimal;
 }
-/* an image of this site (`images`) is at most as wide as the text and keeps its proportions */
+/* an image of this site (`images`) is at most as wide as the text and keeps its proportions; its box stands before it
+   arrives, so the text below never moves: the ratio of its `width` and `height` (the size the app knows), or a box of
+   16:9 at the text's width that the image fills uncut */
 .k2-ui .k2-prose :where(img) {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
   border-radius: var(--k2-r-mark);
+}
+.k2-ui .k2-prose :where(img[data-unsized]) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
 }
 /* A table in reading text reads like a small v2 table: cells 12 px apart and flush with the text edge at both ends, the
    head in the type of a Table head, a hairline between rows. A column the author aligns right (`--:` in Markdown) holds

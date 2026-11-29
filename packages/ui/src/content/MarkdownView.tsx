@@ -30,6 +30,11 @@ export type MarkdownViewProps = CommonProps &
       }
   );
 
+/** An image's size in pixels, as its file has it. */
+export type ImageSize = { width: number; height: number };
+
+const isPixelSize = (value: number) => Number.isFinite(value) && value >= 1 && value <= 100_000;
+
 export type MarkdownRenderOptions = {
   inlineTokens?: readonly string[];
   /** Whether to render images. False renders alt text without resource requests. Defaults to true. */
@@ -40,6 +45,12 @@ export type MarkdownRenderOptions = {
    * Defaults to every safe source.
    */
   imageSources?: "same-origin";
+  /**
+   * Reserves each rendered image's box before it loads, so nothing below it moves. The size it returns for a source
+   * becomes the image's `width` and `height` (the browser keeps their ratio); a source without a known size is marked
+   * `data-unsized` for a box of the caller's stylesheet. Without the option images keep no box.
+   */
+  imageSize?: (src: string) => ImageSize | undefined;
   /** Whether to render tables. False renders each row as a line of text, its cells joined by " · ". Defaults to true. */
   allowTables?: boolean;
   /** Optional protocol allowlist, including trailing colons. Relative URLs resolve as HTTPS. */
@@ -124,7 +135,15 @@ export const createSafeRenderer = (options: MarkdownRenderOptions = {}): Rendere
     if (!url || options.allowImages === false) return escapeHtml(text);
     if (options.imageSources === "same-origin" && !sameOriginPath(url)) return escapeHtml(text);
     const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(text)}"${titleAttribute}>`;
+    let box = "";
+    if (options.imageSize) {
+      const size = options.imageSize(url);
+      box =
+        size && isPixelSize(size.width) && isPixelSize(size.height)
+          ? ` width="${Math.round(size.width)}" height="${Math.round(size.height)}"`
+          : " data-unsized";
+    }
+    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(text)}"${titleAttribute}${box}>`;
   };
   renderer.text = (token) => {
     if (inlineTokens.length === 0 || token.type === "escape" || ("tokens" in token && token.tokens)) return renderText(token);
