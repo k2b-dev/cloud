@@ -323,15 +323,18 @@ const filterBarLines = (page: Page) =>
 const day = (key: string) => `[data-calendar-day-key="${key}"]`;
 /** The period title of the calendar's toolbar as it shows: its words and whether all of them fit. */
 const periodTitle = (page: Page) =>
-  page
-    .locator(".k2b-calendar-header__title > span")
-    .first()
-    .evaluate((title) => ({ text: title.textContent, whole: title.scrollWidth <= title.clientWidth + 0.5 && title.clientWidth > 0 }));
-/** The page's view menu ("Month ▾", mockup v7), the first display menu of the calendar's filter bar: chooses a view. */
+  page.evaluate(() => {
+    // the phone's own title for the month and the week, else the calendar's
+    const title = [...document.querySelectorAll<HTMLElement>(".sp-cal-ptitle, .k2b-calendar-header__title > span")].find(
+      (element) => element.clientWidth > 0,
+    );
+    return { text: title?.textContent ?? null, whole: Boolean(title && title.scrollWidth <= title.clientWidth + 0.5) };
+  });
+/** The page's view menu ("Month ▾", mockup v7) in the calendar's toolbar row: chooses a view. */
 const chooseView = async (page: Page, name: string) => {
+  // English only: the colour choice beside it is named "Tag (color by)"; "Tag" is also German for Day
   await page
-    .locator('[data-k2-part="FilterBar"]')
-    // English only: the colour choice beside it is named "Tag" (by tag), which is also German for Day
+    .locator(".k2b-calendar-header")
     .getByRole("button", { name: /^(Day|Week|Month|Year)$/ })
     .click();
   await page.locator('[data-k2-part="Menu"]').getByText(name, { exact: true }).click();
@@ -647,7 +650,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Month", "Tag (color by)"]));
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Tag (color by)"]));
       // The statements, the visible buttons beside them and the count.
       const middles = await filterBar(page).evaluate(
         (element, count) =>
