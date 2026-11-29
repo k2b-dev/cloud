@@ -89,12 +89,12 @@ export function SearchStatement(props: { label: string; q: string; remove: strin
   );
 }
 
-/** "48 von 182" with the shown number strong; the plain count when nothing narrows the list. */
-export function DocumentCount(props: { plain: string; narrowed: boolean; shown: string; of: string }) {
+/** "1.000 Dokumente", or "48 von 182" with a search or filter: the number strong, then its words. */
+export function DocumentCount(props: { shown: string; words: string }) {
   return (
-    <Show when={props.narrowed} fallback={props.plain}>
-      <b>{props.shown}</b> {props.of}
-    </Show>
+    <>
+      <b>{props.shown}</b> {props.words}
+    </>
   );
 }
 

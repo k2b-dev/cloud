@@ -9,6 +9,7 @@ import { postgresTest, testShortId, testUuid } from "../integration-test-utils";
 import { migrate } from "../migrate";
 import {
   browseDocumentsForBase,
+  browseDocumentsForTemplate,
   countDocumentsByTemplate,
   documentCursorMatchesSort,
   listDocumentArchiveContents,
@@ -249,6 +250,18 @@ describe("Base document catalog", () => {
     expect(ids(await list({ workflowId: c.otherWorkflow.shortId }))).toEqual([]);
     const counted = await listDocumentsForBase({ baseId: c.baseA, filters: { workflowId: c.monthly.shortId }, limit: 1 });
     expect(counted).toMatchObject({ total: 2, hasMore: true });
+    // the documents screen counts only a narrowed first page with more pages; later pages and an unnarrowed list
+    // say nothing, and a narrowed page without more pages is its own count
+    const workflow = { workflowId: c.monthly.shortId };
+    const first = await browseDocumentsForBase({ baseId: c.baseA, mode: "list", filters: workflow, limit: 1 });
+    expect(first).toMatchObject({ matchCount: 2, hasMore: true });
+    const next = await browseDocumentsForBase({ baseId: c.baseA, mode: "list", filters: workflow, limit: 1, cursor: first.nextCursor });
+    expect(next.matchCount).toBeUndefined();
+    expect((await browseDocumentsForBase({ baseId: c.baseA, mode: "list", limit: 1 })).matchCount).toBeUndefined();
+    expect((await browseDocumentsForBase({ baseId: c.baseA, mode: "list", filters: workflow })).matchCount).toBe(2);
+    const issued = { templateId: c.invoicePdf.id, mode: "list" as const, path: ["2026", "09"], timeZone: "Europe/Berlin" };
+    expect((await browseDocumentsForTemplate({ ...issued, limit: 1 })).matchCount).toBe(2);
+    expect((await browseDocumentsForTemplate({ templateId: c.invoicePdf.id, mode: "list", limit: 1 })).matchCount).toBeUndefined();
   });
 
   postgresTest("sorts newest first by default, oldest first or by filename, with keyset pages per order", async () => {
@@ -422,10 +435,15 @@ describe("the documents screen's server render", () => {
         // pinned: the workspace (base, grants, catalog, revision, navigation, public ids) plus the screen's own reads: a
         // page, its counts per template, the facets; an open document adds its row and its files (projected with the
         // page), a template's tab its months, its number series and one people statement for the page and its editor
-        const pinned = { all: 28, "all-open": 30, template: 32, "template-open": 34 };
+        const pinned = { all: 27, "all-open": 29, template: 31, "template-open": 33 };
         // the statements by name, when a count moves
         if (JSON.stringify(counts) !== JSON.stringify(pinned)) console.info(`documents SSR statements: ${JSON.stringify(seen, null, 1)}`);
         expect(counts).toEqual(pinned);
+        // a narrowed first page with more pages: its rows, their files and one bounded count of the matches
+        const narrowedPage = await meter.during(() =>
+          browseDocumentsForBase({ baseId: c.baseA, mode: "list", filters: { workflowId: c.monthly.shortId }, limit: 1 }),
+        );
+        expect(narrowedPage).toHaveLength(3);
       } finally {
         await meter.close();
       }

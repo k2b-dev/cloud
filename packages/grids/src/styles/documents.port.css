@@ -351,7 +351,8 @@
   background: var(--k2-white);
   border: 1px solid var(--k2-line);
   border-radius: 4px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  /* mockup: 0 1px 2px rgba(0,0,0,.04), the quiet lift of a sheet of paper */
+  box-shadow: var(--k2b-island-shadow);
   padding: 28px 26px;
   display: flex;
   flex-direction: column;

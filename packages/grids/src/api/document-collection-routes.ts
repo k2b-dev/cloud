@@ -88,6 +88,7 @@ export const createDocumentCollectionRoutes = () =>
           folders: page.folders,
           items,
           people,
+          ...(page.matchCount === undefined ? {} : { matchCount: page.matchCount }),
           hasMore: page.hasMore ?? false,
           cursor: page.nextCursor ?? null,
         });

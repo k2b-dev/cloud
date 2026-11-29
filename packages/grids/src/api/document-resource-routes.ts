@@ -92,6 +92,7 @@ export const createDocumentResourceRoutes = (deps: { requireAuthenticated?: Midd
           folders: page.folders,
           items,
           people,
+          ...(page.matchCount === undefined ? {} : { matchCount: page.matchCount }),
           cursor: page.nextCursor ?? null,
           hasMore: page.hasMore ?? false,
         });

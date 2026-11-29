@@ -477,13 +477,15 @@ const documentsShared = (variant: FixtureVariant, params: URLSearchParams) => {
     dateConfig: DATE_CONFIG,
   };
 };
-const documentPage = (list: FixtureDocument[]) => ({
+/** A first page as the server sends it: 100 rows, and how many match only where a search or filter narrows the list. */
+const documentPage = (list: FixtureDocument[], narrowed: boolean) => ({
   items: list.slice(0, DOCUMENT_PAGE),
   path: [],
   cursor: list.length > DOCUMENT_PAGE ? `c${DOCUMENT_PAGE}` : null,
   hasMore: list.length > DOCUMENT_PAGE,
   folders: [],
   people: DOCUMENT_PEOPLE,
+  ...(narrowed ? { matchCount: list.length } : {}),
 });
 const documentsFrame = (variant: FixtureVariant, route: "documents" | "documentTemplate", activeKey: string) => {
   const { route: _route, ...frame } = baseHomeFixture(variant, { edit: false, groups: false });
@@ -504,7 +506,10 @@ export const documentsFixture = (variant: FixtureVariant, params: URLSearchParam
   return {
     ...documentsShared(variant, params),
     frame: documentsFrame(variant, "documents", "documentTemplate:all"),
-    initialBrowserPage: documentPage(items),
+    initialBrowserPage: documentPage(
+      items,
+      Boolean(catalog.q || catalog.workflow || catalog.template || catalog.table || catalog.mediaType),
+    ),
     scope: {
       kind: "all",
       canWriteDocuments: true,
@@ -552,7 +557,7 @@ export const templateDocumentsFixture = (variant: FixtureVariant, params: URLSea
   return {
     ...documentsShared(variant, params),
     frame: documentsFrame(variant, "documentTemplate", "documentTemplate:TPL001"),
-    initialBrowserPage: documentPage(items),
+    initialBrowserPage: documentPage(items, Boolean(state.q || state.path.length > 0)),
     scope: {
       kind: "template",
       table: table("table", "Aufträge", "ti ti-clipboard-list"),

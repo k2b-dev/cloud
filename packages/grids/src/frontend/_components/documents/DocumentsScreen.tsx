@@ -6,6 +6,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { apiClient } from "../../../api/client";
 import { PUBLIC_DOCUMENT_PAGE_LIMIT, type PublicDocumentCatalogFacets } from "../../../api/document-public-contracts";
 import type { PublicTable } from "../../../api/public-dto";
+import { recordCountLabel } from "../../../record-count-cap";
 import type { WorkspaceRevision } from "../../../service/workspace-revision";
 import { openDocumentTemplateEditorDialog } from "../dialogs/TableAdminDialogs";
 import GridsFrame, { LiveNotice } from "../frame/GridsFrame";
@@ -377,8 +378,25 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
   );
 
   // ── the line under the head: where the template comes from, the filter's statements, the count, the order ──
+  // The count line says real numbers, never the size of a page: the tab's count (read once for all tabs), and with a
+  // search or filter how many match, as the first page states it (counted up to 10.000+ on the server).
   const total = () => (tpl ? (props.counts.templates[tpl.template.id] ?? 0) : props.counts.total);
-  const narrowed = () => activeFilters() || searched() || pages.hasMore();
+  const narrowed = () => activeFilters() || searched();
+  const matches = () => pages.pages()[0]?.matchCount ?? (pages.hasMore() ? undefined : documents().length);
+  const label = (value: number) => {
+    const shown = recordCountLabel(value, locale());
+    return typeof shown === "number" ? count(shown) : shown;
+  };
+  const countLine = () => {
+    const found = narrowed() ? matches() : undefined;
+    if (found === undefined) return { shown: label(total()), words: t().documentsNoun({ count: total() }) };
+    return { shown: label(found), words: t().ofTotal({ total: label(total()) }) };
+  };
+  /** What the phone's filter sheet shows: "48 Dokumente zeigen". */
+  const results = () => {
+    const found = matches() ?? total();
+    return `${label(found)} ${t().documentsNoun({ count: found })}`;
+  };
   const emptyText = () => {
     if (searched()) return t().noMatchingDocuments;
     if (activeFilters()) return t().noMatchingFilteredDocuments;
@@ -395,7 +413,6 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
       detail={440}
       detailEmpty={{ icon: "file-type-pdf", text: t().noDocumentOpen }}
       head={head()}
-      // an open document's deed on the phone is its download; the list's is making one more of the template
       // the place's main action, the same with a document open: New at the top of the sidebar, on the phone the
       // floating button; the open document's download stands in its own head
       primary={() => (writable() ? { label: deedName(), icon: "plus", onClick: () => generate() } : undefined)}
@@ -443,11 +460,7 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                       state={templateListStateOf(tplQuery(), templateState())}
                       onChange={changeTemplate}
                       icons={{ path: "calendar-month" }}
-                      results={t().countDocuments({
-                        count: documents().length,
-                        formatted: count(documents().length),
-                        more: pages.hasMore(),
-                      })}
+                      results={results()}
                     />
                   ) : (
                     <FilterBar
@@ -455,23 +468,12 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                       state={listStateOf(allQuery(), catalog())}
                       onChange={changeAll}
                       icons={{ workflow: "route", template: "template", table: "table", type: "file" }}
-                      results={t().countDocuments({
-                        count: documents().length,
-                        formatted: count(documents().length),
-                        more: pages.hasMore(),
-                      })}
+                      results={results()}
                     />
                   )
                 ) : undefined
               }
-              count={
-                <DocumentCount
-                  narrowed={narrowed()}
-                  plain={t().countDocuments({ count: documents().length, formatted: count(documents().length), more: false })}
-                  shown={`${count(documents().length)}${pages.hasMore() ? "+" : ""}`}
-                  of={t().ofTotal({ total: count(total()) })}
-                />
-              }
+              count={<DocumentCount shown={countLine().shown} words={countLine().words} />}
               order={
                 tpl ? (
                   <ListOrder query={tplQuery()} state={templateListStateOf(tplQuery(), templateState())} onChange={changeTemplate} />

@@ -1415,7 +1415,8 @@ const DocumentBrowseResponseSchema = z.object({
   path: z.array(z.string()),
   folders: z.array(DocumentFolderSchema),
   items: z.array(DocumentSummarySchema),
-  total: z.number().int().nonnegative().optional(),
+  /** How many match a search or filter, on its first page, up to `RECORD_COUNT_CAP + 1` ("10.000+"). */
+  matchCount: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().optional(),
   hasMore: z.boolean().optional(),
   nextCursor: z.string().nullable().optional(),

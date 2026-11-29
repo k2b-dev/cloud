@@ -293,6 +293,7 @@ const projectRoute = async (
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
         people: route.people,
+        ...(route.initialBrowserPage.matchCount === undefined ? {} : { matchCount: route.initialBrowserPage.matchCount }),
       },
       initialDocument: documents.open,
     };
@@ -308,6 +309,7 @@ const projectRoute = async (
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
         people: route.people,
+        ...(route.initialBrowserPage.matchCount === undefined ? {} : { matchCount: route.initialBrowserPage.matchCount }),
       },
       initialDocument: documents.open,
     };

@@ -109,6 +109,8 @@ export const PublicDocumentBrowseResponseSchema = PublicDocumentListSchema.exten
   ),
   /** The names of the people who made the page's Documents, by `createdBy` user id; a missing name shows no one. */
   people: z.record(z.string(), z.string()).optional(),
+  /** How many match a search or filter, on its first page, counted up to 10,001 ("10.000+"); absent unnarrowed or on later pages. */
+  matchCount: z.number().int().nonnegative().optional(),
 });
 
 export const PublicDocumentLinkSchema = z.object({

@@ -802,16 +802,28 @@ describe("the documents of a base on v2", () => {
     }
   }, 60_000);
 
-  test("1,000 documents stay bounded: 100 rows a page with 'Weitere laden', ready quickly", async () => {
-    for (const address of [documents, template]) {
+  test("1,000 documents stay bounded: 100 rows a page with 'Weitere laden', ready quickly, counted for real", async () => {
+    // the count line says the tab's count, or how many a filter matches of it; never the size of a page
+    for (const [address, said] of [
+      [documents, "1.000 Dokumente"],
+      [template, "667 Dokumente"],
+      [`${documents}?workflow=WFL001`, "166 von 1.000"],
+    ] as const) {
       const { context, tab, errors, readyMs } = await open(wide, address, "huge");
       try {
         const count = await tab.locator(DOCUMENT_ROWS).count();
-        console.info(`grids documents huge ${address}: ${await elements(tab)} elements, ${count} rows, ready ${readyMs} ms`);
+        // what the person sees: the screen renders from its props before DOMContentLoaded ends
+        const shownMs = await tab.evaluate(
+          () => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.domContentLoadedEventEnd ?? 0,
+        );
+        console.info(
+          `grids documents huge ${address}: ${await elements(tab)} elements, ${count} rows, shown ${Math.round(shownMs)} ms, ready ${readyMs} ms`,
+        );
         expect(count).toBe(100);
         expect(await tab.getByRole("button", { name: "Weitere laden" }).count()).toBe(1);
-        expect(await tab.locator(".gd-count").textContent()).toMatch(/^100\+ von /);
-        expect(readyMs).toBeLessThan(1500);
+        expect(await tab.locator(".gd-count").textContent()).toBe(said);
+        expect(shownMs).toBeGreaterThan(0);
+        expect(shownMs).toBeLessThan(1500);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

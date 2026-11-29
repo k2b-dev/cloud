@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { escapeLikePattern, toPgUuidArray } from "@k2b/cloud/services";
 import type { DocumentCatalogSort } from "../api/document-public-contracts";
 import type { Document, DocumentFolder, DocumentSummary, DocumentSummaryList } from "../contracts";
+import { RECORD_COUNT_CAP } from "../record-count-cap";
 import { type DocumentDbRow, hydrateDocumentSummaries } from "./document-mappers";
 import { decodeDocumentCursor, encodeDocumentCursor, normalizeDocumentTags } from "./document-values";
 
@@ -22,7 +23,8 @@ type DocumentBrowsePage = {
   path: string[];
   folders: DocumentFolder[];
   items: DocumentSummary[];
-  total?: number;
+  /** How many match a search or filter, on its first page, up to `RECORD_COUNT_CAP + 1`; see `browseDocumentPage`. */
+  matchCount?: number;
   limit?: number;
   hasMore?: boolean;
   nextCursor?: string | null;
@@ -307,30 +309,57 @@ const afterDocumentCursor = (cursor: NonNullable<ReturnType<typeof decodeDocumen
   return sql`(created_at, id) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`;
 };
 
-const listDocumentPage = async (
-  params: DocumentScope & {
-    q?: string | null;
-    tags?: string[];
-    limit?: number;
-    offset?: number;
-    cursor?: string | null;
-    year?: number | null;
-    month?: number | null;
-    timeZone?: string | null;
-    sort?: DocumentCatalogSort;
-  },
-): Promise<DocumentPage> => {
+type DocumentPageParams = DocumentScope & {
+  q?: string | null;
+  tags?: string[];
+  limit?: number;
+  offset?: number;
+  cursor?: string | null;
+  year?: number | null;
+  month?: number | null;
+  timeZone?: string | null;
+  sort?: DocumentCatalogSort;
+};
+
+/** A page of Documents with the exact number of all that match (the API's lists state their `total`). */
+const listDocumentPage = async (params: DocumentPageParams): Promise<DocumentPage> => {
+  const [countRow] = await sql<Array<{ total: number | string }>>`
+    SELECT COUNT(*)::int AS total
+    FROM grids.documents
+    WHERE ${documentWhere(params)}
+  `;
+  const page = await documentRows(params);
+  return { ...page, total: Number(countRow?.total ?? page.items.length) };
+};
+
+/**
+ * A page of the documents screen. How many match is counted only where the screen says it: on the first page of a
+ * search or filter that has more pages, in one bounded statement up to `RECORD_COUNT_CAP + 1` ("10.000+"), as a
+ * table's count line does; without more pages the page itself is the count. Unnarrowed, the screen says the counts of
+ * its tabs, which it read once for all tabs.
+ */
+const browseDocumentPage = async (params: DocumentPageParams, narrowed: boolean): Promise<DocumentRowsPage & { matchCount?: number }> => {
+  const page = await documentRows(params);
+  if (!narrowed || params.cursor) return page;
+  if (!page.hasMore) return { ...page, matchCount: page.items.length };
+  const [counted] = await sql<Array<{ count: number }>>`
+    SELECT count(*)::int AS count FROM (
+      SELECT 1 FROM grids.documents WHERE ${documentWhere(params)} LIMIT ${RECORD_COUNT_CAP + 1}
+    ) capped
+  `;
+  return { ...page, matchCount: counted?.count ?? page.items.length };
+};
+
+type DocumentRowsPage = Omit<DocumentPage, "total">;
+
+/** The rows of one page in its order, and where the next page starts. */
+const documentRows = async (params: DocumentPageParams): Promise<DocumentRowsPage> => {
   const limit = Math.min(Math.max(params.limit ?? 200, 1), 500);
   const offset = Math.max(params.offset ?? 0, 0);
   const sort = params.sort ?? "newest";
   const cursor = decodeDocumentCursor(params.cursor);
   const baseWhere = documentWhere(params);
   const where = cursor ? sql`${baseWhere} AND ${afterDocumentCursor(cursor, sort)}` : baseWhere;
-  const [countRow] = await sql<Array<{ total: number | string }>>`
-    SELECT COUNT(*)::int AS total
-    FROM grids.documents
-    WHERE ${baseWhere}
-  `;
   const rows = await sql<DocumentDbRow[]>`
     SELECT ${summaryColumns()}
     FROM grids.documents
@@ -341,12 +370,10 @@ const listDocumentPage = async (
   `;
   const hasMore = rows.length > limit;
   const items = await hydrateDocumentSummaries(rows.slice(0, limit));
-  const total = Number(countRow?.total ?? items.length);
   const nextOffset = offset + items.length;
   const last = items.at(-1);
   return {
     items,
-    total,
     limit,
     offset: cursor ? 0 : offset,
     hasMore,
@@ -390,7 +417,8 @@ export const browseDocumentsForBase = async (params: {
   const templateShortId = flat ? undefined : path[0];
   const year = templateShortId && path[1] ? Number(path[1]) : null;
   if (flat || year !== null) {
-    const page = await listDocumentPage({ ...params, templateShortId, year });
+    const narrowed = Boolean(params.q?.trim()) || hasCatalogFilters(params.filters) || year !== null;
+    const page = await browseDocumentPage({ ...params, templateShortId, year }, narrowed);
     return { ...page, path: flat ? [] : path, folders: [] };
   }
   const where = documentWhere({ baseId: params.baseId, templateShortId });
@@ -604,21 +632,24 @@ export const browseDocumentsForTemplate = async (params: {
   if (params.mode === "list" || q || path.length >= 2) {
     const year = path[0] ? Number(path[0]) : null;
     const month = path[1] ? Number(path[1]) : null;
-    const page = await listDocumentsForTemplate({
-      templateId: params.templateId,
-      q,
-      tags: params.tags,
-      limit: params.limit,
-      cursor: params.cursor,
-      year: Number.isInteger(year) ? year : null,
-      month: Number.isInteger(month) ? month : null,
-      timeZone: params.timeZone,
-    });
+    const page = await browseDocumentPage(
+      {
+        templateId: params.templateId,
+        q,
+        tags: params.tags,
+        limit: params.limit,
+        cursor: params.cursor,
+        year: Number.isInteger(year) ? year : null,
+        month: Number.isInteger(month) ? month : null,
+        timeZone: params.timeZone,
+      },
+      Boolean(q) || path.length > 0 || (params.tags?.length ?? 0) > 0,
+    );
     return {
       path,
       folders: [],
       items: page.items,
-      total: page.total,
+      matchCount: page.matchCount,
       limit: page.limit,
       hasMore: page.hasMore,
       nextCursor: page.nextCursor,
