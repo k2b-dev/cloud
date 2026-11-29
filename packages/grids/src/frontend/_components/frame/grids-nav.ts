@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { type MenuEntry, type MenuItem, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
-import { type Accessor, createMemo } from "solid-js";
+import { type Accessor, createMemo, createSignal } from "solid-js";
 import { navigationReferenceKey } from "../../../navigation-contracts";
 import { recordCountLabel } from "../../../record-count-cap";
 import { openDocumentTemplateEditorDialog } from "../dialogs/DocumentTemplateEditorDialog";
@@ -18,6 +18,15 @@ import { frameMessages } from "./messages";
 
 /** v2 names Tabler icons without the `ti ti-` classes v1 stores. */
 export const v2Icon = (value: string | null | undefined, fallback: string) => (value ? value.replace(/^ti ti-/, "") : fallback);
+
+/**
+ * How many places a group of the sidebar shows before its "N weitere": what one desktop sidebar shows without
+ * scrolling at 900 px height. There its places have 826 px (from the base's heading to the sidebar's end), and each
+ * row or heading takes 36 (32 and a gap of 4): 23 rows. A base with one long group, one short one (a heading and a
+ * place) and "Auswertung" (a heading, the queries, the documents and two workflows) needs 11 of them for the
+ * overview, the headings, the other places and "N weitere"; 12 remain for the long group.
+ */
+export const NAV_GROUP_LIMIT = 12;
 
 export type GridsNav = {
   /** The sidebar's places: the base with its overview, its groups and "Auswertung". */
@@ -180,6 +189,36 @@ export function createGridsNav(state: NavigationState): GridsNav {
     ...ways(),
   ]);
 
+  // the long groups this person opened in place; the server and the first render show every group bounded
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
+  /** Shows the rest of a group and moves the focus from its "N weitere" to the first place that came into view. */
+  const open = (key: string, first: NavItem) => {
+    const from = document.activeElement;
+    const nav = (from instanceof Element ? from.closest("[data-k2-part=Nav]") : null) ?? document.querySelector("[data-k2-part=Nav]");
+    setOpened((keys) => new Set([...keys, key]));
+    // the row of "N weitere" made way for the places: the first of them takes the focus it had
+    const isFirst = (entry: Element) =>
+      first.href !== undefined ? entry.getAttribute("href") === first.href : !!entry.textContent?.startsWith(first.label);
+    queueMicrotask(() => [...(nav?.querySelectorAll<HTMLElement>("[data-k2-part='Nav.Item']") ?? [])].find(isFirst)?.focus());
+  };
+  /**
+   * A group's places up to `NAV_GROUP_LIMIT`, the open one wherever it stands, and a quiet "N weitere" that shows the
+   * rest in place: the sidebar of a base with a thousand tables stays as long as one screen of it, and "Alle
+   * Ressourcen" in the base switcher still lists everything. A place is its row with the rows of its views.
+   */
+  const bounded = (key: string, units: { items: NavItem[]; current: boolean }[]): NavItem[] => {
+    const shown = units.filter((unit, index) => index < NAV_GROUP_LIMIT || unit.current);
+    const first = units.find((unit, index) => index >= NAV_GROUP_LIMIT && !unit.current)?.items[0];
+    // one hidden place takes the row its "1 weitere" would take
+    if (opened().has(key) || !first || units.length - shown.length < 2) return units.flatMap((unit) => unit.items);
+    const more: NavItem = {
+      label: t().morePlaces({ formatted: (units.length - shown.length).toLocaleString(locale()) }),
+      icon: "dots",
+      onClick: () => open(key, first),
+    };
+    return [...shown.flatMap((unit) => unit.items), more];
+  };
+
   const groups = createMemo((): NavGroup[] => {
     if (workspaceLiveStatus().revoked) return [];
     // the base at the top, with its overview. The switcher (GridsFrame) names the base and holds its other ways; it
@@ -197,7 +236,14 @@ export function createGridsNav(state: NavigationState): GridsNav {
         : [];
     const places: NavGroup[] = placeGroups(state, resources).map((group) => ({
       label: group.name ?? (group.kind ? kindLabel[group.kind] : ""),
-      items: group.places.flatMap((resource) => [place(resource), ...viewsOf(resource).map((view) => place(view, true))]),
+      items: bounded(
+        `group:${group.key}`,
+        group.places.map((resource) => ({
+          items: [place(resource), ...viewsOf(resource).map((view) => place(view, true))],
+          // a table holds the open place while one of its views is open
+          current: active === navigationReferenceKey(resource) || (resource.type === "table" && state.route.activeTableId === resource.id),
+        })),
+      ),
     }));
     const analysis = analysisOf(state, resources);
     const evaluation: NavItem[] = [
@@ -225,7 +271,11 @@ export function createGridsNav(state: NavigationState): GridsNav {
         : []),
       ...analysis.workflows.map((resource) => place(resource)),
     ];
-    return [head, ...places, ...(evaluation.length ? [{ label: t().analysis, items: evaluation }] : [])];
+    const analysisItems = bounded(
+      "analysis",
+      evaluation.map((item) => ({ items: [item], current: !!item.current })),
+    );
+    return [head, ...places, ...(analysisItems.length ? [{ label: t().analysis, items: analysisItems }] : [])];
   });
 
   // the phone's menu names the base's section and lists its deeds after its entries (a submenu stays out; New floats
