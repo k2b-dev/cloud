@@ -225,6 +225,10 @@ describe("Spaces overview", () => {
     expect(groups.map(([, , body]) => body?.match(/class="k2-sh-count">([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
     // Today's rows carry their time of day; urgency shows only for High and Urgent.
     expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
+    // A date-only deadline shows its day only, never a time of its own (such as the day's end, 23:59).
+    expect(textOf(groups[2]?.[2] ?? "")).toContain("Sat, Aug 22");
+    expect(textOf(groups[2]?.[2] ?? "")).not.toMatch(/\d{2}:\d{2}/);
+    expect(textOf(groups[0]?.[2] ?? "")).toMatch(/Mon, Aug 17(?!,)/);
     expect(textOf(html)).toContain("Urgent");
     expect(textOf(html)).toContain("High");
     expect(textOf(html)).not.toContain("Medium");
