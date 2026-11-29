@@ -85,7 +85,7 @@ for (const width of [1440, 1024, 390])
       });
       expect(bare).toEqual({ sign: false, title: 0, text: 0 });
       // its deed stays in it
-      expect(await page.getByRole("button", { name: "Erneut versuchen" }).isVisible()).toBe(true);
+      await page.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
