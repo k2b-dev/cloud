@@ -68,7 +68,7 @@ for (const width of [1440, 1024, 390])
         { status: null, name: null, size: null, centred: null, tile: false },
       ]);
       expect(new Set(rows.map((row) => row.titleLeft)).size).toBe(1);
-      await expect(page.getByRole("img", { name: "Fehlgeschlagen" }).count()).resolves.toBe(1);
+      expect(await page.getByRole("img", { name: "Fehlgeschlagen" }).count()).toBe(1);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
