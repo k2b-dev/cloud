@@ -386,7 +386,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               filter: state.calendarFilter,
               range: state.calendarRange,
               items: state.calendarItems,
-              weather: state.calendarWeather,
               tray: state.calendarTray,
               overdue: state.calendarOverdue,
             }}

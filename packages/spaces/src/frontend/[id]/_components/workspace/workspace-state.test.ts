@@ -483,16 +483,17 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       if (snapshot.kind === "kanban") expect(snapshot.buckets[0]?.unfilteredTotal).toBeUndefined();
     });
 
-    test("does not block remote calendar ranges on unavailable forecast data", async () => {
+    test("reads no weather: the calendar shows none (mockup v7), also for the days in the forecast", async () => {
       const snapshot = await loadSpacesViewSnapshot({
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
         spaceShortId: SPACE_SHORT_ID,
-        href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=week&cd=2099-01-01`,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=week&cd=${new Date().toISOString().slice(0, 10)}`,
       });
 
       expect(snapshot.kind).toBe("calendar");
+      expect(snapshot).not.toHaveProperty("weather");
       expect(calls).not.toContain("weather.get");
     });
 

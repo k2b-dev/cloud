@@ -93,7 +93,6 @@ describe("Spaces unavailable-view reloads", () => {
               filter: { type: "all", assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" },
               range: { from: "2026-07-27T00:00:00.000Z", to: "2026-09-07T00:00:00.000Z" },
               items: [],
-              weather: {},
               tray: null,
             },
           });

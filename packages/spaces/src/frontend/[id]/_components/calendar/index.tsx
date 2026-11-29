@@ -335,16 +335,6 @@ export default function Calendar(props: CalendarProps) {
     for (const [eventId] of settled) delete next[eventId];
     setOptimisticTimes(next);
   });
-  const dayBadges = () =>
-    Object.fromEntries(
-      Object.entries(props.weather ?? {}).map(([date, weather]) => [
-        date,
-        {
-          icon: weather.icon,
-          label: `${Math.round(weather.tempMax)}°`,
-        },
-      ]),
-    );
   const navigateRoute = (href: string, options: { replace?: boolean } = {}) => {
     if (props.onRouteChange) return props.onRouteChange(href, options);
     requestSpacesRouteNavigation(href, { ...options, scroll: "preserve" });
@@ -821,7 +811,6 @@ export default function Calendar(props: CalendarProps) {
         withWeekNumbers
         // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
         viewSwitcher={false}
-        dayBadges={dayBadges()}
         dateConfig={props.dateConfig}
         getViewHref={(view) =>
           buildCalendarHref(props.baseUrl, asView(view), shownDate(), props.filter, undefined, undefined, props.dateConfig)

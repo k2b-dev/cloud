@@ -8,13 +8,6 @@ import type { CalendarRange } from "./range";
 
 export type CalendarView = "day" | "week" | "month" | "year";
 
-/** Weather data for a specific date */
-export type DayWeather = {
-  tempMin: number;
-  tempMax: number;
-  icon: string; // Tabler icon name
-};
-
 export type CalendarProps = {
   spaceId: string;
   /** The page's controls in the calendar's own header row, right after the period title: its filters and count. */
@@ -37,8 +30,6 @@ export type CalendarProps = {
   onRouteChange?: (href: string, options?: { replace?: boolean }) => void | Promise<void>;
   onPrefetch?: (href: string) => void;
   navigationPending?: boolean;
-  /** Weather forecasts indexed by date string (YYYY-MM-DD) */
-  weather?: Record<string, DayWeather>;
   /** Overdue and undated tasks below the day view; null while the calendar shows only events or the day loads. */
   tray?: CalendarTray | null;
   /** The days `items` cover; the day and week views scroll through them. */

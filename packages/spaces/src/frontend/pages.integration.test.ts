@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { toPgTextArray, toPgUuidArray, weatherService } from "@k2b/cloud/services";
+import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
@@ -233,23 +233,23 @@ const STATEMENTS = {
  * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
  * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
  * and each Space's colour once, for the port of the mockup, #4711), and a Space's settings what
- * deleting it takes away.
+ * deleting it takes away. A Space view carries no weather any more (the calendar shows none): 60 to 62 B less on each.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
     home: 5_816,
     "home today": 4_966,
     "home upcoming": 10_681,
-    list: 67_196,
-    table: 66_621,
-    kanban: 83_707,
-    "kanban filtered": 38_882,
-    "kanban one column": 8_870,
-    "kanban one column filtered": 5_985,
-    month: 45_975,
-    week: 41_914,
-    day: 47_424,
-    "list with item": 73_336,
+    list: 67_135,
+    table: 66_560,
+    kanban: 83_646,
+    "kanban filtered": 38_821,
+    "kanban one column": 8_810,
+    "kanban one column filtered": 5_925,
+    month: 45_914,
+    week: 41_853,
+    day: 47_363,
+    "list with item": 73_275,
     settings: 7_413,
     calendar: 46_148,
     admin: 4_241,
@@ -258,16 +258,16 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 53_807,
     "home today": 19_729,
     "home upcoming": 20_044,
-    list: 86_139,
-    table: 89_550,
-    kanban: 344_550,
-    "kanban filtered": 213_304,
-    "kanban one column": 12_669,
-    "kanban one column filtered": 9_481,
-    month: 717_710,
-    week: 615_077,
-    day: 674_601,
-    "list with item": 137_326,
+    list: 86_078,
+    table: 89_489,
+    kanban: 344_488,
+    "kanban filtered": 213_243,
+    "kanban one column": 12_609,
+    "kanban one column filtered": 9_421,
+    month: 717_648,
+    week: 615_015,
+    day: 674_539,
+    "list with item": 137_265,
     settings: 31_571,
     calendar: 143_769,
     admin: 39_085,
@@ -323,7 +323,6 @@ suite("every Spaces page's first view (integration)", () => {
       // Other apps answer these over HTTP; they read nothing of Spaces.
       spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
       spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),
-      spyOn(weatherService.forecast, "get").mockResolvedValue(null),
       // Core forwards the calendar's reads to each app; Spaces answers them with its own source, as here.
       spyOn(calendarView, "loadCalendarSources").mockImplementation(async () => [
         {

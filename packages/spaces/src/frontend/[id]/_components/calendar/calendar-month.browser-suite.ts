@@ -158,7 +158,6 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items,
-          weather: {},
           tray: null,
         },
         selectedItemId: "",
@@ -213,7 +212,7 @@ beforeAll(async () => {
           url.searchParams.get("from") && url.searchParams.get("to")
             ? { from: url.searchParams.get("from")!, to: url.searchParams.get("to")! }
             : range;
-        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, weather: {}, tray: null });
+        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, tray: null });
       }
       if (url.pathname === "/api/spaces/Space1/items" && request.method === "POST") {
         const body = (await request.json()) as Record<string, unknown>;
@@ -1080,6 +1079,21 @@ describe(`Spaces month view in ${browserName}`, () => {
       await menu.waitFor();
       await menu.getByRole("menuitem", { name: "Open day" }).click();
       await page.waitForURL(/cv=day&cd=2026-10-28/);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
+  test("desktop: the view is a quiet value menu that keeps the width of its longest view", async () => {
+    const page = await open(desktop);
+    try {
+      const width = async () => (await page.locator(".sp-cal-view.sp-cal-wide").boundingBox())!.width;
+      const month = await width();
+      expect(await page.locator(".k2b-calendar-header").getByRole("button", { name: "Month", exact: true }).count()).toBe(1);
+      await chooseView(page, "Day");
+      await page.waitForURL(/cv=day/);
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Day", exact: true }).waitFor();
+      expect(await width()).toBe(month);
     } finally {
       await page.context().close();
     }

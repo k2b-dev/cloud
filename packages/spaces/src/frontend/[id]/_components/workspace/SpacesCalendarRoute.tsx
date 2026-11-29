@@ -22,7 +22,7 @@ import {
   mergeCalendarItems,
 } from "../calendar/range";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
-import type { CalendarProps, CalendarView, DayWeather } from "../calendar/types";
+import type { CalendarProps, CalendarView } from "../calendar/types";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
@@ -31,6 +31,7 @@ import type { CalendarOverdue, CalendarTray } from "./workspace-types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COLOR_CHOICES = ["tag", "status", "priority", "person"] as const;
+const CALENDAR_VIEWS = ["day", "week", "month", "year"] as const;
 
 type CalendarState = {
   view: CalendarView;
@@ -38,14 +39,13 @@ type CalendarState = {
   filter: CalendarFilter;
   range: CalendarRange;
   items: CalendarItem[];
-  weather: Record<string, DayWeather>;
   tray: CalendarTray | null;
   overdue?: CalendarOverdue | null;
 };
 
 /**
  * The days a day, week, or month view holds: the first window of its snapshot plus every block loaded since while the reader
- * scrolled. The tray and the weather come with each snapshot, so a refresh or another filter renews them; the weeks
+ * scrolled. The tray and the overdue line come with each snapshot, so a refresh or another filter renews them; the weeks
  * loaded while scrolling leave them as they are.
  */
 type StreamState = CalendarRange & {
@@ -301,7 +301,6 @@ export default function SpacesCalendarRoute(props: Props) {
             view={state().view}
             date={new Date(state().date)}
             baseUrl={props.baseUrl}
-            weather={state().weather}
             dateConfig={props.dateConfig}
             canWrite={props.canWrite}
             currentUserId={props.currentUserId}
@@ -358,7 +357,7 @@ export default function SpacesCalendarRoute(props: Props) {
                     end={
                       // The colour choice in words, as the mockup v7 draws it ("Tags ▾"). Its place keeps the width of the
                       // widest choice (hidden copies of every word under it), so another colour never moves the row.
-                      <span class="sp-cal-color">
+                      <span class="sp-cal-color sp-cal-sized">
                         <Menu
                           variant="ghost"
                           icon="palette"
@@ -382,7 +381,7 @@ export default function SpacesCalendarRoute(props: Props) {
                         </Menu>
                         <For each={COLOR_CHOICES}>
                           {(colorBy) => (
-                            <span class="sp-cal-color-size" aria-hidden="true">
+                            <span class="sp-cal-size" aria-hidden="true">
                               {colorLabel(colorBy)}
                             </span>
                           )}
@@ -394,9 +393,18 @@ export default function SpacesCalendarRoute(props: Props) {
                 {/* The view (mockup v7: "Monat ▾"): in words on wider screens, a named symbol on the phone, where the whole
                   period title needs the row's room. */}
                 <span class="sp-cal-view sp-cal-wide">
-                  <Menu variant="ghost" icon={viewIcon(state().view)} label={t.calendarView} items={[viewSection()]}>
-                    {viewLabel(state().view)}
-                  </Menu>
+                  <span class="sp-cal-sized">
+                    <Menu variant="ghost" icon={viewIcon(state().view)} label={t.calendarView} items={[viewSection()]}>
+                      {viewLabel(state().view)}
+                    </Menu>
+                    <For each={CALENDAR_VIEWS}>
+                      {(view) => (
+                        <span class="sp-cal-size" aria-hidden="true">
+                          {viewLabel(view)}
+                        </span>
+                      )}
+                    </For>
+                  </span>
                 </span>
                 <span class="sp-cal-view sp-cal-narrow">
                   <Menu

@@ -99,19 +99,20 @@
 }
 /* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
    display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
-/* the colour choice keeps the width of its widest word: the menu and hidden copies of every word share one cell; the
-   copies carry the button's symbol, chevron and padding as room (64 px, more than the button takes) */
-.sp-cal-color {
+/* a value menu keeps the width of its widest value (the colour, the view): the menu and hidden copies of every value
+   share one cell; the copies carry the button's symbol, chevron and padding as room (76 px, more than the button takes).
+   k2b-ui gap: a value-named Menu takes the width of its longest option only with #4743. */
+.sp-cal-sized {
   display: inline-grid;
   justify-items: start;
   align-items: center;
 }
-.sp-cal-color > * {
+.sp-cal-sized > * {
   grid-area: 1 / 1;
 }
-.sp-cal-color-size {
+.sp-cal-size {
   height: 0;
-  padding-inline-end: 64px;
+  padding-inline-end: 76px;
   overflow: hidden;
   visibility: hidden;
   font-size: 13px;
