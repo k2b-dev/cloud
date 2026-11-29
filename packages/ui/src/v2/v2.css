@@ -2621,6 +2621,12 @@
 .k2-ui .k2-prose :where(b, strong) {
   font-weight: 600;
 }
+/* Reading text inside an entry (a row's line, a comment drawn in a Canvas) stands on the entry's own text edge: the
+   edge belongs to the column, so here it takes none of its own, only the reading measure. */
+.k2-ui :is(.k2-row, .k2-canvas) .k2-prose {
+  padding-inline: 0;
+  max-width: var(--k2-measure);
+}
 .k2-ui .k2-prose :where(a) {
   color: var(--k2-blue-ink);
   text-decoration: underline;
