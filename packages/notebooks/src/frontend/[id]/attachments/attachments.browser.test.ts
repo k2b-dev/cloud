@@ -160,7 +160,8 @@ describe("the attachments page on v2", () => {
       expect(await names(tab)).toHaveLength(14);
       await expectOutlineClean(tab);
       await shoot(tab, "light-1440");
-      const before = await tab.locator('[data-k2-part="Cells.Cell"] .k2-cell-value').nth(1).textContent();
+      const status = tab.locator('[data-k2-part="StatusRow"]');
+      const before = await status.textContent();
       await tab.getByRole("button", { name: "Aktionen für Lageplan_Halle_2.pdf" }).click();
       await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
       const question = tab.getByRole("alertdialog");
@@ -169,10 +170,9 @@ describe("the attachments page on v2", () => {
       await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 13);
       expect(deleted).toEqual(["Att001"]);
       expect(await names(tab)).not.toContain("Lageplan_Halle_2.pdf");
-      // the head and the sidebar follow at once: one file, its bytes and today's upload fewer, and the badge
-      const cells = tab.locator('[data-k2-part="Cells.Cell"] .k2-cell-value');
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Cells.Cell"] .k2-cell-value')?.textContent?.trim() === "13");
-      expect(await cells.nth(1).textContent()).not.toBe(before);
+      // the status line and the sidebar follow at once: one file and its bytes fewer, and the badge
+      await tab.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.startsWith("13 Anhänge"));
+      expect(await status.textContent()).not.toBe(before);
       await tab
         .getByRole("link", { name: /Anhänge/ })
         .getByText("13")

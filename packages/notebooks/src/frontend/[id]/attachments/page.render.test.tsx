@@ -120,11 +120,10 @@ test("attachments render their current sidebar destination and the v2 empty stat
       const empty = await selectHtml(html, '[data-k2-part="Empty"]');
       expect(empty).toHaveLength(1);
       expect(empty[0]?.text).toContain(search ? "No attachments match “team”." : "No attachments yet");
-      // the hero counts the whole notebook, also while a search shows none, with its uploads per day
-      const hero = await selectHtml(html, '[data-k2-part="Cells.Cell"]');
-      expect(hero[0]?.text).toContain("401");
-      expect(hero[0]?.text).toContain("3 new in 30 days");
-      expect(html).toContain("3 uploaded in 30 days, 3 today");
+      // one quiet status line and no chart: all attachments and their size, or what a search found
+      expect(await selectHtml(html, '[data-k2-part="Cells"]')).toEqual([]);
+      const [status] = await selectHtml(html, '[data-k2-part="StatusRow"]');
+      expect(status?.text).toContain("401 attachments");
     }
   }
   expect(figures).toHaveBeenCalledWith({ notebookId: notebook.id, timeZone: "UTC", now: expect.any(Date) });
