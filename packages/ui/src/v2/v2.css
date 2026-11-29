@@ -2482,6 +2482,35 @@
   background: var(--k2-ok);
   color: var(--k2-white);
 }
+/* a tick the person may not change shows its state, dimmed, and takes no hover */
+.k2-ui .k2-tick-face[data-disabled] {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .k2-ui .k2-tick:hover > .k2-tick-face[data-disabled]:not([data-checked]) {
+    border-color: var(--k2-n400);
+    color: transparent;
+  }
+}
+/* a change on its way: a ring turns around the face (outside its 18 px, so nothing moves); still for less motion */
+.k2-ui .k2-tick-face[data-saving] {
+  position: relative;
+}
+.k2-ui .k2-tick-face[data-saving]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--k2-ok);
+  border-top-color: transparent;
+  border-radius: var(--k2-r-round);
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tick-face[data-saving]::after {
+    border-top-color: var(--k2-ok);
+    animation: none;
+  }
+}
 .k2-ui .k2-tick > .k2-mark-input:focus-visible + .k2-tick-face {
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
