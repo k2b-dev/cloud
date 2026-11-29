@@ -74,18 +74,26 @@ const look = (page: Page) =>
   });
 
 for (const width of [1440, 390])
-  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's one row`, async () => {
+  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 768 ? "one row" : "line under its start"}`, async () => {
     await withPage("", width, async (page) => {
       const found = await look(page);
       expect(found.block).toBe("line");
       expect(found.statements).toEqual([]);
       expect(found.results).toBe("41 offen");
-      // the phone's head row has no room for the quick filter: it waits for the bar's own row there
+      // the phone's line has no room for the quick filter: it waits for the bar's own row there
       expect(found.quick).toBe(width >= 768);
-      // the filter button stands in the head's row, beside its start and its end
-      expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
-      // one row (48 or 52 px and its line), never the two rows of a set filter
-      expect(found.head!.height).toBeLessThan(60);
+      if (width >= 768) {
+        // the filter button stands in the head's row, beside its start and its end
+        expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
+        // one row (48 or 52 px and its line), never the two rows of a set filter
+        expect(found.head!.height).toBeLessThan(60);
+      } else {
+        // the phone's row has no room beside the start: "Filter · 41 offen · …" takes the line under it, from the
+        // text edge (phone mockup, coordinator 29.11.)
+        expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
+        expect(found.filter!.left - found.head!.left).toBe(16);
+        expect(found.head!.height).toBeLessThan(100);
+      }
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });
