@@ -647,7 +647,7 @@ name wraps in a small table and ends with "…" in one with column widths.
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
-  only the row of square swatches, after `preview` (what the colour marks,
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
   tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
 - `CodeInput`: a one-time or pairing code, a box per character: `value`,

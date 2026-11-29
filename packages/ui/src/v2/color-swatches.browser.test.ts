@@ -51,17 +51,22 @@ for (const width of [1440, 1024, 390])
         .getByRole("option")
         .evaluateAll((options) => new Set(options.map((option) => Math.round(option.getBoundingClientRect().top))).size);
       expect(tops).toBe(1);
-      // square, as the colours of a thing are
-      expect(
-        await list
-          .getByRole("option")
-          .first()
-          .evaluate((option) => getComputedStyle(option).borderRadius),
-      ).toBe("6px");
+      // square, as the colours of a thing are: 22 px with a 7 px radius, 6 px apart (spaces-v2-mockup v7, settings)
+      const swatches = await list.getByRole("option").evaluateAll((options) =>
+        options.slice(0, 2).map((option) => {
+          const box = option.getBoundingClientRect();
+          return { left: box.left, size: `${box.width}x${box.height}`, radius: getComputedStyle(option).borderRadius };
+        }),
+      );
+      expect(swatches.map(({ size, radius }) => [size, radius])).toEqual([
+        ["22x22", "7px"],
+        ["22x22", "7px"],
+      ]);
+      expect(swatches[1]!.left - swatches[0]!.left).toBe(28);
       // the mark in the chosen colour stands before them, centred on their row
       const mark = page.locator(".k2-color-preview > .k2-mk");
       const [markBox, firstBox] = await Promise.all([mark.boundingBox(), list.getByRole("option").first().boundingBox()]);
-      expect(markBox!.x + markBox!.width <= firstBox!.x).toBe(true);
+      expect(firstBox!.x - (markBox!.x + markBox!.width)).toBe(12);
       expect(Math.abs(markBox!.y + markBox!.height / 2 - (firstBox!.y + firstBox!.height / 2))).toBeLessThanOrEqual(1);
       // where the row must wrap (a narrow place), the mark stays beside the first row of swatches
       await list.evaluate((row) => {
