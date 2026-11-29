@@ -192,14 +192,15 @@ describe("Spaces settings while the Space changes elsewhere", () => {
   });
 
   // A Section draws its own end line; a Bar as its last part would draw a second line 8 px above it. The buttons of a
-  // section's form stand in a Bar after the section, so each edge has one line.
+  // section's form stand in a Bar after the section, so each edge has one line; General's form saves in the floating
+  // UnsavedBar instead (#4654), so no bar follows its sections.
   for (const tab of ["general", "integrations"] as const)
     test(`the ${tab} area ends no section with a bar`, async () => {
       await mount(tab);
       expect(dom.root.querySelectorAll('[data-k2-part="Section"]').length).toBeGreaterThan(0);
       const inside = [...dom.root.querySelectorAll('[data-k2-part="Section"] [data-k2-part="Bar"]')];
       expect(inside.filter((bar) => bar.nextElementSibling === null).length).toBe(0);
-      expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(1);
+      expect(dom.root.querySelectorAll('[data-k2-part="Section"] + [data-k2-part="Bar"]').length).toBe(tab === "general" ? 0 : 1);
     });
 
   test("four tabs stand in the page's one head row; each tab shows its areas as sections", async () => {

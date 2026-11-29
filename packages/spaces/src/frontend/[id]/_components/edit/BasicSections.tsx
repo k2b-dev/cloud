@@ -3,24 +3,22 @@ import { i18n } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
-  Bar,
-  Button,
   Choice,
   ColorInput,
   confirm,
+  createDraft,
   DangerZone,
   Facts,
   Field,
   Input,
   Mark,
-  Notice,
   Section,
   Select,
   Setting,
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
 import type { SpaceSettingsContext } from "@/settings-context";
@@ -38,118 +36,106 @@ import {
 } from "../settings/SpaceSettingsStore";
 import { readErrorMessage } from "./utils";
 
-/** Name, description and colour of the Space; nothing applies before "Save", and the bar says how much changed. */
-export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirty: boolean) => void }) {
+/** The Space's name, description and colour as the form shows and stores them. */
+export type IdentityValues = { name: string; description: string; color: string };
+const identityOf = (space: SpaceDetail): IdentityValues => ({ name: space.name, description: space.description ?? "", color: space.color });
+
+/**
+ * Name, description and colour of the Space as one draft against what is stored (`createDraft`): nothing applies
+ * before Save in the settings' UnsavedBar, which counts the changes. A form without changes follows the Space as it is
+ * now, also after a change elsewhere.
+ */
+export function createIdentityForm(space: () => SpaceDetail) {
   const m = useSpaceMessages();
-  const locale = useLocale();
   const toast = useToast();
-  const [base, setBase] = createSignal({ name: props.space.name, description: props.space.description ?? "", color: props.space.color });
-  const [name, setName] = createSignal(base().name);
-  const [description, setDescription] = createSignal(base().description);
-  const [color, setColor] = createSignal(base().color);
-  const changes = () => Number(name() !== base().name) + Number(description() !== base().description) + Number(color() !== base().color);
-  createEffect(() => props.onDirtyChange(changes() > 0));
-  onCleanup(() => props.onDirtyChange(false));
-  // A form without unsaved changes shows the Space as it is now, also after a change elsewhere.
+  const draft = createDraft(identityOf(space()));
   createEffect(
     on(
-      () => ({ name: props.space.name, description: props.space.description ?? "", color: props.space.color }),
+      () => identityOf(space()),
       (current) => {
-        if (untrack(changes) > 0) return;
-        setBase(current);
-        setName(current.name);
-        setDescription(current.description);
-        setColor(current.color);
+        if (!untrack(draft.dirty)) draft.saved(current);
       },
       { defer: true },
     ),
   );
-  type Intent = { name: string; description: string; color: string };
-  const save = mutations.create<void, Intent, Intent>({
-    onBefore: (intent) => intent,
-    mutation: async (intent) => {
-      const res = await apiClient[":id"].$patch({
-        param: { id: props.space.id },
-        json: { name: intent.name, description: intent.description || null, color: intent.color },
-      });
-      if (!res.ok) throw new Error(await readErrorMessage(res, m.saveSpaceSettingsFailed));
-    },
-    onSuccess: (_result, intent) => {
-      if (intent) setBase(intent);
-      toast(m.spaceSettingsSaved, { status: "ok" });
-    },
-  });
-  const submit = () => {
-    if (save.loading() || !name().trim()) return;
-    void save.mutate({ name: name().trim(), description: description(), color: color() });
+  /** Stores the values; a reason it cannot stays in the bar, with its retry. */
+  const save = async (value: IdentityValues): Promise<IdentityValues> => {
+    const name = value.name.trim();
+    if (!name) throw new Error(m.nameRequired);
+    const res = await apiClient[":id"].$patch({
+      param: { id: space().id },
+      json: { name, description: value.description || null, color: value.color },
+    });
+    if (!res.ok) throw new Error(await readErrorMessage(res, m.saveSpaceSettingsFailed));
+    toast(m.spaceSettingsSaved, { status: "ok" });
+    return { ...value, name };
   };
+  /** Enter in the name saves as the bar's Save does; a reason it cannot says itself as a toast. */
+  let sending = false;
+  const saveNow = async () => {
+    if (sending || !draft.dirty()) return;
+    sending = true;
+    const sent = draft.value();
+    try {
+      draft.saved(await save(sent), sent);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { status: "bad" });
+    } finally {
+      sending = false;
+    }
+  };
+  return { draft, save, saveNow };
+}
+export type IdentityForm = ReturnType<typeof createIdentityForm>;
+
+/** Name, description and colour of the Space; a change says what it was until it is saved. */
+export function GeneralSection(props: { form: IdentityForm }) {
+  const m = useSpaceMessages();
+  const locale = useLocale();
+  const draft = props.form.draft;
+  const value = () => draft.value();
   return (
-    <>
-      <Section id="identity" title={m.identity} summary={m.identityDescription}>
-        {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
+    <Section id="identity" title={m.identity} summary={m.identityDescription}>
+      {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
           change says what it was until it is saved. */}
-        <Setting
-          label={m.name}
-          name="space-name"
-          hint={m.spaceNameDescription}
-          error={!name().trim() ? m.nameRequired : undefined}
-          was={name() !== base().name ? base().name : undefined}
-        >
-          <Input
-            value={name()}
-            placeholder={m.spaceNamePlaceholder}
-            onInput={setName}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) submit();
-            }}
-          />
-        </Setting>
-        <Setting label={m.description} name="space-description" hint={m.optional}>
-          <Input multiline value={description()} onInput={setDescription} />
-        </Setting>
-        <Setting
-          label={m.color}
-          name="space-color"
-          hint={m.colorHint}
-          was={
-            color() !== base().color
-              ? spaceColorOptions(locale(), base().color).find((option) => option.value === base().color)?.label
-              : undefined
-          }
-        >
-          <ColorInput
-            value={color()}
-            onChange={setColor}
-            swatches={SPACE_SWATCHES}
-            custom={false}
-            preview={<Mark icon={SPACE_MARK_ICON} color={color()} />}
-          />
-        </Setting>
-      </Section>
-      {/* A failed save follows the section as the buttons do: inside it, the notice's line would stand on its end line. */}
-      <Show when={save.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
-      {/* The form's buttons follow the section: inside it, the bar's line would stand on the section's end line. */}
-      <Bar
-        start={<Text type="meta">{changes() > 0 ? m.changesPending({ count: changes() }) : ""}</Text>}
-        end={
-          <>
-            <Button
-              disabled={changes() === 0 || save.loading()}
-              onClick={() => {
-                setName(base().name);
-                setDescription(base().description);
-                setColor(base().color);
-              }}
-            >
-              {m.discard}
-            </Button>
-            <Button variant="primary" busy={save.loading()} disabled={changes() === 0 || !name().trim()} onClick={submit}>
-              {m.save}
-            </Button>
-          </>
+      <Setting
+        label={m.name}
+        name="space-name"
+        hint={m.spaceNameDescription}
+        error={!value().name.trim() ? m.nameRequired : undefined}
+        was={draft.changed("name") ? draft.stored().name : undefined}
+      >
+        <Input
+          value={value().name}
+          placeholder={m.spaceNamePlaceholder}
+          onInput={(next) => draft.set("name", next)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.isComposing) void props.form.saveNow();
+          }}
+        />
+      </Setting>
+      <Setting label={m.description} name="space-description" hint={m.optional}>
+        <Input multiline value={value().description} onInput={(next) => draft.set("description", next)} />
+      </Setting>
+      <Setting
+        label={m.color}
+        name="space-color"
+        hint={m.colorHint}
+        was={
+          draft.changed("color")
+            ? spaceColorOptions(locale(), draft.stored().color).find((option) => option.value === draft.stored().color)?.label
+            : undefined
         }
-      />
-    </>
+      >
+        <ColorInput
+          value={value().color}
+          onChange={(next) => draft.set("color", next)}
+          swatches={SPACE_SWATCHES}
+          custom={false}
+          preview={<Mark icon={SPACE_MARK_ICON} color={value().color} />}
+        />
+      </Setting>
+    </Section>
   );
 }
 

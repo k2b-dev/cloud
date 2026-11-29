@@ -3,7 +3,7 @@ import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Bar, confirm, Notice, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { Bar, confirm, Notice, Pane, Tabs, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
@@ -12,7 +12,7 @@ import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesSidebarData } from "../sidebar/spaces-navigation";
 import { ApiKeysSection, PermissionsSection } from "./AccessSection";
-import { CalendarSection, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
+import { CalendarSection, createIdentityForm, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
 import { type SettingsSection, type SettingsTab, settingsPlaceOf, visibleSections, visibleTabs } from "./settings-tabs";
@@ -70,6 +70,14 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       return next;
     });
   const dirty = () => drafts().size > 0;
+  // General's name, description and colour: one draft for the page, saved or discarded in its UnsavedBar (#4654).
+  const identity = createIdentityForm(() => current().space);
+  createEffect(() => draftIn("identity")(identity.draft.dirty()));
+  /** The person agreed to let every unsaved change go: General's draft back to what is stored, the others ended. */
+  const dropDrafts = () => {
+    identity.draft.discard();
+    setDrafts(new Set<SettingsSection>());
+  };
   const toast = useToast();
   /** The Space changed elsewhere while the person had unsaved changes; saving or discarding them clears it. */
   const [changedElsewhere, setChangedElsewhere] = createSignal(false);
@@ -99,7 +107,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const open = async (id: SettingsTab) => {
     if (id === tab()) return;
     if (dirty() && (await askDiscard()) !== true) return;
-    setDrafts(new Set<SettingsSection>());
+    dropDrafts();
     setTab(id);
     navigate(tabHref(id), { scroll: "preserve" });
   };
@@ -118,7 +126,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
             return;
           }
         }
-        if (next.tab !== tab()) setDrafts(new Set<SettingsSection>());
+        if (next.tab !== tab()) dropDrafts();
         // A further Back while the question was open moved the address on: the tab it names now opens.
         const now = placeOf(new URL(window.location.href));
         setTab(now.tab);
@@ -167,7 +175,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const space = () => current().space;
   /** Each area as the section it is, in the order its tab lists them. */
   const sections: Record<SettingsSection, () => JSX.Element> = {
-    identity: () => <GeneralSection space={space()} onDirtyChange={draftIn("identity")} />,
+    identity: () => <GeneralSection form={identity} />,
     statuses: () => (
       <StatusesSection
         spaceId={space().id}
@@ -231,6 +239,10 @@ export default function SettingsScreen(props: SettingsScreenProps) {
           </Notice>
         </Show>
         <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
+        {/* last in the pane, so it floats at its bottom and covers no last row */}
+        <Show when={visibleSections(tab(), permission()).includes("identity")}>
+          <UnsavedBar draft={identity.draft} onSave={identity.save} />
+        </Show>
       </Pane>
     </Workspace>
   );

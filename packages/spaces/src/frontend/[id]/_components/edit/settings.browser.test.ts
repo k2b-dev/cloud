@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { launchHookMs } from "../../../../../../ui/test/browser";
-import { createScreenBrowser, layoutProblems, phone, type View, wide } from "../../../../../test/v2-screen-browser";
+import { type Api, createScreenBrowser, layoutProblems, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 
 // A Space's settings on v2 in a real browser: one head row with its four tabs, on the phone too.
 const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-harness.tsx"));
@@ -9,11 +9,11 @@ beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
 const TABS = ["General", "Workflow", "Integrations", "Access"];
-const open = (view: View, state = "", address = "/app/spaces/Space1/settings") =>
+const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
   screen.open(view, address, {
     pages: ["/app/spaces/Space1/settings"],
     state,
-    api: (url) => (url.pathname.endsWith("/wormholes") ? [] : undefined),
+    api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
   });
 
 describe("a Space's settings on v2", () => {
@@ -70,15 +70,66 @@ describe("a Space's settings on v2", () => {
         expect(markBox && firstBox && Math.abs(markBox.y + markBox.height / 2 - (firstBox.y + firstBox.height / 2)) <= 1).toBe(true);
         const chosen = list.locator('[role="option"][aria-selected="true"]');
         expect(await chosen.count()).toBe(0);
-        const save = tab.getByRole("button", { name: "Save" });
-        expect(await save.isDisabled()).toBe(true);
+        // nothing to save yet: no unsaved bar (#4654); a picked colour is one change in it
+        const bar = tab.locator('[data-k2-part="UnsavedBar"]');
+        expect(await bar.count()).toBe(0);
         await list.getByRole("option").first().focus();
         await tab.keyboard.press("ArrowRight");
         await tab.keyboard.press("Enter");
-        await tab.getByText("1 change not saved yet").waitFor();
-        expect(await save.isEnabled()).toBe(true);
+        await bar.getByText("1 change", { exact: true }).waitFor();
+        expect(await bar.getByRole("button", { name: "Save" }).isEnabled()).toBe(true);
         expect(await chosen.getAttribute("aria-label")).toBe("Colour #6366f1");
         expect(await layoutProblems(tab)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
+  // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
+  // page asks once; a tab change asks the settings' own question once, never a second one on top.
+  for (const view of [wide, phone])
+    test(`${view.name}: the unsaved bar counts General's changes, discards and saves them, and asks once before they go`, async () => {
+      const sent: unknown[] = [];
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general", (url, route) => {
+        if (url.pathname !== "/api/spaces/Space1" || route.request().method() !== "PATCH") return undefined;
+        const body = route.request().postDataJSON() as { name: string; description: string | null; color: string };
+        sent.push(body);
+        return { id: "Space1", icalToken: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-11-29T10:00:00.000Z", ...body };
+      });
+      try {
+        const bar = tab.locator('[data-k2-part="UnsavedBar"]');
+        const name = tab.getByRole("textbox", { name: "Name" });
+        expect(await bar.count()).toBe(0);
+        await name.fill("Planning 2027");
+        await bar.getByText("1 change", { exact: true }).waitFor();
+        expect(await layoutProblems(tab)).toEqual([]);
+        // leaving the page with the change asks the browser's question
+        const leaving = () =>
+          tab.evaluate(() => {
+            const event = new Event("beforeunload", { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+          });
+        expect(await leaving()).toBe(true);
+        // another tab asks the settings' question, once
+        await tab.getByRole("link", { name: "Workflow" }).click();
+        const questions = tab.locator('[role="dialog"], [role="alertdialog"]');
+        await questions.first().waitFor();
+        expect(await questions.count()).toBe(1);
+        await questions.getByRole("button", { name: "Cancel" }).click();
+        await questions.first().waitFor({ state: "detached" });
+        // Discard: the stored name again, no bar, nothing to protect
+        await bar.getByRole("button", { name: "Discard" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(await name.inputValue()).toBe("Planning");
+        expect(await leaving()).toBe(false);
+        // Save: stored, the bar goes
+        await name.fill("Planning 2027");
+        await bar.getByRole("button", { name: "Save" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(sent).toEqual([{ name: "Planning 2027", description: "Team work", color: "#22c55e" }]);
+        expect(await name.inputValue()).toBe("Planning 2027");
       } finally {
         await context.close();
       }
