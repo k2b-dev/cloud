@@ -756,10 +756,11 @@ const app = new Hono<AuthContext>()
       "query",
       z.object({
         view: OverviewViewSchema,
-        day: z
-          .enum(["true", "false"])
-          .default("false")
-          .describe("`true` also returns what counts today: the agenda, the next entry and the overdue count"),
+        day: z.enum(["true", "false"]).default("false").describe("`true` also returns the day: its moment and the reader's overdue count"),
+        kinds: z
+          .enum(["tasks", "work"])
+          .default("tasks")
+          .describe("For me lists `tasks` (open tasks assigned to you) or your `work` (also your events that have not ended)"),
         offset: z.coerce.number().int().min(0).optional().describe("The `nextOffset` of the previous page; a later page carries no day"),
       }),
     ),
@@ -776,6 +777,7 @@ const app = new Hono<AuthContext>()
           await loadOverviewWork({
             userId: user.data.id,
             view: query.view,
+            kinds: query.kinds,
             dateConfig: getDateConfig(c),
             offset: query.offset,
             ...(query.day === "true" ? { day: { now: new Date() } } : {}),

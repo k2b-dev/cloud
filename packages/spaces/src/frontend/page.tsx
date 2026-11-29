@@ -31,7 +31,7 @@ export default ssr<AuthContext>(async (c) => {
   // The reachable Spaces' ids are read once: work, activity and the sidebar's Spaces all filter by them.
   const spaceIds = listReachableSpaceIds(subject);
   const work = spaceIds.then((ids) =>
-    loadOverviewWork({ userId: user.id, view, dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
+    loadOverviewWork({ userId: user.id, view, kinds: "work", dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
   );
   const [sidebar, initialWork, activityResult] = await Promise.all([
     loadSpacesSidebar({

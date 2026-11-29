@@ -919,8 +919,16 @@ const upcomingMatch = (dateConfig?: DateContext) => {
 };
 
 /** For me in SQL: an open task (no time span, in no done column) assigned to the reader. The count and the list read it. */
-const assignedOpenTaskMatch = (userId: string) =>
-  sql`(i.completed_at IS NULL AND c.is_done = false AND (i.starts_at IS NULL OR i.ends_at IS NULL)
+/**
+ * What a person's own list holds: "tasks" (the PWA's My tasks, the Start summary) are the open tasks assigned to them;
+ * "work" (For me on the web) adds the events assigned to them that have not ended before today. Each surface counts
+ * and lists with the same condition.
+ */
+export type WorkKinds = "tasks" | "work";
+
+const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
+  sql`(i.completed_at IS NULL AND c.is_done = false
+    AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at >= ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
     AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
 
 /**
@@ -976,6 +984,8 @@ export type DashboardItem = {
 
 export const dashboardSnapshot = async (params: {
   userId: string;
+  /** What the reader's own count counts; tasks only by default. */
+  kinds?: WorkKinds;
   todoLimit: number;
   /** Limit all counts and lists to this internal Space id, preserving the access checks. */
   spaceId?: string;
@@ -1027,7 +1037,7 @@ export const dashboardSnapshot = async (params: {
   >`
     SELECT
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false)::int AS open_count,
-      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.userId)})::int AS assigned_count,
+      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.userId, params.kinds, params.dateConfig)})::int AS assigned_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)}
           AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)
@@ -3279,11 +3289,13 @@ export type TaskItem = {
 };
 
 /**
- * List the open tasks assigned to a specific user (across all spaces they have access to): the rows the overview's
- * For me count counts.
+ * List the open tasks assigned to a specific user (across all spaces they have access to), with `kinds: "work"` also
+ * their events that have not ended: the rows the overview's For me count counts.
  */
 export const listMyTasks = async (params: {
   userId: string;
+  /** Tasks only (the default), or the reader's work: tasks and their events that have not ended. */
+  kinds?: WorkKinds;
   minPriority?: Priority;
   limit?: number;
   /** Skip this many tasks, for the next page. */
@@ -3332,7 +3344,7 @@ export const listMyTasks = async (params: {
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id = ANY(${reachable}::uuid[])
-      AND ${assignedOpenTaskMatch(userId)}
+      AND ${assignedOpenTaskMatch(userId, params.kinds, params.dateConfig)}
       ${priorityCondition}
     ORDER BY
       CASE i.priority

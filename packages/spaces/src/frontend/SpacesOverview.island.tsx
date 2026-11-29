@@ -91,7 +91,11 @@ export default function SpacesOverview(props: Props) {
     source: view,
     initial: { source: props.initialView, pages: [props.initialWork] },
     loadPage: async (next, { cursor, abortSignal }) => {
-      const query = cursor === undefined ? { view: next, day: "true" as const } : { view: next, offset: String(cursor) };
+      // For me on the web is the reader's work, events included; every page asks for the same kinds as the count.
+      const query =
+        cursor === undefined
+          ? { view: next, kinds: "work" as const, day: "true" as const }
+          : { view: next, kinds: "work" as const, offset: String(cursor) };
       const response = await apiClient.overview.work.$get({ query }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readResponseError(response, t().workLoadFailed));
       return response.json();
@@ -399,6 +403,7 @@ export default function SpacesOverview(props: Props) {
               <Show when={current().items.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
                 <For each={groups(current().items)}>
                   {(group) => (
+                    // k2b-ui gap (UP): section head meta (date beside the title) – "Today 5 · Mon 30 Nov" in the mockup.
                     <Section
                       title={groupTitle(group.id)}
                       // For me counts every overdue task of the reader, also those on a later page.

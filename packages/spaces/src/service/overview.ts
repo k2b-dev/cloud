@@ -5,7 +5,7 @@ import { parsePinnedSpaceIds, parseRecentSpaceIds } from "../frontend/[id]/_comp
 import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_components/sidebar/spaces-navigation";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
-import { dashboardSnapshot, listMyTasks } from "./items";
+import { dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 /** Rows per page of each view's list; For me keeps the PWA's whole first page. */
@@ -19,6 +19,8 @@ const OVERVIEW_PAGE: Record<OverviewView, number> = { mine: 100, today: 30, upco
 export async function loadOverviewWork(params: {
   userId: string;
   view: OverviewView;
+  /** Tasks only (the PWA's My tasks, the default), or the reader's work with their events (For me on the web). */
+  kinds?: WorkKinds;
   dateConfig: DateContext;
   /** Only with the first page: a later page carries the rows alone. */
   day?: { now: Date };
@@ -43,7 +45,7 @@ export async function loadOverviewWork(params: {
       offset,
     }),
     params.view === "mine"
-      ? listMyTasks({ userId: params.userId, limit, offset, dateConfig: params.dateConfig, spaceIds })
+      ? listMyTasks({ userId: params.userId, kinds: params.kinds, limit, offset, dateConfig: params.dateConfig, spaceIds })
       : Promise.resolve([]),
     // The same permission check as a change through the API, read once for every row.
     spacesService.space
@@ -172,9 +174,15 @@ export async function loadSpacesSidebar(params: {
   const [listed, myWorkCount] = await Promise.all([
     readSidebarSpaces({ spaceIds, named, limit: params.complete ? null : SIDEBAR_SPACES }),
     params.myWorkCount ??
-      dashboardSnapshot({ userId: params.userId, dateConfig: params.dateConfig, view: "counts", todoLimit: 0, spaceIds }).then(
-        (snapshot) => snapshot.assignedToMeCount,
-      ),
+      // The sidebar is the web's: its "My work" counts what For me lists there, events included.
+      dashboardSnapshot({
+        userId: params.userId,
+        dateConfig: params.dateConfig,
+        view: "counts",
+        todoLimit: 0,
+        spaceIds,
+        kinds: "work",
+      }).then((snapshot) => snapshot.assignedToMeCount),
   ]);
   return { spaces: listed.spaces, unlistedSpaceCount: listed.unlisted, pinnedSpaceIds, recentSpaceIds, myWorkCount };
 }

@@ -220,6 +220,45 @@ testFor("database")("each overview view reads a pinned number of statements", as
   }
 });
 
+// For me on the web is the reader's work: open tasks and the events assigned to them that have not ended before today.
+// The PWA's "My tasks" stays tasks only. Each surface counts exactly what it lists, and the web's sidebar says the same.
+testFor("database")("For me on the web lists and counts assigned events; the PWA's My tasks does not", async () => {
+  const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview work fixture') RETURNING id`;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Work kinds fixture') RETURNING id`;
+  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+    VALUES (${user!.id}::uuid, 'write') RETURNING id`;
+  try {
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Planned') RETURNING id`;
+    const items = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, starts_at, ends_at)
+      VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds task', CURRENT_TIMESTAMP + INTERVAL '1 day', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds event', NULL,
+          CURRENT_TIMESTAMP + INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '1 day 1 hour'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds past event', NULL,
+          CURRENT_TIMESTAMP - INTERVAL '3 days', CURRENT_TIMESTAMP - INTERVAL '3 days' + INTERVAL '1 hour')
+      RETURNING id`;
+    for (const item of items) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item.id}::uuid, ${user!.id}::uuid)`;
+    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const web = await loadOverviewWork({ ...params, view: "mine", kinds: "work" });
+    expect(web.items.map((item) => item.title).sort()).toEqual(["Kinds event", "Kinds task"]);
+    expect(web.counts.mine).toBe(2);
+    expect(web.items.find((item) => item.title === "Kinds event")?.startsAt).not.toBeNull();
+    const pwa = await loadOverviewWork({ ...params, view: "mine" });
+    expect(pwa.items.map((item) => item.title)).toEqual(["Kinds task"]);
+    expect(pwa.counts.mine).toBe(1);
+    // The web's sidebar counts what For me lists; the Cloud app's Start still counts tasks.
+    expect((await loadSpacesSidebar(params)).myWorkCount).toBe(2);
+    expect((await loadOverviewCounts(params)).mine).toBe(1);
+  } finally {
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
+  }
+});
+
 // The overview passes every listed Space at once; binding the ids as a
 // comma-joined string would fail as soon as there are two Spaces.
 testFor("database")("computes sidebar stats for several Spaces in one query", async () => {
