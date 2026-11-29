@@ -491,7 +491,7 @@ describe("a workflow on v2", () => {
         }
   }, 120_000);
 
-  test("the keyboard goes from the runs' window to each run, Enter opens it and its way out follows", async () => {
+  test("the keyboard goes from the head's deeds through the filter row to each run, Enter opens it and its way out follows", async () => {
     const { context, tab, errors } = await open(wide, workflow);
     try {
       await answerWorkflowApi(tab, "plain");
@@ -500,16 +500,16 @@ describe("a workflow on v2", () => {
           const element = document.activeElement;
           return element?.closest("[data-k2-canvas]") ? `${element.tagName.toLowerCase()} ${element.textContent?.trim()}` : null;
         });
-      // Tab from the head's test run into the body: the window of the facts, then the runs, newest first
+      // from the head's test run: its "…", then "+ Filter" and the window of the filter row, then the runs, newest first
       await tab.getByRole("button", { name: "Testlauf" }).first().focus();
-      let seen = await focused();
-      for (let step = 0; step < 6 && !seen; step++) {
+      const stops: (string | null)[] = [];
+      for (let step = 0; step < 6 && !stops.at(-1)?.startsWith("a "); step++) {
         await tab.keyboard.press("Tab");
-        seen = await focused();
+        stops.push(await focused());
       }
-      expect(seen).toContain("24 Std.");
-      await tab.keyboard.press("Tab");
-      expect(await focused()).toMatch(/^a Rechnung R-2026-1000 erzeugt/);
+      expect(stops.some((stop) => stop?.includes("Filter"))).toBe(true);
+      expect(stops.some((stop) => stop?.includes("24 Std."))).toBe(true);
+      expect(stops.at(-1)).toMatch(/^a Rechnung R-2026-1000 erzeugt/);
       await tab.keyboard.press("Tab");
       await tab.keyboard.press("Tab");
       expect(await focused()).toMatch(/^a Kunde ohne Steuernummer/);
@@ -543,19 +543,20 @@ describe("a workflow on v2", () => {
     }
   }, 60_000);
 
-  test("with no filter set '+ Filter' stands in the head; a choice brings the bar of its statement and the address keeps it", async () => {
+  test("with no filter set '+ Filter' leads the filter row; a choice brings the bar of its statement and the address keeps it", async () => {
     const { context, tab, errors } = await open(wide, workflow);
     try {
       const asked = await answerWorkflowApi(tab, "plain");
       expect(await tab.locator("[data-k2-part=FilterBar]").count()).toBe(0);
-      const head = tab.locator("[data-k2-workspace] [data-k2-part=Bar]").first();
-      await head.getByRole("button", { name: "Filter" }).click();
+      const row = tab.locator("[data-k2-canvas] .gf-tool");
+      await row.getByRole("button", { name: "Filter" }).click();
       await tab.getByRole("menuitem", { name: "Fehlgeschlagen" }).first().click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("status") === "failed");
       await tab.locator("[data-k2-part=FilterBar]").waitFor();
       expect(await tab.locator("[data-k2-part=FilterBar]").textContent()).toContain("Fehlgeschlagen");
-      // the head's "+ Filter" gives way to the bar's own
-      expect(await head.getByRole("button", { name: "Filter" }).count()).toBe(0);
+      // the row's own "+ Filter" gives way to the bar's
+      expect(await row.locator("[data-k2-part=FilterBar]").count()).toBe(1);
+      expect(await row.getByRole("button", { name: "Filter" }).count()).toBe(1);
       await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 4, runRows);
       expect(asked.some((each) => each.includes("status=failed"))).toBe(true);
       expect(errors).toEqual([]);
@@ -579,10 +580,12 @@ describe("a workflow on v2", () => {
   test("the head names when it starts; the health stands as four facts, durations as '2,6 s'", async () => {
     const { context, tab, errors } = await open(wide, workflow);
     try {
-      const head = tab.locator("[data-k2-workspace] [data-k2-part=Bar]").first();
-      expect(await head.textContent()).toContain("Startet, wenn ein Datensatz in Aufträge geändert wird");
-      expect(await head.textContent()).toContain("Aktiv");
-      // head rule: the head carries identity, facts and filters; no search and no main action (the frame's primary)
+      // the head is one block in the body's Canvas: sign, name with its state, when it starts, the facts
+      const head = tab.locator("[data-k2-canvas] .gf-ohead");
+      expect(await head.locator("h1").textContent()).toBe("Rechnung stellenAktiv");
+      expect(await head.locator(".gf-ometa").textContent()).toContain("Startet, wenn ein Datensatz in Aufträge geändert wird");
+      expect(await head.locator(".gf-facts").count()).toBe(1);
+      // head rule: no search and no main action in it (the frame's primary)
       expect(await head.getByRole("button", { name: "Ausführen" }).count()).toBe(0);
       expect(await head.getByRole("searchbox").count()).toBe(0);
       // Intl writes the percent sign after a narrow no-break space
@@ -614,12 +617,23 @@ describe("a workflow on v2", () => {
       const steps = pane.locator(".gf-tli");
       expect(await steps.count()).toBe(4);
       expect(await steps.nth(2).locator(".gf-sys").getAttribute("data-tone")).toBe("bad");
-      expect(await steps.nth(2).textContent()).toContain("rechnung: Pflichtfeld „Steuernummer“ ist leer");
+      // a step is named by what its action does, not by its key
+      expect(await steps.nth(2).textContent()).toContain("Dokument erzeugen: Pflichtfeld „Steuernummer“ ist leer");
+      expect(await steps.nth(0).locator("p").textContent()).toBe("Daten abfragen");
       // a step that did not run has no duration
       expect(await steps.nth(3).locator(".gf-sys").getAttribute("data-tone")).toBe("skip");
       expect(await steps.nth(3).locator("small").count()).toBe(0);
       expect(await steps.nth(0).locator("small").textContent()).toBe("100 ms");
       expect(await pane.locator(".gf-fl").textContent()).toContain("A-0416 Lastenrad, Bremse vorne");
+      // what support asks for stays reachable, closed at the end
+      const technical = pane.getByRole("button", { name: "Technische Details" });
+      expect(await technical.getAttribute("aria-expanded")).toBe("false");
+      expect(await pane.getByText("R00002", { exact: true }).count()).toBe(0);
+      await technical.click();
+      await pane.getByText("R00002", { exact: true }).waitFor();
+      // the open run and the runs share the width
+      const [list, run] = await Promise.all([tab.locator("[data-k2-part=Pane]:has(.gf-runs)").last().boundingBox(), pane.boundingBox()]);
+      expect(Math.abs((list?.width ?? 0) - (run?.width ?? 0))).toBeLessThan(120);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -630,12 +644,15 @@ describe("a workflow on v2", () => {
     const { context, tab, errors } = await open(phone, `${workflow}?status=failed`);
     try {
       await answerWorkflowApi(tab, "plain");
-      expect(await tab.locator("[data-k2-canvas] .gf-says").isVisible()).toBe(true);
+      expect(await tab.locator("[data-k2-canvas] .gf-ometa").isVisible()).toBe(true);
       // the main action floats in thumb reach
       expect(await tab.getByRole("button", { name: "Ausführen" }).isVisible()).toBe(true);
       await tab.locator(runRows).first().click();
       await tab.locator(detail).getByText("Schritte").waitFor();
       expect(await tab.locator(runRows).first().isVisible()).toBe(false);
+      // the run is the page: the workflow's head gives way; "Ausführen" stays the main action
+      expect(await tab.locator("[data-k2-canvas] .gf-ohead").isVisible()).toBe(false);
+      expect(await tab.getByRole("button", { name: "Ausführen" }).isVisible()).toBe(true);
       await shoot(tab, "grids-workflow-run-page-plain-light-390");
       await tab.getByRole("link", { name: "Läufe", exact: true }).first().click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("run"));

@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Facts, Row, Section } from "@k2b/ui/v2";
+import { Button, Disclosure, Facts, Row, Section } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { documentFileIcon, documentFormatLabel } from "../documents/document-workspace-utils";
 import type { PublicDocument } from "../documents/public-document-types";
@@ -57,7 +57,8 @@ export function WorkflowRunTechnicalSection(props: {
   const locale = useLocale();
   const t = () => workflowMessages.resolve([locale()]).t;
   return (
-    <Section title={t().technicalDetails}>
+    // what support and audits ask for stays reachable, closed at the end of the run: not part of reading the run
+    <Disclosure title={t().technicalDetails}>
       <Facts
         items={[
           { label: t().runOption, value: props.provenance?.launcherName ?? t().directRun },
@@ -78,7 +79,7 @@ export function WorkflowRunTechnicalSection(props: {
           },
         ]}
       />
-    </Section>
+    </Disclosure>
   );
 }
 
@@ -125,7 +126,9 @@ export const workflowStepFace = (step: PublicWorkflowStepRun, locale: string): W
   const effects = (step.action ? workflowStepPlannedEffects(step.outcome, locale) : [])
     .map((effect) => (effect.detail ? `${effect.title} · ${effect.detail}` : effect.title))
     .join(" · ");
-  const name = step.sourcePath.length > 0 ? step.sourcePath.join(".") : step.key;
+  // a step has no name of its own in the definition: its action names it, else its place in the definition
+  const name =
+    (step.action ? t.stepAction({ action: step.action }) : "") || (step.sourcePath.length > 0 ? step.sourcePath.join(".") : step.key);
   const where =
     sign.tone === "skip"
       ? ""

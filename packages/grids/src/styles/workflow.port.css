@@ -28,19 +28,80 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* ── the head's tint goes on: the health as four facts on the name's edge ── */
-.gf-head {
-  padding: 12px 24px 14px calc(var(--k2-edge) + 54px);
+/* ── the head (mockup .ohead.pad): one block on the app's tint, the sign, the name with its state, when it starts,
+   the deeds, and the health as four facts on the name's edge (the sign's 40 and the gap of 14) ── */
+.gf-ohead {
   background: var(--k2-app-tint);
+  padding: 18px var(--k2-edge) 16px;
   border-bottom: 1px solid var(--k2-line);
 }
-/* the sentence of when it starts stands in the head; on the phone, where the head has no room, here */
-.gf-says {
-  display: none;
+.gf-orow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gf-oname {
+  min-width: 0;
+}
+.gf-ohead h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+}
+.gf-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gf-ohead h1 .gf-state {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
+.gf-ohead h1 .gf-state[data-tone="ok"] {
+  color: var(--k2-text);
+}
+.gf-ometa {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gf-acts2 {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+/* a place's sign: its symbol on a tint of its colour, 40 in the head */
+.gf-mark {
+  --c: var(--k2-app, var(--k2-blue));
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+}
+.gf-mark.gf-m40 {
+  width: 40px;
+  height: 40px;
+  font-size: 21px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
 }
 .gf-facts {
   display: flex;
   gap: 36px;
+  margin: 14px 0 0 54px;
 }
 .gf-facts dt {
   font-size: 12px;
@@ -364,20 +425,30 @@
   text-decoration: underline;
 }
 
-/* ── the phone: the sentence of when it starts under the head, three facts, rows of two lines; a run is a page ── */
+/* ── the phone: a smaller sign, the sentence of when it starts in full, three facts, rows of two lines; an open run
+   is a page of its own, so the workflow's head gives way to it ── */
 @media (max-width: 767.98px) {
-  .gf-head {
+  .gp-flow[data-run-open] {
+    display: none;
+  }
+  .gf-ohead {
     padding: 14px 16px;
   }
-  .gf-says {
-    display: block;
-    font-size: 12.5px;
-    color: var(--k2-n600);
+  .gf-orow {
+    gap: 12px;
   }
-  .gf-says .gf-state {
-    font-weight: 500;
-    color: var(--k2-text);
-    gap: 6px;
+  .gf-mark.gf-m40 {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    border-radius: 10px;
+  }
+  .gf-ohead h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .gf-ometa {
+    white-space: normal;
   }
   .gf-facts {
     margin: 12px 0 0;

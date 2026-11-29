@@ -90,8 +90,6 @@ export function WorkflowRunDetailPanel(props: {
   onClose: () => void;
   /** The way back to the runs on the phone, where the run is a page of its own. */
   back?: Action;
-  /** The run's main deed (run again, or cancel while it runs) for the phone's primary action; none for a reader. */
-  onPrimary?: (action: Action | undefined) => void;
 }) {
   const locale = useLocale();
   const t = () => workflowMessages.resolve([locale()]).t;
@@ -499,17 +497,6 @@ export function WorkflowRunDetailPanel(props: {
       : []),
     { label: t().refreshRunDetails, icon: "refresh", onClick: () => refresh() },
   ];
-  createEffect(() => {
-    const current = run();
-    props.onPrimary?.(
-      !current || !canWrite()
-        ? undefined
-        : running()
-          ? { label: t().cancelRun, icon: "player-stop", onClick: () => void cancelRun() }
-          : { label: t().runAgain, icon: "refresh", onClick: () => void runAgain() },
-    );
-  });
-  onCleanup(() => props.onPrimary?.(undefined));
 
   return (
     <Pane

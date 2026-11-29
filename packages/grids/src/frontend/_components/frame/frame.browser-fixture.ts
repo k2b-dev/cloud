@@ -426,10 +426,10 @@ const workflowSteps = (run: WorkflowRunFixture, variant: FixtureVariant): Workfl
     finishedAt: to === null ? null : at(to),
   });
   return [
-    step("auftrag", "records.get", "completed", 0, 100),
-    step("kunde", "records.find", "completed", 100, 300),
+    step("auftrag", "query", "completed", 0, 100),
+    step("kunde", "query", "completed", 100, 300),
     failed
-      ? step("rechnung", "documents.generate", "failed", 300, 2_600, {
+      ? step("rechnung", "generateDocument", "failed", 300, 2_600, {
           error: {
             message:
               variant === "worst"
@@ -437,13 +437,13 @@ const workflowSteps = (run: WorkflowRunFixture, variant: FixtureVariant): Workfl
                 : "Pflichtfeld „Steuernummer“ ist leer",
           },
         })
-      : step("rechnung", "documents.generate", "completed", 300, 2_100),
+      : step("rechnung", "generateDocument", "completed", 300, 2_100),
     failed
-      ? step("mail", "email.send", "indeterminate", 2_600, 2_600, {
+      ? step("mail", "sendEmail", "indeterminate", 2_600, 2_600, {
           state: "indeterminate",
           reason: "E-Mail an den Kunden nicht gesendet",
         })
-      : step("mail", "email.send", "completed", 2_100, 2_400),
+      : step("mail", "sendEmail", "completed", 2_100, 2_400),
   ];
 };
 
