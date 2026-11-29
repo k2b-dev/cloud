@@ -75,6 +75,5 @@
 2 packages/proxy-auth/src/migrate.ts
 4 packages/pulse/src/schema.ts
 2 packages/pulse/src/store/base-schema.ts
-71 packages/spaces/src/migrate.ts
 3 packages/tools/src/migrate.ts
 28 packages/venue/src/migrate.ts
