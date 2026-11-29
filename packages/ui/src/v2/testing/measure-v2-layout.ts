@@ -779,6 +779,8 @@ function measureInPage(options: InPage): DomResult {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
       const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
       if (!bar || !visible(bar)) return null;
+      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
+      if (bar.matches("[data-k2-part='RecordHead']")) return null;
       const box = bar.getBoundingClientRect();
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
