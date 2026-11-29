@@ -387,6 +387,12 @@ export type RowProps = {
    * too (the row's menu, "Verschieben").
    */
   drag?: { data: unknown; label: string };
+  /**
+   * A task: a round tick leads the row, named by the title, and ticks it off (Space with the keyboard); a row that is
+   * `done` shows it filled and its title struck through and quiet. Nothing moves when it changes. It is the row's lead
+   * (its symbol, mark or person give way) and it is not the box of a selection: a row with a tick takes no `select`.
+   */
+  tick?: { done: boolean; onChange: (done: boolean) => void };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -462,6 +468,8 @@ export const Row = (props: RowProps) => {
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
+  // a task's tick is its lead: such a row is ticked off, not chosen
+  const chosen = () => (props.tick ? undefined : props.select);
   const meta = resolveChildren(() => props.meta);
   const time = resolveChildren(() => props.time);
   const end = resolveChildren(() => props.end);
@@ -472,7 +480,7 @@ export const Row = (props: RowProps) => {
   let shift = false;
   // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
   const keys = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
-    const select = props.select;
+    const select = chosen();
     if (!select || event.defaultPrevented) return;
     const row = event.currentTarget;
     // only the row's own link and its box: a "…", a deed or a field in the row keeps its keys
@@ -528,10 +536,10 @@ export const Row = (props: RowProps) => {
       data-strong={props.strong ? "" : undefined}
       data-current={props.current ? "" : undefined}
       aria-current={props.current ? "true" : undefined}
-      data-selected={props.select?.selected ? "" : undefined}
-      data-select={props.select ? "" : undefined}
-      data-selecting={props.select?.active ? "" : undefined}
-      ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
+      data-selected={chosen()?.selected ? "" : undefined}
+      data-select={chosen() ? "" : undefined}
+      data-selecting={chosen()?.active ? "" : undefined}
+      ref={(row) => chooseInRange.set(row, () => chosen()?.onChange(true, { range: true }))}
       onKeyDown={keys}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
@@ -541,6 +549,7 @@ export const Row = (props: RowProps) => {
       onDragStart={dragStart}
       onDragEnd={dragEnd}
       data-yours={props.yours ? "" : undefined}
+      data-done={props.tick?.done ? "" : undefined}
       // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
@@ -586,28 +595,55 @@ export const Row = (props: RowProps) => {
         }}
       >
         <Show
-          when={props.avatar}
+          when={props.tick}
           fallback={
             <Show
-              when={props.mark}
+              when={props.avatar}
               fallback={
                 <Show
-                  when={props.icon}
+                  when={props.mark}
                   fallback={
-                    <Show when={props.unread}>
-                      <Dot status="ok" />
+                    <Show
+                      when={props.icon}
+                      fallback={
+                        <Show when={props.unread}>
+                          <Dot status="ok" />
+                        </Show>
+                      }
+                    >
+                      {(name) => <Icon name={name()} />}
                     </Show>
                   }
                 >
-                  {(name) => <Icon name={name()} />}
+                  {(mark) => <Mark {...mark()} />}
                 </Show>
               }
             >
-              {(mark) => <Mark {...mark()} />}
+              {(person) => <Avatar {...person()} />}
             </Show>
           }
         >
-          {(person) => <Avatar {...person()} />}
+          {(tick) => (
+            // the native box lies over the round face: Space, forms and assistive technology work as usual; the face
+            // keeps its check, so ticking it off only fills it
+            <span class="k2-tick">
+              <input
+                class="k2-mark-input"
+                type="checkbox"
+                aria-labelledby={title}
+                checked={tick().done}
+                onChange={(event) => {
+                  const box = event.currentTarget;
+                  tick().onChange(box.checked);
+                  // the row shows what the app holds: a change it did not take (yet) springs back
+                  box.checked = tick().done;
+                }}
+              />
+              <span class="k2-tick-face" data-checked={tick().done ? "" : undefined}>
+                <Icon name="check" />
+              </span>
+            </span>
+          )}
         </Show>
         <Show when={props.badge}>
           {(badge) => (
@@ -617,7 +653,7 @@ export const Row = (props: RowProps) => {
           )}
         </Show>
         {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
-        <Show when={props.select}>
+        <Show when={chosen()}>
           {(select) => (
             <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
           )}
