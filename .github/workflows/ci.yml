@@ -583,6 +583,7 @@ jobs:
   # @k2b/stdlib's finance generators are checked against independent validators (Saxon with the
   # EN16931 Schematron on Java, Python), DATEV's pinned schemas, and original CII invoices.
   # The runner image ships Java and Python; the scripts download and verify their pinned inputs.
+  # Unit shards never download: datev-xml.test.ts skips its XSD tests there and runs them all here.
   stdlib:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.stdlib == 'true')
@@ -595,6 +596,9 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/install
       - run: bun run --cwd packages/stdlib datev:fixtures
+      - run: bun run --cwd packages/stdlib test src/finance/datev-xml.test.ts
+        env:
+          STDLIB_DATEV_XML_FIXTURES: required
       - run: bun run --cwd packages/stdlib test:finance-conformance
       - run: bun run --cwd packages/stdlib test:einvoice-external
 
@@ -1079,6 +1083,34 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
+
+  # A failed merge group cannot merge. check and docs fail early, while the test shards still run or
+  # wait for runners, so their failure cancels the rest of the run. These jobs alone may write actions;
+  # they check out nothing and run one command. Pull requests run every job. The gate does not need
+  # them (ci-gate: stoppedJobs). A job that runs into its timeout-minutes ends cancelled and stops nothing.
+  stop-after-check:
+    needs: check
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-docs:
+    needs: docs
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   gate:
     needs: [changes, mirror, setup, check, unit, webkit, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]

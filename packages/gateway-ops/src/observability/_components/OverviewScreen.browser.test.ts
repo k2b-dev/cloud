@@ -114,7 +114,7 @@ describe("the operations overview on v2", () => {
   test("a new window is a new address; each signal leads to the page that looks at it", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability");
     try {
-      expect(await tab.getByText("Eingriff erforderlich").first().isVisible()).toBe(true);
+      await tab.getByText("Eingriff erforderlich").first().waitFor({ state: "visible" });
       const failed = tab.getByRole("link", { name: /fehlgeschlagene Ausführung/ });
       expect(await failed.getAttribute("href")).toBe("/admin/observability/runs?kind=job&status=failed&time=last-24h");
       await tab.locator('[data-k2-part="Statement"] button.k2-stmt-b').first().click();
@@ -169,7 +169,7 @@ describe("the operations overview on v2", () => {
         });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, width: view.width, problems: layout.problems }).toEqual({ name, width: view.width, problems: [] });
-        if (state === "quiet") expect(await tab.getByText("Keine aktiven Störungen").first().isVisible()).toBe(true);
+        if (state === "quiet") await tab.getByText("Keine aktiven Störungen").first().waitFor({ state: "visible" });
         await shoot(tab, `overview-${name}-${view.width}`);
         expect(errors).toEqual([]);
       } finally {
