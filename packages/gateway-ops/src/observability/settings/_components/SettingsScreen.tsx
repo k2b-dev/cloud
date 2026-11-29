@@ -237,7 +237,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 onInput={(name) => f.edit("name", name)}
                                 disabled={f.disabled()}
                               />
-                              <Show when={f.fieldError("name")}>{(error) => <p class="gw-al-err">{error()}</p>}</Show>
+                              <Show when={f.fieldError("name")}>{(error) => <p class="gw-al-err" role="alert">{error()}</p>}</Show>
                             </div>
                           </div>
                           <div class="gw-al-set">
@@ -253,7 +253,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 onInput={(url) => f.edit("url", url)}
                                 disabled={f.disabled()}
                               />
-                              <Show when={f.fieldError("url")}>{(error) => <p class="gw-al-err">{error()}</p>}</Show>
+                              <Show when={f.fieldError("url")}>{(error) => <p class="gw-al-err" role="alert">{error()}</p>}</Show>
                             </div>
                           </div>
                           <div class="gw-al-set">
