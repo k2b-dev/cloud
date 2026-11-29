@@ -322,6 +322,19 @@ a.gw-rn-ln:hover > span:last-child {
 }
 
 /* ── the list: one line per run, grouped by kind ── */
+.gw-rn-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 24px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-rn-listhead[aria-busy] > span:first-child {
+  opacity: 0.6;
+}
 .gw-rn-tbl {
   width: 100%;
   table-layout: fixed;

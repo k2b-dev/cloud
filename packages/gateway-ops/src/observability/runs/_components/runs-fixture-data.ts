@@ -306,7 +306,7 @@ export const fixtureJobRecord: RunRecord = {
     kind: "internal",
     status: "error",
     statusMessage: "Zeitüberschreitung nach 30 s beim Lesen von Notizbuch „Handbuch“",
-    attributes: null,
+    attributes: { notebook: "Handbuch", attempt: 3, maxAttempts: 3, since: "2026-11-24T09:05:00Z" },
     summary: null,
     eventCount: 2,
     startedAt: at(9),

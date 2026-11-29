@@ -46,6 +46,15 @@ export default function RunRecordPane(props: Props) {
     if (!record) return props.kindLabel;
     return record.kind === "job" ? record.span.name : record.item.title || record.item.label;
   };
+  /** "3 von 3" from a run's own attributes, when it records its attempt. */
+  const attemptOf = (attributes: Record<string, unknown> | null | undefined) => {
+    const attempt = attributes?.attempt;
+    const max = attributes?.maxAttempts;
+    if (typeof attempt !== "number" || !Number.isFinite(attempt)) return null;
+    return typeof max === "number" && Number.isFinite(max)
+      ? t().attemptOf({ attempt: String(attempt), max: String(max) })
+      : String(attempt);
+  };
   const json = (value: Record<string, unknown> | null | undefined) =>
     value && Object.keys(value).length > 0 ? JSON.stringify(value, null, 2) : null;
   return (
@@ -109,10 +118,23 @@ export default function RunRecordPane(props: Props) {
                           <dt>{t().duration}</dt>
                           <dd>{span.endedAt ? ms(span.durationMs) : t().running}</dd>
                         </div>
-                        <div>
-                          <dt>{t().ended}</dt>
-                          <dd>{clock(span.endedAt)}</dd>
-                        </div>
+                        {/* the attempt where the run records it ("3 von 3"), else when it ended */}
+                        <Show
+                          when={attemptOf(span.attributes)}
+                          fallback={
+                            <div>
+                              <dt>{t().ended}</dt>
+                              <dd>{clock(span.endedAt)}</dd>
+                            </div>
+                          }
+                        >
+                          {(attempt) => (
+                            <div>
+                              <dt>{t().attempt}</dt>
+                              <dd>{attempt()}</dd>
+                            </div>
+                          )}
+                        </Show>
                       </dl>
                     </div>
                     <div class="gw-rr-body">

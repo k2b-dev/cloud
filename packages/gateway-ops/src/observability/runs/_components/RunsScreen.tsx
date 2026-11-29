@@ -498,7 +498,6 @@ export default function RunsScreen(props: RunsScreenProps) {
             results={lead()}
             names={props.names}
           />
-          <StatusRow lead={lead()} loading={loading()} filters={<ListOrder query={query()} state={state()} onChange={change} />} />
         </>
       }
     >
@@ -614,6 +613,11 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
 
           {/* the runs: one line each, grouped by kind, a run opens beside the list */}
+          {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
+          <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
+            <span>{lead()}</span>
+            <ListOrder query={query()} state={state()} onChange={change} />
+          </div>
           <Show when={!failed()} fallback={<Failed text={t().unavailable({ kind: t().runs })} onRetry={() => void load(state())} />}>
             <Show
               when={rows().length > 0}
@@ -649,7 +653,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                       <>
                         <Show when={!single()}>
                           <tr class="gw-rn-grp">
-                            <td colSpan={5}>
+                            <td colSpan={props.run ? 3 : 5}>
                               <b>{kindLabel(group.kind)}</b>
                               {group.count}
                             </td>

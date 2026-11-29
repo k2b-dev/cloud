@@ -217,6 +217,9 @@ describe("the runs list on v2", () => {
       ["runs-minutes-1440", "tab=minutes", desktop],
       ["runs-minutes-390", "tab=minutes", { width: 390, height: 844, touch: true }],
       ["runs-job-record-1440", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      // the open run beside the list of every kind, with its group heads, as the mockup shows it
+      ["runs-all-record-1440", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      ["runs-all-record-390", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-job-record-390", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-empty-1440", "q=gibtesnicht", desktop],
       ["runs-schedules-1440", "tab=schedules", desktop],

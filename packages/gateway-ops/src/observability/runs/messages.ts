@@ -161,6 +161,8 @@ export const runsMessages = i18n.define({
       trace: "Trace",
       exceptions: "Needs attention",
       now: "now",
+      attempt: "Attempt",
+      attemptOf: ({ attempt, max }: { attempt: string; max: string }) => `${attempt} of ${max}`,
     },
     de: {
       start: "Start",
@@ -331,6 +333,8 @@ export const runsMessages = i18n.define({
       trace: "Trace",
       exceptions: "Braucht Aufmerksamkeit",
       now: "jetzt",
+      attempt: "Versuch",
+      attemptOf: ({ attempt, max }) => `${attempt} von ${max}`,
     },
   },
 });
