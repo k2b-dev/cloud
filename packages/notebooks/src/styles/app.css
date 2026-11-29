@@ -542,10 +542,11 @@
 .dark .notebook-book-empty {
   color: var(--color-zinc-400);
 }
+/* A block that could not be shown is set off by a quiet neutral tint, not by a stripe at its start (UI-31). */
 .notebook-book-diagnostic {
-  /* accent-stripes: allow a diagnostic box's rule, until Notebooks sets it off by its tint (decision open) */
-  border-left: 3px solid var(--ui-border);
   padding: 0.75rem 1rem;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-muted);
 }
 /* Chart frames keep their own spacing after the document's paragraph/table rules. */
 .notebook-book-content .notebook-book-chart__table {
