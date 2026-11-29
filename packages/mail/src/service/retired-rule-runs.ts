@@ -6,9 +6,15 @@ import type { MailRequestContext } from "./auth";
 
 export const retiredRunQuerySchema = z.object({ after: z.uuid().optional(), run: z.uuid().optional() });
 
-/** Whole-mailbox read is required: a run may include several conversations. */
+/**
+ * Retired runs carry the rule source and the run, event and step payloads that the mailbox export carries, so they
+ * require the export permission: mailbox management (`exportMailAutomation`).
+ */
+const RETIRED_RUNS_PERMISSION = "admin";
+
+/** Retained runs with, for the run the input names, its source and payloads. Requires the export permission. */
 export const readRetiredRuleRuns = async (context: MailRequestContext, mailboxId: string, input: z.infer<typeof retiredRunQuerySchema>) => {
-  const allowed = await requireMailboxPermission(context, mailboxId, "read");
+  const allowed = await requireMailboxPermission(context, mailboxId, RETIRED_RUNS_PERMISSION);
   if (!allowed.ok) return allowed;
   const rows = await sql<{ id: string; createdAt: string; name: string; state: string; snapshot: unknown }[]>`
     SELECT run.id, run.created_at::text AS "createdAt", COALESCE(names.name, workflow.name) AS name, run.state,
@@ -40,14 +46,15 @@ const STEPS_SHOWN = 50;
 
 /**
  * One retired run with its steps in words, for the Code page. An allowlist: no rule source, no event, no step input
- * or output, only each step's key, state and error message.
+ * or output, only each step's key, state and error message. It opens inside the runs list, so it requires the same
+ * export permission.
  */
 export const readRetiredRunSteps = async (
   context: MailRequestContext,
   mailboxId: string,
   runId: string,
 ): Promise<Result<RetiredRunSteps, ServiceError>> => {
-  const allowed = await requireMailboxPermission(context, mailboxId, "read");
+  const allowed = await requireMailboxPermission(context, mailboxId, RETIRED_RUNS_PERMISSION);
   if (!allowed.ok) return allowed;
   const [row] = await sql<RetiredRunSteps[]>`
     SELECT run.id, run.created_at::text AS "createdAt", COALESCE(names.name, workflow.name) AS name, run.state,
