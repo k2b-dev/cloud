@@ -173,9 +173,14 @@ const seed = async (scale: Scale) => {
   await sql`INSERT INTO spaces.item_links (item_id, url, label)
     SELECT ${item!.id}::uuid, 'https://docs.example.test/handbook/' || n, 'Handbook ' || n FROM generate_series(1, 3) AS n`;
   // What happened lately, more than My work's Activity shows at first, so its first page and "Show more" are measured.
-  await sql`INSERT INTO spaces.activity_events (space_id, item_id, actor_kind, actor_id, action, metadata, created_at, last_occurred_at)
-    SELECT ${main.id}::uuid, ${item!.id}::uuid, 'user', ${id}::uuid, 'comment.created', jsonb_build_object('itemTitle', 'Item 1'),
-      ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
+  // The entries carry their IDs (and the next page's cursor) into the props, so they take fixed IDs of their own range:
+  // the sequence stands wherever the suites before left it, and the pinned bytes must not depend on the run order.
+  const firstActivityId = scale === USUAL ? 8_000_000_000 : 8_000_010_000;
+  await sql`DELETE FROM spaces.activity_events WHERE id BETWEEN ${firstActivityId} AND ${firstActivityId + 9_999}`;
+  await sql`INSERT INTO spaces.activity_events (id, space_id, item_id, actor_kind, actor_id, action, metadata, created_at, last_occurred_at)
+    OVERRIDING SYSTEM VALUE
+    SELECT ${firstActivityId} + n, ${main.id}::uuid, ${item!.id}::uuid, 'user', ${id}::uuid, 'comment.created',
+      jsonb_build_object('itemTitle', 'Item 1'), ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
     FROM generate_series(1, ${scale.events}) AS n`;
   const cookie = await sessionCookie(id);
   return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
@@ -245,9 +250,9 @@ const STATEMENTS = {
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_348,
-    "home today": 10_498,
-    "home upcoming": 16_216,
+    home: 11_423,
+    "home today": 10_573,
+    "home upcoming": 16_291,
     list: 67_135,
     table: 66_560,
     kanban: 55_067,
@@ -263,9 +268,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     admin: 4_241,
   },
   worst: {
-    home: 60_712,
-    "home today": 26_624,
-    "home upcoming": 26_941,
+    home: 60_779,
+    "home today": 26_691,
+    "home upcoming": 27_008,
     list: 86_078,
     table: 89_489,
     kanban: 77_996,
