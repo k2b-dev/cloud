@@ -19,6 +19,7 @@ import {
   type Person,
   Row,
   Section,
+  StatusRow,
   Tabs,
   Text,
   useToast,
@@ -385,7 +386,17 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         }
       >
         <Pane.Split>
-          <Pane label={t().savedVersions} width={{ min: 260, default: 320 }} scrollKey="notebook-versions">
+          <Pane
+            label={t().savedVersions}
+            width={{ min: 260, default: 320 }}
+            scrollKey="notebook-versions"
+            // the list's one count, above its days
+            status={
+              <Show when={pagination()?.total ?? initialTotal()}>
+                {(total) => <StatusRow lead={t().savedVersionsCount({ count: total() })} />}
+              </Show>
+            }
+          >
             <Show
               when={versions().length > 0}
               fallback={

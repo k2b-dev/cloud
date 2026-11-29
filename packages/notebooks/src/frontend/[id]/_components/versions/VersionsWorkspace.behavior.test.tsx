@@ -100,7 +100,7 @@ describe("version history pagination", () => {
       // the loaded version stays, the failure stands after it with its retry, and the count still says 21
       expect(dom.document.querySelectorAll('[data-k2-part="Row"]')).toHaveLength(1);
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);
-      expect(dom.document.querySelector('[data-k2-part="Section"]')?.textContent).toContain("21");
+      expect(dom.document.querySelector('[data-k2-part="StatusRow"]')?.textContent).toContain("21");
     } finally {
       dispose();
       dom.cleanup();

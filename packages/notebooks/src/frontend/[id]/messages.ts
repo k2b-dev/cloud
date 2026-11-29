@@ -538,6 +538,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reloadPage: "Reload this page to try again.",
       noVersions: "No versions yet",
       savedVersions: "Saved versions",
+      savedVersionsCount: ({ count }: { count: number }) =>
+        i18n.plural(count, "en", { one: "1 saved version", other: `${count.toLocaleString("en")} saved versions` }),
       contributors: ({ names }: { names: string }) => `Contributors: ${names}`,
       loadingMore: "Loading more",
       loadMore: "Load more",
@@ -1108,6 +1110,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reloadPage: "Lade die Seite neu, um es erneut zu versuchen.",
       noVersions: "Noch keine Versionen",
       savedVersions: "Gespeicherte Versionen",
+      savedVersionsCount: ({ count }) =>
+        i18n.plural(count, "de", { one: "1 gespeicherte Version", other: `${count.toLocaleString("de")} gespeicherte Versionen` }),
       contributors: ({ names }) => `Mitwirkende: ${names}`,
       loadingMore: "Weitere werden geladen",
       loadMore: "Mehr laden",
