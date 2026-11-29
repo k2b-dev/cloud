@@ -30,7 +30,7 @@
 
 /* ── the head's tint goes on: the health as four facts on the name's edge ── */
 .gf-head {
-  padding: 2px 24px 16px calc(var(--k2-edge) + 54px);
+  padding: 12px 24px 14px calc(var(--k2-edge) + 54px);
   background: var(--k2-app-tint);
   border-bottom: 1px solid var(--k2-line);
 }
@@ -112,6 +112,8 @@
 .gf-tool > .gf-fbar {
   flex: 1 1 0;
   min-width: 0;
+  /* the statements stand on the row's own edge and line: the bar's padding and hairline fold into the row's */
+  margin: -6px calc(-1 * var(--k2-edge)) -7px;
 }
 .gf-sp {
   flex: 1 1 0;
@@ -200,7 +202,7 @@
 
 /* ── the open run: its one problem as a sentence with a way out, on the head's tint ── */
 .gf-dhead {
-  padding: 2px 24px 16px calc(var(--k2-edge) + 54px);
+  padding: 12px 24px 14px calc(var(--k2-edge) + 54px);
   background: var(--k2-app-tint);
   border-bottom: 1px solid var(--k2-line);
 }
@@ -208,6 +210,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  line-height: 1.45;
   font-size: 13px;
   color: var(--k2-warn-ink);
 }
@@ -224,10 +227,17 @@
   font-size: 16px;
   flex: none;
 }
+.gf-dwarn > span {
+  min-width: 0;
+}
 .gf-way {
   display: inline-flex;
-  vertical-align: middle;
+  flex: none;
   margin-left: 6px;
+}
+/* how the run went and who started it stands in the head; on the phone, where the head has no room, here */
+.gf-dsays {
+  display: none;
 }
 
 /* ── its steps as a way of signs, then its inputs label-left ── */
@@ -385,6 +395,12 @@
   }
   .gf-dhead {
     padding: 12px 16px;
+  }
+  .gf-dsays {
+    display: block;
+    font-size: 12px;
+    color: var(--k2-n600);
+    margin-bottom: 8px;
   }
   .gf-rest {
     display: none;

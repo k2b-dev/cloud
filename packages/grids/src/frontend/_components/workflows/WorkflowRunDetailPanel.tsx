@@ -3,7 +3,7 @@ import type { WorkflowJsonValue } from "@k2b/cloud/workflows";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { dialogCore, panelDialogWorkspaceOptions, prompts, toast, useLocale } from "@k2b/ui";
 import { type Action, Bar, Button, Canvas, Failed, Icon, Loading, Menu, type MenuEntry, Notice, Pane, RecordHead } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { PublicTable } from "../../../api/public-dto";
 import { GridsRunLiveEventSchema } from "../../../live-events";
@@ -18,15 +18,16 @@ import type {
   PublicWorkspaceWorkflowRunDetail,
 } from "../workspace/workspace-public-state-model";
 import { openFinancialExportDialog } from "./FinancialExportDialog";
+import { financialExportMessages } from "./financial-export-messages";
 import { workflowMessages } from "./messages";
 import { WorkflowRevisionHistory } from "./WorkflowRevisionHistory";
 import {
   runStartedBy,
+  stepsCount,
   WorkflowRunDocumentsSection,
   type WorkflowRunInputRow,
-  WorkflowRunInputsSection,
-  WorkflowRunStepsSection,
   WorkflowRunTechnicalSection,
+  workflowStepFace,
 } from "./WorkflowRunDetailSections";
 import { requestWorkflowRunInput } from "./WorkflowRunInputDialog";
 import { isTerminalWorkflowRunStatus, workflowChannelLabel, workflowRunStatusLabel, workflowStepOutcomeSummary } from "./workflow-display";
@@ -174,6 +175,19 @@ export function WorkflowRunDetailPanel(props: {
     const input = inputRows().find((row) => row.href);
     return input?.href ? { label: t().openNamed({ name: input.label }), icon: "external-link", href: input.href } : undefined;
   });
+  /** The one line at the top of an open run: what went wrong or waits, or what it did. */
+  const runLine = (current: PublicWorkflowRun): { tone: "bad" | "warn" | "ok"; icon: string; lead: string; rest?: string } | null => {
+    if ((current.status === "failed" || current.status === "canceled") && current.error)
+      return { tone: "bad", icon: "alert-circle", lead: current.error.message, rest: canWrite() ? t().fixAndRunAgain : undefined };
+    if (current.status === "needs_attention" || current.status === "waiting")
+      return {
+        tone: "warn",
+        icon: "alert-triangle",
+        lead: current.error?.message ?? waitingFor() ?? t().needsAttention,
+        rest: t().waitsForReview,
+      };
+    return current.resultMessage ? { tone: "ok", icon: "circle-check", lead: current.resultMessage } : null;
+  };
   const canWrite = createMemo(() => {
     const workflowId = run()?.workflowId;
     return workflowId ? ["write", "admin"].includes(props.workflowLevels[workflowId] ?? "none") : false;
@@ -363,6 +377,20 @@ export function WorkflowRunDetailPanel(props: {
     }
   };
 
+  /** A step's financial export opens its review; a confirmed review reads the run again. */
+  const inspectExport = async (receiptId: string) => {
+    const runId = props.runId;
+    exportReviewController?.abort();
+    const controller = new AbortController();
+    exportReviewController = controller;
+    try {
+      const confirmed = await openFinancialExportDialog({ runId, receiptId }, controller.signal);
+      if (confirmed && !controller.signal.aborted && props.runId === runId) refresh(runId);
+    } finally {
+      if (exportReviewController === controller) exportReviewController = undefined;
+    }
+  };
+
   const cancelMut = mutations.create<PublicWorkflowRun, void>({
     mutation: async (_, { abortSignal }) => {
       const response = await workflowRunLifecycleApi.runs[":runId"].cancel.$post(
@@ -547,26 +575,107 @@ export function WorkflowRunDetailPanel(props: {
                 p-flow; styles in styles/workflow.port.css): its one problem with a way out, its steps, its inputs. */}
             <Canvas label={t().workflowRun}>
               <div class="gp-flow">
-                <WorkflowRunProblem run={current()} waitingFor={waitingFor()} canRunAgain={canWrite()} wayOut={recordWayOut()} />
+                {/* the one problem as a sentence with its way out, on the head's tint; a run that went well says what it did */}
+                <Show when={runLine(current())}>
+                  {(line) => (
+                    <div class="gf-dhead">
+                      <p class="gf-dsays">{runSentence(current(), provenance(), locale())}</p>
+                      <p class="gf-dwarn" data-tone={line().tone}>
+                        <Icon name={line().icon} />
+                        <span>
+                          <b>{line().lead}</b>
+                          <Show when={line().rest}>{(rest) => <span class="gf-rest"> {rest()}</span>}</Show>
+                        </span>
+                        <Show when={line().tone !== "ok" ? recordWayOut()?.href : undefined}>
+                          {(href) => (
+                            <span class="gf-way">
+                              <Button href={href()}>{recordWayOut()?.label}</Button>
+                            </span>
+                          )}
+                        </Show>
+                      </p>
+                    </div>
+                  )}
+                </Show>
                 <div class="gf-dmain">
-                  <WorkflowRunStepsSection
-                    steps={steps()}
-                    truncated={stepsTruncated()}
-                    loading={loadMut.loading()}
-                    onInspectExport={async (receiptId) => {
-                      const runId = props.runId;
-                      exportReviewController?.abort();
-                      const controller = new AbortController();
-                      exportReviewController = controller;
-                      try {
-                        const confirmed = await openFinancialExportDialog({ runId, receiptId }, controller.signal);
-                        if (confirmed && !controller.signal.aborted && props.runId === runId) refresh(runId);
-                      } finally {
-                        if (exportReviewController === controller) exportReviewController = undefined;
-                      }
-                    }}
-                  />
-                  <WorkflowRunInputsSection inputs={inputRows()} />
+                  {/* the run's way as a timeline: each step's sign, what it did or what went wrong, how long and where */}
+                  <Show when={steps().length > 0 || loadMut.loading()}>
+                    <section class="gf-dsec" aria-labelledby="gf-steps">
+                      <h2 id="gf-steps">
+                        {t().steps}
+                        <Show when={steps().length > 0}>
+                          <em>{stepsCount(steps(), locale())}</em>
+                        </Show>
+                      </h2>
+                      <Show when={stepsTruncated()}>
+                        <p class="gf-note">{t().stepsTruncated}</p>
+                      </Show>
+                      <Show when={steps().length > 0} fallback={<Loading rows={3} lines={2} />}>
+                        <ol class="gf-tl">
+                          <For each={steps()}>
+                            {(step) => {
+                              const face = () => workflowStepFace(step, locale());
+                              return (
+                                <li class="gf-tli">
+                                  <span class="gf-sys" data-tone={face().tone} role="img" aria-label={face().label}>
+                                    <Icon name={face().icon} />
+                                  </span>
+                                  <div>
+                                    {/* a failed step names itself and what went wrong; a done one what it did */}
+                                    <p classList={{ "gf-off": face().tone === "skip" }}>
+                                      <Show when={face().error} fallback={face().text}>
+                                        {(error) => (
+                                          <>
+                                            <b>{face().name}</b>: {error()}
+                                          </>
+                                        )}
+                                      </Show>
+                                    </p>
+                                    <Show when={face().where}>
+                                      <small>{face().where}</small>
+                                    </Show>
+                                    <Show when={step.documentConfirmation}>
+                                      {(confirmation) => (
+                                        <span class="gf-stepact">
+                                          <Button icon="file-check" onClick={() => void inspectExport(confirmation().receiptId)}>
+                                            {financialExportMessages.resolve([locale()]).t.title}
+                                          </Button>
+                                        </span>
+                                      )}
+                                    </Show>
+                                  </div>
+                                </li>
+                              );
+                            }}
+                          </For>
+                        </ol>
+                      </Show>
+                    </section>
+                  </Show>
+                  {/* the inputs label-left; a record the run read opens from its name; no inputs, no section */}
+                  <Show when={inputRows().length > 0}>
+                    <section class="gf-dsec" aria-labelledby="gf-inputs">
+                      <h2 id="gf-inputs">{t().input}</h2>
+                      <dl class="gf-fl">
+                        <For each={inputRows()}>
+                          {(input) => (
+                            <>
+                              <dt>{input.label}</dt>
+                              <dd>
+                                <Show when={input.href} fallback={input.display}>
+                                  {(href) => (
+                                    <a class="gf-lnk" href={href()}>
+                                      {input.display}
+                                    </a>
+                                  )}
+                                </Show>
+                              </dd>
+                            </>
+                          )}
+                        </For>
+                      </dl>
+                    </section>
+                  </Show>
                 </div>
               </div>
             </Canvas>
@@ -617,68 +726,3 @@ const runSentence = (run: PublicWorkflowRun, provenance: PublicWorkspaceWorkflow
       : workflowRunStatusLabel(run.status, locale);
   return `${how} · ${t.runStartedByVia({ who: runStartedBy(run, provenance, locale), channel: workflowChannelLabel(run.channel, locale) })}`;
 };
-
-/**
- * The one problem of an open run as a sentence with its way out ("Auftrag öffnen"; "Erneut ausführen" stands in the
- * head), on the head's tint; a run that went well says what it did.
- */
-function WorkflowRunProblem(props: {
-  run: PublicWorkflowRun;
-  waitingFor: string | null;
-  canRunAgain: boolean;
-  wayOut: Action | undefined;
-}) {
-  const locale = useLocale();
-  const t = () => workflowMessages.resolve([locale()]).t;
-  const failed = () => props.run.status === "failed" || props.run.status === "canceled";
-  const waits = () => props.run.status === "needs_attention" || props.run.status === "waiting";
-  const problem = () =>
-    failed() && props.run.error
-      ? { tone: "bad", icon: "alert-circle", lead: props.run.error.message, rest: props.canRunAgain ? t().fixAndRunAgain : undefined }
-      : waits()
-        ? {
-            tone: "warn",
-            icon: "alert-triangle",
-            lead: props.run.error?.message ?? props.waitingFor ?? t().needsAttention,
-            rest: t().waitsForReview,
-          }
-        : null;
-  return (
-    <Show
-      when={problem()}
-      fallback={
-        <Show when={props.run.resultMessage}>
-          {(result) => (
-            <div class="gf-dhead">
-              <p class="gf-dwarn" data-tone="ok">
-                <Icon name="circle-check" />
-                <span>
-                  <b>{result()}</b>
-                </span>
-              </p>
-            </div>
-          )}
-        </Show>
-      }
-    >
-      {(line) => (
-        <div class="gf-dhead">
-          <p class="gf-dwarn" data-tone={line().tone}>
-            <Icon name={line().icon} />
-            <span>
-              <b>{line().lead}</b>
-              <Show when={line().rest}>{(rest) => <span class="gf-rest"> {rest()}</span>}</Show>
-              <Show when={props.wayOut?.href ? props.wayOut : undefined}>
-                {(way) => (
-                  <span class="gf-way">
-                    <Button href={way().href}>{way().label}</Button>
-                  </span>
-                )}
-              </Show>
-            </span>
-          </p>
-        </div>
-      )}
-    </Show>
-  );
-}

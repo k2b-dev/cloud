@@ -431,7 +431,7 @@ describe("a base home on v2", () => {
 // A workflow with its runs (mockup cloud-dev/w4-grids-home v3, section p-flow): its head with sign, state and when it
 // starts, its health as four facts, its runs as rows, and the open run with its one problem, its steps and its inputs.
 describe("a workflow on v2", () => {
-  const workflow = "/app/grids/Bas001/workflows/W1";
+  const workflow = "/app/grids/Bas001/workflows/WFL001";
   const runRows = "[data-k2-canvas] .gf-runs .gf-r";
   const detail = "[data-k2-part=Pane][data-detail]";
 
@@ -461,9 +461,9 @@ describe("a workflow on v2", () => {
       for (const view of [wide, narrow, phone])
         for (const [name, address] of [
           ["workflow", workflow],
-          ["workflow-run", `${workflow}?run=RUN00002`],
+          ["workflow-run", `${workflow}?run=R00002`],
           // a filter stands as the bar of its statements, with the failed run open beside it
-          ["workflow-failed", `${workflow}?status=failed&run=RUN00002`],
+          ["workflow-failed", `${workflow}?status=failed&run=R00002`],
         ] as const) {
           const { context, tab, errors } = await open(view, address, variant);
           try {
@@ -480,7 +480,7 @@ describe("a workflow on v2", () => {
   test("the ported body passes axe at 1440, 1024 and 390 px, also with the worst data and a failed run open", async () => {
     for (const variant of ["plain", "worst"] as const)
       for (const view of [wide, narrow, phone])
-        for (const address of [workflow, `${workflow}?status=failed&run=RUN00002`]) {
+        for (const address of [workflow, `${workflow}?status=failed&run=R00002`]) {
           const { context, tab, errors } = await open(view, address, variant);
           try {
             expect(await axeViolations(tab)).toEqual([]);
@@ -500,8 +500,8 @@ describe("a workflow on v2", () => {
           const element = document.activeElement;
           return element?.closest("[data-k2-canvas]") ? `${element.tagName.toLowerCase()} ${element.textContent?.trim()}` : null;
         });
-      // Tab from the head's main action into the body: the window of the facts, then the runs, newest first
-      await tab.getByRole("button", { name: "Ausführen" }).first().focus();
+      // Tab from the head's test run into the body: the window of the facts, then the runs, newest first
+      await tab.getByRole("button", { name: "Testlauf" }).first().focus();
       let seen = await focused();
       for (let step = 0; step < 6 && !seen; step++) {
         await tab.keyboard.press("Tab");
@@ -514,7 +514,7 @@ describe("a workflow on v2", () => {
       await tab.keyboard.press("Tab");
       expect(await focused()).toMatch(/^a Kunde ohne Steuernummer/);
       await tab.keyboard.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "RUN00002");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "R00002");
       await tab.locator(detail).getByText("Schritte").waitFor();
       // the open run's way out is the next stop in its body
       const way = tab.locator(detail).getByRole("link", { name: "Auftrag öffnen" });
@@ -531,7 +531,7 @@ describe("a workflow on v2", () => {
       await answerWorkflowApi(tab, "plain");
       expect(await tab.locator(detail).count()).toBe(0);
       await tab.locator(runRows).nth(2).click();
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "RUN00002");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "R00002");
       expect(await tab.locator(detail).count()).toBe(1);
       expect(await tab.locator(runRows).nth(2).getAttribute("aria-current")).toBe("true");
       await tab.goBack();
@@ -582,7 +582,11 @@ describe("a workflow on v2", () => {
       const head = tab.locator("[data-k2-workspace] [data-k2-part=Bar]").first();
       expect(await head.textContent()).toContain("Startet, wenn ein Datensatz in Aufträge geändert wird");
       expect(await head.textContent()).toContain("Aktiv");
-      const facts = await tab.locator("[data-k2-canvas] .gf-facts > div").allTextContents();
+      // head rule: the head carries identity, facts and filters; no search and no main action (the frame's primary)
+      expect(await head.getByRole("button", { name: "Ausführen" }).count()).toBe(0);
+      expect(await head.getByRole("searchbox").count()).toBe(0);
+      // Intl writes the percent sign after a narrow no-break space
+      const facts = (await tab.locator("[data-k2-canvas] .gf-facts > div").allTextContents()).map((each) => each.replace(/\s/g, " "));
       expect(facts).toEqual(["Läufe in 24 Std.24", "Fehlgeschlagen4· 17 %", "Zur Prüfung3", "Ø Dauer2,9 s"]);
       // a run: what it did or what went wrong, how it started; when and how long at its end
       expect(await tab.locator(runRows).first().textContent()).toMatch(/Rechnung R-2026-1000 erzeugt.*Datensatzaktion.*\d\d:\d\d.*\d,\d s/);
@@ -593,7 +597,7 @@ describe("a workflow on v2", () => {
   }, 60_000);
 
   test("an open failed run says what went wrong first, with a way out, then its steps and inputs", async () => {
-    const { context, tab, errors } = await open(wide, `${workflow}?status=failed&run=RUN00002`);
+    const { context, tab, errors } = await open(wide, `${workflow}?status=failed&run=R00002`);
     try {
       const pane = tab.locator(detail);
       const text = (await pane.textContent()) ?? "";
@@ -627,6 +631,8 @@ describe("a workflow on v2", () => {
     try {
       await answerWorkflowApi(tab, "plain");
       expect(await tab.locator("[data-k2-canvas] .gf-says").isVisible()).toBe(true);
+      // the main action floats in thumb reach
+      expect(await tab.getByRole("button", { name: "Ausführen" }).isVisible()).toBe(true);
       await tab.locator(runRows).first().click();
       await tab.locator(detail).getByText("Schritte").waitFor();
       expect(await tab.locator(runRows).first().isVisible()).toBe(false);
@@ -657,9 +663,10 @@ describe("a workflow on v2", () => {
     try {
       await answerWorkflowApi(tab, "huge");
       expect(await tab.locator(runRows).count()).toBe(WORKFLOW_RUN_PAGE);
-      const count = await elements(tab);
-      console.info(`grids workflow huge: ${count} elements, ready ${readyMs} ms`);
-      expect(count).toBeLessThan(2500);
+      // the runs' body stays bounded; the page around it holds the huge base's 1,000 tables in its sidebar (base home)
+      const body = await tab.evaluate(() => document.querySelectorAll("[data-k2-canvas] *").length);
+      console.info(`grids workflow huge: ${await elements(tab)} elements, ${body} in the runs' body, ready ${readyMs} ms`);
+      expect(body).toBeLessThan(1000);
       expect(readyMs).toBeLessThan(1500);
       await tab.getByRole("button", { name: "Weitere Läufe" }).click();
       await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 100, runRows);

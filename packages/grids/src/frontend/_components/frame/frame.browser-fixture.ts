@@ -368,8 +368,8 @@ const workflowRun = (index: number, variant: FixtureVariant): WorkflowRunFixture
   const status = RUN_STATES[index % RUN_STATES.length]!;
   const created = minutesAgo(index * 37 + 3);
   return {
-    id: `RUN${String(index).padStart(5, "0")}`,
-    workflowId: "W1",
+    id: `R${String(index).padStart(5, "0")}`,
+    workflowId: "WFL001",
     launcherId: null,
     baseId: "Bas001",
     workflowRevision: 7,
@@ -467,7 +467,7 @@ export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams
   const selected = params.get("run");
   const selectedRun = matching.find((run) => run.id === selected) ?? null;
   const workflow = {
-    id: "W1",
+    id: "WFL001",
     baseId: "Bas001",
     name: variant === "worst" ? "Rechnung-stellen-und-an-Buchhaltung-und-Steuerberatung-übergeben" : "Rechnung stellen",
     description: variant === "worst" ? null : "Erzeugt die Rechnung eines erledigten Auftrags und schickt sie an den Kunden.",
@@ -479,8 +479,10 @@ export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams
       triggers: [{ kind: "recordEvent" }],
     },
   } as unknown as Parameters<typeof WorkflowScreen>[0]["workflows"][number];
-  const failed = runs.filter((run) => run.status === "failed").length;
-  const attention = runs.filter((run) => run.status === "needs_attention").length;
+  // the health counts every run of the window, whatever the list's filters
+  const every = workflowRuns(variant, { status: "all", channel: "all" }, count);
+  const failed = every.filter((run) => run.status === "failed").length;
+  const attention = every.filter((run) => run.status === "needs_attention").length;
   const counts = {
     total: count,
     active: Math.min(1, count),
@@ -497,12 +499,20 @@ export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams
     lastRunAt: runs[0]?.createdAt ?? null,
   };
   return {
-    frame: { ...frame, route: { kind: "workflows", activeKey: "workflow:W1" } },
+    // the base's "Rechnung stellen" under the short id its runs name (the API's ids have six characters)
+    frame: {
+      ...frame,
+      catalog: {
+        ...frame.catalog,
+        workflows: frame.catalog.workflows.map((each) => (each.id === "W1" ? { ...each, id: "WFL001" } : each)),
+      },
+      route: { kind: "workflows", activeKey: "workflow:WFL001" },
+    },
     revision: FIXTURE_REVISION,
     baseId: "Bas001",
     tables: frame.catalog.tables,
     activeWorkflow: workflow,
-    workflowHref: "/app/grids/Bas001/workflows/W1",
+    workflowHref: "/app/grids/Bas001/workflows/WFL001",
     selectedRunId: selectedRun?.id ?? null,
     initialSelectedRun: selectedRun
       ? {
@@ -520,7 +530,7 @@ export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams
         }
       : null,
     workflows: [workflow],
-    workflowLevels: { W1: "admin" },
+    workflowLevels: { WFL001: "admin" },
     canRunActiveWorkflow: true,
     canManageActiveWorkflow: true,
     editMode: false,
@@ -531,7 +541,7 @@ export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams
         series: { bucket: "1h", points: [] },
         ...counts,
         failedLast24h: failed,
-        byWorkflow: [{ workflowId: "W1", latestStatus: runs[0]?.status ?? null, ...counts }],
+        byWorkflow: [{ workflowId: "WFL001", latestStatus: every[0]?.status ?? null, ...counts }],
       },
       runs: { items: runs, nextCursor: matching.length > runs.length ? String(WORKFLOW_RUN_PAGE) : null },
       launchers: [],

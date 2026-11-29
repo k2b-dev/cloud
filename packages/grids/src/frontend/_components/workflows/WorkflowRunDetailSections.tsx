@@ -1,11 +1,10 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Facts, Icon, Loading, Row, Section } from "@k2b/ui/v2";
+import { Button, Facts, Row, Section } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { documentFileIcon, documentFormatLabel } from "../documents/document-workspace-utils";
 import type { PublicDocument } from "../documents/public-document-types";
 import { kindMark } from "../frame/kind-marks";
 import type { PublicWorkflowRun, PublicWorkflowStepRun, PublicWorkspaceWorkflowRunDetail } from "../workspace/workspace-public-state-model";
-import { financialExportMessages } from "./financial-export-messages";
 import { workflowMessages } from "./messages";
 import {
   formatWorkflowRunDate as formatDate,
@@ -83,48 +82,21 @@ export function WorkflowRunTechnicalSection(props: {
   );
 }
 
-/** The run's inputs, label-left; a record it read opens from its name. A run without inputs has no inputs section. */
-export function WorkflowRunInputsSection(props: { inputs: WorkflowRunInputRow[] }) {
-  const locale = useLocale();
-  const t = () => workflowMessages.resolve([locale()]).t;
-  return (
-    <Show when={props.inputs.length > 0}>
-      <section class="gf-dsec" aria-labelledby="gf-inputs">
-        <h2 id="gf-inputs">{t().input}</h2>
-        <dl class="gf-fl">
-          <For each={props.inputs}>
-            {(input) => (
-              <>
-                <dt>{input.label}</dt>
-                <dd>
-                  <Show when={input.href} fallback={input.display}>
-                    {(href) => (
-                      <a class="gf-lnk" href={href()}>
-                        {input.display}
-                      </a>
-                    )}
-                  </Show>
-                </dd>
-              </>
-            )}
-          </For>
-        </dl>
-      </section>
-    </Show>
-  );
-}
-
-/** A step's sign on the way: ✓ done, ✕ failed, ! for a person, – not run, ⏳ waiting, ▶ running; its word names it. */
-const stepSign = (step: PublicWorkflowStepRun, locale: string): { icon: string; tone: string; label: string } => {
-  const t = workflowMessages.resolve([locale]).t;
-  const tone = workflowStepStatusTone(step.status);
-  if (step.status === "needs_attention" || workflowStepIssueReason(step.outcome) !== null)
-    return { icon: "alert-triangle", tone: "warn", label: workflowStepStatusLabel(step.status, locale) };
-  if (tone === "error") return { icon: "x", tone: "bad", label: t.stepFailedState };
-  if (step.status === "planned" || step.status === "indeterminate") return { icon: "minus", tone: "skip", label: t.stepSkipped };
-  if (tone === "ok") return { icon: "check", tone: "ok", label: t.stepDone };
-  if (step.status === "waiting") return { icon: "hourglass", tone: "warn", label: t.stepWaiting };
-  return { icon: "player-play", tone: "run", label: t.stepRunning };
+/** How a step reads on the run's way: its sign (✓ done, ✕ failed, ! for a person, – not run, ⏳ waiting, ▶ running),
+ * what it did or what went wrong, and how long it ran and where; a step that did not run has no duration. */
+export type WorkflowStepFace = {
+  icon: string;
+  tone: "ok" | "bad" | "warn" | "skip" | "run";
+  /** The sign's word, for assistive technology. */
+  label: string;
+  /** The step's name, bold before what went wrong. */
+  name: string;
+  /** What went wrong; null for a step that did not fail. */
+  error: string | null;
+  /** What a step that did not fail did, or its name. */
+  text: string;
+  /** How long it ran and where; empty for a step that did not run. */
+  where: string;
 };
 
 /** How long a step ran; a step that did not run (planned, undetermined) has no duration. */
@@ -133,96 +105,39 @@ const stepMs = (step: PublicWorkflowStepRun) =>
     ? Math.max(0, new Date(step.finishedAt).getTime() - new Date(step.startedAt).getTime())
     : null;
 
+export const workflowStepFace = (step: PublicWorkflowStepRun, locale: string): WorkflowStepFace => {
+  const t = workflowMessages.resolve([locale]).t;
+  const tone = workflowStepStatusTone(step.status);
+  const sign: Pick<WorkflowStepFace, "icon" | "tone" | "label"> =
+    step.status === "needs_attention" || workflowStepIssueReason(step.outcome) !== null
+      ? { icon: "alert-triangle", tone: "warn", label: workflowStepStatusLabel(step.status, locale) }
+      : tone === "error"
+        ? { icon: "x", tone: "bad", label: t.stepFailedState }
+        : step.status === "planned" || step.status === "indeterminate"
+          ? { icon: "minus", tone: "skip", label: t.stepSkipped }
+          : tone === "ok"
+            ? { icon: "check", tone: "ok", label: t.stepDone }
+            : step.status === "waiting"
+              ? { icon: "hourglass", tone: "warn", label: t.stepWaiting }
+              : { icon: "player-play", tone: "run", label: t.stepRunning };
+  const error = workflowStepErrorMessage(step.outcome, locale) || null;
+  const summary = workflowStepOutcomeSummary(step.outcome, locale);
+  const effects = (step.action ? workflowStepPlannedEffects(step.outcome, locale) : [])
+    .map((effect) => (effect.detail ? `${effect.title} · ${effect.detail}` : effect.title))
+    .join(" · ");
+  const name = step.sourcePath.length > 0 ? step.sourcePath.join(".") : step.key;
+  const where =
+    sign.tone === "skip"
+      ? ""
+      : [durationText(stepMs(step), locale), ...(error || summary || effects ? [name] : [])].filter((part) => part !== "–").join(" · ");
+  return { ...sign, name, error, text: summary || effects || name, where };
+};
+
 /** Done steps of all, such as "2 von 4". */
-const stepsCount = (steps: PublicWorkflowStepRun[], locale: string) => {
+export const stepsCount = (steps: PublicWorkflowStepRun[], locale: string) => {
   const done = steps.filter((step) => workflowStepStatusTone(step.status) === "ok" && step.status !== "planned").length;
   return workflowMessages.resolve([locale]).t.stepsDoneOf({ done, total: steps.length });
 };
-
-/** The run's way as a timeline: each step's sign, what it did or what went wrong, then how long and where. */
-export function WorkflowRunStepsSection(props: {
-  steps: PublicWorkflowStepRun[];
-  truncated: boolean;
-  loading: boolean;
-  onInspectExport?: (receiptId: string) => void;
-}) {
-  const locale = useLocale();
-  const t = () => workflowMessages.resolve([locale()]).t;
-  return (
-    // a run without step details has no steps section
-    <Show when={props.steps.length > 0 || props.loading}>
-      <section class="gf-dsec" aria-labelledby="gf-steps">
-        <h2 id="gf-steps">
-          {t().steps}
-          <Show when={props.steps.length > 0}>
-            <em>{stepsCount(props.steps, locale())}</em>
-          </Show>
-        </h2>
-        <Show when={props.truncated}>
-          <p class="gf-note">{t().stepsTruncated}</p>
-        </Show>
-        <Show when={props.steps.length > 0} fallback={<Loading rows={3} lines={2} />}>
-          <ol class="gf-tl">
-            <For each={props.steps}>
-              {(step) => {
-                const error = () => workflowStepErrorMessage(step.outcome, locale());
-                const summary = () => workflowStepOutcomeSummary(step.outcome, locale());
-                const effects = () =>
-                  (step.action ? workflowStepPlannedEffects(step.outcome, locale()) : [])
-                    .map((effect) => (effect.detail ? `${effect.title} · ${effect.detail}` : effect.title))
-                    .join(" · ");
-                const name = () => (step.sourcePath.length > 0 ? step.sourcePath.join(".") : step.key);
-                const sign = () => stepSign(step, locale());
-                const skipped = () => sign().tone === "skip";
-                // how long it ran and where; a step that did not run has neither
-                const where = () =>
-                  skipped()
-                    ? ""
-                    : [durationText(stepMs(step), locale()), ...(error() || summary() || effects() ? [name()] : [])]
-                        .filter((part) => part !== "–")
-                        .join(" · ");
-                return (
-                  <li class="gf-tli">
-                    <span class="gf-sys" data-tone={sign().tone} role="img" aria-label={sign().label}>
-                      <Icon name={sign().icon} />
-                    </span>
-                    <div>
-                      {/* a failed step names itself and what went wrong; a done one what it did */}
-                      <p classList={{ "gf-off": skipped() }}>
-                        <Show when={error()} fallback={summary() || effects() || name()}>
-                          {(message) => (
-                            <>
-                              <b>{name()}</b>: {message()}
-                            </>
-                          )}
-                        </Show>
-                      </p>
-                      <Show when={where()}>
-                        <small>{where()}</small>
-                      </Show>
-                      <Show when={step.documentConfirmation && props.onInspectExport}>
-                        <span class="gf-stepact">
-                          <Button
-                            icon="file-check"
-                            onClick={() => {
-                              if (step.documentConfirmation) props.onInspectExport?.(step.documentConfirmation.receiptId);
-                            }}
-                          >
-                            {financialExportMessages.resolve([locale()]).t.title}
-                          </Button>
-                        </span>
-                      </Show>
-                    </div>
-                  </li>
-                );
-              }}
-            </For>
-          </ol>
-        </Show>
-      </section>
-    </Show>
-  );
-}
 
 export function WorkflowRunDocumentsSection(props: {
   documents: WorkflowRunDocumentsState;

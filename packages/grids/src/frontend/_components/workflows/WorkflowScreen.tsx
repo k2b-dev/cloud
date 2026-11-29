@@ -641,7 +641,9 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
       }
       end={
         <>
-          {/* no filter yet: "+ Filter" stands here, and the filter bar comes with the first statement */}
+          {/* the head carries the workflow's identity, its state and when it starts (the facts stand under it), its
+              filters and its rarer deeds; "Ausführen", the main action, is the frame's primary (top of the nav, floating
+              on the phone). No filter yet: "+ Filter" stands here, and the filter bar comes with the first statement */}
           <Show when={!filtered()}>
             <Menu variant="ghost" icon="plus" items={filterChoices()}>
               {t().filter}
@@ -658,16 +660,6 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
             <Button icon="flask" disabled={runMut.loading()} onClick={() => void runWorkflow("dryRun")}>
               {t().dryRun}
             </Button>
-            <Button
-              variant="primary"
-              icon="player-play"
-              busy={runMut.loading()}
-              disabled={!workflow.enabled}
-              onClick={() => void runWorkflow()}
-              floats
-            >
-              {t().runShort}
-            </Button>
           </Show>
           <Menu items={more(workflow)} />
         </>
@@ -680,7 +672,7 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
       state={props.frame}
       activeKeys={props.activeWorkflow ? [`workflow:${props.activeWorkflow.id}`] : []}
       revision={props.revision}
-      // the runs keep their ~560 px and a run opens beside them with room for its steps (480 px); that room stays while
+      // the runs keep their ~620 px and a run opens beside them with room for its steps (480 px); that room stays while
       // none is open, so a tablet's sidebar is a drawer from the start and opening a run moves nothing
       detail={activeWorkflow() ? 480 : undefined}
       detailEmpty={{ icon: "player-play", text: t().noRunOpen }}
@@ -708,7 +700,7 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
       >
         {(workflow) => (
           <Pane.Split>
-            <Pane label={t().workflowRuns} width={{ min: 320, default: 560 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
+            <Pane label={t().workflowRuns} width={{ min: 320, default: 620 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
               <LiveNotice />
               <Show when={loadError()}>
                 {(message) => (
