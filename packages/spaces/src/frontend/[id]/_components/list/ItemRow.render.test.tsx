@@ -83,7 +83,8 @@ const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor:
 test("disables list completion while a task has active blockers, and says why beside it", () => {
   const html = renderRow(task({ activeBlockerCount: 1 }));
 
-  expect(html).toMatch(/<button(?=[^>]*disabled)(?=[^>]*aria-label="Mark complete: Confirm room booking")[^>]*>/);
+  // the tick at the row's start (#4656) shows its state, closed
+  expect(html).toMatch(/<input(?=[^>]*type="checkbox")(?=[^>]*disabled)[^>]*>/);
   expect(html).toContain("Blocked by 1");
 });
 
@@ -97,7 +98,9 @@ test.each([1, 3])("renders the German blocked-by label with %s blockers", (count
 test("names a read-only task's toggle by the task alone, so an open task is not announced as completed", () => {
   const html = renderRow(task(), false);
 
-  expect(html).toMatch(/<button(?=[^>]*disabled)(?=[^>]*aria-label="Confirm room booking")[^>]*>/);
+  // the tick (#4656) is named by the title it points to, closed for a reader
+  const title = /id="([^"]+)">Confirm room booking</.exec(html)?.[1];
+  expect(html).toMatch(new RegExp(`<input(?=[^>]*type="checkbox")(?=[^>]*aria-labelledby="${title}")(?=[^>]*disabled)[^>]*>`));
   expect(html).not.toContain("Completed:");
 });
 
@@ -129,8 +132,10 @@ test("a list row has the row form of My work: mark, status and tags, people and 
     }),
   );
   const lead = leadOf(html);
-  // A task leads with nothing until the tick moves to the start (UP): a glyph there would read as a second, fake tick.
-  expect(lead).not.toContain('data-k2-part="Icon"');
+  // A task leads with its round tick (#4656) and nothing else: its one symbol is the tick's check.
+  expect(lead).toContain('type="checkbox"');
+  expect(lead.match(/data-k2-part="Icon"/g)).toHaveLength(1);
+  expect(lead).toContain('data-name="check"');
   expect(lead).not.toContain('data-k2-part="Mark"');
   expect(lead).not.toContain('data-k2-part="Avatar"');
   const line = quietLineOf(html);

@@ -1,7 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Button, Chip, Row, Text } from "@k2b/ui/v2";
+import { Avatar, Chip, Row, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
@@ -124,8 +124,8 @@ export default function ItemRow(props: ItemRowProps) {
       const focused = document.activeElement;
       if (!list || !row || !focused || !row.contains(focused)) return;
       const position = rows().indexOf(row);
-      // the done toggle (a pressed or unpressed button) hands focus to the next row's toggle, the link to its link
-      const control = focused.matches("button[aria-pressed]") ? "button[aria-pressed]" : "a";
+      // the tick hands focus to the next row's tick, the link to its link
+      const control = focused.matches('input[type="checkbox"]') ? 'input[type="checkbox"]' : "a";
       queueMicrotask(() => {
         if (!list.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
         const remaining = rows();
@@ -192,12 +192,21 @@ export default function ItemRow(props: ItemRowProps) {
   const urgent = () => (props.item.priority === "urgent" || props.item.priority === "high" ? props.item.priority : undefined);
   return (
     <Row
-      // One row form with My work (approved mockup v6): the kind's mark in the status colour leads, who and how urgent
-      // stand at the end. k2b-ui gap (UP): task tick – the round "complete" control leads a task row in the mockup.
-      // A bare 16 px kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour – Row `icon` takes no
-      // colour (packages/ui/src/v2/content.tsx:344), though v2.css:1845 reads `--k2-c`; the mockup's event mark is green.
-      // A task leads with nothing until UP's tick-at-start lands: a glyph there would read as a second, fake tick.
+      // One row form with My work (approved mockup v6): a task's round tick leads (#4656), an event its bare mark; who
+      // and how urgent stand at the end. k2b-ui gap (UP): row leading mark without tile in a colour – Row `icon` takes
+      // no colour (packages/ui/src/v2/content.tsx:344); the mockup's event mark is green.
       icon={isEvent() ? "calendar-event" : undefined}
+      // The tick ticks the task off or reopens it, named by its title; a reader or a blocked task sees it, closed.
+      tick={
+        isEvent()
+          ? undefined
+          : {
+              done: isCompleted(),
+              onChange: (completed) => void toggleCompleted(completed),
+              disabled: !props.canWrite || blocked(),
+              saving: busy(),
+            }
+      }
       lines={details() ? [props.item.title, details()] : [props.item.title]}
       time={when()}
       current={props.isSelected}
@@ -212,20 +221,6 @@ export default function ItemRow(props: ItemRowProps) {
             <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
           </Show>
           <Show when={urgent()}>{(priority) => <Chip status={priority() === "urgent" ? "bad" : "warn"}>{priorityLabel()}</Chip>}</Show>
-          <Show when={!isEvent()}>
-            {/* k2b-ui gap (UP): task tick. A Row has no task check in its lead (`select` means selection); a toggle with
-                the round symbol of a task stands at the end, named for assistive technology only. */}
-            <Button
-              variant="ghost"
-              icon={isCompleted() ? "circle-check" : "circle"}
-              // A reader who cannot change the task hears its title and whether it is done.
-              label={props.canWrite ? `${t.markComplete}: ${props.item.title}` : props.item.title}
-              pressed={isCompleted()}
-              busy={busy()}
-              disabled={!props.canWrite || blocked()}
-              onClick={() => void toggleCompleted(!isCompleted())}
-            />
-          </Show>
         </>
       }
     />

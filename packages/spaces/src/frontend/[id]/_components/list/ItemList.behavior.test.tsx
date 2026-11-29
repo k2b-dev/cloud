@@ -153,18 +153,32 @@ const mount = async (
 const settle = async () => {
   for (let step = 0; step < 50; step += 1) await Promise.resolve();
 };
-/** A task's done toggle at the end of its row, by the task's title. */
+/** A task's tick at the start of its row (#4656), by the task's title, which names it. */
 const box = (title: string) =>
-  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.getAttribute("aria-label") === `Mark complete: ${title}`,
+  [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+    (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
   ) ?? null;
-const done = (toggle: HTMLButtonElement) => toggle.getAttribute("aria-pressed") === "true";
+const done = (toggle: HTMLInputElement) => toggle.checked;
 const titles = () => [...dom.root.querySelectorAll('[data-k2-part="Row"] .k2-row-title')].map((element) => element.textContent);
 /** The Undo of the open toast; a closing toast stays in the document for its animation. */
 const undoButton = () =>
   [...document.querySelectorAll<HTMLButtonElement>(".k2b-toast__action")].find(
     (button) => button.textContent === "Undo" && !button.closest("[data-closing]"),
   ) ?? null;
+
+// Mockup v6: a task's round tick leads its row (#4656) and is the only tick; an event leads with its mark and has none.
+domTest("a task's tick leads its row, named by its title, and there is no tick at the row's end", async () => {
+  await mount("active");
+  for (const title of ["Draft agenda", "Book room", "Send invites"]) {
+    const tick = box(title);
+    expect(tick).not.toBeNull();
+    const row = tick!.closest('[data-k2-part="Row"]')!;
+    // before the title in the row
+    const name = document.getElementById(tick!.getAttribute("aria-labelledby") ?? "")!;
+    expect(tick!.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.querySelector("button[aria-pressed]")).toBeNull();
+  }
+});
 
 // Solid listens for delegated clicks on the document of the first test, so the test that needs them comes first.
 domTest("hands keyboard focus to the next task's box when a ticked task leaves, and ignores the box while its change runs", async () => {
@@ -414,8 +428,8 @@ domTest("shares the Undo between the rows of a task listed under several tags", 
   await mount("active", { groupBy: "tag", tags });
   jest.useFakeTimers();
   const boxes = () =>
-    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].filter(
-      (button) => button.getAttribute("aria-label") === "Mark complete: Book room",
+    [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter(
+      (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === "Book room",
     );
   expect(boxes()).toHaveLength(2);
   boxes()[0]!.click();

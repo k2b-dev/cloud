@@ -253,10 +253,10 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 
-  test("a task is ticked off at the end of its row", async () => {
+  test("a task is ticked off by the tick at the start of its row", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/spaces/Space1?view=list");
     try {
-      await tab.getByRole("button", { name: "Mark complete: Clear out shelf B" }).click();
+      await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
       await tab.waitForFunction(() => document.body.innerText.includes("Item completed"));
       expect(seen.completed).toEqual([{ completed: true }]);
       expect(errors).toEqual([]);

@@ -34,8 +34,11 @@ const item: SpaceItem = {
   tags: [],
 };
 /** A row's done toggle, found by its name. */
-const checkInput = (root: ParentNode, label: string) =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.getAttribute("aria-label") === label) ?? null;
+/** A task's tick at the start of its row (#4656), named by the task's title. */
+const checkInput = (root: ParentNode, title: string) =>
+  Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+    (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+  ) ?? null;
 const flush = async () => {
   await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -124,7 +127,7 @@ describe("Spaces feedback channels", () => {
         }),
       dom.root,
     );
-    const tick = () => checkInput(dom.root, "Mark complete: Book the venue")!;
+    const tick = () => checkInput(dom.root, "Book the venue")!;
 
     completions.length = 0;
     completionAnswers = [Response.json({ message: "Spaces is unavailable" }, { status: 503 })];
@@ -182,7 +185,7 @@ describe("Spaces feedback channels", () => {
     );
 
     completions.length = 0;
-    checkInput(dom.root, "Mark complete: Book the venue")!.click();
+    checkInput(dom.root, "Book the venue")!.click();
     await flush();
     expect(successes.map((notice) => notice.message)).toEqual(["Item completed"]);
     const undo = successes[0]!.options?.action;
