@@ -1064,7 +1064,11 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       const page = await open(desktop, { locale: "en", noFoldChoice: true }, { javaScript });
       try {
         await page.locator('[data-spaces-kanban-fold="column:Col004"][aria-expanded="false"]').waitFor();
-        expect(await page.locator('[data-spaces-kanban-fold="column:Col004"]').getAttribute("aria-label")).toMatch(/^Done \d+, unfold$/);
+        const strip = page.locator('[data-spaces-kanban-fold="column:Col004"]');
+        expect(await strip.getAttribute("aria-label")).toMatch(/^Done \d+, unfold$/);
+        // the strip's visible text, read as one string, starts its name (axe label-content-name-mismatch)
+        const shown = await strip.evaluate((element) => (element.textContent ?? "").trim());
+        expect((await strip.getAttribute("aria-label"))?.startsWith(`${shown},`)).toBe(true);
         // the other columns stay open
         for (const key of ["column:Col001", "column:Col002", "column:Col003"])
           expect(await page.locator(`[data-spaces-kanban-fold="${key}"]`).getAttribute("aria-expanded")).toBe("true");
