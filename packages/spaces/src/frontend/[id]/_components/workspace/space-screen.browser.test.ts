@@ -200,7 +200,8 @@ describe("a Space on v2", () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
       try {
         const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
-        const button = head.getByRole("button", { name: words, exact: true });
+        // the head's group menu shows its words (its name may say what it chooses)
+        const button = head.getByRole("button").filter({ hasText: new RegExp(`^\\s*${words}\\s*$`) });
         await button.waitFor();
         expect((await button.textContent())?.trim()).toBe(words);
         await button.click();
@@ -210,6 +211,28 @@ describe("a Space on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  // The grouping is the list's ListOrder (#4671): a quiet text button like the order beside it, and choosing a grouping
+  // writes it to the address as before (`groupBy=column`), so a reload, Back and saved links keep it.
+  test("1440 view=list: the grouping is a quiet word beside the order, and choosing Status writes groupBy=column", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
+    try {
+      const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
+      const group = head.getByRole("button").filter({ hasText: /^\s*By day\s*$/ });
+      await group.waitFor();
+      expect(await group.getAttribute("data-variant")).toBe("text");
+      await group.click();
+      await tab.getByRole("menuitemradio", { name: "Status" }).click();
+      await tab.waitForURL((url) => url.searchParams.get("groupBy") === "column");
+      await head
+        .getByRole("button")
+        .filter({ hasText: /^\s*By status\s*$/ })
+        .waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   // The Space's default status scope (open items) is the view's default, not a filter of the person (#4671 `quiet`): no
   // chip, the count says "open"; a changed status is a filter like any other, with its chip to remove. Same address rules.
