@@ -1,12 +1,14 @@
 /**
  * Which workspaces a change can break, and how many CI test shards they need.
  *
- *   git diff --name-only <base> HEAD | bun scripts/affected-workspaces.ts   changed files on stdin
+ *   git diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event pull_request
  *   bun scripts/affected-workspaces.ts --all                                 the full set
  *
  * It prints GitHub step outputs: `workspaces` (`all`, or the affected workspace
- * directories separated by spaces) and `unitshards`, `webkitshards`, and
- * `integrationshards` (JSON arrays of shard numbers for the CI matrices).
+ * directories separated by spaces), `unitshards`, `webkitshards`, and
+ * `integrationshards` (JSON arrays of shard numbers for the CI matrices), and
+ * `browsertests` (whether the selection holds a workspace with browser tests).
+ * Only a `pull_request` event selects partially; every other event runs the full set.
  *
  * A changed file inside a workspace affects that workspace and every workspace
  * that depends on it, transitively, through `dependencies`, `devDependencies`,
@@ -50,8 +52,12 @@ const dependencyFields = ["dependencies", "devDependencies", "peerDependencies",
 
 const sourceFiles = new Bun.Glob("**/*.{ts,tsx,js,jsx,mjs}");
 const ignoredSource = /(^|\/)(node_modules|dist|build|_ssr)\//;
-/** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. */
-const quoted = /["'`]([^"'`\n]+)["'`]/g;
+/** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. A quote closes on its own character. */
+const quoted = /(["'`])((?:(?!\1)[^\n])+)\1/g;
+/** Source that walks every workspace: a workspace list helper, or a quoted `packages/*` glob. */
+const everyWorkspace = /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*/;
+/** A file that starts a browser through packages/ui/test/browser, as the changes job's WebKit filter finds them. */
+const browserImport = '/test/browser"';
 /** Rule files: a change to one runs only the workspaces that import it (see the module comment). */
 const checksDir = "scripts/checks/";
 const withoutExtension = (path: string) => path.replace(/\.(?:tsx?|jsx?|mjs)$/, "");
@@ -76,17 +82,24 @@ const checkClosure = (root: string, start: string): Set<string> => {
 /**
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
- * workspace directory, or an import of another workspace's package name.
+ * workspace directory, or an import of another workspace's package name. Source that walks every
+ * workspace (a test over every app's help or declaration) references all of them. Also whether the
+ * workspace has browser tests.
  */
 const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
   const byLength = dirs.toSorted((a, b) => b.length - a.length);
   const owner = (path: string) => byLength.find((candidate) => path === candidate || path.startsWith(`${candidate}/`));
   const found = new Set<string>();
   const checks = new Set<string>();
+  let browserTests = false;
   for (const file of sourceFiles.scanSync({ cwd: join(root, dir), onlyFiles: true })) {
     if (ignoredSource.test(file)) continue;
     const source = readFileSync(join(root, dir, file), "utf8");
-    for (const [, text] of source.matchAll(quoted)) {
+    if (everyWorkspace.test(source)) for (const other of dirs) found.add(other);
+    // The documentation's browser tests live in docs-site/src (ci.yml's WebKit filter).
+    if (source.includes(browserImport) && !file.endsWith(".integration.test.ts") && (dir !== "docs-site" || file.startsWith("src/")))
+      browserTests = true;
+    for (const [, , text] of source.matchAll(quoted)) {
       const resolved = text!.startsWith("../") ? relative(root, resolve(dirname(join(root, dir, file)), text!)) : undefined;
       if (resolved?.startsWith(checksDir)) for (const path of checkClosure(root, resolved)) checks.add(path);
       const target = resolved
@@ -95,7 +108,8 @@ const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: 
       if (target && target !== dir) found.add(target);
     }
   }
-  return { references: [...found], checks: [...checks] };
+  found.delete(dir);
+  return { references: [...found], checks: [...checks], browserTests };
 };
 
 /**
@@ -166,6 +180,14 @@ export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | 
   return [...new Set([...affected, ...referencing.map(([dir]) => dir)])].sort();
 };
 
+/** The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full set. */
+export const selectionFor = (event: string, changed: string[], graph: Graph): string[] | "all" =>
+  event === "pull_request" ? affectedWorkspaces(changed, graph) : "all";
+
+/** Whether the selection holds a workspace with browser tests, so the WebKit job runs for it. */
+export const hasBrowserTests = (workspaces: string[] | "all", graph: Graph): boolean =>
+  workspaces === "all" || workspaces.some((dir) => graph.get(dir)?.browserTests === true);
+
 const rootSuitePrefix = "workspace root ";
 
 /** Whether a weight table entry belongs to one of these package names or to the workspace root suites. */
@@ -194,14 +216,16 @@ export const shardsFor = (kind: Kind, workspaces: string[] | "all", graph: Graph
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
-  if (args.includes("--help") || args.some((arg) => arg !== "--all")) {
+  const event = args[0] === "--event" && args.length === 2 ? args[1] : undefined;
+  if (args.includes("--help") || !(event !== undefined || (args.length === 1 && args[0] === "--all"))) {
     console.log(
-      "usage: git diff --name-only <base> HEAD | bun scripts/affected-workspaces.ts\n       bun scripts/affected-workspaces.ts --all",
+      "usage: git diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event <github.event_name>\n       bun scripts/affected-workspaces.ts --all",
     );
     process.exit(args.includes("--help") ? 0 : 2);
   }
   const graph = workspaceGraph();
-  const workspaces = args.includes("--all") ? "all" : affectedWorkspaces((await Bun.stdin.text()).split("\n"), graph);
+  const workspaces = event === undefined ? "all" : selectionFor(event, (await Bun.stdin.text()).split("\n"), graph);
   console.log(`workspaces=${workspaces === "all" ? "all" : workspaces.join(" ")}`);
   for (const kind of Object.keys(fullShards) as Kind[]) console.log(`${kind}shards=${JSON.stringify(shardsFor(kind, workspaces, graph))}`);
+  console.log(`browsertests=${hasBrowserTests(workspaces, graph)}`);
 }

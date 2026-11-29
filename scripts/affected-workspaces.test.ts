@@ -1,19 +1,33 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { affectedWorkspaces, fullSetWorkspaces, fullShards, shardsFor, workspaceGraph } from "./affected-workspaces";
+import {
+  affectedWorkspaces,
+  fullSetWorkspaces,
+  fullShards,
+  hasBrowserTests,
+  selectionFor,
+  shardsFor,
+  workspaceGraph,
+} from "./affected-workspaces";
 import { parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
 import committedWeights from "./test-weights.json";
 import { workspaceRoot } from "./workspace";
 
-type Node = { name: string; dependsOn: string[]; references: string[]; checks: string[] };
+type Node = { name: string; dependsOn: string[]; references: string[]; checks: string[]; browserTests: boolean };
 const graphOf = (nodes: Record<string, Partial<Node>>) =>
   new Map(
     Object.entries(nodes).map(([dir, node]) => [
       dir,
-      { name: node.name ?? dir, dependsOn: node.dependsOn ?? [], references: node.references ?? [], checks: node.checks ?? [] },
+      {
+        name: node.name ?? dir,
+        dependsOn: node.dependsOn ?? [],
+        references: node.references ?? [],
+        checks: node.checks ?? [],
+        browserTests: node.browserTests ?? false,
+      },
     ]),
   );
 
@@ -160,6 +174,87 @@ test("each of the 28 measured references without a declared dependency selects i
     const selected = affectedWorkspaces([`${to}/src/changed.ts`], real);
     expect({ from, to, selected: selected === "all" || selected.includes(from) }).toEqual({ from, to, selected: true });
   }
+});
+
+const ci = readFileSync(join(workspaceRoot, ".github/workflows/ci.yml"), "utf8");
+const changesStep = /^ {6}- id: filter\n[\s\S]*?(?=\n {2}\S|\n {2}#)/m.exec(ci)?.[0] ?? "";
+
+test("a moved file counts at both paths: the changes job's diff lists the deletion and the addition (#4672 review 1)", () => {
+  const diff = /changed=\$\((git diff [^)]*)\)/.exec(changesStep)?.[1];
+  if (!diff) throw new Error("the changes job no longer sets changed=$(git diff …)");
+  const repo = mkdtempSync(join(tmpdir(), "cloud-affected-rename-"));
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: repo, stderr: "pipe" });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString().trim();
+  };
+  try {
+    git("init", "-q");
+    Bun.spawnSync(["mkdir", "-p", "packages/cloud/src", "packages/mail/src"], { cwd: repo });
+    writeFileSync(join(repo, "packages/cloud/src/x.ts"), "export const shared = 'moved from Cloud to Mail';\n".repeat(20));
+    git("add", ".");
+    git("commit", "-qm", "before");
+    const base = git("rev-parse", "HEAD");
+    git("mv", "packages/cloud/src/x.ts", "packages/mail/src/x.ts");
+    git("commit", "-qm", "move");
+    const listed = Bun.spawnSync(["bash", "-c", diff], { cwd: repo, env: { ...process.env, BASE: base } });
+    const changed = listed.stdout.toString().split("\n").filter(Boolean).toSorted();
+    expect(changed).toEqual(["packages/cloud/src/x.ts", "packages/mail/src/x.ts"]);
+    // Cloud is shared: whatever imported the old path runs too.
+    expect(affectedWorkspaces(changed, real)).toBe("all");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
+  // Cloud's help corpus test reads every app's help; Core's capability tests import every app's declaration.
+  expect(affectedWorkspaces(["packages/contacts/src/help/documents/en/contacts.help.md"], real)).toContain("packages/cloud");
+  expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
+  for (const dir of ["packages/cloud", "packages/core", "packages/gateway", "packages/runner"]) {
+    const others = [...real.keys()].filter((other) => other !== dir);
+    expect({ dir, missing: others.filter((other) => !real.get(dir)!.references.includes(other)) }).toEqual({ dir, missing: [] });
+  }
+});
+
+test("only a pull request selects partially; every other event runs the full set (#4672 review 3)", () => {
+  const changed = ["packages/mail/src/x.ts"];
+  expect(selectionFor("pull_request", changed, real)).toContain("packages/mail");
+  for (const event of ["merge_group", "workflow_dispatch", "push", "schedule", "pull_request_target", ""])
+    expect({ event, selection: selectionFor(event, changed, real) }).toEqual({ event, selection: "all" });
+  // The changes job passes the event and has no other way to a partial selection.
+  expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
+  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT"');
+  expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
+});
+
+test("a quote closes only on the same quote character (#4672 review 4)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-affected-quotes-"));
+  try {
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b"] } }),
+      "packages/a/package.json": JSON.stringify({ name: "@x/a" }),
+      "packages/b/package.json": JSON.stringify({ name: "@x/b" }),
+      "packages/a/src/reads.test.ts": 'const label = "app\'s"; import { x } from "../../b/src/x";',
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    expect(workspaceGraph(root).get("packages/a")?.references).toEqual(["packages/b"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("WebKit runs when the selection holds a workspace with browser tests, also as a consumer (#4672 review 5)", () => {
+  // A documentation page selects Cloud, ui and Editor, whose browser tests read it, though docs-site's path filter is off.
+  expect(hasBrowserTests(affectedWorkspaces(["docs-site/docs/en/x.md"], real), real)).toBeTrue();
+  expect(hasBrowserTests("all", real)).toBeTrue();
+  expect(hasBrowserTests([], real)).toBeFalse();
+  const none = graphOf({ "packages/a": {} });
+  expect(hasBrowserTests(["packages/a"], none)).toBeFalse();
+  expect(changesStep).toContain("grep -qx 'browsertests=true'");
 });
 
 test("the full set keeps today's shard counts; a selection plans the fewest shards that fit the target", () => {
