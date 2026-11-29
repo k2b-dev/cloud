@@ -22,6 +22,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="start" height="560" default="Notizbücher" />
 
+## A day with aligned columns
+
+<Example recipe="day" height="560" />
+
 ## Table with a status row
 
 <Example recipe="table" height="440" default="Rows" />

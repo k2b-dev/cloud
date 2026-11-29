@@ -107,6 +107,21 @@ one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 - An error of the open entry is a `Notice` at the top of the detail, not a
   red text somewhere.
 
+## day.tsx: a person's day with aligned columns
+
+![a day with columns at 1440 px](../images/day-1440.png)
+![a day with columns at 390 px](../images/day-390.png)
+
+`Workspace` with `Nav`, a head `Bar` with `Tabs` and the main action; one
+`Pane` with a `Section` per time span (late, today, this week), each a
+`List columns` of one-line `Row`s with `cells`: the time before the lead
+(`start`), the place as `Mark` and name, people as `Avatar.Stack`
+(`phone: "drop"`), an urgency as `Chip status quiet` (`phone: "end"`).
+
+- Tasks and dates share one row form; the lead tells them apart.
+- Every row has the same `end` ("…" on hover), so the columns stay one
+  under the other.
+
 ## form.tsx: a form with server errors and a conflict
 
 ![form at 1440 px](../images/form-1440.png)

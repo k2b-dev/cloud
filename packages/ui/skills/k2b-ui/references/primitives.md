@@ -296,6 +296,19 @@ content, a list and its detail, one section and the next. A `Row`:
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
+- columns: `List columns={[{ key, width, start?, phone? }]}` and each
+  row's `cells={{ key: value }}` line up a time, a place (its `Mark` and
+  name), people (`Avatar.Stack`) or an urgency (`Chip status quiet`) one
+  under the other, also where a row leaves a cell out. `width` is the
+  column's px; `start` puts it before the lead (a time). Such a row has
+  one line of 40 px (its `time` and `marks` give way to cells): the title
+  stays whole before its `meta` is cut. On the phone the cells fold into a
+  quiet second line with the `meta` ("09:30 · Planung · bis 10:00"); a
+  column with `phone: "end"` stays at the end of the title's line (an
+  urgency), `phone: "drop"` stays out (people). Give every row the same
+  `end` (or none, or `endOnHover`), so the columns keep their places. A
+  list whose rows need column heads, sorting or more than about four
+  columns is a `Table`.
 - `action` (one framed button at the end; under the text on the phone; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
