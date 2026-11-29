@@ -122,12 +122,27 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   // the phone's second line (study B): a problem first, in its colour ("● Fehler seit 10:40"), then the kind and
   // today's values; a source that delivers starts with its kind
   const phoneLine = (source: PulseSource) => {
-    const rest = [
-      source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest,
-      source.todayCount ? words().valuesTodayShort({ count: number(source.todayCount) }) : words().noValuesToday,
-    ].join(" · ");
+    // the table's "Letzter Eingang" on the phone: the kind and when the last values came, red with how long ago once
+    // the source is overdue
+    const now = readAt();
+    const delivery = lastDelivery(source, now);
+    const last = delivery.at
+      ? delivery.overdue
+        ? `${words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })} · ${dates.formatTimeSpan(delivery.at, { ...dateContext(), base: now })}`
+        : words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })
+      : words().noInputYet;
+    const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
+    const rest = `${kind} · ${last}`;
     const status = sourceStatus(source, t());
-    if (status.tone === "ok") return rest;
+    if (status.tone === "ok")
+      return delivery.overdue ? (
+        <>
+          {`${kind} · `}
+          <Text tone="bad">{last}</Text>
+        </>
+      ) : (
+        rest
+      );
     const tone = status.tone === "error" ? "bad" : status.tone === "warning" ? "warn" : undefined;
     const since =
       status.tone === "error" && source.lastErrorAt

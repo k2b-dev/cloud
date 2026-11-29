@@ -61,6 +61,8 @@ describe("Pulse pages on the server", () => {
     expect(page.text).toContain("noch nie");
     expect(page.text).toContain("10:41");
     expect(page.text).not.toContain("10:41 · vor");
+    // the phone's second line answers the same: the kind and the last input
+    expect(page.text).toContain("Metrikendpunkt · letzter Eingang 10:41");
   });
 
   test("the sources head says whether everything arrives, then what needs attention, the list and the open source", () => {
