@@ -3,6 +3,7 @@ import {
   Avatar,
   Bar,
   Button,
+  Canvas,
   Chip,
   type Column,
   Facts,
@@ -140,96 +141,95 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
       }
     >
       <Pane.Split>
-        <Pane
-          label={t().deletedAccounts}
-          scrollKey="accounts-deleted"
-          status={
-            <FilterBar
-              query={query()}
-              state={state()}
-              onChange={change}
-              icons={{ reason: "filter" }}
-              results={t().deletedAccountCount({ count: props.total })}
-            />
-          }
-        >
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-          <Show when={props.rows} fallback={<Failed text={d().loadFailed} onRetry={() => void showChanges()} />}>
-            {(rows) => (
-              <Table
-                label={t().deletedAccounts}
-                rows={rows()}
-                rowKey={(row) => row.id}
-                sticky
-                current={props.entry ?? undefined}
-                open={(row) => ({ href: href(row.id) })}
-                empty={
-                  changed() || state().search
-                    ? {
-                        icon: "filter-off",
-                        text: d().noMatches,
-                        action: { label: words().resetFilters, icon: "filter-off", href: kindHref("deleted") },
-                      }
-                    : { icon: "user-off", text: t().noDeletedAccounts }
-                }
-                phone={(row) => ({
-                  lines: [row.name, reasonLabel(t(), row.reason)],
-                  avatar: { name: row.name },
-                  time: row.deleted,
-                  marks: reasonChip(t(), d().demoted, row.reason),
-                })}
-                columns={(
-                  [
-                    {
-                      title: t().account,
-                      width: { min: 160, default: 220 },
-                      cell: (row) => ({
-                        lines: [
-                          <Inline>
-                            <Avatar name={row.name} decorative />
-                            <Text>{row.name}</Text>
-                          </Inline>,
-                          row.uid,
-                        ],
-                      }),
-                    },
-                    {
-                      title: t().reason,
-                      width: { min: 220, default: 320 },
-                      cell: (row) => ({ lines: [reasonChip(t(), d().demoted, row.reason), reasonLabel(t(), row.reason)] }),
-                    },
-                    { title: t().deleted, width: { min: 160, default: 170 }, cell: (row) => row.deleted, drop: true },
-                    { title: t().email, width: { min: 160, default: 220 }, cell: (row) => row.mail || "–", drop: true },
-                    { title: t().accountType, cell: (row) => kind(row), drop: true },
-                  ] satisfies Column<DeletedRow>[]
-                )
-                  // beside the open entry the list keeps who and why; the rest stands in the entry
-                  .filter((_, index) => !props.entry || index < 2)}
-              />
-            )}
-          </Show>
-          <Show when={props.pages > 1}>
-            <Bar
-              start={<Text type="meta">{words().pageOf({ page: props.page, pages: props.pages })}</Text>}
-              end={
-                <>
+        <Pane label={t().deletedAccounts}>
+          {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row as on the audit log (activity/activity.port.css);
+              the deleted accounts stay a v2 Table under it. */}
+          <Canvas label={t().deletedAccounts} height="fill">
+            <div class="acp acp-fill" data-scroll-preserve="accounts-deleted">
+              <div class="acp-tool">
+                <FilterBar
+                  query={query()}
+                  state={state()}
+                  onChange={change}
+                  icons={{ reason: "filter" }}
+                  results={t().deletedAccountCount({ count: props.total })}
+                />
+              </div>
+              <Show when={ignored()}>
+                {(text) => (
+                  <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
+              <Show when={props.rows} fallback={<Failed text={d().loadFailed} onRetry={() => void showChanges()} />}>
+                {(rows) => (
+                  <Table
+                    label={t().deletedAccounts}
+                    rows={rows()}
+                    rowKey={(row) => row.id}
+                    sticky
+                    current={props.entry ?? undefined}
+                    open={(row) => ({ href: href(row.id) })}
+                    empty={
+                      changed() || state().search
+                        ? {
+                            icon: "filter-off",
+                            text: d().noMatches,
+                            action: { label: words().resetFilters, icon: "filter-off", href: kindHref("deleted") },
+                          }
+                        : { icon: "user-off", text: t().noDeletedAccounts }
+                    }
+                    phone={(row) => ({
+                      lines: [row.name, reasonLabel(t(), row.reason)],
+                      avatar: { name: row.name },
+                      time: row.deleted,
+                      marks: reasonChip(t(), d().demoted, row.reason),
+                    })}
+                    columns={(
+                      [
+                        {
+                          title: t().account,
+                          width: { min: 160, default: 220 },
+                          cell: (row) => ({
+                            lines: [
+                              <Inline>
+                                <Avatar name={row.name} decorative />
+                                <Text>{row.name}</Text>
+                              </Inline>,
+                              row.uid,
+                            ],
+                          }),
+                        },
+                        {
+                          title: t().reason,
+                          width: { min: 220, default: 320 },
+                          cell: (row) => ({ lines: [reasonChip(t(), d().demoted, row.reason), reasonLabel(t(), row.reason)] }),
+                        },
+                        { title: t().deleted, width: { min: 160, default: 170 }, cell: (row) => row.deleted, drop: true },
+                        { title: t().email, width: { min: 160, default: 220 }, cell: (row) => row.mail || "–", drop: true },
+                        { title: t().accountType, cell: (row) => kind(row), drop: true },
+                      ] satisfies Column<DeletedRow>[]
+                    )
+                      // beside the open entry the list keeps who and why; the rest stands in the entry
+                      .filter((_, index) => !props.entry || index < 2)}
+                  />
+                )}
+              </Show>
+              <Show when={props.pages > 1}>
+                <div class="acp-pager">
+                  <span>{words().pageOf({ page: props.page, pages: props.pages })}</span>
                   <Button icon="chevron-left" href={deletedHref(query(), state(), props.page - 1)} disabled={props.page <= 1}>
                     {words().previous}
                   </Button>
                   <Button href={deletedHref(query(), state(), props.page + 1)} disabled={props.page >= props.pages} forward>
                     {words().next}
                   </Button>
-                </>
-              }
-            />
-          </Show>
+                </div>
+              </Show>
+            </div>
+          </Canvas>
         </Pane>
         {props.entry ? (
           <Pane

@@ -164,9 +164,8 @@ const expectClean = async (tab: Page) => {
 };
 
 /** The entries a list shows: table rows, or the sentences of the audit log. */
-// a table's rows, or the audit log's one-line rows under their day
-const ENTRY =
-  "[data-k2-part=Table] tbody tr, [data-k2-part=Section] > * [data-k2-part=List] > [data-k2-part=Row], [data-k2-part=Section] [data-k2-part=List] > [data-k2-part=Row]";
+// a table's rows, or the audit log's one-line rows under their day (the ported markup of activity.port.css)
+const ENTRY = "[data-k2-part=Table] tbody tr, .acp-list > li > .acp-row";
 const rows = (tab: Page) => tab.locator(ENTRY).count();
 
 describe("the activity page on v2", () => {
@@ -241,7 +240,7 @@ describe("the activity page on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("outcome") === "denied");
       await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector).length < count, [ENTRY, all] as const);
       expect(seen.pages.at(-1)).toContain("outcome=denied");
-      expect(await tab.locator("[data-k2-part=List]").first().textContent()).toContain("Abgelehnt");
+      expect(await tab.locator(".acp-list").first().textContent()).toContain("Abgelehnt");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

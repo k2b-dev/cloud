@@ -1,24 +1,23 @@
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Bar,
   Button,
-  Chip,
+  Canvas,
   Empty,
   Failed,
   FilterBar,
   HeadSearch,
-  List,
+  Icon,
   Mark,
   Notice,
   Pane,
   Popover,
-  Row,
-  Section,
-  Text,
   Workspace,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import AccountsNav from "../AccountsNav";
 import ActivityTabs from "../activity/ActivityTabs";
 import { withKind } from "../activity/kind";
@@ -107,35 +106,8 @@ export default function AuditScreen(props: AuditScreenProps) {
     }
     return groups;
   });
-  /** The event as a sentence: who, what, and the thing it was done to with its mark; a refusal or failure says so. */
-  const sentence = (row: AuditRow) => (
-    <>
-      {row.actor.userId ? (
-        <Text weight="strong" href={byActor(row.actor.userId)}>
-          {row.actor.label}
-        </Text>
-      ) : (
-        <Text weight="strong">{row.actor.label}</Text>
-      )}
-      {": "}
-      {row.action.label}
-      <Show when={row.target.label !== "–"}>
-        {" · "}
-        <Mark {...targetMark(row.target.type)} />
-        {row.target.href ? (
-          <Text weight="strong" href={row.target.href}>
-            {row.target.label}
-          </Text>
-        ) : (
-          <Text weight="strong">{row.target.label}</Text>
-        )}
-      </Show>
-      <Show when={row.outcome !== "allowed"}>
-        {" "}
-        {row.outcome === "denied" ? <Chip status="warn">{t().denied}</Chip> : <Chip status="bad">{t().failed}</Chip>}
-      </Show>
-    </>
-  );
+  /** Where a row leads: the thing that changed, else the log of the person who acted; a system entry leads nowhere. */
+  const rowHref = (row: AuditRow) => row.target.href ?? (row.actor.userId ? byActor(row.actor.userId) : undefined);
   const results = () => (props.rows ? words().events({ count: number(props.total) }) : words().loadFailed);
 
   return (
@@ -146,19 +118,6 @@ export default function AuditScreen(props: AuditScreenProps) {
           start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />}
           end={
             <>
-              {/* What needs a look narrows the log in one press; automatic app entries say that they are hidden.
-                  k2b-ui gap: FilterBar has no end of its own, so these stand at the head's end, not at the end of the
-                  filter row as in the mockup. */}
-              <Chip status="bad" href={narrowed("outcome", "failed")} pressed={state().filters.outcome === "failed"}>
-                {words().failedOnes}
-              </Chip>
-              <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
-                <Popover tip={words().automaticHiddenHint({ count: number(props.automatic.hidden) })}>
-                  <Chip icon="robot" href={props.automatic.href}>
-                    {words().automaticHidden({ count: number(props.automatic.hidden) })}
-                  </Chip>
-                </Popover>
-              </Show>
               <HeadSearch
                 name="q"
                 label={t().searchAudit}
@@ -184,95 +143,132 @@ export default function AuditScreen(props: AuditScreenProps) {
         />
       }
     >
-      <Pane
-        label={t().auditLog}
-        scrollKey="accounts-audit"
-        status={
-          <FilterBar
-            query={query()}
-            state={state()}
-            onChange={change}
-            icons={{
-              days: "calendar",
-              outcome: "circle-check",
-              action: "bolt",
-              actor: "user-search",
-              target: "target",
-              serviceAccountId: "user-key",
-              actionGroup: "category",
-              provider: "building",
-              automatic: "robot",
-            }}
-            names={props.names}
-            results={results()}
-          />
-        }
-      >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
-        {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-        <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
-          <Show
-            when={days().length > 0}
-            fallback={
-              changed() || state().search ? (
-                <Empty
-                  icon="filter-off"
-                  text={words().noMatches}
-                  action={{ label: list().resetFilters, icon: "filter-off", href: AUDIT_PAGE_PATH }}
-                />
-              ) : (
-                <Empty icon="clipboard-list" text={t().noAuditEvents} />
-              )
-            }
-          >
-            <For each={days()}>
-              {(group) => (
-                <Section title={group.day} count={number(group.rows.length)}>
-                  {/* one line per event: who, what, to whom, the reason or code quiet after it, the time at the end */}
-                  <List label={group.day}>
-                    <For each={group.rows}>
-                      {(row) => (
-                        <Row
-                          lines={[
-                            <>
-                              {sentence(row)}{" "}
-                              {/* why it was refused or failed, else the action's code for whoever searches the log by it; it
-                                  follows the sentence, so on the phone it wraps with it instead of taking a column */}
-                              <Text type="meta">{row.reason ?? row.action.code}</Text>
-                            </>,
-                          ]}
-                          avatar={row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" }}
-                          time={row.time}
-                        />
-                      )}
-                    </For>
-                  </List>
-                </Section>
+      <Pane label={t().auditLog}>
+        {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row and the log are the mockup's markup, styled by
+            activity/activity.port.css; @k2b/ui gives the frame and the behaviour (FilterBar, Popover, Avatar, Mark,
+            Notice, Failed, Empty, Button). */}
+        <Canvas label={t().auditLog} height="fill">
+          <div class="acp acp-fill" data-scroll-preserve="accounts-audit">
+            <div class="acp-tool">
+              <FilterBar
+                query={query()}
+                state={state()}
+                onChange={change}
+                icons={{
+                  days: "calendar",
+                  outcome: "circle-check",
+                  action: "bolt",
+                  actor: "user-search",
+                  target: "target",
+                  serviceAccountId: "user-key",
+                  actionGroup: "category",
+                  provider: "building",
+                  automatic: "robot",
+                }}
+                names={props.names}
+                results={results()}
+              />
+              {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
+              <span class="acp-quick">
+                <Show when={narrowed("outcome", "failed")}>
+                  {(failed) => (
+                    <a class="acp-q acp-bad" href={failed()} aria-current={state().filters.outcome === "failed" ? "true" : undefined}>
+                      <span class="acp-dot" aria-hidden="true" />
+                      {words().failedOnes}
+                    </a>
+                  )}
+                </Show>
+                <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
+                  <Popover tip={words().automaticHiddenHint({ count: number(props.automatic.hidden) })}>
+                    <a class="acp-q" href={props.automatic.href}>
+                      <Icon name="robot" />
+                      {words().automaticHidden({ count: number(props.automatic.hidden) })}
+                    </a>
+                  </Popover>
+                </Show>
+              </span>
+            </div>
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
               )}
-            </For>
-          </Show>
-        </Show>
-        <Show when={props.pages > 1}>
-          <Bar
-            start={<Text type="meta">{list().pageOf({ page: props.page, pages: props.pages })}</Text>}
-            end={
-              <>
+            </Show>
+            {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
+            <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
+              <Show
+                when={days().length > 0}
+                fallback={
+                  changed() || state().search ? (
+                    <Empty
+                      icon="filter-off"
+                      text={words().noMatches}
+                      action={{ label: list().resetFilters, icon: "filter-off", href: AUDIT_PAGE_PATH }}
+                    />
+                  ) : (
+                    <Empty icon="clipboard-list" text={t().noAuditEvents} />
+                  )
+                }
+              >
+                <For each={days()}>
+                  {(group) => (
+                    <section aria-label={group.day}>
+                      <h3 class="acp-day">
+                        {group.day} <em>· {number(group.rows.length)}</em>
+                      </h3>
+                      {/* one line per event: who, what, to whom, an exception, the reason or code quiet, the time */}
+                      <ul class="acp-list">
+                        <For each={group.rows}>
+                          {(row) => (
+                            <li>
+                              <Dynamic component={rowHref(row) ? "a" : "div"} class="acp-row" href={rowHref(row)}>
+                                <Avatar
+                                  decorative
+                                  {...(row.actor.userId
+                                    ? { name: row.actor.label }
+                                    : { name: row.actor.label, initials: "S", color: "#475569" })}
+                                />
+                                <span class="acp-who">{row.actor.label}</span>
+                                <span class="acp-what">{row.action.label}</span>
+                                <Show when={row.target.label !== "–"}>
+                                  <span class="acp-obj">
+                                    <Mark {...targetMark(row.target.type)} />
+                                    <span>{row.target.label}</span>
+                                  </span>
+                                </Show>
+                                <Show when={row.outcome !== "allowed"}>
+                                  <span class={row.outcome === "denied" ? "acp-state acp-warn" : "acp-state acp-bad"}>
+                                    <span class="acp-dot" aria-hidden="true" />
+                                    {row.outcome === "denied" ? t().denied : t().failed}
+                                  </span>
+                                </Show>
+                                {/* why it was refused or failed, else the action's code for whoever searches the log by it */}
+                                <span class="acp-code">{row.reason ?? row.action.code}</span>
+                                <span class="acp-t">{row.time}</span>
+                              </Dynamic>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </section>
+                  )}
+                </For>
+              </Show>
+            </Show>
+            <Show when={props.pages > 1}>
+              <div class="acp-pager">
+                <span>{list().pageOf({ page: props.page, pages: props.pages })}</span>
                 <Button icon="chevron-left" href={href(state(), props.page - 1)} disabled={props.page <= 1}>
                   {list().previous}
                 </Button>
                 <Button href={href(state(), props.page + 1)} disabled={props.page >= props.pages} forward>
                   {list().next}
                 </Button>
-              </>
-            }
-          />
-        </Show>
+              </div>
+            </Show>
+          </div>
+        </Canvas>
       </Pane>
     </Workspace>
   );

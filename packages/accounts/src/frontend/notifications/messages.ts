@@ -8,6 +8,8 @@ export const notificationMessages = i18n.define({
   messages: {
     en: {
       required: "Required.",
+      runningNow: "running",
+      withErrorsNow: "with errors",
       noErrors: "No errors",
       audienceRequired: "Choose at least one user or group.",
       audienceHint: "Search people and groups. Members of chosen groups and of their nested groups get the message too.",
@@ -28,6 +30,8 @@ export const notificationMessages = i18n.define({
     },
     de: {
       required: "Pflichtfeld.",
+      runningNow: "laufen",
+      withErrorsNow: "mit Fehlern",
       noErrors: "Keine Fehler",
       audienceRequired: "Wähle mindestens einen Benutzer oder eine Gruppe.",
       audienceHint: "Suche Personen und Gruppen. Mitglieder gewählter Gruppen und ihrer Untergruppen bekommen die Nachricht auch.",

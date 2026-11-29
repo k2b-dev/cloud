@@ -1,6 +1,21 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, type Column, Failed, FilterBar, Inline, Mark, Notice, Pane, Progress, Table, Text, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  Canvas,
+  type Column,
+  Failed,
+  FilterBar,
+  Inline,
+  Mark,
+  Notice,
+  Pane,
+  Progress,
+  Table,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import ActivityTabs from "../activity/ActivityTabs";
 import { BATCH_PATH, kindHref } from "../activity/kind";
@@ -73,6 +88,24 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
     void showChanges();
   };
   const newHref = () => href({ page: 1, creating: true });
+  /**
+   * What needs a look: batches that run, and batches with errors, each a quick filter at the end of the filter row. The
+   * numbers count when every batch stands on this page; with more pages the quick filters filter without a number.
+   */
+  const attention = () => {
+    const rows = props.pages === 1 ? (props.rows ?? []) : null;
+    const count = (statuses: readonly BatchStatus[]) => rows?.filter((row) => statuses.includes(row.status)).length;
+    const chip = (value: BatchStatus, status: "warn" | "bad", statuses: readonly BatchStatus[], label: string) => {
+      const n = count(statuses);
+      const next = query().set(query().reset(), "status", value);
+      if (n === 0 || !next) return [];
+      return [{ value, status, label: n === undefined ? label : `${number(n)} ${label}`, href: batchesHref(query(), next) }];
+    };
+    return [
+      ...chip("running", "warn", ["running", "ready"], words().runningNow),
+      ...chip("completed_with_errors", "bad", ["completed_with_errors", "failed"], words().withErrorsNow),
+    ];
+  };
 
   return (
     <Workspace
@@ -94,113 +127,127 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       primary={props.creating ? undefined : { label: t().newNotification, icon: "plus", href: newHref() }}
     >
       <Pane.Split>
-        <Pane
-          label={t().notifications}
-          scrollKey="accounts-notifications"
-          status={
-            <FilterBar
-              query={query()}
-              state={state()}
-              onChange={change}
-              icons={{ status: "circle-check" }}
-              results={words().batches({ count: number(props.total) })}
-            />
-          }
-        >
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-          <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
-            {(rows) => (
-              <Table
-                label={t().notifications}
-                rows={rows()}
-                rowKey={(row) => row.id}
-                sticky
-                open={(row) => ({ href: `${BATCH_PATH}/${row.id}` })}
-                empty={
-                  changed()
-                    ? {
-                        icon: "filter-off",
-                        text: words().noMatches,
-                        action: { label: list().resetFilters, icon: "filter-off", href: listHref },
-                      }
-                    : {
-                        icon: "mail-share",
-                        text: t().noNotificationBatches,
-                        action: { label: t().newNotification, icon: "plus", href: newHref() },
-                      }
-                }
-                phone={(row) => ({
-                  mark: BATCH_MARK,
-                  lines: [row.subject, `${words().sentOf({ sent: row.sent, total: row.deliverable })} · ${row.created}`],
-                  marks: batchChip(row.status, batchStatusLabel(t(), row.status)),
-                })}
-                columns={(
-                  [
-                    {
-                      // k2b-ui gap: a table cell has no lead mark or avatar; the second line does not stand under the text
-                      title: t().subject,
-                      width: { min: 220, default: 320 },
-                      cell: (row) => ({
-                        lines: [
-                          <Inline>
-                            <Mark {...BATCH_MARK} />
-                            <Text>{row.subject}</Text>
-                          </Inline>,
-                          row.note,
-                        ],
-                      }),
-                    },
-                    {
-                      title: t().status,
-                      width: { min: 140, default: 150 },
-                      cell: (row) => batchChip(row.status, batchStatusLabel(t(), row.status)),
-                    },
-                    {
-                      title: t().sent,
-                      width: { min: 170, default: 200 },
-                      // how far the delivery got: sent of the deliverable recipients, as a bar
-                      cell: (row) => (
-                        <Progress value={row.sentCount} of={row.deliverableCount} label={`${row.sent} / ${row.deliverable}`} />
-                      ),
-                      drop: true,
-                    },
-                    {
-                      title: t().errors,
-                      width: { min: 80, default: 90 },
-                      align: "end",
-                      cell: (row) => (row.hasErrors ? <Text tone="bad">{row.errors}</Text> : row.errors),
-                      drop: true,
-                    },
-                    { title: t().created, cell: (row) => row.created, drop: true },
-                  ] satisfies Column<BatchRow>[]
-                )
-                  // beside the open form the list keeps what tells the batches apart; the rest is a press away
-                  .filter((_, index) => !props.creating || index < 2)}
-              />
-            )}
-          </Show>
-          <Show when={props.pages > 1}>
-            <Bar
-              start={<Text type="meta">{list().pageOf({ page: props.page, pages: props.pages })}</Text>}
-              end={
-                <>
+        <Pane label={t().notifications}>
+          {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row with its quick filters, as on the audit log
+              (activity/activity.port.css); the batches stay a v2 Table under it. */}
+          <Canvas label={t().notifications} height="fill">
+            <div class="acp acp-fill" data-scroll-preserve="accounts-notifications">
+              <div class="acp-tool">
+                <FilterBar
+                  query={query()}
+                  state={state()}
+                  onChange={change}
+                  icons={{ status: "circle-check" }}
+                  results={words().batches({ count: number(props.total) })}
+                />
+                {/* what needs a look: running batches and batches with errors, each one press away */}
+                <span class="acp-quick">
+                  <For each={attention()}>
+                    {(chip) => (
+                      <a
+                        class={chip.status === "bad" ? "acp-q acp-bad" : "acp-q acp-warn"}
+                        href={chip.href}
+                        aria-current={state().filters.status === chip.value ? "true" : undefined}
+                      >
+                        <span class="acp-dot" aria-hidden="true" />
+                        {chip.label}
+                      </a>
+                    )}
+                  </For>
+                </span>
+              </div>
+              <Show when={ignored()}>
+                {(text) => (
+                  <Notice tone="warn" title={list().ignoredParts} actions={[{ label: list().hide, onClick: () => setIgnored(null) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
+              <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
+                {(rows) => (
+                  <Table
+                    label={t().notifications}
+                    rows={rows()}
+                    rowKey={(row) => row.id}
+                    sticky
+                    open={(row) => ({ href: `${BATCH_PATH}/${row.id}` })}
+                    empty={
+                      changed()
+                        ? {
+                            icon: "filter-off",
+                            text: words().noMatches,
+                            action: { label: list().resetFilters, icon: "filter-off", href: listHref },
+                          }
+                        : {
+                            icon: "mail-share",
+                            text: t().noNotificationBatches,
+                            action: { label: t().newNotification, icon: "plus", href: newHref() },
+                          }
+                    }
+                    phone={(row) => ({
+                      mark: BATCH_MARK,
+                      lines: [row.subject, `${words().sentOf({ sent: row.sent, total: row.deliverable })} · ${row.created}`],
+                      marks: batchChip(row.status, batchStatusLabel(t(), row.status)),
+                    })}
+                    columns={(
+                      [
+                        {
+                          // k2b-ui gap: a table cell has no lead mark or avatar; the second line does not stand under the text
+                          title: t().subject,
+                          width: { min: 220, default: 320 },
+                          cell: (row) => ({
+                            lines: [
+                              <Inline>
+                                <Mark {...BATCH_MARK} />
+                                <Text>{row.subject}</Text>
+                              </Inline>,
+                              row.note,
+                            ],
+                          }),
+                        },
+                        {
+                          title: t().status,
+                          width: { min: 140, default: 150 },
+                          cell: (row) => batchChip(row.status, batchStatusLabel(t(), row.status)),
+                        },
+                        {
+                          title: t().sent,
+                          width: { min: 170, default: 200 },
+                          // how far the delivery got: sent of the deliverable recipients, as a bar
+                          cell: (row) => (
+                            <Progress value={row.sentCount} of={row.deliverableCount} label={`${row.sent} / ${row.deliverable}`} />
+                          ),
+                          drop: true,
+                        },
+                        {
+                          title: t().errors,
+                          width: { min: 80, default: 90 },
+                          align: "end",
+                          cell: (row) => (row.hasErrors ? <Text tone="bad">{row.errors}</Text> : row.errors),
+                          drop: true,
+                        },
+                        { title: t().created, cell: (row) => row.created, drop: true },
+                      ] satisfies Column<BatchRow>[]
+                    )
+                      // beside the open form the list keeps what tells the batches apart; the rest is a press away
+                      .filter((_, index) => !props.creating || index < 2)}
+                  />
+                )}
+              </Show>
+              <Show when={props.pages > 1}>
+                <div class="acp-pager">
+                  <span>{list().pageOf({ page: props.page, pages: props.pages })}</span>
                   <Button icon="chevron-left" href={href({ page: props.page - 1 })} disabled={props.page <= 1}>
                     {list().previous}
                   </Button>
                   <Button href={href({ page: props.page + 1 })} disabled={props.page >= props.pages} forward>
                     {list().next}
                   </Button>
-                </>
-              }
-            />
-          </Show>
+                </div>
+              </Show>
+            </div>
+          </Canvas>
         </Pane>
         <Show when={props.creating}>
           <NewBatchPane closeHref={href({ creating: false })} />
