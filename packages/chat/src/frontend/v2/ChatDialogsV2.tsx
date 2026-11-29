@@ -1,8 +1,7 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
-import { IconInput, LocaleProvider } from "@k2b/ui";
+import { IconInput } from "@k2b/ui";
 import { Button, confirm, Dialog, Field, Input, List, Notice, Row, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
-import { render } from "solid-js/web";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { MemberSchema } from "../../service/contracts";
@@ -11,6 +10,7 @@ import { createLeave, type LeaveProps } from "../LeaveChatDialog";
 import { createMessageMutation, type Props as MessageMutationProps } from "../MessageMutationDialog";
 import { createThreadForm, type ThreadDialogProps } from "../ThreadDialog";
 import type { Thread } from "../threads";
+import { type Shown, show } from "./chat-v2-show";
 
 // Chat's dialogs on v2, loaded on demand by `chat-v2-dialogs.tsx`. Each one's state and request are v1's
 // (`create…` in the v1 dialog's module), so both frames save the same way. While a dialog saves, Escape, a press
@@ -18,43 +18,7 @@ import type { Thread } from "../threads";
 
 type Member = z.infer<typeof MemberSchema>;
 
-/** What every v2 dialog view takes: whether it shows, and how it closes with or without a result. */
-type Shown<T> = { open: boolean; close: (value?: T) => void };
-
-/**
- * Shows a dialog until it closes and resolves with what it closed with. The dialog closes first, so focus returns to
- * what opened it, and leaves the page after.
- */
-const show = <P, T>(locale: string, View: (props: P & Shown<T>) => JSX.Element, props: P): Promise<T | undefined> =>
-  new Promise((resolve) => {
-    const host = document.createElement("div");
-    host.className = "k2-ui";
-    host.style.display = "contents";
-    document.body.append(host);
-    const [open, setOpen] = createSignal(true);
-    let stop = () => {};
-    const close = (value?: T) => {
-      if (!open()) return;
-      setOpen(false);
-      resolve(value);
-      // the closing dialog keeps its part until it has gone; a second at most
-      let frames = 60;
-      const leave = () => {
-        if (frames-- > 0 && host.querySelector('[data-k2-part="Dialog"]')) return void requestAnimationFrame(leave);
-        stop();
-        host.remove();
-      };
-      requestAnimationFrame(leave);
-    };
-    stop = render(
-      () => (
-        <LocaleProvider locale={locale}>
-          <View {...props} open={open()} close={close} />
-        </LocaleProvider>
-      ),
-      host,
-    );
-  });
+export { openAddPeopleDialog, openChannelDialog, openNewChatDialog } from "./ChatCreateDialogsV2";
 
 export const openThreadDialog = (props: ThreadDialogProps) => show(props.locale, ThreadDialogV2, props);
 export const openChatDetailsDialog = (props: DetailsProps) => show(props.locale, ChatDetailsDialogV2, props);
@@ -246,7 +210,7 @@ export function ChatDetailsDialogV2(props: DetailsProps & Shown<void>): JSX.Elem
         <Input maxLength={80} value={form.name()} disabled={form.busy()} onKeyDown={enterSaves(save)} onInput={form.setName} />
       </Field>
       <Field label={t().icon}>
-        {/* k2b-ui gap: IconInput (G). v1's picker holds the slot until v2 has one. */}
+        {/* k2b-ui gap: v2 has no symbol picker; v1's picker holds the slot until one lands. */}
         <IconInput aria-label={t().icon} value={form.icon} onValueChange={(icon) => form.setIcon(icon ?? "")} disabled={form.busy()} />
       </Field>
       <Field label={t().purpose}>
