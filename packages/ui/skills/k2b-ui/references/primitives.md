@@ -819,12 +819,16 @@ name wraps in a small table and ends with "…" in one with column widths.
   it. While entries are selected a
   `StatusRow selection` takes its place at the same height. While no
   filter is set the bar has no row of its own: in a pane's head it stands
-  in the head's row ("+ Filter", `quick`, `results`, `end`; below 1024 px
-  the filter button is its symbol), and the first filter brings it under
-  the head, which pushes the list down once and moves nothing in the head.
-  `quick` is a quick way into a filter that matters now, a pressable `Chip`
-  such as "● 2 fehlgeschlagen", at the start of the end (also on the
-  phone). `note` holds quiet words about the list that are no filter ("Aus
+  in the head's row with a few parts that never wrap, chosen by CSS alone
+  (the server's page is the page the browser keeps): "+ Filter", `quick`,
+  `results` and one menu with the order, the grouping and `display`; the
+  rest of `end` waits for the bar's own row. In a list under 900 px
+  "+ Filter" is its symbol; under 600 px and on the phone `quick` waits
+  too; the head's fold
+  gives up its buttons before these parts. The first filter brings the bar
+  under the head, which pushes the list down once and moves nothing in the
+  head. `quick` is a quick way into a filter that matters now, a pressable
+  `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus
   Aufträge · nächste Nr. A-1043"): after the filters, in the head's row
   while nothing is set, cut with "…" where the row is short, gone under ten
   signs of room, not on the phone; words only, a link that belongs to them
@@ -832,6 +836,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   `required` and `quiet: true` is the list's scope at
   that value (a space's active cards): no statement, and `results` names
   it ("41 offen"); another value is a filter with ×, which returns to it.
+  A state the app takes in late (after it has loaded) is fine: a new
+  statement and its open editor stay until `state` holds the value. Tests
+  find the statements at `[data-slot="statements"]` and the end at
+  `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,

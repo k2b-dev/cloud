@@ -80,7 +80,8 @@ for (const width of [1440, 390])
       expect(found.block).toBe("line");
       expect(found.statements).toEqual([]);
       expect(found.results).toBe("41 offen");
-      expect(found.quick).toBe(true);
+      // the phone's head row has no room for the quick filter: it waits for the bar's own row there
+      expect(found.quick).toBe(width >= 768);
       // the filter button stands in the head's row, beside its start and its end
       expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
       // one row (48 or 52 px and its line), never the two rows of a set filter
@@ -100,6 +101,16 @@ for (const width of [1440, 1024, 390])
       const found = await look(page);
       expect(found.block).toBe("");
       expect(found.statements.length).toBe(1);
+      // the public hooks apps' tests read: the statements and the end of the bar
+      expect(
+        await page.evaluate(() => {
+          const bar = document.querySelector('[data-k2-part="FilterBar"]')!;
+          return [
+            bar.querySelectorAll('[data-slot="statements"] [data-k2-part="Statement"]').length,
+            bar.querySelector('[data-slot="end"]')?.textContent?.includes("2 fehlgeschlagen"),
+          ];
+        }),
+      ).toEqual([1, true]);
       expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
       // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)
@@ -149,6 +160,38 @@ for (const width of [1440, 1024, 390])
       expect(layout.problems).toEqual([]);
     });
   });
+
+// W3: with an item open the list pane is 400 px, its head full: the quiet bar keeps "+ Filter" and the count whole in
+// the head's row (the head's fold gives up its buttons first), and no control is squeezed to nothing
+test("in a list pane of 400 px with a full head the quiet bar keeps '+ Filter' and the count, and nothing is cut", async () => {
+  await withPage("?full", 1024, async (page) => {
+    // the pane 400 px wide: the root narrows by what the pane has over that
+    await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      const pane = document.querySelector('[data-k2-part="Pane"][aria-label="Karten"]')!.getBoundingClientRect().width;
+      const whole = root.getBoundingClientRect().width;
+      root.style.right = "auto";
+      root.style.width = `${whole - (pane - 400)}px`;
+    });
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const pane = Math.round(document.querySelector('[data-k2-part="Pane"][aria-label="Karten"]')!.getBoundingClientRect().width);
+      const bar = document.querySelector(".k2-pane > [data-slot='head'] > .k2-bar")!.getBoundingClientRect();
+      const quiet = document.querySelector<HTMLElement>(".k2-fbar[data-quiet]")!.getBoundingClientRect();
+      const width = (selector: string) =>
+        Math.max(0, ...[...document.querySelectorAll<HTMLElement>(selector)].map((element) => element.getBoundingClientRect().width));
+      return {
+        pane,
+        inside: quiet.top >= bar.top - 0.5 && quiet.bottom <= bar.bottom + 0.5,
+        filter: width(".k2-fbar-add .k2-btn") > 0,
+        count: width(".k2-fbar-results") > 0,
+      };
+    });
+    expect(found).toEqual({ pane: 400, inside: true, filter: true, count: true });
+    const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+    expect(layout.problems).toEqual([]);
+  });
+});
 
 // A line about the list that is no filter (W4, a documents screen: where its numbers come from) follows the filters:
 // in the head's row while nothing is set, after the statement once one is; not on the phone. Its words may be cut, a
