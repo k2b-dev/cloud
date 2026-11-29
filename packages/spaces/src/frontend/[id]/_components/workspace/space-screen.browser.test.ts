@@ -191,6 +191,30 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
+  // The Space's default status scope (open items) is the view's default, not a filter of the person (#4671 `quiet`): no
+  // chip, the count says "open"; a changed status is a filter like any other, with its chip to remove. Same address rules.
+  for (const view of ["list", "table"])
+    test(`1440 ${view}: the default status shows no chip and the count says open; another status is a removable filter`, async () => {
+      const { context, tab, errors } = await open(wide, `/app/spaces/Space1?view=${view}`);
+      try {
+        const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
+        expect(await head.getByText(/^Status$/).count()).toBe(0);
+        expect(await head.getByText(/\d+ open$/).count()).toBe(1);
+      } finally {
+        await context.close();
+      }
+      const changed = await open(wide, `/app/spaces/Space1?view=${view}&status=completed`);
+      try {
+        const pane = changed.tab.locator('[data-k2-part="Pane"]:not([data-detail])').first();
+        expect(await pane.getByRole("button", { name: /Remove.*Status|Status.*remove/i }).count()).toBeGreaterThan(0);
+        expect(await pane.getByText(/\d+ open$/).count()).toBe(0);
+        expect(errors).toEqual([]);
+        expect(changed.errors).toEqual([]);
+      } finally {
+        await changed.context.close();
+      }
+    }, 60_000);
+
   // The views start with their work: no stat strip and no "About this Space" above them (Valentin, v5: "diese beiden
   // Container nehmen viel Platz weg"); the description lives in the settings.
   for (const view of [wide, phone])

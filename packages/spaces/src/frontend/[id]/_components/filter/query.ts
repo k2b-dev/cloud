@@ -42,7 +42,9 @@ const fields = (t: ReturnType<typeof spaceMessages.resolve>["t"], space: QuerySp
     label: t.status,
     common: true,
     multiple: false,
+    // Open items are the Space's default scope, not a filter of the person: no chip until the status changes (#4671).
     required: "active",
+    quiet: true,
     options: [
       { value: "active", label: t.active },
       { value: "completed", label: t.done },

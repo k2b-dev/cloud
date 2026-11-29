@@ -122,7 +122,14 @@ export default function ItemsPane(props: Props) {
             tags: "tag",
             activity: "activity",
           }}
-          results={view.failedElsewhere() ? undefined : t.itemCount({ count: total() })}
+          // In the default scope the count says what it counts: the open items ("41 open"); another status counts items.
+          results={
+            view.failedElsewhere()
+              ? undefined
+              : state().filters.status === "active"
+                ? t.openCount({ count: number(total()) })
+                : t.itemCount({ count: total() })
+          }
           end={
             <>
               <ListOrder query={query()} state={state()} onChange={change} />
