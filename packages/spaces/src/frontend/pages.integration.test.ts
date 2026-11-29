@@ -10,6 +10,7 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -160,14 +161,6 @@ const seed = async (scale: Scale) => {
   return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
 };
 
-/** Each island's props as the HTML carries them; their sum is what the browser parses before it hydrates. */
-const islandBytes = (html: string) =>
-  [...html.matchAll(/<solid-island\b[^>]*?\bdata-props="([^"]*)"/g)]
-    .map((match) =>
-      match[1]!.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"),
-    )
-    .reduce((sum, props) => sum + Buffer.byteLength(props), 0);
-
 type Fixture = Awaited<ReturnType<typeof seed>>;
 const paths = (fixture: Fixture) => ({
   home: "/app/spaces",
@@ -219,6 +212,50 @@ const STATEMENTS = {
   admin: 16,
 };
 
+/**
+ * The pinned props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates: the measured
+ * size (islandProps(), 29.11.) plus 5 %, rounded up to 100 bytes, because the fixture's dates follow the day the test
+ * runs. The worst month carries 680 entries of one Space.
+ */
+const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
+  usual: {
+    home: 8_700,
+    "home today": 7_500,
+    "home upcoming": 17_700,
+    list: 70_900,
+    table: 70_300,
+    kanban: 88_200,
+    "kanban filtered": 41_100,
+    "kanban one column": 9_600,
+    "kanban one column filtered": 6_600,
+    month: 48_500,
+    week: 31_800,
+    day: 42_800,
+    "list with item": 77_300,
+    settings: 7_600,
+    calendar: 40_600,
+    admin: 4_400,
+  },
+  worst: {
+    home: 66_600,
+    "home today": 12_500,
+    "home upcoming": 26_700,
+    list: 90_700,
+    table: 94_700,
+    kanban: 362_100,
+    "kanban filtered": 224_300,
+    "kanban one column": 13_600,
+    "kanban one column filtered": 10_300,
+    month: 753_700,
+    week: 506_900,
+    day: 588_100,
+    "list with item": 144_500,
+    settings: 33_000,
+    calendar: 152_800,
+    admin: 41_000,
+  },
+};
+
 const measure = async (fixture: Fixture, admin: string) => {
   reader = fixture.id;
   const headers = (cookie: string) => ({ cookie, "x-forwarded-for": uniqueCallerAddress() });
@@ -244,7 +281,8 @@ const measure = async (fixture: Fixture, admin: string) => {
         html = await open(target.path, target.cookie);
       });
       statements[target.name] = read.length;
-      bytes[target.name] = islandBytes(html);
+      // every island's props as the HTML carries them: what the browser parses before it hydrates
+      bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
     }
   } finally {
@@ -306,8 +344,10 @@ suite("every Spaces page's first view (integration)", () => {
       results[scale.name] = result;
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
       expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46 });
-      // The props the browser parses before it hydrates; the worst month carries 680 entries of one Space.
-      expect(Math.max(...Object.values(result.bytes))).toBeLessThan(scale === USUAL ? 100_000 : 800_000);
+      // Every page keeps its islands' props within its pin.
+      const pins = PROPS_BYTES[scale === USUAL ? "usual" : "worst"];
+      expect(Object.keys(result.bytes)).toEqual(Object.keys(pins));
+      expect(Object.entries(result.bytes).filter(([page, bytes]) => bytes > pins[page]!)).toEqual([]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,

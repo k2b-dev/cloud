@@ -903,6 +903,14 @@ the SSR helper or SSR preload. For server fragments without framework islands
 whose browser assets are built separately, pass `componentRoots: []`; other
 fixtures discover only their own island roots.
 
+A budget on island props reads them from the rendered HTML with
+`islandProps()` from `scripts/fixtures/island-props.ts`. It parses each
+wrapper's `<!--ssr-props:…-->` comment as `mount()` does and returns the bytes
+per island and in total. It fails on HTML without islands, on a wrapper
+without its comment, and on 0 bytes, so a format change fails the budget
+instead of passing it. The `island-props-reads` check rejects test code that
+reads the former `data-props` attribute.
+
 The `test-solid-plugins` check rejects direct process-wide plugin registration
 in tests and test helpers. A different compiler can silently change components
 loaded by later files, even with `--isolate`. Compilers for a fixture bundle
