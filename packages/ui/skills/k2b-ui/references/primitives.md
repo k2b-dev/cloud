@@ -330,7 +330,10 @@ content, a list and its detail, one section and the next. A `Row`:
   tick takes 44 px. It is never the square box of a selection: a row with
   a tick takes no `select`. Dates beside tasks keep their symbol; every
   lead of such a list is as wide as the tick, so the titles start in one
-  line.
+  line. `disabled` (a reader, a blocked task: the state shows, dimmed, no
+  change) and `saving` (the change is on its way: a ring turns around the
+  face, still for less motion; a second press waits); nothing moves between
+  the states.
 - `NowLine time="10:40"` (with `datetime` for machines) between two rows
   of a list in time order: a line of 1.5 px in the app's colour with the
   time at its start. It takes no height, so no row moves when it comes,

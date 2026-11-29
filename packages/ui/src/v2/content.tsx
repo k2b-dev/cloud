@@ -390,8 +390,10 @@ export type RowProps = {
    * A task: a round tick leads the row, named by the title, and ticks it off (Space with the keyboard); a row that is
    * `done` shows it filled and its title struck through and quiet. Nothing moves when it changes. It is the row's lead
    * (its symbol, mark or person give way) and it is not the box of a selection: a row with a tick takes no `select`.
+   * `disabled`: the person may not tick it off (a reader, a blocked task); it shows its state, dimmed. `saving`: the
+   * change is on its way; a ring turns around the face and a second press waits. Nothing moves between the states.
    */
-  tick?: { done: boolean; onChange: (done: boolean) => void };
+  tick?: { done: boolean; onChange: (done: boolean) => void; disabled?: boolean; saving?: boolean };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -623,14 +625,22 @@ export const Row = (props: RowProps) => {
                 type="checkbox"
                 aria-labelledby={title}
                 checked={tick().done}
+                disabled={tick().disabled}
+                aria-busy={tick().saving ? "true" : undefined}
                 onChange={(event) => {
                   const box = event.currentTarget;
-                  tick().onChange(box.checked);
+                  // while a change is on its way a second one waits
+                  if (!tick().saving) tick().onChange(box.checked);
                   // the row shows what the app holds: a change it did not take (yet) springs back
                   box.checked = tick().done;
                 }}
               />
-              <span class="k2-tick-face" data-checked={tick().done ? "" : undefined}>
+              <span
+                class="k2-tick-face"
+                data-checked={tick().done ? "" : undefined}
+                data-disabled={tick().disabled ? "" : undefined}
+                data-saving={tick().saving ? "" : undefined}
+              >
                 <Icon name="check" />
               </span>
             </span>
