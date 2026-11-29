@@ -524,6 +524,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### PaneName
+
+`PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
+what the place shows meanwhile as children ("4 von 12", or nothing): once
+the first part of the pane's content (the object's own head) scrolled away,
+the name of the object stands in that place, cut with "…", so a long
+detail keeps saying what is open. Both share one place: the head keeps its
+height and line. Only the shown words are there for assistive technology.
+
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
