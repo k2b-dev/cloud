@@ -35,6 +35,11 @@ export type SectionProps = {
   title: string;
   /** A quiet count after the title. */
   count?: number | string;
+  /**
+   * `bad`: the title says that what the section holds is late or wrong, in the colour of wrong ("Überfällig"); its
+   * words carry the meaning, the count stays quiet.
+   */
+  tone?: "bad";
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
   /** One sentence under the head that sums the section up. */
@@ -90,7 +95,14 @@ export const Section = (props: SectionProps) => {
     </>
   );
   return (
-    <section class="k2-sec" data-k2-part="Section" id={props.id} aria-label={props.title} data-measure={props.measure ? "" : undefined}>
+    <section
+      class="k2-sec"
+      data-k2-part="Section"
+      id={props.id}
+      aria-label={props.title}
+      data-measure={props.measure ? "" : undefined}
+      data-tone={props.tone}
+    >
       <div class="k2-sh">
         <Show when={props.icon}>
           {(name) => (
