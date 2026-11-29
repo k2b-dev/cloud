@@ -8441,6 +8441,16 @@
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
+/* a tile's rows are the mockup's 38 px (w8-rest), so a tile of one row height holds three of them with their deeds */
+.k2-ui .k2-board-body .k2-row {
+  --k2-h-row: 38px;
+  padding-block: 6px;
+}
+/* arranged, the content rests under the tools, which own the tile's foot: its row lines step back (and keep their
+   place), so none reads as a second line just above the tools' own */
+.k2-ui .k2-board[data-arranged] .k2-board-body .k2-row {
+  border-bottom-color: transparent;
+}
 /* arranged: the tools stand over the foot of the tile, its content rests under them */
 .k2-ui .k2-board-tools {
   position: absolute;

@@ -254,7 +254,8 @@ Tiles of an overview that the person arranges, such as the widgets of a
 start page: `tiles: { id, size, title, source?, icon, color?, href?,
 sizes?, onSettings? }[]`, `label`, and the content of a tile as the
 children function `(tile) => …` (a `List`, `Facts`, `Text` or a state).
-`small` is one column, `medium` two, `large` two by two; a row is 172 px;
+`small` is one column, `medium` two, `large` two by two; a row is 172 px
+(a tile's list rows are 38 px, three to a row height);
 four columns from about 960 px, two below; on the phone medium and large
 take the whole width, two small stand side by side, each as high as its
 content. `arrange={{ onOrder, onSize, onRemove, disabled? }}` arranges it:

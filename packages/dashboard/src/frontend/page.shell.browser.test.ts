@@ -325,6 +325,14 @@ describe("the start page in the Cloud shell", () => {
         try {
           const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
           expect({ name, width, problems: layout.problems }).toEqual({ name, width, problems: [] });
+          // every tile holds its first picture without scrolling: an overflow hides in Chromium's overlay scrollbar but
+          // takes 8 px off every row line in WebKit (CI webkit, 29.11.)
+          const overflowing = await tab.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>(".k2-board-body")]
+              .filter((body) => body.scrollHeight > body.clientHeight)
+              .map((body) => body.closest<HTMLElement>("[data-k2-board-tile]")?.dataset.k2BoardTile),
+          );
+          expect({ name, width, overflowing }).toEqual({ name, width, overflowing: [] });
           // no card around the start page (maintainer, 29.11.): the workspace, its pane, the board and the shell's content
           // area draw no ground of their own; the tiles are the cards on the page background
           const grounds = await tab.evaluate(() =>

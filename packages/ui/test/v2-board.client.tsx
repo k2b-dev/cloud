@@ -85,8 +85,19 @@ const Body = (props: { tile: Tile }) => {
     case "requests":
       return (
         <List>
-          <Row lines={["Lena Brandt"]} meta="möchte ein Konto" avatar={{ name: "Lena Brandt" }} />
-          <Row lines={["Paul Ostermann"]} meta="möchte ein Konto" avatar={{ name: "Paul Ostermann" }} />
+          <Row
+            lines={["Lena Brandt"]}
+            meta="möchte ein Konto"
+            avatar={{ name: "Lena Brandt" }}
+            action={{ label: "Prüfen", href: "#lena" }}
+          />
+          <Row
+            lines={["Paul Ostermann"]}
+            meta="möchte ein Konto"
+            avatar={{ name: "Paul Ostermann" }}
+            action={{ label: "Prüfen", href: "#paul" }}
+          />
+          <Row lines={["Werkstatt"]} meta="Gruppe wartet" mark={{ icon: "users" }} action={{ label: "Prüfen", href: "#werkstatt" }} />
         </List>
       );
   }
