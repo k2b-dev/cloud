@@ -3,6 +3,7 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./pwa.css";
+@import "./chat.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -1167,7 +1168,7 @@ a.assistant-apps__mark:focus-visible { outline: var(--k2b-focus-width) solid var
 /* B: the bare day line is the hero's picture. Its sentence moved to the exceptions beside the hero, the axis says the
    rest, so no head and no legend; runs in Gustav's soft colour, red only for a failure (the axis keeps its label). */
 .k2b-ui .assistant-apps__today[data-bare] :is(.assistant-apps__today-head, .assistant-apps__legend) { display: none; }
-.k2b-ui .assistant-apps__today[data-bare] .assistant-apps__mark[data-state="succeeded"] { background: color-mix(in srgb, var(--k2-app, #8e1b6f) 45%, var(--k2b-surface)); }
+.k2b-ui .assistant-apps__today[data-bare] .assistant-apps__mark[data-state="succeeded"] { background: color-mix(in srgb, var(--k2b-ai-accent) 45%, var(--k2b-surface)); }
 /* Three columns of cards with 14 px between them; two on a narrow pane, one on a phone. */
 .k2b-ui .assistant-apps .k2b-app-overview__cards.assistant-apps__cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 @container (max-width: 52rem) {

@@ -695,7 +695,22 @@ describe("Assistant on v2", () => {
       try {
         await shoot(page, `${view.name}-chat-results`);
         expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
-        if (view === wide) await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
+        if (view === wide) {
+          await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
+          // The ported column (mockup `aside.ctx`): its sections in the mockup's order, 320 px at the chat's full
+          // height behind one line, and the timeline ends where the column begins, so no message passes under it.
+          const column = page.getByRole("complementary", { name: "In diesem Chat" });
+          expect(await column.locator(".gv-shead h2").allTextContents()).toEqual(["Ergebnisse1", "Dateien2", "Projekt"]);
+          expect(await column.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).isVisible()).toBe(true);
+          const frame = await column.evaluate((element) => {
+            const place = element.parentElement!.getBoundingClientRect();
+            const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
+            return { width: place.width, height: place.height, layout: element.closest(".assistant-chat-layout")!.getBoundingClientRect().height, timelineEnd: timeline.right, start: place.left };
+          });
+          expect(frame.width).toBe(320);
+          expect(frame.height).toBe(frame.layout);
+          expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
+        }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);

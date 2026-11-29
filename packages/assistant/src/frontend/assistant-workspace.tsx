@@ -109,6 +109,7 @@ import {
   createAssistantChatContextState,
 } from "./AssistantChatContext";
 import { AssistantChatContextPlaces, type ContextBoxActions } from "./AssistantChatContextBox";
+import { ChatContextColumnV2 } from "./v2/ChatContextColumnV2";
 import type { ChatSidebarJump } from "./AssistantChatSidebar";
 import AssistantCodeBlock, { type AssistantCodeBlockInitial } from "./AssistantCodeBlock";
 import { openAssistantCloudReference, resolveAssistantCloudResource } from "./AssistantContextContent";
@@ -3705,6 +3706,24 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                     title={activeConversation()?.title ?? null}
                     onSheet={openContextSheet}
                     head={contextHead()}
+                    column={
+                      contextHead()
+                        ? undefined
+                        : () => (
+                            <ChatContextColumnV2
+                              state={contextState}
+                              actions={contextBoxActions()}
+                              project={activeConversationProject()}
+                              onAddFiles={() => {
+                                const key = composerSessionKey();
+                                if (!requireComposerAttachmentsAvailable(key)) return;
+                                void trackComposerFileChoice(chooseComposerFiles(key)).then((files) =>
+                                  files.length ? addComposerFiles(key, files) : undefined,
+                                );
+                              }}
+                            />
+                          )
+                    }
                   />
                 </Show>
               </div>
