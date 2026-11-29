@@ -1,8 +1,8 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, Digest, Mark, Menu, Pane, Row, Section, StatusRow, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Digest, Menu, Pane, Row, Section, StatusRow, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
-import { type AuditRow, targetMark } from "../audit/rows";
+import type { AuditRow } from "../audit/rows";
 import { useAccountsMessages } from "../messages";
 import { useOverviewMessages } from "./messages";
 
@@ -225,26 +225,23 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                       activity={rows().map((row) => ({
                         // a change without a person is the system's, as in the audit log
                         person: row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" },
+                        // a quiet sentence: names strong, no marks or pills; the whole sentence opens the changed thing
                         text: (
                           <>
                             <Text weight="strong">{row.actor.label}</Text> {row.action.label}
                             <Show when={row.target.label !== "–"}>
                               {" · "}
-                              <Mark {...targetMark(row.target.type)} />
-                              {row.target.href ? (
-                                <Text weight="strong" href={row.target.href}>
-                                  {row.target.label}
-                                </Text>
-                              ) : (
-                                <Text weight="strong">{row.target.label}</Text>
-                              )}
+                              <Text weight="strong">{row.target.label}</Text>
                             </Show>
                             <Show when={row.outcome !== "allowed"}>
-                              {" "}
-                              {row.outcome === "denied" ? <Chip status="warn">{t().denied}</Chip> : <Chip status="bad">{t().failed}</Chip>}
+                              {" · "}
+                              <Text tone={row.outcome === "denied" ? "warn" : "bad"}>
+                                {row.outcome === "denied" ? t().denied : t().failed}
+                              </Text>
                             </Show>
                           </>
                         ),
+                        href: row.target.href ?? undefined,
                         time: `${row.day}, ${row.time}`,
                       }))}
                     />
