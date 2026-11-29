@@ -6572,6 +6572,14 @@
   .k2-ui .k2-split > .k2-seam:has(+ [data-detail-empty]) {
     display: none;
   }
+  /* a column that only a wide screen shows (`Pane phone="hidden"`) leaves with the line before it; at the start, with
+     the line after it: the columns that stay have one line between them and none above */
+  /* one primitive: Pane.Split puts a seam after every pane */
+  .k2-ui .k2-pane[data-phone="hidden"],
+  .k2-ui .k2-split > .k2-seam:has(+ .k2-pane[data-phone="hidden"]),
+  .k2-ui .k2-split > .k2-pane[data-phone="hidden"]:first-child + .k2-seam {
+    display: none;
+  }
   .k2-ui .k2-split:not(:has(> .k2-pane[data-detail])) > .k2-pane > .k2-scroll {
     -webkit-mask-image: none;
     mask-image: none;
