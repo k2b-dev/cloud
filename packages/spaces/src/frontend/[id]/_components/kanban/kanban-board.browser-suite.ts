@@ -1516,7 +1516,7 @@ describePart("head", "Spaces Kanban board in a browser", () => {
       await page.getByRole("option", { name: value, exact: true }).tap();
       return;
     }
-    await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+    await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("menuitem", { name: field }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   };
@@ -1595,7 +1595,7 @@ describePart("head", "Spaces Kanban board in a browser", () => {
               return { left: Math.round(rect.left), width: Math.round(rect.width) };
             };
             return {
-              head: box(window.document.querySelector('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]')),
+              head: box(window.document.querySelector('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]')),
               board: box(window.document.querySelector('[role="region"]')),
             };
           });
