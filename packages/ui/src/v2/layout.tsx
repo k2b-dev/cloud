@@ -132,9 +132,10 @@ export type WorkspaceProps = {
   /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
   head?: JSX.Element;
   /**
-   * The main action, such as "Neuer Chat". With a sidebar it stands at the top of it, an icon button at the end of the
-   * app's name row (the head rule: no head row just for it); on the phone it floats at the bottom right. `onClick`
-   * needs the Workspace in an island.
+   * The main action, such as "Neuer Chat"; on the phone it floats at the bottom right. A Workspace with a sidebar and
+   * no `head` puts it at the top of the sidebar, an icon button at the end of the app's name row: a head that would
+   * only say where the page stands and hold this action goes (the head rule). A Workspace with a `head` keeps it there,
+   * as a `Button floats`. `onClick` needs the Workspace in an island.
    */
   primary?: Action;
   /**
@@ -276,11 +277,12 @@ export const Workspace = (props: WorkspaceProps) => {
   const collapsible = () => props.collapsible === true && !!sidebar();
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
+  // the main action stands at the top of the sidebar when no head holds it; the search always does
+  const topPrimary = () => (head() ? undefined : props.primary);
+  const deeds = () => (topPrimary() ? 1 : 0) + (props.search ? 1 : 0);
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
-  // how many of the main action and the search stand at the top of the sidebar
-  const deeds = () => (props.primary ? 1 : 0) + (props.search ? 1 : 0);
   const drawerRule = () =>
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
@@ -350,7 +352,7 @@ export const Workspace = (props: WorkspaceProps) => {
                 <Show when={props.search}>
                   {(search) => <ActionButton action={{ icon: "search", ...search() }} variant="ghost" iconOnly />}
                 </Show>
-                <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+                <Show when={topPrimary()}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
               </div>
             </Show>
             {sidebar()}

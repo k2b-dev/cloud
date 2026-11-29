@@ -34,7 +34,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, run: (page: Page) => Promise<void>) => {
+const open = async (width: number, run: (page: Page) => Promise<void>, withHead = false) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 700 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -44,11 +44,12 @@ const open = async (width: number, run: (page: Page) => Promise<void>) => {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (withHead) await page.evaluate(() => (window.__sidebarDeedsHead = true));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     await settled(page);
-    if (shots) await page.screenshot({ path: `${shots}/sidebar-deeds-${width}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/sidebar-deeds-${width}${withHead ? "-head" : ""}.png` });
     await run(page);
     expect(errors).toEqual([]);
   } finally {
@@ -100,4 +101,18 @@ test("390 px: no empty row above the pane; the main action floats and the sideba
     await page.locator(".k2-ws-side-deeds").waitFor({ state: "hidden" });
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
+}, 30_000);
+
+test("1440 px: a head that holds the main action keeps it; only the search moves up", async () => {
+  await open(
+    1440,
+    async (page) => {
+      const side = page.locator(".k2-ws-side");
+      await side.getByRole("button", { name: "Gustav durchsuchen" }).waitFor({ state: "visible" });
+      expect(await side.getByRole("link", { name: "Neuer Chat" }).count()).toBe(0);
+      await page.locator('[data-slot="head"]').getByRole("link", { name: "Neuer Chat" }).waitFor({ state: "visible" });
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    },
+    true,
+  );
 }, 30_000);
