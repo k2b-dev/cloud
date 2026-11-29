@@ -1,7 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { Placeholder } from "@k2b/ui";
 import { renderToString } from "solid-js/web";
-import { bookPager } from "../frontend/[id]/_components/book/book-pager";
 import { type BookSnapshot, bookNavigationTarget } from "../frontend/[id]/_components/book/book-state";
 import { bookMessages } from "../frontend/[id]/_components/book/messages";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
@@ -9,7 +8,6 @@ import * as activity from "./activity";
 import { countOpenAnnotations } from "./annotation-count";
 import { loadBookNote } from "./book";
 import * as notebooks from "./notebooks";
-import * as sidebarTree from "./sidebar-tree";
 import * as tags from "./tags";
 import { countNotes } from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
@@ -72,18 +70,10 @@ export const loadBookRoute = async (params: {
       pages: parseQueryPages(target.searchParams.get(QUERY_PAGES_PARAM)),
     });
     if (!loaded) return { kind: "not_found" as const };
-    // the note's people, its comment count and its place in the reading order; none keeps the note from opening
-    const [openComments, authors, navigation] = await Promise.all([
+    // the note's people and its comment count; neither keeps the note from opening
+    const [openComments, authors] = await Promise.all([
       countOpenAnnotations(loaded.note.id).catch(() => 0),
       activity.noteAuthors({ noteId: loaded.note.id }).catch(() => null),
-      sidebarTree
-        .loadBookNavigation({
-          notebookId: params.notebookId,
-          homepageId: notebook.homepageNoteId,
-          locale: params.locale,
-          selectedNoteId: loaded.note.id,
-        })
-        .catch(() => null),
     ]);
     const snapshot: BookSnapshot = {
       ...common,
@@ -95,7 +85,6 @@ export const loadBookRoute = async (params: {
       openComments,
       authors,
       updatedAt: loaded.note.updatedAt,
-      pager: navigation ? bookPager(navigation, loaded.note.shortId) : null,
     };
     return { kind: "ok" as const, snapshot };
   }

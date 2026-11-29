@@ -118,6 +118,13 @@ export function createSidebarTree(options: {
     if (open && !level(id) && !isPending(id)) void load([{ parentId: id, offset: 0, limit: SIDEBAR_PAGE_SIZE }]).catch(() => undefined);
   };
 
+  /**
+   * Loads a note's first sub-pages without opening its branch, for a view that reads them while the fold stays as the
+   * person left it (Book's way on). A refresh drops the level again while the branch is closed.
+   */
+  const preload = (parentId: string) =>
+    level(parentId) || isPending(parentId) ? Promise.resolve() : load([{ parentId, offset: 0, limit: SIDEBAR_PAGE_SIZE }]);
+
   const showMore = (parentId: string | null) => {
     const loaded = level(parentId);
     if (!loaded || isPending(parentId)) return Promise.resolve();
@@ -220,6 +227,9 @@ export function createSidebarTree(options: {
     total,
     setTotal,
     level,
+    /** Every level the tree holds, also those of closed branches. */
+    levels: () => [...levels().values()],
+    preload,
     isExpanded,
     expandedIds: () => [...expanded()],
     isPending,

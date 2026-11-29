@@ -1,5 +1,6 @@
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { bookPager } from "../../../../lib/book-pager";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
@@ -8,7 +9,7 @@ import { focusTreeRow } from "../sidebar/NoteTree";
 import { createNotebookSwitcher } from "../sidebar/notebook-switcher";
 import { createSidebarTree, type SidebarTree } from "../sidebar/sidebar-tree";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, requestBookNavigation } from "./book-state";
+import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail, requestBookNavigation } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookTreeNode = { id: string; title: string; children: BookTreeNode[] };
@@ -136,6 +137,19 @@ export function useBookNavigator(props: BookNavigatorProps) {
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, update);
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     });
+  });
+  // The way on from the open page reads its first sub-page: a page opened in place loads them without unfolding its
+  // branch. A failed load waits for the reader's Retry, so it never repeats on its own.
+  createEffect(() => {
+    const id = state().selectedNoteId;
+    if (!id || tree.error() || !tree.findNote(id)?.hasChildren || tree.level(id) || tree.isPending(id)) return;
+    void tree.preload(id).catch(() => undefined);
+  });
+  // Book's chapter line and its Back / Next cards follow the levels this navigation holds (BookPager).
+  createEffect(() => {
+    const selectedNoteId = state().selectedNoteId;
+    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId) };
+    window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
   });
   // The graph starts from the open note and keeps Book, so its links lead into Book; Close returns to the page it opened from.
   const graphHref = () =>

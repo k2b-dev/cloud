@@ -4,7 +4,7 @@ import BookCharts from "./BookCharts.island";
 import BookController from "./BookController.island";
 import BookMermaid from "./BookMermaid.island";
 import BookPager from "./BookPager.island";
-import type { BookMetadata } from "./book-state";
+import type { BookMetadata, BookPagerDetail } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookReaderProps = {
@@ -14,6 +14,8 @@ export type BookReaderProps = {
   fullWidth: boolean;
   /** What the controller starts from; later notes arrive as snapshots without a new page. */
   initial: BookMetadata;
+  /** The page's place in the reading order on arrival; the navigation sends it again as the reader moves. */
+  pager: BookPagerDetail;
 };
 
 /**
@@ -42,7 +44,7 @@ export default function BookReader(props: BookReaderProps) {
         </div>
         {/* the page at reading measure: its chapter above, the article, the way on at its end (the mockup's column) */}
         <div class="nb-book-col">
-          <BookPager notebookId={props.notebookId} initial={props.initial} part="chapter" />
+          <BookPager notebookId={props.notebookId} initial={props.pager} part="chapter" />
           {props.html !== null ? (
             <article
               data-print-region=""
@@ -57,7 +59,7 @@ export default function BookReader(props: BookReaderProps) {
               <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
             </article>
           )}
-          <BookPager notebookId={props.notebookId} initial={props.initial} part="pager" />
+          <BookPager notebookId={props.notebookId} initial={props.pager} part="pager" />
         </div>
         {/* each finds the server's article when it mounts */}
         <BookMermaid rootId="notebook-book-content" />

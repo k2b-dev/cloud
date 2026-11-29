@@ -1,11 +1,11 @@
 import { useLocale } from "@k2b/ui";
 import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
+import { bookPager } from "../../../../lib/book-pager";
 import BookHead from "./BookHead.island";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
 import BookSidebar from "./BookSidebar.island";
-import { bookPager } from "./book-pager";
 import type { BookMetadata } from "./book-state";
 import { bookMessages } from "./messages";
 
@@ -49,7 +49,6 @@ export default function BookPage(props: BookPageProps) {
     openComments: props.openComments,
     authors: props.authors ?? null,
     updatedAt: props.updatedAt ?? null,
-    pager: bookPager(props.navigation, props.selectedNoteId),
   };
   const navigator: BookNavigatorProps = {
     userId: props.userId,
@@ -74,7 +73,13 @@ export default function BookPage(props: BookPageProps) {
         {/* k2b-ui gap: #4356 (Canvas height="fill") – until it lands, the app's stylesheet lets this one Canvas take
             the pane's height (app.css); the reading surface keeps its own scroller (reading position, full width). */}
         <Canvas label={book().book}>
-          <BookReader notebookId={props.notebookId} html={props.html} fullWidth={props.fullWidth} initial={initial} />
+          <BookReader
+            notebookId={props.notebookId}
+            html={props.html}
+            fullWidth={props.fullWidth}
+            initial={initial}
+            pager={{ selectedNoteId: props.selectedNoteId, pager: bookPager(props.navigation.levels, props.selectedNoteId) }}
+          />
         </Canvas>
       </Pane>
     </Workspace>

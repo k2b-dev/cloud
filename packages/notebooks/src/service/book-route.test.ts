@@ -2,7 +2,6 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as activity from "./activity";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
-import * as sidebarTree from "./sidebar-tree";
 import * as tags from "./tags";
 import * as treeLevels from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
@@ -69,11 +68,6 @@ function fixture() {
   const content = track(spyOn(notes, "getWithContentByShortId")).mockResolvedValue(note);
   const tagList = track(spyOn(tags, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 101 }]);
   const authors = track(spyOn(activity, "noteAuthors")).mockResolvedValue({ createdBy: null, lastEditedBy: null });
-  track(spyOn(sidebarTree, "loadBookNavigation")).mockResolvedValue({
-    total: 1,
-    levels: [{ parentId: null, total: 1, offset: 0, items: [] }],
-    expandedIds: [],
-  });
   return { permission, cursor, get, tree, content, tagList, authors };
 }
 

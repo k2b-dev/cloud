@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { bookPager } from "./book-pager";
+import type { SidebarLevel, SidebarNote } from "./sidebar-tree";
 
 const note = (id: string, parentId: string | null, title: string, hasChildren = false): SidebarNote => ({
   id,
@@ -26,7 +26,7 @@ const top = level(
   7,
 );
 const inbound = level("we0002", [note("ra0004", "we0002", "Rampe 2"), note("li0005", "we0002", "Lieferanten")]);
-const state = (levels: SidebarLevel[]): SidebarTreeState => ({ total: 9, levels, expandedIds: ["we0002"] });
+const state = (levels: SidebarLevel[]) => levels;
 
 test("a chapter with sub-pages: back to the page before it, on to its first sub-page, chapter 2 of 7", () => {
   expect(bookPager(state([top, inbound]), "we0002")).toEqual({
@@ -55,6 +55,17 @@ test("the first page has no way back; a page whose neighbour lies outside the lo
   // the window shows rows 40-41 of 60: the page before row 40 is not loaded, so Back stays out
   const window = level(null, [note("a00040", null, "A"), note("b00041", null, "B")], 40, 60);
   expect(bookPager(state([window]), "a00040")).toEqual({ chapter: 41, chapters: 60, previous: null, next: { id: "b00041", title: "B" } });
+});
+
+test("sub-pages not loaded yet, or a level that goes on past its window, leave the way on unknown", () => {
+  // Wareneingang has sub-pages, but its level is not loaded: Weiter does not skip them to Tourenplanung
+  expect(bookPager(state([top]), "we0002")).toMatchObject({ previous: { id: "ov0001" }, next: null });
+  // the window shows rows 1-2 of 5 below Wareneingang: the page after Lieferanten is not loaded
+  const part = level("we0002", inbound.items, 0, 5);
+  expect(bookPager(state([top, part]), "li0005")).toMatchObject({ previous: { id: "ra0004" }, next: null });
+  // a window that starts later: the page before its first row is not loaded, and is not the parent either
+  const later = level("we0002", inbound.items, 3, 5);
+  expect(bookPager(state([top, later]), "ra0004")).toMatchObject({ previous: null, next: { id: "li0005" } });
 });
 
 test("no open page, or one the navigation does not hold, has no place", () => {
