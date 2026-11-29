@@ -23,6 +23,11 @@ type EditItemParams = {
   currentUserId: string;
   /** Offers the assistant's estimate in the form; only for tasks of people who may use the assistant. */
   estimateSuggestion?: boolean;
+  /**
+   * One generated event of a series, edited on its own: the form saves it as a stored override of that event (the
+   * series and the start it replaces), as the calendar's "This occurrence" does; the series stays as it is.
+   */
+  occurrence?: { seriesItemId: string; recurrenceId: string };
 };
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
@@ -79,6 +84,33 @@ export const saveItemFormData = async (params: {
   if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
 };
 
+/** Stores one generated event of a series as its own override: the series' event at `recurrenceId`, now with `data`. */
+const saveOccurrenceOverride = async (params: {
+  spaceId: string;
+  seriesItemId: string;
+  recurrenceId: string;
+  data: ItemFormData;
+  locale?: string;
+}): Promise<void> => {
+  const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
+  const res = await apiClient[":id"].items.$post({
+    param: { id: params.spaceId },
+    json: {
+      ...params.data,
+      description: params.data.description ?? undefined,
+      location: params.data.location ?? undefined,
+      url: params.data.url ?? undefined,
+      priority: params.data.priority ?? undefined,
+      estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? undefined,
+      // an override repeats nothing of its own
+      recurrence: undefined,
+      recurringEventId: params.seriesItemId,
+      recurrenceId: params.recurrenceId,
+    },
+  });
+  if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
+};
+
 /**
  * Opens the edit dialog and saves from it. The dialog stays open until the save answers, so a failure shows in it with
  * the input still there; it resolves with the saved values, or `null` when the user cancels.
@@ -99,7 +131,15 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
             ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
             : {};
           if (!claim) return;
-          await saveItemFormData({ spaceId: params.spaceId, itemId: params.item.id, data, claim, locale });
+          if (params.occurrence)
+            await saveOccurrenceOverride({
+              spaceId: params.spaceId,
+              ...params.occurrence,
+              // unchanged people stay the series' people: the form sends them only when they change
+              data: { ...data, assigneeIds: data.assigneeIds ?? (params.item.assignees ?? []).map((assignee) => assignee.id) },
+              locale,
+            });
+          else await saveItemFormData({ spaceId: params.spaceId, itemId: params.item.id, data, claim, locale });
           close(data);
         }}
         onCancel={() => close(null)}

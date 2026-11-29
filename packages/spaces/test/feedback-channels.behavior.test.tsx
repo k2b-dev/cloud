@@ -55,6 +55,8 @@ const completions: unknown[] = [];
 const moves: unknown[] = [];
 let createAnswers: Response[] = [];
 const creations: Array<{ spaceId: string; title: unknown }> = [];
+/** Every created item as the API received it. */
+const created: unknown[] = [];
 const commentAnswer = () => Response.json({ message: "Comments are closed for this item" }, { status: 409 });
 
 describe("Spaces feedback channels", () => {
@@ -71,6 +73,7 @@ describe("Spaces feedback channels", () => {
         items: {
           $post: async ({ param, json }: { param: { id: string }; json: { title?: unknown } }) => {
             creations.push({ spaceId: param.id, title: json.title });
+            created.push(json);
             return createAnswers.shift() ?? Response.json({ ...item, spaceId: param.id, title: json.title });
           },
           [":itemId"]: {
@@ -284,6 +287,45 @@ describe("Spaces feedback channels", () => {
 
     buttonNamed(dom, "Cancel")!.click();
     expect(await saved).toBeNull();
+    await Bun.sleep(20);
+  });
+
+  // One generated event of a series, edited on its own ("Only this event"): the dialog stores it as an override of that
+  // event, as the calendar does, with the series' people unless the form changed them; the series is not touched.
+  test("an occurrence edited on its own is stored as an override of its event", async () => {
+    const { openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
+    installV2Globals(dom);
+    const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
+    const person = { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
+    created.length = 0;
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: {
+        ...item,
+        columnId: "Col001",
+        startsAt: "2026-12-01T13:00:00.000Z",
+        endsAt: "2026-12-01T14:00:00.000Z",
+        assignees: [person],
+        recurrence: null,
+      },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+      occurrence: { seriesItemId: "Item99", recurrenceId: "2026-12-01T13:00:00.000Z" },
+    });
+    await flush();
+    sendDialog(dom);
+    await flush();
+    expect(await saved).not.toBeNull();
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      recurringEventId: "Item99",
+      recurrenceId: "2026-12-01T13:00:00.000Z",
+      startsAt: "2026-12-01T13:00:00.000Z",
+      endsAt: "2026-12-01T14:00:00.000Z",
+      assigneeIds: [person.id],
+    });
+    expect((created[0] as { recurrence?: unknown }).recurrence).toBeUndefined();
     await Bun.sleep(20);
   });
 

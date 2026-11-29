@@ -522,6 +522,49 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     }
   };
 
+  /** One generated event of the series, changed on its own: the dialog stores it as an override of this event. */
+  const editOccurrence = async () => {
+    const occurrence = recurring();
+    if (editing || !occurrence) return;
+    editing = true;
+    try {
+      const saved = await openEditItemDialog({
+        spaceId,
+        item: { ...item(), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: occurrence.allDay, recurrence: null },
+        columns: props.space.columns,
+        tags: props.space.tags,
+        dateConfig: props.dateConfig,
+        currentUserId: props.currentUserId,
+        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId },
+      });
+      if (saved) reconcileAfterWrite();
+    } finally {
+      editing = false;
+    }
+  };
+  /** Whether a writer may change what is shown: the item, or for a generated event this one or its whole series. */
+  const canEditShown = () => canEditItem() || (props.canWrite && isGeneratedOccurrence());
+  /**
+   * The section's edit deed ("Edit item", "Edit"): for a generated event of a series it asks once whether only this
+   * event changes or every event of the series (the calendar's choice; the series' own items stay as they are).
+   */
+  const editTrigger = (label: string) =>
+    isGeneratedOccurrence() ? (
+      <Menu
+        icon="pencil"
+        items={[
+          { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
+          { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
+        ]}
+      >
+        {label}
+      </Menu>
+    ) : (
+      <Button icon="pencil" onClick={() => void handleEdit()}>
+        {label}
+      </Button>
+    );
+
   /** Which assignees can still reach the Space; a template keeps only those. Unknown when the check fails. */
   const assigneesWithAccess = async (): Promise<Set<string> | undefined> => {
     try {
@@ -1190,12 +1233,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         <section class="it-sec" aria-label={t.properties}>
           <h3 class="it-sh">
             {t.properties}
-            <Show when={canEditItem()}>
-              <span class="it-sh-act">
-                <Button icon="pencil" onClick={() => void handleEdit()}>
-                  {t.editItem}
-                </Button>
-              </span>
+            <Show when={canEditShown()}>
+              <span class="it-sh-act">{editTrigger(t.editItem)}</span>
             </Show>
           </h3>
           <dl class="it-fl">
@@ -1330,12 +1369,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             <section class="it-sec" aria-label={t.description}>
               <h3 class="it-sh">
                 {t.description}
-                <Show when={canEditItem()}>
-                  <span class="it-sh-act">
-                    <Button icon="pencil" onClick={() => void handleEdit()}>
-                      {t.editDescription}
-                    </Button>
-                  </span>
+                <Show when={canEditShown()}>
+                  <span class="it-sh-act">{editTrigger(t.editDescription)}</span>
                 </Show>
               </h3>
               <Prose markdown={description()} />

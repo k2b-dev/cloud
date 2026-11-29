@@ -213,8 +213,24 @@ describe("Spaces detail for readers and occurrences", () => {
       canWrite: true,
       detail: detailOf(event, { recurringContext: occurrence, commentTarget: { itemId: task.id, recurrenceId: occurrence.recurrenceId } }),
     });
-    for (const control of [...itemControls, "Mark complete"])
+    // A writer edits it as the frame shows ("Edit item", "Edit"): each asks once whether only this event changes (a stored
+    // override, as the calendar does) or every event of the series (coordinator, port-gate v4). It is no item of its own,
+    // so it has no Mark complete: completing it would complete the series.
+    for (const control of [...itemControls.filter((control) => !control.startsWith("Edit ")), "Mark complete"])
       expect({ control, shown: controls(generated).includes(control) }).toEqual({ control, shown: false });
+    for (const label of ["Edit item", "Edit description"]) {
+      const trigger = [...generated.root.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === label,
+      );
+      expect({ label, shown: trigger !== undefined }).toEqual({ label, shown: true });
+      trigger!.click();
+      await Bun.sleep(10);
+      const menu = [...generated.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
+      const entries = [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((entry) => entry.textContent?.trim());
+      expect({ label, entries }).toEqual({ label, entries: ["Only this event", "All events in the series"] });
+      generated.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Bun.sleep(10);
+    }
     expect(await itemMenu(generated)).toEqual([]);
     // No reactions of its own: not even the ones of the series show.
     expect(generated.root.querySelector('[aria-label^="👍"]')).toBeNull();
