@@ -27,6 +27,9 @@ render(
               actions={
                 <>
                   <Button icon="pencil">Bearbeiten</Button>
+                  <Button variant="primary" icon="users-plus" floats>
+                    Zu Gruppen hinzufügen
+                  </Button>
                   <Menu label="Weitere Aktionen" items={[{ label: "Sperren", icon: "lock" }]} />
                 </>
               }

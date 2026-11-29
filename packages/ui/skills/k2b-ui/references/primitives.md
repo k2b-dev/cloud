@@ -766,9 +766,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
   hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone), `problem` (one line in the waiting tone) and
+  two by two on the phone), `problem` (one line in the waiting tone;
+  `problemTone: "bad"` for a wrong state such as overdue) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
-  on its bottom edge. Put no strip of figures under it.
+  on its bottom edge. On the phone the actions stand under the facts, in
+  reach of the thumb, and a `Button floats` leaves them for the floating
+  button. Put no strip of figures under it.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

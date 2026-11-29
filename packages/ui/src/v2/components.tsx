@@ -1196,8 +1196,9 @@ export type RecordHeadProps = {
   /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
   /**
-   * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
-   * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
+   * As a pane's `head` (the record's own page): its deeds at the end of the name's line; on the phone they stand
+   * under the facts, in reach of the thumb, and the main action the floating button repeats (`Button floats`)
+   * leaves them. In the start of a `Bar` the bar's `end` holds them instead.
    */
   actions?: JSX.Element;
   /**
@@ -1205,8 +1206,10 @@ export type RecordHeadProps = {
    * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
    */
   facts?: readonly RecordFact[];
-  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  /** As a pane's `head`: the record's one problem, a line under the facts, in the waiting tone. */
   problem?: JSX.Element;
+  /** The problem is wrong rather than waiting (such as a record overdue): the line in the wrong tone. */
+  problemTone?: "warn" | "bad";
   /**
    * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
    * `Bar` with `Tabs` in its start and the views' own controls at its end.
@@ -1272,10 +1275,10 @@ const RecordBlock = (props: RecordHeadProps) => (
         </Show>
       </div>
       <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-      <Show when={props.actions}>
-        <div class="k2-ohead-end">{props.actions}</div>
-      </Show>
     </div>
+    <Show when={props.actions}>
+      <div class="k2-ohead-end">{props.actions}</div>
+    </Show>
     <Show when={props.facts?.length}>
       <dl class="k2-ohead-facts">
         <For each={props.facts?.slice(0, 4)}>
@@ -1295,7 +1298,7 @@ const RecordBlock = (props: RecordHeadProps) => (
       </dl>
     </Show>
     <Show when={props.problem}>
-      <p class="k2-ohead-problem">
+      <p class="k2-ohead-problem" data-tone={props.problemTone === "bad" ? "bad" : undefined}>
         <Icon name="alert-triangle" />
         <span>{props.problem}</span>
       </p>

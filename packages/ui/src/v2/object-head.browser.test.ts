@@ -93,21 +93,30 @@ test("1440 px: a record's own head keeps the mockup's numbers", async () => {
   });
 });
 
-test("390 px: the facts stand two by two from the head's edge, the tabs still on its bottom line", async () => {
+test("390 px: the facts stand two by two from the head's edge, the deeds under them, the tabs still on its bottom line", async () => {
   await withPage(390, async (page) => {
     const head = await page.evaluate(() => {
       const element = document.querySelector<HTMLElement>(".k2-ohead")!;
       const edge = element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
       const facts = [...element.querySelectorAll(".k2-ohead-fact")].map((fact) => fact.getBoundingClientRect());
       const open = element.querySelector('.k2-tab[aria-current="page"]')!.getBoundingClientRect();
+      const end = element.querySelector(".k2-ohead-end")!.getBoundingClientRect();
+      const name = element.querySelector<HTMLElement>(".k2-record-title")!;
+      const floats = element.querySelector("[data-floats]")!;
       return {
         rows: new Set(facts.map((fact) => Math.round(fact.top))).size,
         firstAtEdge: Math.round(facts[0]!.left - edge),
         mark: Math.round(open.bottom - element.getBoundingClientRect().bottom),
+        // the deeds stand under the facts and over the tabs, the name keeps its whole line
+        deedsUnder: end.top >= Math.max(...facts.map((fact) => fact.bottom)) && end.bottom <= open.top,
+        nameWhole: name.scrollWidth <= name.clientWidth,
+        // the main action the floating button repeats leaves the head
+        floats: getComputedStyle(floats).display,
       };
     });
     expect(head.rows).toBe(2);
     expect(head.firstAtEdge).toBe(0);
+    expect(head).toMatchObject({ deedsUnder: true, nameWhole: true, floats: "none" });
     expect(Math.abs(head.mark)).toBeLessThanOrEqual(1);
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
