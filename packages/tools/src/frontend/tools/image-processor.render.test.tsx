@@ -65,14 +65,17 @@ describe("Photo editor on v2", () => {
     expect(html).toContain('aria-label="More image actions"');
     expect(html).toContain(">Export<");
     const controls = inspector(html);
-    expect(controls).toMatch(/data-k2-part="Tabs" aria-label="Editor mode"/);
-    expect(controls).toMatch(/aria-current="page"[^>]*>(?:(?!<\/button>).)*Edit</);
-    for (const title of ["Image", "Transform", "Adjustments", "Presets", "Edits"]) expect(controls).toContain(`<h3>${title}</h3>`);
-    // the crop button names its group; no heading says the same word above it
+    // the tools stand above the stage: Adjust (open), Crop, Markup
+    expect(html).toMatch(/data-k2-part="Tabs" aria-label="Editor mode"/);
+    expect(html).toMatch(/aria-current="page"[^>]*>(?:(?!<\/button>).)*Adjust</);
+    for (const title of ["Presets", "Light and colour", "Effects", "Align", "Photo", "Edits"])
+      expect(controls).toContain(`<h3>${title}</h3>`);
+    // cropping is a tool of the stage, not a group of the inspector
     expect(controls).not.toContain("<h3>Crop</h3>");
-    expect(controls).toMatch(/<span class="k2-btn-label">Crop<\/span>/);
-    expect(controls).toContain('role="switch"');
-    // the presets show themselves on the photo; the one that matches the look is pressed
+    // the flips are pressed while they hold, named in full
+    expect(controls).toContain('aria-label="Flip horizontally"');
+    expect(controls).toContain('aria-label="Flip vertically"');
+    // the preset that matches the look is pressed
     expect(controls.match(/aria-pressed="true"/g)).toHaveLength(1);
     // one image: the strip holds it and the way to more; no paste to all
     expect(html).toContain('aria-label="Images"');
@@ -92,7 +95,8 @@ describe("Photo editor on v2", () => {
   });
 
   test("the markup tab offers its tools, and its history deeds start disabled", () => {
-    const html = inspector(renderView({ initialImages: [image], initialEditorMode: "markup" }));
+    // undo and redo stand in the head, delete and clear in the inspector
+    const html = renderView({ initialImages: [image], initialEditorMode: "markup" });
 
     expect(html).toContain("<h3>Tool</h3>");
     expect(html).toContain("<h3>Style</h3>");
@@ -109,7 +113,7 @@ describe("Photo editor on v2", () => {
     expect(html).toContain("Apply");
     expect(html).toContain("Cancel");
     expect(html).toContain("Drag the frame or its corners");
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*Add images/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*aria-label="Add images"|<button[^>]*aria-label="Add images"[^>]*disabled/);
     expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*>Export</);
     expect(html).toContain("data-crop-handle");
   });

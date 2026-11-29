@@ -1,12 +1,11 @@
 import { files as fileTools, images as imageTools } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { ColorInput, Slider, suppressTextSelection, useLocale } from "@k2b/ui";
+import { ColorInput, suppressTextSelection, useLocale } from "@k2b/ui";
 import {
   Band,
   Bar,
   Button,
   Canvas,
-  Check,
   Choice,
   Dialog,
   Empty,
@@ -21,10 +20,11 @@ import {
   Pane,
   Progress,
   Section,
+  Slider,
   Tabs,
   Text,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, Index, type JSX, onCleanup, onMount, Show } from "solid-js";
 import ToolsScreen from "../ToolsScreen";
 import { useLiveStatus } from "../tools-status";
 import { IMAGE_ACCEPT } from "./image-intake/formats";
@@ -116,6 +116,63 @@ type ImageProcessorViewProps = {
 };
 
 /** @internal Controlled render seam; the route-facing island below remains zero-prop. */
+type SliderRow = {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  /** Shows "+8" for a change upward, as a look reads. */
+  signed?: boolean;
+  onChange: (value: number) => void;
+};
+
+/**
+ * Sliders in rows: the word on the left, the slider with its number on the right (the mockup's inspector).
+ * k2b-ui gap: a v2 Field keeps its label above the control; a row of label-left sliders is drawn here, inside a Canvas.
+ */
+const SliderSection = (props: { title: string; rows: SliderRow[]; children?: JSX.Element }) => (
+  <Section title={props.title}>
+    <Canvas label={props.title}>
+      <div
+        style={{
+          display: "grid",
+          "grid-template-columns": "minmax(88px, auto) minmax(0, 1fr)",
+          "align-items": "center",
+          "column-gap": "12px",
+          padding: "0 20px 4px",
+        }}
+      >
+        {/* by place, not by object: a new value makes new row objects, and the slider under the pointer must stay */}
+        <Index each={props.rows}>
+          {(row) => (
+            <>
+              <span aria-hidden="true" style={{ font: "var(--k2-t-body)", color: "var(--k2-muted)" }}>
+                {row().label}
+              </span>
+              <Slider
+                label={row().label}
+                value={row().value}
+                min={row().min}
+                max={row().max}
+                step={row().step ?? 1}
+                unit={row().unit}
+                format={row().signed ? { signDisplay: "exceptZero", maximumFractionDigits: 1 } : { maximumFractionDigits: 1 }}
+                onChange={(value) => row().onChange(value)}
+              />
+            </>
+          )}
+        </Index>
+      </div>
+    </Canvas>
+    {props.children}
+  </Section>
+);
+
+/** The colour of the stage: dark, so a photo stands out as on a light table turned off. */
+const STAGE = "#1c1c1e";
+
 export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
   const locale = useLocale();
   const t = () => imageProcessorMessages.resolve([locale()]).t;
@@ -1034,6 +1091,47 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
         : []),
     ];
   };
+  // The sliders show the change from the photo as it came (+8, 0°), as a person reads a look; the pipeline keeps its
+  // own factors, so each row maps between the two.
+  const lightRows = (): SliderRow[] => [
+    offsetRow(t().brightness, "brightness", -50, 50),
+    offsetRow(t().contrast, "contrast", -50, 100),
+    offsetRow(t().saturation, "saturation", -100, 100),
+    {
+      label: t().hue,
+      value: adj().hueRotate,
+      min: 0,
+      max: 360,
+      unit: "°",
+      onChange: (v) => setAdj("hueRotate", v),
+    },
+  ];
+  const offsetRow = (label: string, key: "brightness" | "contrast" | "saturation", min: number, max: number): SliderRow => ({
+    label,
+    value: Math.round((adj()[key] - 1) * 100),
+    min,
+    max,
+    signed: true,
+    onChange: (v) => setAdj(key, 1 + v / 100),
+  });
+  const effectRows = (): SliderRow[] => [
+    { label: t().sepia, value: Math.round(adj().sepia * 100), min: 0, max: 100, onChange: (v) => setAdj("sepia", v / 100) },
+    { label: t().vignette, value: Math.round(adj().vignette * 100), min: 0, max: 100, onChange: (v) => setAdj("vignette", v / 100) },
+    { label: t().blur, value: adj().blur, min: 0, max: 10, step: 0.1, unit: "px", onChange: (v) => setAdj("blur", v) },
+    { label: t().grain, value: Math.round(adj().grain * 200), min: 0, max: 100, onChange: (v) => setAdj("grain", v / 200) },
+  ];
+  const alignRows = (): SliderRow[] => [
+    {
+      label: t().rotation,
+      value: adj().freeRotation,
+      min: -180,
+      max: 180,
+      step: 0.5,
+      unit: "°",
+      signed: true,
+      onChange: (v) => setAdj("freeRotation", v),
+    },
+  ];
   const imageDeeds = (index: number): MenuEntry[] => [
     {
       label: t().removeImage,
@@ -1083,21 +1181,62 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
           : { label: t().addImages, icon: "photo-plus", onClick: () => void selectFiles() }
       }
       end={
-        <>
-          <Button icon="photo-plus" onClick={() => void selectFiles()} disabled={cropActive() || cropBusy()}>
-            {t().addImages}
-          </Button>
-          <Show when={hasImages()}>
-            <Button variant="primary" floats icon="download" onClick={openExport} disabled={cropActive() || cropBusy()}>
-              {t().exportAction}
+        <Show
+          when={hasImages()}
+          fallback={
+            <Button variant="primary" floats icon="photo-plus" onClick={() => void selectFiles()}>
+              {t().addImages}
             </Button>
-            <Menu label={t().moreImageActions} items={imageDeeds(activeIndex())} />
-          </Show>
-        </>
+          }
+        >
+          {/* more photos come in through the strip's "+" under the stage */}
+          <Menu label={t().moreImageActions} items={imageDeeds(activeIndex())} />
+          <Button icon="arrow-back-up" label={t().undoMarkup} title={t().undo} onClick={undoMarkup} disabled={!canUndoMarkup()} />
+          <Button icon="arrow-forward-up" label={t().redoMarkup} title={t().redo} onClick={redoMarkup} disabled={!canRedoMarkup()} />
+          <Button variant="primary" floats icon="download" onClick={openExport} disabled={cropActive() || cropBusy()}>
+            {t().exportAction}
+          </Button>
+        </Show>
       }
     >
       <Pane.Split>
-        <Pane label={t().canvasLabel}>
+        <Pane
+          label={t().canvasLabel}
+          head={
+            <Show when={hasImages()}>
+              <Tabs
+                label={t().editorMode}
+                items={[
+                  {
+                    label: t().editMode,
+                    icon: "adjustments-horizontal",
+                    current: editorMode() === "edit" && !cropActive(),
+                    onClick: () => {
+                      cancelCrop();
+                      changeEditorMode("edit");
+                    },
+                  },
+                  {
+                    label: t().crop,
+                    icon: "crop",
+                    current: cropActive(),
+                    onClick: () => {
+                      changeEditorMode("edit");
+                      if (!cropActive()) startCrop();
+                    },
+                  },
+                  {
+                    label: t().markupMode,
+                    icon: "pencil",
+                    count: activeImage()?.markup.length || undefined,
+                    current: editorMode() === "markup",
+                    onClick: () => changeEditorMode("markup"),
+                  },
+                ]}
+              />
+            </Show>
+          }
+        >
           <Show
             when={hasImages()}
             fallback={
@@ -1120,7 +1259,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
             <Canvas label={t().canvasLabel} height={stageHeight()}>
               <div
                 ref={stageMounted}
-                style={{ display: "flex", "flex-direction": "column", height: "100%", background: "var(--k2-canvas)" }}
+                // the stage is dark so the photo carries the page, in light and dark alike
+                style={{ display: "flex", "flex-direction": "column", height: "100%", background: STAGE }}
               >
                 {/* What is happening floats at the stage's top left, the zoom at its top right; both stay while the photo
                     scrolls under them. */}
@@ -1386,8 +1526,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       // on the phone the floating main action stands at the end of the strip: no photo under it
                       padding: phone() ? "10px 88px 10px 20px" : "10px 20px",
                       "overflow-x": "auto",
-                      "border-top": "1px solid var(--k2-line)",
-                      background: "var(--k2-surface)",
+                      "border-top": "1px solid rgb(255 255 255 / 0.08)",
+                      background: STAGE,
                       "scrollbar-width": "thin",
                     }}
                   >
@@ -1409,11 +1549,11 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                               padding: "0",
                               overflow: "hidden",
                               "border-radius": "6px",
-                              border: "1px solid var(--k2-line)",
-                              background: "var(--k2-canvas)",
+                              border: "1px solid rgb(255 255 255 / 0.12)",
+                              background: STAGE,
                               cursor: cropActive() ? "default" : "pointer",
                               opacity: cropActive() && activeIndex() !== index() ? "0.5" : "1",
-                              "box-shadow": activeIndex() === index() ? "0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue)" : "none",
+                              "box-shadow": activeIndex() === index() ? `0 0 0 2px ${STAGE}, 0 0 0 4px #ffffff` : "none",
                             }}
                           >
                             <img
@@ -1447,9 +1587,9 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                         display: "grid",
                         "place-items": "center",
                         "border-radius": "6px",
-                        border: "1px dashed var(--k2-line-control, var(--k2-line))",
+                        border: "1px dashed rgb(255 255 255 / 0.28)",
                         background: "transparent",
-                        color: "var(--k2-muted)",
+                        color: "rgb(255 255 255 / 0.72)",
                         cursor: cropActive() ? "default" : "pointer",
                         "font-size": "20px",
                       }}
@@ -1464,31 +1604,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
         </Pane>
 
         <Show when={hasImages()}>
-          <Pane
-            label={t().imageControls}
-            width={{ min: 288, default: 340 }}
-            scrollKey="tools-image-inspector"
-            head={
-              <Tabs
-                label={t().editorMode}
-                items={[
-                  {
-                    label: t().editMode,
-                    icon: "adjustments-horizontal",
-                    current: editorMode() === "edit",
-                    onClick: () => changeEditorMode("edit"),
-                  },
-                  {
-                    label: t().markupMode,
-                    icon: "pencil",
-                    count: activeImage()?.markup.length || undefined,
-                    current: editorMode() === "markup",
-                    onClick: () => changeEditorMode("markup"),
-                  },
-                ]}
-              />
-            }
-          >
+          <Pane label={t().imageControls} width={{ min: 288, default: 340 }} scrollKey="tools-image-inspector">
             <Show when={error()}>
               {(message) => (
                 <Notice tone="bad" title={t().somethingFailed} actions={[{ label: t().dismissError, onClick: () => setError("") }]}>
@@ -1499,7 +1615,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
             {failureNotices()}
 
             <Show when={editorMode() === "markup"}>
-              <Section icon="pencil" title={t().tool} summary={t().markupHint}>
+              <Section title={t().tool} summary={t().markupHint}>
                 <Inline>
                   <For each={markupTools()}>
                     {(tool) => (
@@ -1514,16 +1630,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                   </For>
                 </Inline>
               </Section>
-              <Section icon="history" title={t().history} count={activeImage()?.markup.length ?? 0}>
+              <Section title={t().history} count={activeImage()?.markup.length ?? 0}>
                 <Inline>
-                  <Button icon="arrow-back-up" label={t().undoMarkup} title={t().undo} onClick={undoMarkup} disabled={!canUndoMarkup()} />
-                  <Button
-                    icon="arrow-forward-up"
-                    label={t().redoMarkup}
-                    title={t().redo}
-                    onClick={redoMarkup}
-                    disabled={!canRedoMarkup()}
-                  />
                   <Button icon="trash" label={t().deleteSelectedMarkup} onClick={deleteSelectedMarkup} disabled={!selectedMarkupId()} />
                   <Button
                     icon="trash-x"
@@ -1534,7 +1642,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                 </Inline>
               </Section>
               <Show when={isSizedMarkupTool(markupTool())}>
-                <Section icon="palette" title={t().style}>
+                <Section title={t().style}>
                   <Show when={markupTool() === "shape"}>
                     <Field label={t().shape}>
                       <Choice
@@ -1549,7 +1657,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       />
                     </Field>
                   </Show>
-                  {/* k2b-ui gap: no v2 colour picker or slider (lane Y); the swatches, the picker and the size are drawn here. */}
+                  {/* the swatches stay drawn here: the v2 colour picker has no row of named swatches to press */}
                   <Canvas label={t().color}>
                     <div style={{ display: "flex", "flex-direction": "column", gap: "12px", padding: "4px 20px 8px" }}>
                       <div
@@ -1584,12 +1692,11 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       </div>
                       <Slider
                         label={markupTool() === "text" ? t().textSize : t().size}
-                        value={markupSize}
-                        onValueChange={setMarkupSize}
+                        value={markupSize()}
+                        onChange={setMarkupSize}
                         min={markupSizeRange().min}
                         max={markupSizeRange().max}
-                        step={1}
-                        showValue
+                        unit="px"
                       />
                     </div>
                   </Canvas>
@@ -1597,18 +1704,15 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
               </Show>
             </Show>
 
-            <Show when={editorMode() === "edit"}>
-              <Section icon="photo" title={t().factsTitle}>
-                <Facts items={facts()} />
-              </Section>
-              {/* The crop button names the group itself; a heading "Zuschneiden" above it would say the word twice. */}
+            {/* Zuschneiden is the stage's tool: while it runs, or after it, its deeds lead the inspector */}
+            <Show when={cropActive() || activeImage()?.cropped}>
               <Band label={t().crop}>
                 <Inline>
                   <Show
                     when={cropActive()}
                     fallback={
-                      <Button icon="crop" onClick={startCrop} disabled={cropBusy()}>
-                        {t().crop}
+                      <Button variant="ghost" icon="arrow-back-up" onClick={() => void resetCrop()} busy={cropBusy()}>
+                        {t().resetCrop}
                       </Button>
                     }
                   >
@@ -1618,217 +1722,67 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                     <Button variant="ghost" onClick={cancelCrop} disabled={cropBusy()}>
                       {t().cancel}
                     </Button>
-                  </Show>
-                  <Menu
-                    variant="ghost"
-                    label={t().aspectLabel({ aspect: aspectLabel(cropAspect()) })}
-                    disabled={cropBusy()}
-                    items={[
-                      {
-                        title: t().aspect,
-                        choice: cropAspect(),
-                        onChoose: (value) => {
-                          const aspect = CROP_ASPECTS.find((each) => each === value);
-                          if (aspect) selectCropAspect(aspect);
+                    <Menu
+                      variant="ghost"
+                      label={t().aspectLabel({ aspect: aspectLabel(cropAspect()) })}
+                      disabled={cropBusy()}
+                      items={[
+                        {
+                          title: t().aspect,
+                          choice: cropAspect(),
+                          onChoose: (value) => {
+                            const aspect = CROP_ASPECTS.find((each) => each === value);
+                            if (aspect) selectCropAspect(aspect);
+                          },
+                          items: CROP_ASPECTS.map((aspect) => ({ label: aspectLabel(aspect), value: aspect })),
                         },
-                        items: CROP_ASPECTS.map((aspect) => ({ label: aspectLabel(aspect), value: aspect })),
-                      },
-                    ]}
-                  >
-                    {aspectLabel(cropAspect())}
-                  </Menu>
-                  <Show when={!cropActive() && activeImage()?.cropped}>
-                    <Button variant="ghost" icon="arrow-back-up" onClick={() => void resetCrop()} busy={cropBusy()}>
-                      {t().resetCrop}
-                    </Button>
+                      ]}
+                    >
+                      {aspectLabel(cropAspect())}
+                    </Menu>
                   </Show>
                 </Inline>
-                <Show when={cropActive() ? t().cropHint : activeImage()?.cropped ? t().croppedHint : undefined}>
-                  {(hint) => (
-                    <Text type="meta" muted>
-                      {hint()}
-                    </Text>
-                  )}
-                </Show>
+                <Text type="meta" muted>
+                  {cropActive() ? t().cropHint : t().croppedHint}
+                </Text>
               </Band>
+            </Show>
 
-              <Section icon="rotate" title={t().transform}>
-                {/* k2b-ui gap: no v2 slider (lane Y); the rotation keeps its slider, drawn here. */}
-                <Canvas label={t().rotation}>
-                  <div style={{ padding: "0 20px 4px" }}>
-                    <Slider
-                      label={t().rotation}
-                      value={() => adj().freeRotation}
-                      onValueChange={(v) => setAdj("freeRotation", v)}
-                      defaultValue={DEFAULT_ADJ.freeRotation}
-                      min={-180}
-                      max={180}
-                      step={0.5}
-                      center
-                      showValue
-                      formatValue={(v) => `${v > 0 ? "+" : ""}${v}°`}
-                    />
-                  </div>
-                </Canvas>
-                <Check switch label={t().flipH} checked={adj().flipH} onChange={(v) => setAdj("flipH", v)} />
-                <Check switch label={t().flipV} checked={adj().flipV} onChange={(v) => setAdj("flipV", v)} />
+            <Show when={editorMode() === "edit"}>
+              <Section title={t().presets}>
+                {/* the one that matches the current look is pressed */}
+                <Inline>
+                  <For each={Object.keys(PRESETS)}>
+                    {(key) => (
+                      <Button variant="ghost" pressed={sameLook(adj(), PRESETS[key]!)} onClick={() => applyPreset(key)}>
+                        {presetLabel(key)}
+                      </Button>
+                    )}
+                  </For>
+                </Inline>
               </Section>
 
-              <Section
-                icon="adjustments"
-                title={t().adjustments}
-                actions={[{ label: t().reset, icon: "restore", onClick: resetAdjustments }]}
-              >
-                {/* k2b-ui gap: no v2 slider (lane Y); each adjustment keeps its slider, drawn here. */}
-                <Canvas label={t().adjustments}>
-                  <div style={{ display: "flex", "flex-direction": "column", gap: "8px", padding: "0 20px 4px" }}>
-                    <Slider
-                      label={t().brightness}
-                      value={() => adj().brightness}
-                      onValueChange={(v) => setAdj("brightness", v)}
-                      defaultValue={DEFAULT_ADJ.brightness}
-                      min={0.5}
-                      max={1.5}
-                      step={0.01}
-                      center
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 100)}%`}
-                    />
-                    <Slider
-                      label={t().contrast}
-                      value={() => adj().contrast}
-                      onValueChange={(v) => setAdj("contrast", v)}
-                      defaultValue={DEFAULT_ADJ.contrast}
-                      min={0.5}
-                      max={2}
-                      step={0.01}
-                      center
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 100)}%`}
-                    />
-                    <Slider
-                      label={t().saturation}
-                      value={() => adj().saturation}
-                      onValueChange={(v) => setAdj("saturation", v)}
-                      defaultValue={DEFAULT_ADJ.saturation}
-                      min={0}
-                      max={2}
-                      step={0.01}
-                      center
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 100)}%`}
-                    />
-                    <Slider
-                      label={t().hue}
-                      value={() => adj().hueRotate}
-                      onValueChange={(v) => setAdj("hueRotate", v)}
-                      defaultValue={DEFAULT_ADJ.hueRotate}
-                      min={0}
-                      max={360}
-                      step={1}
-                      showValue
-                      formatValue={(v) => `${v}°`}
-                    />
-                    <Slider
-                      label={t().blur}
-                      value={() => adj().blur}
-                      onValueChange={(v) => setAdj("blur", v)}
-                      defaultValue={DEFAULT_ADJ.blur}
-                      min={0}
-                      max={10}
-                      step={0.1}
-                      showValue
-                      formatValue={(v) => `${v.toFixed(1)}px`}
-                    />
-                    <Slider
-                      label={t().sepia}
-                      value={() => adj().sepia}
-                      onValueChange={(v) => setAdj("sepia", v)}
-                      defaultValue={DEFAULT_ADJ.sepia}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 100)}%`}
-                    />
-                    <Slider
-                      label={t().vignette}
-                      value={() => adj().vignette}
-                      onValueChange={(v) => setAdj("vignette", v)}
-                      defaultValue={DEFAULT_ADJ.vignette}
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 100)}%`}
-                    />
-                    <Slider
-                      label={t().grain}
-                      value={() => adj().grain}
-                      onValueChange={(v) => setAdj("grain", v)}
-                      defaultValue={DEFAULT_ADJ.grain}
-                      min={0}
-                      max={0.5}
-                      step={0.01}
-                      showValue
-                      formatValue={(v) => `${Math.round(v * 200)}%`}
-                    />
-                  </div>
-                </Canvas>
+              <SliderSection title={t().adjustments} rows={lightRows()} />
+
+              <SliderSection title={t().effects} rows={effectRows()} />
+
+              <SliderSection title={t().transform} rows={alignRows()}>
+                {/* the two flips are switches of the photo, pressed while they hold */}
+                <Inline>
+                  <Button icon="flip-vertical" label={t().flipH} pressed={adj().flipH} onClick={() => setAdj("flipH", !adj().flipH)}>
+                    {t().flipHShort}
+                  </Button>
+                  <Button icon="flip-horizontal" label={t().flipV} pressed={adj().flipV} onClick={() => setAdj("flipV", !adj().flipV)}>
+                    {t().flipVShort}
+                  </Button>
+                </Inline>
+              </SliderSection>
+
+              <Section title={t().factsTitle}>
+                <Facts items={facts()} />
               </Section>
 
-              <Section icon="wand" title={t().presets}>
-                {/* Each preset shows itself on the open photo; the one that matches the current look is pressed. */}
-                <Canvas label={t().presets}>
-                  <div style={{ display: "grid", "grid-template-columns": "repeat(4, minmax(0, 1fr))", gap: "8px", padding: "0 20px 4px" }}>
-                    <For each={Object.keys(PRESETS)}>
-                      {(key) => (
-                        <button
-                          type="button"
-                          data-tools-tile=""
-                          onClick={() => applyPreset(key)}
-                          aria-pressed={sameLook(adj(), PRESETS[key]!)}
-                          style={{
-                            display: "flex",
-                            "flex-direction": "column",
-                            gap: "4px",
-                            "min-width": "0",
-                            padding: "0",
-                            border: "0",
-                            background: "none",
-                            color: "var(--k2-text)",
-                            font: "inherit",
-                            "font-size": "12px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <img
-                            src={activeImage()?.thumbUrl}
-                            alt=""
-                            draggable={false}
-                            style={{
-                              display: "block",
-                              width: "100%",
-                              "aspect-ratio": "1",
-                              "object-fit": "cover",
-                              "border-radius": "6px",
-                              filter: filterOf(PRESETS[key]!),
-                              "box-shadow": sameLook(adj(), PRESETS[key]!)
-                                ? "0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue)"
-                                : "0 0 0 1px var(--k2-line)",
-                            }}
-                          />
-                          <span style={{ overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>
-                            {presetLabel(key)}
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Canvas>
-              </Section>
-
-              <Section icon="copy" title={t().edits} summary={images().length > 1 ? t().editsHint : undefined}>
+              <Section title={t().edits} summary={images().length > 1 ? t().editsHint : undefined}>
                 <Inline>
                   <Button icon="copy" title={t().copyAdjustmentsTitle} onClick={copyEdits}>
                     {t().copy}
@@ -1843,6 +1797,14 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                   </Show>
                 </Inline>
               </Section>
+
+              <Bar
+                end={
+                  <Button variant="ghost" icon="restore" onClick={resetAdjustments}>
+                    {t().reset}
+                  </Button>
+                }
+              />
             </Show>
           </Pane>
         </Show>

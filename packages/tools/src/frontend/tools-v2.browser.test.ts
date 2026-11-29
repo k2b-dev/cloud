@@ -484,15 +484,15 @@ test("the photo editor's export names a setting that is not valid at its field a
   }
 }, 30_000);
 
-test("the photo editor's own picture tiles show where the keyboard is", async () => {
+test('the photo editor\'s own picture tiles (the strip and its "+") show where the keyboard is', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.goto(`${server.url.href}?screen=image-open`);
     await page.locator('[data-k2-part="Workspace"]').waitFor();
     const tiles = page.locator("[data-tools-tile]");
-    expect(await tiles.count()).toBeGreaterThan(8);
+    expect(await tiles.count()).toBeGreaterThan(4);
     await page.keyboard.press("Shift");
-    for (const index of [0, 4, 6]) {
+    for (const index of [0, 2, 4]) {
       await tiles.nth(index).focus();
       expect(await tiles.nth(index).evaluate((tile) => getComputedStyle(tile).outlineStyle)).toBe("solid");
     }
@@ -524,7 +524,7 @@ test("the photo editor's panels say each word once", async () => {
     await page.goto(`${server.url.href}?screen=image-open`);
     const inspector = page.getByRole("region", { name: "Bildwerkzeuge" });
     await inspector.waitFor();
-    for (const tab of ["Bearbeiten", "Markieren"]) {
+    for (const tab of ["Anpassen", "Markieren"]) {
       await page.getByRole("button", { name: tab, exact: true }).click();
       // the visible words of headings and buttons in the panel; icon buttons have their own names
       const words = await inspector.evaluate((panel) =>
