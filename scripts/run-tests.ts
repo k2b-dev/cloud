@@ -75,7 +75,8 @@ export type Options = {
 
 const ignoredTestPaths = ["node_modules/", "dist/", "build/", "_ssr/"];
 const testFiles = new Bun.Glob("**/*.{test,spec}.{ts,tsx,js,jsx}");
-const integrationImport = /scripts\/fixtures\/test-infra/;
+/** How the runner recognizes an integration file; the `integration-discovery` rule holds test files to it. */
+export const integrationImport = /scripts\/fixtures\/test-infra/;
 const browserImport = /\/test\/browser["']/;
 /** A fresh WebKit needs seconds for this, so this budget only catches an engine that hangs; a suite's own limits stay untouched. */
 const browserWarmupMs = 120_000;
