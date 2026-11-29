@@ -1,13 +1,13 @@
-import type { DateContext } from "@k2b/stdlib";
-import { List, Section } from "@k2b/ui/v2";
-import { createComputed, createMemo, For, untrack } from "solid-js";
+import { type DateContext, dates } from "@k2b/stdlib";
+import { List, NowLine, nowIndex, Section } from "@k2b/ui/v2";
+import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { keepHeld, type LeavingItems } from "../shared/leaving";
 import ItemRow from "./ItemRow";
-import { groupCount, groupItems } from "./item-list-groups";
+import { getEffectiveSchedule, groupCount, groupItems } from "./item-list-groups";
 
 type ItemListProps = {
   items: SpaceItem[];
@@ -45,6 +45,19 @@ export default function ItemList(props: ItemListProps) {
   });
   const grouped = createMemo(() => groupItems(rows, props.groupBy, props.columns, props.tags, props.dateConfig));
   const groups = createMemo(() => grouped().groups.filter((group) => (grouped().itemsByGroup[group.key] ?? []).length > 0));
+  // "Now" between today's rows by their time (mockup v6, #4659); it moves on with the minute.
+  const [now, setNow] = createSignal(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    onCleanup(() => clearInterval(timer));
+  });
+  const todayKey = () => `date:${dates.formatDateKey(new Date(now()), props.dateConfig)}`;
+  /** Where the line stands among the rows: before the first one after now (a date-only task counts as its day's start). */
+  const nowAt = (items: SpaceItem[]) =>
+    nowIndex(
+      items.map((item) => Date.parse(getEffectiveSchedule(item) ?? "") || 0),
+      now(),
+    );
 
   const Rows = (rowsProps: { items: SpaceItem[] }) => (
     <For each={rowsProps.items}>
@@ -82,7 +95,24 @@ export default function ItemList(props: ItemListProps) {
               title={group.meta ? `${group.label} · ${group.meta}` : group.label}
               count={groupCount(group.key, props.groupCounts, props.dateConfig) ?? (grouped().itemsByGroup[group.key] ?? []).length}
             >
-              <Rows items={grouped().itemsByGroup[group.key] ?? []} />
+              {/* the rows of a group are a list, so today's "now" is an entry among them */}
+              <List label={group.label}>
+                <Show
+                  when={props.groupBy === "deadline" && group.key === todayKey()}
+                  fallback={<Rows items={grouped().itemsByGroup[group.key] ?? []} />}
+                >
+                  {(() => {
+                    const items = () => grouped().itemsByGroup[group.key] ?? [];
+                    return (
+                      <>
+                        <Rows items={items().slice(0, nowAt(items()))} />
+                        <NowLine time={dates.formatTime(new Date(now()), props.dateConfig)} datetime={new Date(now()).toISOString()} />
+                        <Rows items={items().slice(nowAt(items()))} />
+                      </>
+                    );
+                  })()}
+                </Show>
+              </List>
             </Section>
           )}
         </For>

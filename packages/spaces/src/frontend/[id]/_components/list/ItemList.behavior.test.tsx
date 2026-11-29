@@ -364,6 +364,26 @@ domTest(
   },
 );
 
+// Mockup v6 (frame "list"): "now" stands between today's rows by their time (#4659 `NowLine`), only in Today.
+domTest("the now line stands in Today between the rows before and after now, and nowhere else", async () => {
+  setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
+  try {
+    const times = { TaskA: "2026-11-30T07:00:00.000Z", TaskB: "2026-11-30T11:30:00.000Z", TaskC: "2026-12-01T09:00:00.000Z" };
+    for (const item of server.values()) server.set(item.id, { ...item, deadline: times[item.id as keyof typeof times] });
+    await mount("active", { groupBy: "deadline" });
+    const lines = [...dom.root.querySelectorAll('[data-k2-part="NowLine"]')];
+    expect(lines).toHaveLength(1);
+    const line = lines[0]!;
+    expect(line.getAttribute("aria-label")).toMatch(/^Now, /);
+    expect(line.closest('section[data-k2-part="Section"]')?.querySelector("h3")?.textContent).toMatch(/^Today/);
+    // after the row of 07:00, before the row of 11:30
+    expect(line.previousElementSibling?.textContent).toContain("Draft agenda");
+    expect(line.nextElementSibling?.textContent).toContain("Book room");
+  } finally {
+    setSystemTime();
+  }
+});
+
 domTest("collapses a group with its last task, header and gap included, then lets it go", async () => {
   await mount("active", { groupBy: "column" });
   jest.useFakeTimers();
