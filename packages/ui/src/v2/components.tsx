@@ -392,7 +392,7 @@ const TabFace = (props: { tab: Tab; base?: Tab["count"] }) => {
       <Show when={props.tab.count !== undefined}>
         <span
           class="k2-tab-count"
-          data-k2-base={props.base === undefined ? undefined : String(props.base)}
+          data-k2-base={props.base === undefined ? undefined : JSON.stringify(props.base)}
           data-k2-locale={props.base === undefined ? undefined : locale()}
         >
           {countIn(props.tab.count ?? "", locale())}
@@ -474,7 +474,13 @@ export const Tabs = (props: TabsProps) => {
       tab.removeAttribute("data-overflow");
       tab.removeAttribute("data-kept");
     }
-    nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]")?.setAttribute("hidden", "");
+    const menuTab = nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+    menuTab?.setAttribute("hidden", "");
+    menuTab?.removeAttribute("aria-current");
+    // the views' own menu tab starts with its own count, before any hidden tab joins it
+    const last = withMenu().at(-1);
+    const own = [...(nav?.querySelectorAll(":scope > .k2-tab[data-menu]:not([data-k2-more]) .k2-tab-count[data-k2-base]") ?? [])].at(-1);
+    if (own && last?.count !== undefined) own.textContent = countIn(last.count, locale());
     // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts)
     const measure = () => {
       if (row) settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));

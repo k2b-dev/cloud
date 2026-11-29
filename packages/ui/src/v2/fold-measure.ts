@@ -198,11 +198,13 @@ export function prepaint(bars: typeof measureBar, tabs: typeof measureTabs, sett
     const own = [
       ...(nav?.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]:not([data-k2-more]) .k2-tab-count[data-k2-base]") ?? []),
     ].at(-1);
+    // the count as `countWith` and `countIn` make it: a number grows and is written in the locale, "+n" grows, other
+    // words stay (the base comes as JSON, so a number and words of digits stay apart)
     const grown = (base: string, hidden: number, locale: string) => {
-      if (hidden === 0) return /^\d+$/.test(base) ? Number(base).toLocaleString(locale) : base;
-      if (/^\d+$/.test(base)) return (Number(base) + hidden).toLocaleString(locale);
-      const plus = /^\+(\d+)$/.exec(base);
-      return plus ? `+${Number(plus[1]) + hidden}` : base;
+      const count: unknown = JSON.parse(base || '""');
+      if (typeof count === "number") return (count + hidden).toLocaleString(locale);
+      const plus = typeof count === "string" && hidden > 0 ? /^\+(\d+)$/.exec(count) : null;
+      return plus ? `+${Number(plus[1]) + hidden}` : String(count);
     };
     // measured from every tab in sight, as the live `Tabs` starts: marks of an earlier measuring shrink the start to
     // what they leave, and the measuring would only confirm them
