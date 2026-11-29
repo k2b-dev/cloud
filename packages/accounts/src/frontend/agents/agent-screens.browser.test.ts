@@ -187,7 +187,9 @@ describe("an agent in the account record on v2", () => {
         try {
           const outline = await expectClean(tab);
           if (name === "detail-failed") expect(outline).toContain(t.retry);
-          if (name === "detail-disabled") expect(outline).toContain(t.agentDisabledNotice.slice(0, 30));
+          // the head is the ported drawing (Canvas): its words are read from the page itself
+          if (name === "detail-disabled")
+            expect((await tab.locator("#root").textContent()) ?? "").toContain(t.agentDisabledNotice.slice(0, 30));
           // the side column says what a key reaches and that it lives only while its agent is active
           if (name === "detail") {
             expect(outline).toContain(t.reachTitle);
@@ -207,7 +209,8 @@ describe("an agent in the account record on v2", () => {
       await tab.locator("[data-k2-part='Section'] [data-k2-part='Row']").first().waitFor();
       // the screen stood within 1.5 s of the page's answer, as the harness measured it in the page
       expect(Number(await tab.evaluate(() => document.documentElement.dataset.ready))).toBeLessThan(1500);
-      expect(await tab.locator("[data-k2-part='Cells.Cell']", { hasText: "1.284" }).count()).toBe(1);
+      // the head's fact says how many keys there are, as the mockup's head facts do
+      expect(await tab.locator(".ar-facts dd", { hasText: "1.284" }).count()).toBe(1);
       expect(await tab.locator("[data-k2-part='Row']").count()).toBeLessThanOrEqual(60);
       expect(await tab.evaluate(() => document.querySelectorAll("*").length)).toBeLessThan(4000);
       await expectClean(tab);

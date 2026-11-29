@@ -1,17 +1,14 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Cells, Chip, Facts, Notice, Pane, RecordHead, Section, Text, Workspace } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { Avatar, Canvas, Facts, Pane, Section, Text, Workspace } from "@k2b/ui/v2";
 import AccountsNav from "../AccountsNav";
 import { useAccountsMessages } from "../messages";
 import ApiKeysSection from "../service-accounts/ApiKeysSection";
 import type { KeyPage } from "../service-accounts/account-keys";
 import DirectoryAccessSection, { type DirectoryPage } from "../service-accounts/DirectoryAccessSection";
 import { directoryMessages } from "../service-accounts/directory-messages";
+import { PortState, RecordPortHead } from "../users/detail/record-port";
 import { useAgentPictureChange } from "./agent-picture";
 import { useAgentMessages } from "./messages";
-
-/** One data colour per area of the record, the same in its cell and its section. */
-const area = { keys: "#8e1b6f", directory: "#0f766e", person: "#2563eb" };
 
 export type AgentView = {
   id: string;
@@ -50,48 +47,24 @@ export default function AgentScreen(props: Props) {
   const status = () => (props.agent.active ? t().active : t().disabled);
 
   return (
-    <Workspace
-      sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<RecordHead name={props.agent.name} avatar={{ name: props.agent.name, image: props.agent.image }} kinds={[t().agent]} />}
-        />
-      }
-    >
+    <Workspace sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}>
       <Pane label={t().agent} scrollKey="accounts-agent-record">
-        <Show when={!props.agent.active}>
-          <Notice tone="warn" icon="alert-triangle">
-            {t().agentDisabledNotice}
-          </Notice>
-        </Show>
-        <Cells>
-          <Cells.Cell
-            icon={props.agent.active ? "robot" : "robot-off"}
-            label={t().status}
-            value={<Chip status={props.agent.active ? "ok" : "warn"}>{status()}</Chip>}
-            meta={props.agent.created}
+        {/* the head, ported from the mockup (accounts-v2-mockup v4, screen 1), as on every account record */}
+        <Canvas label={props.agent.name}>
+          <RecordPortHead
+            face={<Avatar name={props.agent.name} image={props.agent.image} decorative />}
+            name={props.agent.name}
+            meta={t().agent}
+            facts={[
+              { label: t().status, value: <PortState tone={props.agent.active ? "ok" : "warn"}>{status()}</PortState> },
+              { label: t().created, value: props.agent.created },
+              { label: t().keys, value: props.keys ? number(props.keys.total) : <small>{t().keysFailed}</small> },
+              { label: directoryMessages.resolve([locale()]).t.title, value: props.directory ? number(props.directory.total) : "–" },
+              { label: t().createdBy, value: props.agent.createdBy?.name ?? "–" },
+            ]}
+            problem={props.agent.active ? undefined : { tone: "warn", text: t().agentDisabledNotice }}
           />
-          <Cells.Cell
-            icon="key"
-            color={area.keys}
-            label={t().keys}
-            value={props.keys ? number(props.keys.total) : "–"}
-            meta={props.keys ? undefined : t().keysFailed}
-          />
-          <Cells.Cell
-            icon="address-book"
-            color={area.directory}
-            label={directoryMessages.resolve([locale()]).t.title}
-            value={props.directory ? number(props.directory.total) : "–"}
-          />
-          <Cells.Cell
-            icon="user"
-            color={area.person}
-            label={t().createdBy}
-            value={props.agent.createdBy?.name ?? "–"}
-            href={props.agent.createdBy?.href}
-          />
-        </Cells>
+        </Canvas>
         <Pane.Split>
           <Pane label={t().keys}>
             <ApiKeysSection

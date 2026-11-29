@@ -19,6 +19,7 @@ export const userRecordMessages = i18n.define({
       expiresOn: ({ date }: { date: string }) => `Expires on ${date}`,
       expiredOn: ({ date }: { date: string }) => `Expired on ${date}`,
       neverExpires: "Never expires",
+      lastSignInLabel: "Last sign-in",
       directCount: ({ count }: { count: number }) => `${number(count, "en")} direct`,
       withInherited: ({ count }: { count: number }) => `${number(count, "en")} including inherited`,
       managesCount: ({ count }: { count: number }) =>
@@ -91,6 +92,7 @@ export const userRecordMessages = i18n.define({
       expiresOn: ({ date }) => `Läuft am ${date} ab`,
       expiredOn: ({ date }) => `Am ${date} abgelaufen`,
       neverExpires: "Läuft nie ab",
+      lastSignInLabel: "Zuletzt angemeldet",
       directCount: ({ count }) => `${number(count, "de")} direkt`,
       withInherited: ({ count }) => `${number(count, "de")} mit geerbten`,
       managesCount: ({ count }) =>

@@ -261,12 +261,14 @@ describe("a user's record on v2", () => {
         const { context, tab, errors } = await open(view, address, fixture);
         try {
           const outline = await expectClean(tab);
-          if (name === "worst-overview") expect(outline).toContain(r.expiredNotice({ date: "31.10.2026" }).slice(0, 30));
+          // the head and the overview are the ported drawing (Canvas): their words are read from the page itself
+          const text = (await tab.locator("#root").textContent()) ?? "";
+          if (name === "worst-overview") expect(text).toContain(r.expiredNotice({ date: "31.10.2026" }).slice(0, 30));
           if (name === "worst-devices") {
             expect(outline).toContain(t.devicesUnavailable.slice(0, 30));
             expect(outline).toContain(t.cloudAppBlocked({ name: "Aleksandra" }).slice(0, 10));
           }
-          if (name === "empty-overview") expect(outline).toContain(t.noGroupMemberships.slice(0, 30));
+          if (name === "empty-overview") expect(text).toContain(t.noGroupMemberships.slice(0, 30));
           await shoot(tab, `${name}-light-${view.name}`);
           expect(errors).toEqual([]);
         } finally {
@@ -280,7 +282,7 @@ describe("a user's record on v2", () => {
     const { context, tab, errors, seen } = await open(wide, `${page}?list=${encodeURIComponent(list)}`);
     try {
       await tab
-        .locator("[data-k2-part=Tabs]")
+        .getByRole("navigation", { name: r.areas })
         .getByRole("link", { name: new RegExp(`^${t.groups}`) })
         .click();
       await tab.waitForURL(`${origin}${page}?list=${encodeURIComponent(list)}&tab=groups`);
@@ -386,7 +388,6 @@ describe("a user's record on v2", () => {
       for (const entry of [
         t.actionsByUser,
         t.changeAvatar,
-        t.edit,
         t.notify,
         t.setExpiry,
         t.loginToken,
@@ -397,8 +398,10 @@ describe("a user's record on v2", () => {
       ])
         await opened.getByRole("menuitem", { name: entry }).waitFor();
       await shoot(tab, "actions-light-1440");
+      // edit stands as its own button beside the menu, as in the mockup
+      await tab.keyboard.press("Escape");
       // edit: a required field left empty says so and sends nothing; a saved name is sent with the address unchanged
-      await opened.getByRole("menuitem", { name: t.edit }).click();
+      await tab.getByRole("button", { name: t.edit, exact: true }).click();
       const dialog = tab.locator("[data-k2-part=Dialog]");
       await dialog.waitFor();
       await dialog.getByRole("textbox", { name: t.email }).fill("");
@@ -536,8 +539,7 @@ describe("a user's record on v2", () => {
     const { context, tab, errors, seen } = await open(wide, page, "optional-email");
     try {
       const dialog = tab.locator("[data-k2-part=Dialog]");
-      await tab.getByRole("button", { name: t.userActions }).click();
-      await tab.getByRole("menuitem", { name: t.edit }).click();
+      await tab.getByRole("button", { name: t.edit, exact: true }).click();
       await dialog.getByRole("textbox", { name: t.email }).fill("");
       const question = t.removeEmailQuestion({ email: "milan.horvat@solberg-kramer.example" });
       await dialog.getByRole("button", { name: t.save }).click();
