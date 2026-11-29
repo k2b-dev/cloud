@@ -50,6 +50,10 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 <Props of="List" />
 
+A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a small quiet label with its count ("Heute · 20"), a quiet line under it and none above, so no two lines meet. The count is a number in the page's language. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
+
+<Props of="ListGroup" />
+
 ### Row
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
