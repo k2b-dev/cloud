@@ -27,7 +27,7 @@ render(
             <BaseHome
               state={state}
               query={resourcesQuery("de").parse(params).state}
-              tab={homeTab(params, (state.navigation?.groups.length ?? 0) > 0)}
+              tab={homeTab(params)}
               activity={homeActivityFixture(variant)}
             />
           );

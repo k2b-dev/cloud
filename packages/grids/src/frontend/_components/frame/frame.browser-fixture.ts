@@ -179,6 +179,8 @@ export const baseHomeFixture = (variant: FixtureVariant, options: { edit: boolea
         variant === "worst" ? "Ersatzteilverwaltung-und-Reparaturdokumentation-Nordhausen" : "Werkstatt",
         "Aufträge, Ersatzteile und Termine der Werkstatt",
       ),
+      // the Werkstatt's own sign, as the mockup draws it (a wrench on its orange); the worst base has none: the Grids sign
+      ...(variant === "plain" ? { icon: "ti ti-tool", color: "#c2410c" } : {}),
     },
     title: [{ title: "Werkstatt" }],
     rememberPath: "/app/grids/Bas001",
@@ -244,12 +246,14 @@ export const baseHomeFixture = (variant: FixtureVariant, options: { edit: boolea
       fieldsByTable: {},
       viewsByTable: {
         [first.id]: [
-          { id: "V1", tableId: first.id, name: "Offene Aufträge", icon: null },
+          { id: "V1", tableId: first.id, name: "Offene Aufträge", icon: null, updatedAt: "2026-11-16T08:00:00.000Z" },
           {
             id: "V2",
             tableId: first.id,
             name: variant === "worst" ? "Überfällige-Aufträge-mit-fehlenden-Ersatzteilen" : "Diese Woche",
             icon: null,
+            // the newest saved query: Friday, 20 Nov
+            updatedAt: "2026-11-20T14:30:00.000Z",
           },
         ] as unknown as PublicOkWorkspaceState["catalog"]["viewsByTable"][string],
       },
@@ -291,6 +295,8 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
       ),
       pendingFinalizations: 0,
       failedRuns24h: 0,
+      workflows: {},
+      documents: null,
       recent: [],
       // who changed each table last: every table of the base, so the home's column is full
       last: Object.fromEntries(
@@ -325,7 +331,18 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
     points: Array.from({ length: 14 }, (_, day) => series.reduce((sum, each) => sum + (each.points?.[day] ?? 0), 0)),
     tables: perTable,
     pendingFinalizations: variant === "worst" ? 1_204 : 3,
-    failedRuns24h: variant === "worst" ? 87 : 2,
+    failedRuns24h: variant === "worst" ? 87 : 4,
+    // each workflow's failed runs and its newest run; the one that is off has not run
+    workflows: {
+      W1: { failed24h: variant === "worst" ? 87 : 4, lastRunAt: minutesAgo(5) },
+      W2: { failed24h: 0, lastRunAt: null },
+    },
+    // the base's documents: the newest made by the workflow; the worst base issued past the counted cap
+    documents: {
+      total: variant === "worst" ? 10_001 : 214,
+      sinceMonday: variant === "worst" ? 1_870 : 11,
+      last: { createdAt: minutesAgo(48), person: null, workflow: "Rechnung stellen" },
+    },
     recent: [
       ["Küchenfront Eiche", 0, 4],
       ["Hebebühne Wartung", 1, 18],

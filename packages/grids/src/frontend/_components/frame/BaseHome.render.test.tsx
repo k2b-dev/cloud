@@ -28,7 +28,16 @@ const table = (id: string, name: string): PublicTable => ({
   deletedAt: null,
 });
 
-const fixture = (options: { edit?: boolean; groups?: boolean; route?: "overview" | "empty"; tables?: PublicTable[] } = {}) => {
+const fixture = (
+  options: {
+    edit?: boolean;
+    groups?: boolean;
+    route?: "overview" | "empty";
+    tables?: PublicTable[];
+    sign?: { icon: string; color: string };
+    workflows?: boolean;
+  } = {},
+) => {
   const tables = options.tables ?? [table("TABLE1", "Loans"), table("TABLE2", "Devices")];
   const state = {
     kind: "ok",
@@ -41,6 +50,7 @@ const fixture = (options: { edit?: boolean; groups?: boolean; route?: "overview"
       deletedAt: null,
       createdAt: "2026-09-09T00:00:00Z",
       updatedAt: "2026-09-09T00:00:00Z",
+      ...options.sign,
     },
     title: [{ title: "Inventory" }],
     rememberPath: "/app/grids/BASE01",
@@ -58,20 +68,20 @@ const fixture = (options: { edit?: boolean; groups?: boolean; route?: "overview"
     route: { kind: options.route ?? "overview" },
     catalog: {
       customApps: [],
-      workflows: [],
+      workflows: options.workflows ? [{ id: "FLOW01", name: "Send invoice", enabled: true }] : [],
       workflowLaunchers: [],
       workflowLevels: {},
       tables,
       tableLevels: Object.fromEntries(tables.map((each) => [each.id, "admin"])),
       fieldsByTable: {},
       viewsByTable: tables.some((each) => each.id === "TABLE1")
-        ? { TABLE1: [{ id: "VIEW01", tableId: "TABLE1", name: "Open loans", icon: null }] }
+        ? { TABLE1: [{ id: "VIEW01", tableId: "TABLE1", name: "Open loans", icon: null, updatedAt: "2026-11-20T14:30:00.000Z" }] }
         : {},
       formsByTable: {},
       documentTemplatesByTable: {},
       documentTemplateLevels: {},
       sidebarForms: [],
-      sidebarDocumentTemplates: [],
+      sidebarDocumentTemplates: options.workflows ? [{ template: { id: "DOC001", name: "Invoice" }, table: tables[0] }] : [],
       recordCounts: Object.fromEntries(tables.map((each, index) => [each.id, index === 1 ? 1_284 : 12])),
     },
   } as unknown as PublicOkWorkspaceState;
@@ -174,15 +184,20 @@ describe("Grids base home on v2 (mockup w4-grids-home v3, p-home)", () => {
     const html = renderHome();
     expect(html).toContain('data-k2-part="Workspace"');
     expect(html).toContain('data-k2-part="Nav"');
-    // sidebar: the base with overview and query, tables with their views one level in, edit mode and settings at the foot
+    // sidebar: the base with its overview, the places, "Analysis" with the queries; no foot (edit mode and settings
+    // stand in the base's "…"), and the search of Grids at its top
     expect(html).toContain("Overview");
     expect(html).toContain('href="/app/grids/BASE01/query"');
-    expect(html).toContain('href="/app/grids/BASE01/table/TABLE1/view/VIEW01"');
-    expect(html).toContain("Edit mode");
-    expect(html).toContain("Settings");
-    // the head names the base as its record: its sign, its name and one line of what it holds
-    expect(html).toContain('data-k2-part="RecordHead"');
-    expect(html).toContain("2 tables · 1 view");
+    expect(html).toContain(">Analysis<");
+    expect(html).not.toContain("k2-nav-foot");
+    expect(html).toContain('aria-label="Search Grids"');
+    // the head is the base's own tinted block: its sign (the Grids sign in the app's colour without one of its own),
+    // its name and one line of what it holds; no v2 head bar, no search in it
+    expect(html).not.toContain('data-k2-part="RecordHead"');
+    expect(html).toMatch(/<div class="gp-ohead"><div class="gp-orow"><span class="gp-mark gp-m40"( style="")?><i class="ti ti-database/);
+    expect(html).toContain("<h1>Inventory</h1>");
+    expect(html).toContain("2 tables · 1 query");
+    expect(html).not.toContain('type="search"');
     // the places: one table in the Canvas, a group row per kind, every row opens its page
     expect(html).toContain('data-k2-part="Canvas"');
     expect(html).toContain('<th scope="rowgroup" colspan="5"><b>Tables</b>2</th>');
@@ -207,14 +222,51 @@ describe("Grids base home on v2 (mockup w4-grids-home v3, p-home)", () => {
     const html = renderHome({ groups: true, tab: "groups" });
     expect(html).not.toContain('data-k2-part="Tabs"');
     expect(html).toContain("<b>Loan desk</b>1");
-    expect(html).toContain('aria-label="Arrange"');
+    // how the places stand, edit mode and the settings: in the head's "…"
+    expect(html).toContain('aria-label="More"');
   });
 
-  test("edit mode keeps edit in every link and offers New", () => {
+  test("edit mode keeps edit in every link and offers New at the top of the sidebar, named for the base", () => {
     const html = renderHome({ edit: true });
     expect(html).toContain('href="/app/grids/BASE01/table/TABLE1?edit=true"');
-    expect(html).toContain("Done editing");
-    expect(html).toContain("New");
+    expect(html).toContain('aria-label="New in Inventory"');
+    // the base's own sign where it has one: its icon on its colour
+    const own = renderHome({ edit: true, sign: { icon: "ti ti-tool", color: "#c2410c" } });
+    expect(own).toMatch(/<span class="gp-mark gp-m40" style="--c: ?#c2410c;?"><i class="ti ti-tool/);
+  });
+
+  test("Analysis sums up the queries, the documents and each workflow with what the server read", () => {
+    const html = renderHome({
+      tab: "groups",
+      groups: true,
+      workflows: true,
+      activity: {
+        ...activity,
+        failedRuns24h: 4,
+        workflows: { FLOW01: { failed24h: 4, lastRunAt: "2026-11-28T09:55:00.000Z" } },
+        documents: {
+          total: 214,
+          sinceMonday: 11,
+          last: { createdAt: "2026-11-28T09:12:00.000Z", person: null, workflow: "Send invoice" },
+        },
+      },
+    });
+    const analysis = html.slice(html.indexOf('data-group="analysis"'));
+    expect(analysis).toContain("<b>Analysis</b>3");
+    // queries: how many are saved and when the newest changed (who is not kept)
+    expect(analysis).toContain("1 saved");
+    // documents: how many, new since Monday, and the workflow that made the newest
+    expect(analysis).toContain(">214<");
+    expect(analysis).toMatch(/<span class="gp-plus" aria-hidden="true">\+<\/span>11<\/span>/);
+    expect(analysis).toContain("Send invoice · 48 minutes ago");
+    // each workflow: its failed runs in red and its newest run
+    expect(analysis).toContain('Workflow · <span class="gp-bad">4 failed</span>');
+    expect(analysis).toContain("Run · 5 minutes ago");
+    // one failing workflow is named in the head, and its runs are the way out
+    expect(html).toContain("4 runs of “Send invoice” failed");
+    expect(html).toContain('href="/app/grids/BASE01/workflows/FLOW01"');
+    // a row of Analysis without a value leaves its cell empty: no dashes
+    expect(analysis).not.toContain(">–<");
   });
 
   test("a new base says what a table is for and how to make one", () => {

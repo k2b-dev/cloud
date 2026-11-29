@@ -99,20 +99,16 @@ export default ssr<AuthContext>(async (c) => {
         loadedState.base.id,
         readable.map((table) => table.id),
         workflows.map((workflow) => workflow.id),
-        { timeZone: (await getDateConfig(c)).timeZone, now },
+        // the base's documents count where the person may browse them, as the documents page asks
+        { timeZone: (await getDateConfig(c)).timeZone, now, documents: state.canUseQueryWorkspace },
       ),
       new Map(readable.map((table) => [table.id, table.shortId])),
+      new Map(workflows.map((workflow) => [workflow.id, workflow.shortId])),
     );
     return () => (
       <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
         <RememberGridsPath />
-        <BaseHome
-          state={state}
-          query={query}
-          tab={homeTab(params, (state.navigation?.groups.length ?? 0) > 0)}
-          activity={activity}
-          now={now.toISOString()}
-        />
+        <BaseHome state={state} query={query} tab={homeTab(params)} activity={activity} now={now.toISOString()} />
       </Layout>
     );
   }

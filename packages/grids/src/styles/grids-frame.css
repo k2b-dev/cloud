@@ -1,0 +1,23 @@
+/* The frame of every v2 page of a base (frame/GridsFrame.tsx): Search and New as two icon buttons at the top of the
+   sidebar, in the row of the app's name (head rule, maintainer 29.11.). Until the Workspace offers this itself (lane
+   Z2), the sidebar's box holds them over the name's row; it only reads tokens and never names a v2 class. */
+
+/* the sidebar's column as one box, so the buttons have a place to stand in; the places below fill it as before */
+.gp-navside {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* at the end of the name's row (its height is the head's), on the name's text edge (12 + 8) */
+.gp-navtop {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  z-index: 1;
+  height: var(--k2-h-head);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}

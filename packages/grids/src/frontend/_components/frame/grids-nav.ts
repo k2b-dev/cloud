@@ -2,7 +2,7 @@ import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { type MenuItem, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { type Accessor, createMemo } from "solid-js";
-import { NavigationResourceTypeSchema, navigationReferenceKey } from "../../../navigation-contracts";
+import { navigationReferenceKey } from "../../../navigation-contracts";
 import { recordCountLabel } from "../../../record-count-cap";
 import { openDocumentTemplateEditorDialog } from "../dialogs/DocumentTemplateEditorDialog";
 import { createForm, openFormEditorDialog } from "../forms/FormsManager";
@@ -13,16 +13,16 @@ import { createTableAction } from "../sidebar/create-table";
 import { createWorkflowAction } from "../sidebar/create-workflow";
 import { type NavigationResource, type NavigationState, navigationResources } from "../workspace/navigation-catalog";
 import { workspaceLiveStatus } from "../workspace/workspace-live-state";
+import { analysisOf, placeGroups } from "./base-places";
 import { frameMessages } from "./messages";
-
-type NavigationResourceType = NavigationResource["type"];
 
 /** v2 names Tabler icons without the `ti ti-` classes v1 stores. */
 export const v2Icon = (value: string | null | undefined, fallback: string) => (value ? value.replace(/^ti ti-/, "") : fallback);
 
 export type GridsNav = {
   groups: Accessor<NavGroup[]>;
-  foot: Accessor<NavItem[]>;
+  /** Edit mode and the settings: the base's ways beyond its places, for a "…". */
+  ways: Accessor<MenuItem[]>;
   /** What can be created here, for a "New" menu beside the sidebar; empty outside edit mode. */
   create: Accessor<MenuItem[]>;
   /** Opens a form of the sidebar to fill it out. */
@@ -31,12 +31,16 @@ export type GridsNav = {
   editForm: (formId: string) => (() => void) | undefined;
 };
 
+/** Counts a page knows beyond the catalog, such as the base home's documents. */
+export type GridsNavCounts = { documents?: number };
+
 /**
- * The places of a base for a v2 sidebar and the phone's menu: the base with its overview and query, then the curated
- * groups or one group per kind (tables with their views one level in), and at the foot edit mode and settings. Deeds
- * that create something live in the base's "…" while edit mode is on; links keep `?edit=true` then.
+ * The places of a base for a v2 sidebar and the phone's menu, as short as the mockup (`cloud-dev/w4-grids-home` v3,
+ * `p-home`): the base with its overview, the places in the base's own groups (or by kind) with their counts, and
+ * "Auswertung" with the queries, the documents and each workflow. The base's "…" switches bases and holds what can be
+ * created (in edit mode), every place by kind, edit mode and the settings; links keep `?edit=true` in edit mode.
  */
-export function createGridsNav(state: NavigationState): GridsNav {
+export function createGridsNav(state: NavigationState, counts: GridsNavCounts = {}): GridsNav {
   const locale = useLocale();
   const t = () => frameMessages.resolve([locale()]).t;
   const toast = useToast();
@@ -111,49 +115,6 @@ export function createGridsNav(state: NavigationState): GridsNav {
     };
   };
 
-  /** Tables with their views one level in; views of tables not shown stand on their own. */
-  const tablePlaces = (entries: NavigationResource[]): NavItem[] => {
-    const tables = entries.filter((entry) => entry.type === "table");
-    const views = entries.filter((entry) => entry.type === "view");
-    const tableIds = new Set(tables.map((table) => table.id));
-    const viewTable = (view: NavigationResource) =>
-      Object.entries(state.catalog.viewsByTable).find(([, list]) => list.some((each) => each.id === view.id))?.[0];
-    return [
-      ...tables.flatMap((table) => [
-        place(table),
-        ...views.filter((view) => viewTable(view) === table.id).map((view) => place(view, true)),
-      ]),
-      ...views.filter((view) => !tableIds.has(viewTable(view) ?? "")).map((view) => place(view)),
-    ];
-  };
-
-  const typeLabel = (type: NavigationResourceType) =>
-    ({
-      table: t().tables,
-      view: t().views,
-      form: t().forms,
-      documentTemplate: t().documents,
-      workflow: t().workflows,
-      customApp: t().apps,
-    })[type];
-
-  /** The places of one kind, with the kind's own entry first ("All documents"). */
-  const placesOf = (type: NavigationResourceType): NavItem[] => {
-    const own = resources.filter((resource) => resource.type === type);
-    if (type === "table") return tablePlaces(resources.filter((resource) => resource.type === "table" || resource.type === "view"));
-    if (type === "documentTemplate")
-      return [
-        { label: t().allDocuments, icon: "files", href: href("/documents"), current: active === "documentTemplate:all" },
-        ...own.map((resource) => place(resource)),
-      ];
-    if (type === "workflow" && active === "workflow:all")
-      return [
-        { label: t().allWorkflows, icon: "route", href: href("/workflows"), current: true },
-        ...own.map((resource) => place(resource)),
-      ];
-    return own.map((resource) => place(resource));
-  };
-
   const eligible = (kind: "view" | "form" | "documentTemplate") =>
     state.catalog.tables.filter((table) => state.catalog.tableLevels[table.id] === "admin" && (kind !== "form" || table.kind === "stored"));
   const tableChoice = (kind: "view" | "form" | "documentTemplate", run: (tableId: string) => Promise<unknown>): MenuItem[] =>
@@ -199,65 +160,75 @@ export function createGridsNav(state: NavigationState): GridsNav {
     return entries;
   });
 
+  /**
+   * The base's ways beyond its places: edit mode and the settings. They stand in the base's "…"
+   * of the sidebar (and the phone's menu) and in the home's "…", not at the sidebar's foot (mockup `p-home`).
+   */
+  const ways = createMemo((): MenuItem[] => [
+    ...(state.canUseEditMode
+      ? [{ label: edit ? t().doneEditing : t().editMode, icon: edit ? "check" : "pencil", href: state.editModeToggleHref }]
+      : []),
+    ...(state.canManageBase ? [{ label: t().settings, icon: "settings", onClick: () => void settings.showSettings() }] : []),
+  ]);
+
   const groups = createMemo((): NavGroup[] => {
     if (workspaceLiveStatus().revoked) return [];
+    // the base at the top, with its overview; its "…" switches bases and holds the base's other ways
     const head: NavGroup = {
       label: state.base.name,
       action: {
         label: t().baseActions,
         items: [
-          ...(create().length ? [{ title: t().newResource, items: create() }] : []),
+          ...(create().length ? [{ title: t().newResource, items: create() }, "separator" as const] : []),
+          { label: t().allResources, icon: "category", href: `/app/grids/${base}?tab=resources${edit ? "&edit=true" : ""}` },
+          ...ways(),
+          "separator",
           { label: t().allBases, icon: "layout-grid", href: "/app/grids" },
           { label: t().newBase, icon: "plus", href: "/app/grids?new=blank" },
         ],
       },
-      items: [
-        { label: t().overview, icon: "layout-dashboard", href: href(), current: state.route.kind === "overview" },
-        ...(state.canUseQueryWorkspace
-          ? [{ label: t().query, icon: "code", href: `/app/grids/${base}/query`, current: state.route.kind === "query" }]
-          : []),
-      ],
+      items: [{ label: t().overview, icon: "layout-dashboard", href: href(), current: state.route.kind === "overview" }],
     };
-    const curated = state.navigation?.groups ?? [];
-    if (curated.length) {
-      const byKey = new Map(resources.map((resource) => [navigationReferenceKey(resource), resource]));
-      return [
-        head,
-        // a group without anything this person can open stays hidden
-        ...curated
-          .map((group) => ({
-            label: group.name,
-            items: group.entries.flatMap((entry) => {
-              const resource = byKey.get(navigationReferenceKey(entry));
-              return resource ? [place(resource)] : [];
-            }),
-          }))
-          .filter((group) => group.items.length > 0),
-        {
-          label: t().allResources,
-          // k2b-ui gap: a folding Nav entry cannot be told to stay open; v1 remembered each fold per base in a cookie.
-          items: NavigationResourceTypeSchema.options
-            .filter((type) => type !== "view" && placesOf(type).length > 0)
-            .map((type) => ({ label: typeLabel(type), items: placesOf(type) })),
-        },
-      ];
-    }
-    return [
-      head,
-      ...NavigationResourceTypeSchema.options
-        .filter((type) => type !== "view")
-        .map((type) => ({ label: typeLabel(type), items: placesOf(type) }))
-        .filter((group) => group.items.length > 0),
+    // the places in the base's own groups (or by kind), each once; queries, documents and workflows under "Auswertung"
+    const kindLabel = { table: t().tables, form: t().forms, customApp: t().apps };
+    // a table's views are its tabs: they stand one level in only while the table or one of them is open
+    const viewsOf = (table: NavigationResource) =>
+      table.type === "table" && state.route.activeTableId === table.id
+        ? resources.filter((each) => each.type === "view" && state.catalog.viewsByTable[table.id]?.some((view) => view.id === each.id))
+        : [];
+    const places: NavGroup[] = placeGroups(state, resources).map((group) => ({
+      label: group.name ?? (group.kind ? kindLabel[group.kind] : ""),
+      items: group.places.flatMap((resource) => [place(resource), ...viewsOf(resource).map((view) => place(view, true))]),
+    }));
+    const analysis = analysisOf(state, resources);
+    const evaluation: NavItem[] = [
+      ...(analysis.queries
+        ? [
+            {
+              label: t().queries,
+              icon: "code",
+              href: `/app/grids/${base}/query`,
+              current: state.route.kind === "query",
+              ...(analysis.queries.count ? { count: analysis.queries.count } : {}),
+            },
+          ]
+        : []),
+      ...(analysis.documents
+        ? [
+            {
+              label: t().documents,
+              icon: "file-type-pdf",
+              href: href("/documents"),
+              current: active === "documentTemplate:all",
+              ...(counts.documents !== undefined ? { count: recordCountLabel(counts.documents, locale()) } : {}),
+            },
+          ]
+        : []),
+      ...analysis.workflows.map((resource) => place(resource)),
     ];
+    return [head, ...places, ...(evaluation.length ? [{ label: t().analysis, items: evaluation }] : [])];
   });
 
-  const foot = createMemo((): NavItem[] => [
-    ...(state.canUseEditMode
-      ? [{ label: edit ? t().doneEditing : t().editMode, icon: edit ? "check" : "tool", href: state.editModeToggleHref }]
-      : []),
-    ...(state.canManageBase ? [{ label: t().settings, icon: "settings", onClick: () => void settings.showSettings() }] : []),
-  ]);
-
   const editableForm = (id: string) => edit && state.catalog.tableLevels[formOf(id)?.table.id ?? ""] === "admin";
-  return { groups, foot, create, fillOut, editForm: (id) => (editableForm(id) ? () => editForm(id) : undefined) };
+  return { groups, ways, create, fillOut, editForm: (id) => (editableForm(id) ? () => editForm(id) : undefined) };
 }

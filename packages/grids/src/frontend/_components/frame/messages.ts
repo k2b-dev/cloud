@@ -33,7 +33,7 @@ export const frameMessages = i18n.define({
         `${formatted} ${
           {
             table: count === 1 ? "table" : "tables",
-            view: count === 1 ? "view" : "views",
+            view: count === 1 ? "query" : "queries",
             form: count === 1 ? "form" : "forms",
             documentTemplate: count === 1 ? "template" : "templates",
             workflow: count === 1 ? "workflow" : "workflows",
@@ -108,6 +108,16 @@ export const frameMessages = i18n.define({
       liveUpdatesStopped: "Live updates stopped; this page may be out of date.",
       liveMetadataFailed: "Live metadata updates failed.",
       editForm: "Edit form",
+      analysis: "Analysis",
+      queries: "Queries",
+      savedQueries: ({ count, formatted }: { count: number; formatted: string }) => (count === 1 ? "1 saved" : `${formatted} saved`),
+      failedCount: ({ formatted }: { formatted: string }) => `${formatted} failed`,
+      lastRun: "Run",
+      failedRunsOfLead: ({ count, formatted, name }: { count: number; formatted: string; name: string }) =>
+        count === 1 ? `1 run of “${name}” failed` : `${formatted} runs of “${name}” failed`,
+      moreActions: "More",
+      searchGrids: "Search Grids",
+      newIn: ({ name }: { name: string }) => `New in ${name}`,
     },
     de: {
       sidebar: "Grids",
@@ -128,7 +138,7 @@ export const frameMessages = i18n.define({
         `${formatted} ${
           {
             table: count === 1 ? "Tabelle" : "Tabellen",
-            view: count === 1 ? "Ansicht" : "Ansichten",
+            view: count === 1 ? "Abfrage" : "Abfragen",
             form: count === 1 ? "Formular" : "Formulare",
             documentTemplate: count === 1 ? "Vorlage" : "Vorlagen",
             workflow: count === 1 ? "Workflow" : "Workflows",
@@ -204,6 +214,16 @@ export const frameMessages = i18n.define({
       liveUpdatesStopped: "Live-Aktualisierungen beendet; diese Seite ist vielleicht nicht mehr aktuell.",
       liveMetadataFailed: "Live-Aktualisierungen der Metadaten sind fehlgeschlagen.",
       editForm: "Formular bearbeiten",
+      analysis: "Auswertung",
+      queries: "Abfragen",
+      savedQueries: ({ formatted }) => `${formatted} gespeichert`,
+      failedCount: ({ formatted }) => `${formatted} fehlgeschlagen`,
+      lastRun: "Lauf",
+      failedRunsOfLead: ({ count, formatted, name }) =>
+        count === 1 ? `1 Lauf von „${name}“ fehlgeschlagen` : `${formatted} Läufe von „${name}“ fehlgeschlagen`,
+      moreActions: "Mehr",
+      searchGrids: "In Grids suchen",
+      newIn: ({ name }) => `Neu in ${name}`,
     },
   },
 });

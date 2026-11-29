@@ -1,12 +1,13 @@
+import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { dialogCore, useLocale } from "@k2b/ui";
-import { type Action, Dialog, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Button, Dialog, Menu, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createContext, createSignal, type JSX, onCleanup, onMount, Show, useContext } from "solid-js";
 import type { WorkspaceRevision } from "../../../service/workspace-revision";
 import type { NavigationState } from "../workspace/navigation-catalog";
 import { workspaceLiveStatus } from "../workspace/workspace-live-state";
 import { startWorkspaceMetadataRefresh } from "../workspace/workspace-metadata-refresh";
-import { createGridsNav, type GridsNav } from "./grids-nav";
+import { createGridsNav, type GridsNav, type GridsNavCounts } from "./grids-nav";
 import { frameMessages } from "./messages";
 
 /** What the base page knows about its live state, for the screens inside the frame. */
@@ -31,9 +32,16 @@ export type GridsFrameProps = {
   /** The keys of what the page shows, for the revision check (`table:<id>`, `view:<id>`, …). */
   activeKeys: string[];
   revision?: WorkspaceRevision;
-  head: JSX.Element;
-  /** The page's main action from the base's places ("New" with what can be created): it floats on the phone. */
-  primary?: (nav: GridsNav) => Action | undefined;
+  /** Counts the page read beyond the catalog, for the sidebar (the base home's documents). */
+  counts?: GridsNavCounts;
+  /** The head across the main column; a page that draws its own head in its body leaves it out. */
+  head?: JSX.Element;
+  /**
+   * The page's main action ("New" with what can be created, a new record): an icon button at the top of the sidebar
+   * beside the search, named by `name` (what it creates, such as "New in Werkstatt") or else its `label`; on the
+   * phone it floats.
+   */
+  primary?: (nav: GridsNav) => (Action & { name?: string }) | undefined;
   detail?: true | number;
   detailEmpty?: { icon: string; text: string };
   children: JSX.Element;
@@ -47,7 +55,7 @@ export default function GridsFrame(props: GridsFrameProps) {
   const locale = useLocale();
   const t = () => frameMessages.resolve([locale()]).t;
   const toast = useToast();
-  const nav = createGridsNav(props.state);
+  const nav = createGridsNav(props.state, props.counts);
   const [changed, setChanged] = createSignal(false);
   const reload = async () => {
     if (await Dialog.confirm({ title: t().reloadTitle, description: t().reloadDescription, confirm: t().reload, cancel: t().cancel }))
@@ -76,14 +84,53 @@ export default function GridsFrame(props: GridsFrameProps) {
     onCleanup(stop);
   });
   const live: GridsLive = { changed, revoked: () => workspaceLiveStatus().revoked, reload, nav };
+  const primary = () => props.primary?.(nav);
+  // the search of Grids is the global search with Grids as its scope (head rule, 29.11.)
+  const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().sidebar, icon: "ti ti-table" } });
   return (
     <GridsLiveContext.Provider value={live}>
-      <V2WorkspaceNavigation label={props.state.base.name} groups={nav.groups()} foot={nav.foot()} />
+      <V2WorkspaceNavigation label={props.state.base.name} groups={nav.groups()} />
       <Workspace
-        sidebar={<Nav title={t().sidebar} icon="table" groups={nav.groups()} foot={nav.foot()} />}
+        sidebar={
+          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name; first in the
+          // markup, so the keyboard reaches them before the places (styles/grids-frame.css)
+          <div class="gp-navside">
+            <div class="gp-navtop">
+              <Button variant="ghost" icon="search" label={t().searchGrids} onClick={search} />
+              <Show when={primary()}>
+                {(action) => (
+                  <Show
+                    when={action().items}
+                    fallback={
+                      <Button
+                        variant="ghost"
+                        icon={action().icon ?? "plus"}
+                        label={action().name ?? action().label}
+                        href={action().href}
+                        onClick={() => action().onClick?.()}
+                        disabled={action().disabled}
+                      />
+                    }
+                  >
+                    {(items) => (
+                      <Menu
+                        variant="ghost"
+                        icon={action().icon ?? "plus"}
+                        label={action().name ?? action().label}
+                        items={items()}
+                        disabled={action().disabled}
+                      />
+                    )}
+                  </Show>
+                )}
+              </Show>
+            </div>
+            <Nav title={t().sidebar} icon="table" groups={nav.groups()} />
+          </div>
+        }
         sidebarLabel={t().sidebarWidth}
         head={props.head}
-        primary={props.primary?.(nav)}
+        primary={primary()}
         detail={props.detail}
         detailEmpty={props.detailEmpty}
       >

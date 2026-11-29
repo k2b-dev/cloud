@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
+import { RECORD_COUNT_CAP } from "../record-count-cap";
 import { parseJsonbRow } from "./jsonb";
 
 /** The days a base home charts: two weeks, today last. */
@@ -35,6 +36,19 @@ export type BaseActivity = {
   recent: BaseRecentChange[];
   /** Per readable table (internal id) with records: who changed its newest record, and when. */
   last: Record<string, { updatedAt: string; user: BaseRecentChange["user"] }>;
+  /**
+   * The base's documents, when the viewer may browse them: how many (counted up to one past `RECORD_COUNT_CAP`), how
+   * many since Monday in the viewer's calendar, and the newest with who made it: a person, or the workflow that did.
+   */
+  documents: BaseDocumentsActivity | null;
+  /** Per readable workflow (internal id): its runs that failed in the last 24 hours, and when it last ran. */
+  workflows: Record<string, { failed24h: number; lastRunAt: string | null }>;
+};
+
+export type BaseDocumentsActivity = {
+  total: number;
+  sinceMonday: number;
+  last: { createdAt: string; user: BaseRecentChange["user"]; workflow: string | null } | null;
 };
 
 const userOf = (row: { user_id: string | null; user_name: string | null; user_avatar_hash: string | null }) =>
@@ -43,7 +57,12 @@ const userOf = (row: { user_id: string | null; user_name: string | null; user_av
 /** The SQLSTATE of a Postgres error: Bun's driver carries it in `errno`. */
 const sqlState = (error: unknown): unknown => (typeof error === "object" && error !== null && "errno" in error ? error.errno : undefined);
 
-type CountsRow = { tables: unknown; points: unknown; pending: number; failed: number };
+type CountsRow = { tables: unknown; points: unknown; pending: number; workflows: unknown; documents: unknown };
+type DocumentsJson = {
+  total: number;
+  week: number;
+  last: { at: string; user_id: string | null; user_name: string | null; user_avatar_hash: string | null; workflow: string | null } | null;
+};
 type RecentRow = {
   table_id: string;
   short_id: string;
@@ -59,15 +78,16 @@ type RecentRow = {
 };
 
 /**
- * The activity of a base for its home, in two statements: counts, series and exceptions in one, the last changed
- * records in the other. The caller passes only the stored tables and the workflows the viewer may read; days follow the
+ * The activity of a base for its home, in two statements: counts, series, exceptions, each workflow's runs and the
+ * base's documents in one, the last changed records in the other. The caller passes only the stored tables and the
+ * workflows the viewer may read, and `documents` when the viewer may browse the base's documents; days follow the
  * viewer's calendar, as the records-per-day series of a table does.
  */
 export const getBaseActivity = async (
   baseId: string,
   tableIds: readonly string[],
   workflowIds: readonly string[],
-  options: { timeZone?: string | null; now?: Date } = {},
+  options: { timeZone?: string | null; now?: Date; documents?: boolean } = {},
 ): Promise<BaseActivity> => {
   const empty: BaseActivity = {
     total: 0,
@@ -77,12 +97,35 @@ export const getBaseActivity = async (
     failedRuns24h: 0,
     recent: [],
     last: {},
+    documents: null,
+    workflows: {},
   };
-  if (tableIds.length === 0 && workflowIds.length === 0) return empty;
+  if (tableIds.length === 0 && workflowIds.length === 0 && !options.documents) return empty;
   const tables = toPgUuidArray([...tableIds]);
   const series = toPgUuidArray(tableIds.slice(0, BASE_TABLE_SERIES_LIMIT));
   const workflows = toPgUuidArray([...workflowIds]);
   const now = options.now ? sql`${options.now.toISOString()}::timestamptz` : sql`now()`;
+  // documents count as records do: up to one past the cap, so the page stays bounded whatever the base issued
+  const documents = (timeZone: string) =>
+    options.documents
+      ? sql`jsonb_build_object(
+          'total', (SELECT count(*)::int FROM (SELECT 1 FROM grids.documents d
+                     WHERE d.base_id = ${baseId}::uuid AND d.created_at <= ${now} LIMIT ${RECORD_COUNT_CAP + 1}) c),
+          'week', (SELECT count(*)::int FROM (SELECT 1 FROM grids.documents d
+                    WHERE d.base_id = ${baseId}::uuid
+                      AND d.created_at >= (date_trunc('week', ${now} AT TIME ZONE ${timeZone}) AT TIME ZONE ${timeZone})
+                      AND d.created_at <= ${now}
+                    LIMIT ${RECORD_COUNT_CAP + 1}) c),
+          'last', (SELECT jsonb_build_object('at', d.created_at, 'user_id', d.created_by::text, 'user_name', u.display_name,
+                     'user_avatar_hash', u.avatar_hash, 'workflow', definition.name)
+                   FROM grids.documents d
+                   LEFT JOIN auth.users u ON u.id = d.created_by
+                   LEFT JOIN grids.workflow_run_profile run ON run.run_id = d.workflow_run_id AND run.base_id = d.base_id
+                   LEFT JOIN workflows.workflow definition ON definition.id = run.workflow_id
+                   WHERE d.base_id = ${baseId}::uuid AND d.created_at <= ${now}
+                   ORDER BY d.created_at DESC, d.id DESC
+                   LIMIT 1))`
+      : sql`NULL::jsonb`;
   const counts = (timeZone: string) => sql<CountsRow[]>`
     WITH bounds AS (
       SELECT (${now} AT TIME ZONE ${timeZone})::date - ${BASE_ACTIVITY_DAYS - 1}::int AS first_day,
@@ -131,10 +174,21 @@ export const getBaseActivity = async (
       ), '{}'::jsonb) AS tables,
       (SELECT count(*)::int FROM grids.record_finalization_requests q
         WHERE q.table_id = ANY(${tables}::uuid[]) AND q.status = 'pending') AS pending,
-      (SELECT count(*)::int FROM workflows.run w
-        WHERE w.app_id = 'grids' AND w.scope_id = ${baseId} AND w.workflow_id = ANY(${workflows}::uuid[])
-          AND w.mode = 'execute' AND w.state IN ('failed', 'needs_attention')
-          AND w.created_at >= ${now} - interval '24 hours' AND w.created_at <= ${now}) AS failed
+      -- each readable workflow: its runs that failed in the last 24 hours, and its newest run (index on its history)
+      COALESCE((
+        SELECT jsonb_object_agg(s.workflow_id::text, jsonb_build_object(
+                 'failed', (SELECT count(*)::int FROM workflows.run w
+                   WHERE w.app_id = 'grids' AND w.scope_id = ${baseId} AND w.workflow_id = s.workflow_id
+                     AND w.mode = 'execute' AND w.state IN ('failed', 'needs_attention')
+                     AND w.created_at >= ${now} - interval '24 hours' AND w.created_at <= ${now}),
+                 'last', (SELECT w.created_at FROM workflows.run w
+                   WHERE w.workflow_id = s.workflow_id AND w.parent_run_id IS NULL
+                     AND w.app_id = 'grids' AND w.scope_id = ${baseId} AND w.mode = 'execute' AND w.created_at <= ${now}
+                   ORDER BY w.created_at DESC, w.id DESC
+                   LIMIT 1)))
+        FROM unnest(${workflows}::uuid[]) AS s(workflow_id)
+      ), '{}'::jsonb) AS workflows,
+      ${documents(timeZone)} AS documents
   `;
   const timeZone = normalizeTimeZone(options.timeZone, "UTC");
   // As for a table's series: a zone Intl knows but Postgres does not counts UTC days, with a second statement.
@@ -173,12 +227,30 @@ export const getBaseActivity = async (
         `;
   const perTable = parseJsonbRow<BaseActivity["tables"]>(row?.tables, {});
   const points = parseJsonbRow<number[]>(row?.points, empty.points);
+  const runs = parseJsonbRow<Record<string, { failed: number; last: string | null }>>(row?.workflows, {});
+  const workflowRuns = Object.fromEntries(
+    Object.entries(runs).map(([id, each]) => [
+      id,
+      { failed24h: each.failed, lastRunAt: each.last ? new Date(each.last).toISOString() : null },
+    ]),
+  );
+  const docs = parseJsonbRow<DocumentsJson | null>(row?.documents, null);
   return {
     total: Object.values(perTable).reduce((sum, table) => sum + table.total, 0),
     points,
     tables: perTable,
     pendingFinalizations: row?.pending ?? 0,
-    failedRuns24h: row?.failed ?? 0,
+    failedRuns24h: Object.values(workflowRuns).reduce((sum, each) => sum + each.failed24h, 0),
+    workflows: workflowRuns,
+    documents: docs
+      ? {
+          total: docs.total,
+          sinceMonday: docs.week,
+          last: docs.last
+            ? { createdAt: new Date(docs.last.at).toISOString(), user: userOf(docs.last), workflow: docs.last.workflow }
+            : null,
+        }
+      : null,
     recent: recent
       .filter((each) => Number(each.overall) <= BASE_RECENT_CHANGES)
       .map((each) => ({
