@@ -69,7 +69,7 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
   a button with its action, a field, a row's actions, a filter bar. An island
   stands wherever its primitive stands. v2.css and `describeV2` look through
   the `<solid-island>` and `<solid-client>` wrappers, so the layout stays the
-  same. Never make the whole screen one island to keep its layout.
+  same. Never make the whole screen one island: the frame is server markup that `attachWorkspaces()` brings alive (Workspace in [primitives](references/primitives.md)).
 - Strings come from the app's message catalog; recipes inline German sample
   text only to look like the real thing.
 - A v2 island imports only from `@k2b/ui/v2`, including `useLocale` for the
@@ -167,11 +167,10 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
    to the list's `Pane` with its `status`, and the block draws one line.
 
 One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. A form page
-without a head action has its "Save" as the one primary in its footer
-`Bar`; a form shown beside a page that has a head primary saves with a
-default (framed) button. An open dialog or sheet is a surface of its own
-and has its own one primary (such as "Erstellen").
+head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+`UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
+the one primary in its footer `Bar`; beside a page with a head primary it saves with a default (framed) button. An
+open dialog or sheet is a surface of its own and has its own one primary (such as "Erstellen").
 
 What a list has open belongs in the address: render the `Pane detail` only
 while the address names an entry, give its `back` an `href` to the list
@@ -194,7 +193,7 @@ a `Notice` that names the deed.
   `Chip`, `Progress`, `Spark`, `Ticks`, `RangeBar`, `Heat`, `DayBar`, `Steps`.
 - **Controls:** `Button`, `Field`, `Field.Row`, `Input`, `Select`,
   `DateInput`, `DatePicker`, `Check`, `Choice`, `TagsInput`, `ImageInput`,
-  `CodeInput`, `Slider`, `ColorInput`, `Rating`.
+  `CodeInput`, `Slider`, `ColorInput`, `Rating`, `UnsavedBar` with `createDraft`.
 - **Components:** `Nav`, `Tabs`, `Path`, `StatusRow`, `Notice`, `Digest`,
   `RecordHead`, `FilterBar`, `ListOrder`, `Lookup`.
 - **Overlays:** `Dialog`, `Dialog.confirm`, `Menu`, `Menu.Context`,
