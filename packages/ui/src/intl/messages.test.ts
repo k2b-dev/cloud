@@ -86,9 +86,9 @@ const catalogs = {
   RangePicker: (await import("../content/range-picker-messages")).checkRangePickerMessages,
   V2Date: (await import("../v2/date-messages")).checkDateMessages,
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
-  Setting: (await import("../v2/setting-messages")).checkSettingMessages,
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
+  V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

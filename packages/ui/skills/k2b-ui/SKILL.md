@@ -94,13 +94,12 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
 | many like things with columns | `Table` | `table.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `StatusRow selection` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
-| a list or table people filter, sort or group | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting) | `files.tsx`, `filtered-table.tsx` |
-| files, photos, pages: a list, a grid, the open one | `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota` | `files.tsx` |
-| a settings page | `Cells` for the state, `Setting` rows (`was` for an unsaved change) | `settings-page.tsx` |
+| a list or table people filter, sort or group | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` above the `StatusRow` and `ListOrder` in its `filters` | `filtered-table.tsx` |
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
 | a record (customer, contact) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name) | `record.tsx` |
+| a thing's record with a quiet line (a run) | `RecordHead mark meta`: the mark, the name, a quiet line under it ("Job · Mail · mail:import") in the head's 56 px; the line gives way on the phone | – |
 | 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
 | what belongs together (a delivery, a thread) | `Group`; `folded` when done | `record-groups.tsx` |
@@ -119,6 +118,7 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like things to press | `Tiles` | `content.tsx`, `mail.tsx` |
 | a state, tag, amount, count | `Chip` | `table.tsx` |
+| a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
@@ -167,11 +167,10 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
    to the list's `Pane` with its `status`, and the block draws one line.
 
 One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. A form page
-without a head action has its "Save" as the one primary in its footer
-`Bar`; a form shown beside a page that has a head primary saves with a
-default (framed) button. An open dialog or sheet is a surface of its own
-and has its own one primary (such as "Erstellen").
+head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+`UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
+the one primary in its footer `Bar`; beside a page with a head primary it saves with a default (framed) button. An
+open dialog or sheet is a surface of its own and has its own one primary (such as "Erstellen").
 
 What a list has open belongs in the address: render the `Pane detail` only
 while the address names an entry, give its `back` an `href` to the list
@@ -187,14 +186,14 @@ a `Notice` that names the deed.
 
 - **Frame:** `Workspace` (sidebar, head, primary), `Pane` (head, status,
   `width`, `detail`, `side`), `Pane.Split`, `Bar` (start, end), `Band`
-  (`tone`), `Cells`, `Tiles`, `Canvas`. **Structure:** `Section`, `Group`,
-  `Disclosure`.
+  (`tone`), `Cells`, `Tiles`, `Canvas`, `Cover`. **Structure:** `Section`,
+  `Group`, `Disclosure`.
 - **Content:** `List`, `Row`, `Table`, `Facts`, `Text` (`type` meta, row,
   body, lead; `mono` for routes, paths and IDs), `Prose`, `Inline`, `Icon`, `Mark`, `Avatar`, `Avatar.Stack`,
-  `Chip`, `Progress`, `Spark`, `Ticks`, `RangeBar`, `Heat`, `Steps`, `Preview`.
-- **Controls:** `Button`, `Field`, `Field.Row`, `Setting`, `Input`,
-  `Select`, `DateInput`, `DatePicker`, `Check`, `Choice`, `TagsInput`,
-  `ImageInput`, `CodeInput`, `Slider`, `ColorInput`, `Rating`.
+  `Chip`, `Progress`, `Spark`, `Ticks`, `RangeBar`, `Heat`, `Steps`.
+- **Controls:** `Button`, `Field`, `Field.Row`, `Input`, `Select`,
+  `DateInput`, `DatePicker`, `Check`, `Choice`, `TagsInput`, `ImageInput`,
+  `CodeInput`, `Slider`, `ColorInput`, `Rating`, `UnsavedBar` with `createDraft`.
 - **Components:** `Nav`, `Tabs`, `Path`, `StatusRow`, `Notice`, `Digest`,
   `RecordHead`, `FilterBar`, `ListOrder`, `Lookup`.
 - **Overlays:** `Dialog`, `Dialog.confirm`, `Menu`, `Menu.Context`,

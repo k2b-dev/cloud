@@ -141,7 +141,7 @@ describe("the runs list on v2", () => {
   test("a kind filter writes the address, loads the list in place, and a reload shows the same runs", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs");
     try {
-      expect(await tab.getByText("Show all 48 Jobs").isVisible()).toBe(true);
+      await tab.getByText("Show all 48 Jobs").waitFor({ state: "visible" });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Kind" }).click();
       await tab.getByRole("option", { name: "Jobs" }).click();
@@ -167,7 +167,7 @@ describe("the runs list on v2", () => {
       await tab.getByRole("link", { name: "Show all 30 Deliveries" }).click();
       await tab.waitForURL(/kind=delivery/);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByText("30 of 30 runs").isVisible()).toBe(true);
+      await tab.getByText("30 of 30 runs").waitFor({ state: "visible" });
 
       const jobs = await open(desktop, "/admin/observability/runs?kind=job");
       try {
@@ -177,7 +177,7 @@ describe("the runs list on v2", () => {
           .click();
         await jobs.tab.waitForURL(/run=job%3A|run=job:/);
         await jobs.tab.waitForSelector('body[data-ready="true"]');
-        expect(await jobs.tab.getByText("index.timeout").isVisible()).toBe(true);
+        await jobs.tab.getByText("index.timeout").waitFor({ state: "visible" });
         await jobs.tab.getByRole("link", { name: "Close" }).click();
         await jobs.tab.waitForURL((url) => !url.search.includes("run="));
         expect(jobs.errors).toEqual([]);
@@ -226,11 +226,11 @@ describe("the runs list on v2", () => {
   test("per minute: a filter loads the counts in place and keeps the view; a reload shows the same counts", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs?tab=minutes", { locale: "de" });
     try {
-      expect(await tab.getByText("Seite 1 von 3").isVisible()).toBe(true);
+      await tab.getByText("Seite 1 von 3").waitFor({ state: "visible" });
       await tab.getByRole("link", { name: "Weiter" }).click();
       await tab.waitForURL(/page=2/);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByText("Seite 2 von 3").isVisible()).toBe(true);
+      await tab.getByText("Seite 2 von 3").waitFor({ state: "visible" });
       expect(new URL(tab.url()).searchParams.get("tab")).toBe("minutes");
       const searchbox = tab.getByRole("searchbox", { name: "Läufe durchsuchen" });
       await searchbox.fill("Postfach");
@@ -302,8 +302,8 @@ describe("the runs list on v2", () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability/runs?kind=job", { locale: "de", state: "huge" });
     try {
       const ready = performance.now() - started;
-      expect(await tab.getByText("100 von 1.000 Läufen").isVisible()).toBe(true);
-      expect(await tab.getByText("Seite 1 von 10").isVisible()).toBe(true);
+      await tab.getByText("100 von 1.000 Läufen").waitFor({ state: "visible" });
+      await tab.getByText("Seite 1 von 10").waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBeLessThanOrEqual(101);
       expect(await tab.locator("#root *").count()).toBeLessThan(6000);
       // from a fresh browser context to a settled page, including the harness's own setup
