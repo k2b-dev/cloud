@@ -452,13 +452,22 @@ describe("Mail on the v2 pilot", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
       try {
         const asked: unknown[] = [];
+        // The answer waits until the page has said "being written": after it, the page asks the fixture server for the
+        // workspace again, which knows nothing of this request and brings the summary back as it was (#4703). The page
+        // shows the words only while it asks, so the test looks while the request is open, never after it.
+        let answer = () => {};
+        const answered = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
         await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
           asked.push(route.request().postDataJSON());
+          await answered;
           await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
         });
         const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
-        await summary.getByRole("button", { name: button }).click();
+        await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
         await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
+        await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
         expect(asked).toEqual([expect.objectContaining({ mode })]);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
