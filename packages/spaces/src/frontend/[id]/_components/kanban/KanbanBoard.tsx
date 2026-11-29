@@ -1978,7 +1978,8 @@ export default function KanbanBoard(props: Props) {
                           }}
                           class="sp-fold sp-worm"
                           classList={{ "sp-target": active() }}
-                          style={{ "--sp-c": hexColor(wormhole.color) }}
+                          // the hovered target rings with the focus ring as its own shadow (no inner shade)
+                          style={{ "--sp-c": hexColor(wormhole.color), "box-shadow": active() ? "var(--ui-focus)" : undefined }}
                           title={`${dropLabel}. ${t.wormholesHelp}`}
                         >
                           <i class="ti ti-arrow-bounce" aria-hidden="true" />
