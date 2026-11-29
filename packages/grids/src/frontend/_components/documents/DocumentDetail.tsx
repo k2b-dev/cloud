@@ -121,12 +121,9 @@ export default function DocumentDetail(props: DocumentDetailProps) {
                 </Show>
               </div>
               <div class="gd-acts">
-                {/* the phone's floating button downloads: this one stands from 768 px */}
-                <span data-desk="">
-                  <Button icon="download" busy={download.loading()} onClick={() => void download.mutate(undefined)}>
-                    {t().download}
-                  </Button>
-                </span>
+                <Button icon="download" busy={download.loading()} onClick={() => void download.mutate(undefined)}>
+                  {t().download}
+                </Button>
                 {/* the mockup's "Erneut senden": a document is sent on as a link of its own (k2b-ui has no mail send) */}
                 <Show when={canShare()}>
                   <Button icon="send" onClick={() => void openDocumentLinkDialog({ document: document(), onCreated: () => undefined })}>
@@ -134,6 +131,7 @@ export default function DocumentDetail(props: DocumentDetailProps) {
                   </Button>
                 </Show>
                 <Menu label={t().moreActions} items={more()} />
+                {/* the page's Back closes it on the phone: the × stands from 768 px */}
                 <span data-desk="">
                   <Button variant="ghost" icon="x" label={t().closeDocument} href={props.back.href} onNavigate={props.back.onNavigate} />
                 </span>

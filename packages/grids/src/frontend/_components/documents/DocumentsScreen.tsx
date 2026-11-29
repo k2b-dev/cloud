@@ -396,13 +396,9 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
       detailEmpty={{ icon: "file-type-pdf", text: t().noDocumentOpen }}
       head={head()}
       // an open document's deed on the phone is its download; the list's is making one more of the template
-      primary={() =>
-        open()
-          ? { label: t().download, icon: "download", onClick: () => void download(open()!) }
-          : writable()
-            ? { label: deedName(), icon: "plus", onClick: () => generate() }
-            : undefined
-      }
+      // the place's main action, the same with a document open: New at the top of the sidebar, on the phone the
+      // floating button; the open document's download stands in its own head
+      primary={() => (writable() ? { label: deedName(), icon: "plus", onClick: () => generate() } : undefined)}
     >
       {/* the line under the head stands over both columns, as the mockup's; the list and the document split under it */}
       <Pane

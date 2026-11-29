@@ -491,7 +491,7 @@
     margin-left: 54px;
     flex-basis: 100%;
   }
-  /* the phone's floating button downloads; the way back is the page's Back */
+  /* the way back is the page's Back: the close × leaves the head */
   .gd-acts > [data-desk] {
     display: none;
   }
