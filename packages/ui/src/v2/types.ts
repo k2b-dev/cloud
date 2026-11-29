@@ -1,4 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import type { MenuEntry } from "./menu";
 
 /**
  * Opens a link's page in place, beside the real link (`href`): the contract of `@k2b/ssr/nav`'s `Link`, which the
@@ -42,6 +43,12 @@ export type Action = {
   forward?: boolean;
   /** The action cannot be taken now, such as while something it needs is missing: dimmed, not pressable. */
   disabled?: boolean;
+  /**
+   * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
+   * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and
+   * `href`.
+   */
+  items?: readonly MenuEntry[];
 };
 
 /** At most two actions, such as the text buttons in the head of a section; a third does not fit by type. */

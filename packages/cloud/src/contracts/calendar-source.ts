@@ -15,18 +15,35 @@ const IdSchema = z.string().min(1).max(2048).describe("Opaque source identifier 
 const CursorSchema = z.string().min(1).max(16384).describe("Opaque continuation cursor; keep the other inputs unchanged.");
 const TimestampSchema = z.string().datetime({ offset: true }).describe("Timestamp with an explicit UTC offset.");
 const DateSchema = z.iso.date().describe("Date in the source configured date/time zone.");
+const TIME_ZONE_MAX_LENGTH = 200;
+// Building an Intl.DateTimeFormat per item cost ~6 ms of a 100-item page (#4648), so each name is checked once.
+// IANA tzdata has about 600 zone and link names and a page carries at most 100 zones, so 1024 entries keep
+// every real zone; made-up names from a source evict the oldest entry and keys stay within the field limit.
+const TIME_ZONE_CACHE_LIMIT = 1024;
+const timeZoneChecks = new Map<string, boolean>();
+const isNamedTimeZone = (zone: string) => {
+  const known = timeZoneChecks.get(zone);
+  if (known !== undefined) return known;
+  let named: boolean;
+  try {
+    // Intl also accepts fixed offsets; the contract requires a named IANA zone.
+    named = !/^[+-]/.test(new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone);
+  } catch {
+    named = false;
+  }
+  if (zone.length > TIME_ZONE_MAX_LENGTH) return named;
+  if (timeZoneChecks.size >= TIME_ZONE_CACHE_LIMIT) {
+    const oldest = timeZoneChecks.keys().next().value;
+    if (oldest !== undefined) timeZoneChecks.delete(oldest);
+  }
+  timeZoneChecks.set(zone, named);
+  return named;
+};
 const TimeZoneSchema = z
   .string()
   .min(1)
-  .max(200)
-  .refine((zone) => {
-    try {
-      // Intl also accepts fixed offsets; the contract requires a named IANA zone.
-      return !/^[+-]/.test(new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone);
-    } catch {
-      return false;
-    }
-  }, "Expected an IANA time zone")
+  .max(TIME_ZONE_MAX_LENGTH)
+  .refine(isNamedTimeZone, "Expected an IANA time zone")
   .describe("IANA time zone, or null for an instant without a display zone.");
 const OpenSchema = CapabilitySemanticLinkSchema.extend({ rel: z.literal("open") }).loose();
 const LimitSchema = z.number().int().min(1).max(CALENDAR_SOURCE_PAGE_LIMIT).optional().describe("Maximum page size, between 1 and 100.");
