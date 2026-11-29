@@ -422,6 +422,41 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame's checklist (item.port.css): its head says done of all ("2/4") with a bar of its progress, the subtasks
+  // stand as rows of the section, and a writer adds one in the field under them.
+  test("an open task's checklist is the frame's section: progress in its head, rows, the field to add", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const section = detail.locator('.it-sec[aria-label="Checklist"]');
+      await section.waitFor();
+      expect(await section.locator("h3").evaluate((head) => head.firstChild?.textContent)).toBe("Checklist");
+      expect(await section.getByPlaceholder("Add subtask…").count()).toBe(1);
+      expect(await detail.locator('[data-k2-part="Section"][aria-label="Checklist"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // The frame's links and attachments (item.port.css): each a section of the open item with its count and its deeds in
+  // its head ("Add link", "Link Cloud resource"; "Add image or video").
+  test("an open task's links and attachments are the frame's sections with their deeds in their heads", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const links = detail.locator('.it-sec[aria-label="Links"]');
+      await links.waitFor();
+      expect(await links.locator("h3 .it-sh-act").getByRole("button").allTextContents()).toEqual(["Add link", "Link Cloud resource"]);
+      const attachments = detail.locator('.it-sec[aria-label="Attachments"]');
+      expect(await attachments.locator("h3 .it-sh-act").getByRole("button", { name: "Add image or video" }).count()).toBe(1);
+      expect(await detail.locator('[data-k2-part="Section"]:is([aria-label="Links"], [aria-label="Attachments"])').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

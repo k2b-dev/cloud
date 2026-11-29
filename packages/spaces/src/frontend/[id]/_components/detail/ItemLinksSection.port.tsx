@@ -1,6 +1,6 @@
 import { openCloudResourcePicker } from "@k2b/cloud/browser/resource-picker";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Chip, Dialog, Field, Input, Menu, Row, Section, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, Menu, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemLink, SpaceItemLinkPreview, SpaceItemResourceReferenceInput } from "@/contracts";
@@ -38,6 +38,11 @@ const isHttpUrl = (value: string): boolean => {
  * GitHub links render their cached issue or pull request state; the section
  * fills a missing GitHub preview once through the API after mount so SSR never
  * waits on GitHub.
+ */
+/**
+ * The links of an open item, ported from the approved mockup v6 (frame "task", styles in item.port.css): its head counts
+ * them and holds the two ways to add one; each link a row with its symbol, its name and where it points, a pull request's
+ * state as dot and word, and its menu. It stands in the open item's Canvas (port markup).
  */
 export default function ItemLinksSection(props: Props) {
   const t = useSpaceMessages();
@@ -158,19 +163,32 @@ export default function ItemLinksSection(props: Props) {
       <Menu label={t.moreActionsFor({ label: name })} items={[{ label: words, icon: "unlink", disabled: busy(), onClick: run }]} />
     ) : undefined;
 
+  /** A row's name opens what it names; one the person can no longer open stands as words. */
+  const name = (title: string, href: string | undefined) =>
+    href ? (
+      <a class="it-nm" href={href}>
+        {title}
+      </a>
+    ) : (
+      <span class="it-nm">{title}</span>
+    );
+
   return (
-    <Section
-      title={t.links}
-      count={props.references.length + links().length}
-      actions={
-        props.canEdit
-          ? [
-              { label: t.addLink, icon: "link-plus", disabled: busy(), onClick: () => setAdding(true) },
-              { label: t.linkCloudResource, icon: "cloud-plus", disabled: busy(), onClick: () => void linkCloudResource() },
-            ]
-          : undefined
-      }
-    >
+    <section class="it-sec" aria-label={t.links}>
+      <h3 class="it-sh">
+        {t.links}
+        <em>{props.references.length + links().length}</em>
+        <Show when={props.canEdit}>
+          <span class="it-sh-act">
+            <Button variant="text" icon="link-plus" disabled={busy()} onClick={() => setAdding(true)}>
+              {t.addLink}
+            </Button>
+            <Button variant="text" icon="cloud-plus" disabled={busy()} onClick={() => void linkCloudResource()}>
+              {t.linkCloudResource}
+            </Button>
+          </span>
+        </Show>
+      </h3>
       <For each={props.references}>
         {(reference) => {
           const href = reference.resource?.links?.find((link) => link.rel === "open")?.href;
@@ -183,12 +201,12 @@ export default function ItemLinksSection(props: Props) {
               ? reference.resource?.title
               : undefined;
           return (
-            <Row
-              icon={referenceIcon(reference)}
-              lines={second ? [reference.label, second] : [reference.label]}
-              href={href}
-              end={unlinkMenu(reference.label, () => unlinkReference.mutate(reference.ref), t.unlink)}
-            />
+            <div class="it-drow">
+              <i class={`ti ti-${referenceIcon(reference)} it-lead`} aria-hidden="true" />
+              {name(reference.label, href)}
+              <Show when={second}>{(words) => <span class="it-meta">{words()}</span>}</Show>
+              <span class="it-end">{unlinkMenu(reference.label, () => unlinkReference.mutate(reference.ref), t.unlink)}</span>
+            </div>
           );
         }}
       </For>
@@ -204,20 +222,25 @@ export default function ItemLinksSection(props: Props) {
               ? linkHostname(link.url)
               : link.url.replace(/^https?:\/\//, "");
           return (
-            // k2b-ui gap: a Row link cannot open in a new tab; an outside link opens in this one (a modifier key keeps a tab).
-            <Row
-              icon={preview?.type === "pull" ? "git-pull-request" : github ? "brand-github" : "world"}
-              lines={[title, second]}
-              href={link.url}
-              end={
-                <>
-                  <Show when={preview}>
-                    {(state) => <Chip status={state().state === "open" ? "ok" : "warn"}>{stateLabel(state().state)}</Chip>}
-                  </Show>
-                  {unlinkMenu(title, () => removeLink.mutate(link.url), t.removeLink)}
-                </>
-              }
-            />
+            <div class="it-drow">
+              <i
+                class={`ti ti-${preview?.type === "pull" ? "git-pull-request" : github ? "brand-github" : "world"} it-lead`}
+                aria-hidden="true"
+              />
+              {name(title, link.url)}
+              <span class="it-meta">{second}</span>
+              <span class="it-end">
+                <Show when={preview}>
+                  {(state) => (
+                    <span class="it-state" classList={{ "it-ok": state().state === "open", "it-warn": state().state !== "open" }}>
+                      <span class="it-sdot" />
+                      {stateLabel(state().state)}
+                    </span>
+                  )}
+                </Show>
+                {unlinkMenu(title, () => removeLink.mutate(link.url), t.removeLink)}
+              </span>
+            </div>
           );
         }}
       </For>
@@ -251,6 +274,6 @@ export default function ItemLinksSection(props: Props) {
           </Field>
         </Dialog>
       </Show>
-    </Section>
+    </section>
   );
 }

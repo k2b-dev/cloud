@@ -20,7 +20,7 @@ describe("Spaces task attachments", () => {
   test("opens attached images in the shared Lightbox with Download and Save to Files", async () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
-    const { default: TaskAttachmentsSection } = await import("../src/frontend/[id]/_components/detail/TaskAttachmentsSection");
+    const { default: TaskAttachmentsSection } = await import("../src/frontend/[id]/_components/detail/TaskAttachmentsSection.port");
     const dispose = render(
       () =>
         createComponent(TaskAttachmentsSection, {
@@ -73,7 +73,7 @@ describe("Spaces task attachments", () => {
     dom.root.className = "k2b-ui";
     // Solid delegated its clicks to the document of the first import.
     delegateEvents(["click"], dom.document);
-    const { default: TaskAttachmentsSection } = await import("../src/frontend/[id]/_components/detail/TaskAttachmentsSection");
+    const { default: TaskAttachmentsSection } = await import("../src/frontend/[id]/_components/detail/TaskAttachmentsSection.port");
     const dispose = render(
       () =>
         createComponent(TaskAttachmentsSection, {

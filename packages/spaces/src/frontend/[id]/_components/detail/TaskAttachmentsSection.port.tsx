@@ -11,7 +11,7 @@ import {
   Tooltip,
   useLocale,
 } from "@k2b/ui";
-import { Canvas, confirm, Section, useToast } from "@k2b/ui/v2";
+import { Button, confirm, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
@@ -197,116 +197,118 @@ export default function TaskAttachmentsSection(props: {
     );
 
   return (
-    <Section
-      title={t.attachments}
-      count={media().length || undefined}
-      actions={
-        props.canWrite && attachments().length < MAX_TASK_ATTACHMENTS
-          ? [
-              {
-                label: uploading() ? t.addingMedia : t.addMedia,
-                icon: "photo-plus",
-                disabled: uploading() || deletingId() !== null,
-                onClick: () => void chooseAndUploadMedia(),
-              },
-            ]
-          : undefined
-      }
-    >
-      {/* The file grid, its drop target and the lightbox draw and play media themselves. */}
-      <Canvas label={t.attachments}>
-        <div class="flex flex-col gap-2">
-          <Show when={media().length > 0}>
-            {/* Videos as rows first, then images as tiles: the short list keeps the order of the full one. */}
-            <FileGrid
-              rows={[...videos(), ...images()]}
-              getRowId={(attachment) => attachment.id}
-              label={t.attachments}
-              layout="list"
-              limit={5}
-              actionVisibility="progressive"
-              groups={() => [
-                { id: "videos", label: t.videos, rows: videos() },
-                { id: "images", label: t.images, rows: images(), layout: "tiles" },
-              ]}
-              renderPreview={(attachment) =>
-                isVideo(attachment) ? (
-                  /*
+    // Ported from the approved mockup v6 (frame "task", item.port.css): the section's head counts the media and holds the
+    // way to add one; the file grid, its drop target and the lightbox draw and play them, in the open item's Canvas.
+    <section class="it-sec" aria-label={t.attachments}>
+      <h3 class="it-sh">
+        {t.attachments}
+        <Show when={media().length > 0}>
+          <em>{media().length}</em>
+        </Show>
+        <Show when={props.canWrite && attachments().length < MAX_TASK_ATTACHMENTS}>
+          <span class="it-sh-act">
+            <Button
+              variant="text"
+              icon="photo-plus"
+              disabled={uploading() || deletingId() !== null}
+              onClick={() => void chooseAndUploadMedia()}
+            >
+              {uploading() ? t.addingMedia : t.addMedia}
+            </Button>
+          </span>
+        </Show>
+      </h3>
+      <div class="flex flex-col gap-2">
+        <Show when={media().length > 0}>
+          {/* Videos as rows first, then images as tiles: the short list keeps the order of the full one. */}
+          <FileGrid
+            rows={[...videos(), ...images()]}
+            getRowId={(attachment) => attachment.id}
+            label={t.attachments}
+            layout="list"
+            limit={5}
+            actionVisibility="progressive"
+            groups={() => [
+              { id: "videos", label: t.videos, rows: videos() },
+              { id: "images", label: t.images, rows: images(), layout: "tiles" },
+            ]}
+            renderPreview={(attachment) =>
+              isVideo(attachment) ? (
+                /*
                     The first frame shows what the video is; the browser reads only its start. The island replaces its
                     server HTML when it mounts, so only the browser's preview names the video: a server preview would
                     start a load that is cut off and repeated, and in WebKit on Linux (GStreamer) stopping a video while
                     it loads can freeze the page.
                   */
-                  <span class="spaces-attachment-video">
-                    <video
-                      src={isServer ? undefined : `${contentUrl(attachment)}#t=0.001`}
-                      preload="metadata"
-                      muted
-                      playsinline
-                      tabIndex={-1}
-                      aria-hidden="true"
-                    />
-                    <i class="ti ti-player-play spaces-attachment-video__play" aria-hidden="true" />
-                  </span>
-                ) : (
-                  <img src={contentUrl(attachment)} alt="" loading="lazy" decoding="async" />
-                )
-              }
-              renderLabel={(attachment) => attachment.filename}
-              renderMeta={meta}
-              renderActions={(attachment) => (
-                <>
-                  <Tooltip.Anchor content={t.downloadAttachment}>
-                    <IconButtonLink
+                <span class="spaces-attachment-video">
+                  <video
+                    src={isServer ? undefined : `${contentUrl(attachment)}#t=0.001`}
+                    preload="metadata"
+                    muted
+                    playsinline
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                  <i class="ti ti-player-play spaces-attachment-video__play" aria-hidden="true" />
+                </span>
+              ) : (
+                <img src={contentUrl(attachment)} alt="" loading="lazy" decoding="async" />
+              )
+            }
+            renderLabel={(attachment) => attachment.filename}
+            renderMeta={meta}
+            renderActions={(attachment) => (
+              <>
+                <Tooltip.Anchor content={t.downloadAttachment}>
+                  <IconButtonLink
+                    size="sm"
+                    variant="ghost"
+                    href={contentUrl(attachment, true)}
+                    download={attachment.filename}
+                    label={t.downloadAttachmentNamed({ filename: attachment.filename })}
+                  >
+                    <i class="ti ti-download" aria-hidden="true" />
+                  </IconButtonLink>
+                </Tooltip.Anchor>
+                <SaveFilesButton size="sm" variant="ghost" files={() => [saveSource(attachment)]} />
+                <Show when={props.canWrite}>
+                  <Tooltip.Anchor content={t.deleteAttachment}>
+                    <IconButton
+                      label={t.deleteAttachmentNamed({ filename: attachment.filename })}
                       size="sm"
                       variant="ghost"
-                      href={contentUrl(attachment, true)}
-                      download={attachment.filename}
-                      label={t.downloadAttachmentNamed({ filename: attachment.filename })}
+                      class="spaces-attachment-delete"
+                      disabled={deletingId() !== null}
+                      onClick={() => void removeAttachment(attachment)}
                     >
-                      <i class="ti ti-download" aria-hidden="true" />
-                    </IconButtonLink>
+                      <i class="ti ti-trash" aria-hidden="true" />
+                    </IconButton>
                   </Tooltip.Anchor>
-                  <SaveFilesButton size="sm" variant="ghost" files={() => [saveSource(attachment)]} />
-                  <Show when={props.canWrite}>
-                    <Tooltip.Anchor content={t.deleteAttachment}>
-                      <IconButton
-                        label={t.deleteAttachmentNamed({ filename: attachment.filename })}
-                        size="sm"
-                        variant="ghost"
-                        class="spaces-attachment-delete"
-                        disabled={deletingId() !== null}
-                        onClick={() => void removeAttachment(attachment)}
-                      >
-                        <i class="ti ti-trash" aria-hidden="true" />
-                      </IconButton>
-                    </Tooltip.Anchor>
-                  </Show>
-                </>
-              )}
-              onOpen={openAttachment}
-            />
-          </Show>
-          <Show when={props.canWrite}>
-            {/* Images and videos dropped anywhere on the open task attach to it. */}
-            <FileDropTarget
-              label={t.dropToAttachMedia}
-              accept={MEDIA_ACCEPT}
-              maxFiles={remaining()}
-              disabled={uploading() || remaining() <= 0}
-              onDrop={(files) => void uploadMedia(files)}
-            />
-          </Show>
-          <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>
-            <Lightbox
-              items={lightboxItems()}
-              index={lightboxIndex() ?? 0}
-              onIndexChange={setLightboxIndex}
-              onClose={() => setLightboxIndex(null)}
-            />
-          </Show>
-        </div>
-      </Canvas>
-    </Section>
+                </Show>
+              </>
+            )}
+            onOpen={openAttachment}
+          />
+        </Show>
+        <Show when={props.canWrite}>
+          {/* Images and videos dropped anywhere on the open task attach to it. */}
+          <FileDropTarget
+            label={t.dropToAttachMedia}
+            accept={MEDIA_ACCEPT}
+            maxFiles={remaining()}
+            disabled={uploading() || remaining() <= 0}
+            onDrop={(files) => void uploadMedia(files)}
+          />
+        </Show>
+        <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>
+          <Lightbox
+            items={lightboxItems()}
+            index={lightboxIndex() ?? 0}
+            onIndexChange={setLightboxIndex}
+            onClose={() => setLightboxIndex(null)}
+          />
+        </Show>
+      </div>
+    </section>
   );
 }

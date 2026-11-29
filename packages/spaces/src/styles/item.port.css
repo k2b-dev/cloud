@@ -221,6 +221,37 @@
   cursor: pointer;
 }
 
+/* a link's state as dot and word (taste.css: `.state`, `.dot`) */
+.it-state.it-ok > .it-sdot {
+  background: var(--k2-ok-dot);
+}
+.it-state.it-warn > .it-sdot {
+  background: var(--k2-warn-dot);
+}
+
+/* the checklist (spaces.css: `.kmeter`, `.drow.chk`): progress after the count, rows with their box, the field to add */
+.it-kmeter {
+  display: flex;
+  flex: 1;
+  max-width: 160px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+  overflow: hidden;
+}
+.it-kmeter > i {
+  display: block;
+  height: 100%;
+  background: var(--k2-ok-dot);
+}
+.it-chk.it-on {
+  color: var(--k2-n500);
+}
+.it-add {
+  padding-top: 8px;
+}
+
 /* ── the phone foot (spaces.css: `.dfoot`): Comment and Mark complete fixed at the screen's bottom on the phone, with a
    reserve of its height in the pane's flow, so the last section is never covered and nothing moves; wide screens show
    none (the deeds stand in the pane's head) ── */

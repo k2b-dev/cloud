@@ -63,9 +63,9 @@ import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughW
 import CommentsSection from "./CommentsSection";
 import EventInvitations from "./EventInvitations";
 import ItemHistorySection from "./ItemHistorySection";
-import ItemLinksSection from "./ItemLinksSection";
+import ItemLinksSection from "./ItemLinksSection.port";
 import type { useItemDetailRoute } from "./item-detail-route";
-import TaskAttachmentsSection from "./TaskAttachmentsSection";
+import TaskAttachmentsSection from "./TaskAttachmentsSection.port";
 import TaskChecklistSection from "./TaskChecklistSection.port";
 import { useItemComments } from "./use-item-comments";
 
@@ -1285,50 +1285,52 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             onChanged={reconcileAfterWrite}
           />
         </Show>
+
+        <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
+          <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
+        </Show>
+
+        <Show when={!isEvent() && props.detail.work?.progress}>
+          {(note) => (
+            <section class="it-sec" aria-label={t.workProgress}>
+              <h3 class="it-sh">{t.workProgress}</h3>
+              <Prose markdown={note().content} />
+            </section>
+          )}
+        </Show>
+        <Show when={!isEvent() && props.detail.work?.result}>
+          {(result) => (
+            <section class="it-sec" aria-label={t.workResult}>
+              <h3 class="it-sh">{t.workResult}</h3>
+              <Prose markdown={result().content} />
+              <Show when={result().commit}>
+                {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
+              </Show>
+            </section>
+          )}
+        </Show>
+
+        <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
+          <ItemLinksSection
+            spaceId={spaceId}
+            itemId={item().id}
+            references={references()}
+            links={props.detail.links}
+            canEdit={canEditItem()}
+            onChanged={reconcileAfterWrite}
+          />
+        </Show>
+
+        <Show when={!isEvent() && (canEditItem() || hasMedia())}>
+          <TaskAttachmentsSection
+            spaceId={spaceId}
+            itemId={item().id}
+            attachments={props.detail.attachments}
+            canWrite={canEditItem()}
+            onChanged={reconcileAfterWrite}
+          />
+        </Show>
       </Canvas>
-
-      <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-        <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
-      </Show>
-
-      <Show when={!isEvent() && props.detail.work?.progress}>
-        {(note) => (
-          <Section title={t.workProgress}>
-            <Prose markdown={note().content} />
-          </Section>
-        )}
-      </Show>
-      <Show when={!isEvent() && props.detail.work?.result}>
-        {(result) => (
-          <Section title={t.workResult}>
-            <Prose markdown={result().content} />
-            <Show when={result().commit}>
-              {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
-            </Show>
-          </Section>
-        )}
-      </Show>
-
-      <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
-        <ItemLinksSection
-          spaceId={spaceId}
-          itemId={item().id}
-          references={references()}
-          links={props.detail.links}
-          canEdit={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
-
-      <Show when={!isEvent() && (canEditItem() || hasMedia())}>
-        <TaskAttachmentsSection
-          spaceId={spaceId}
-          itemId={item().id}
-          attachments={props.detail.attachments}
-          canWrite={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
 
       {/* What it is comes first, then who said and did what: comments, then the history. */}
       <Show when={props.canWrite || comments.page().total > 0}>
