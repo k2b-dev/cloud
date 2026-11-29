@@ -1,0 +1,170 @@
+import type { SearchApp, SearchItem } from "../api/search/schemas";
+import type { Block } from "../blocks/schema";
+
+/**
+ * Invented search answers in the shape of the approved mockup cloud-dev/v2-global-search v9 (scenario 1, "rechnung
+ * 2026-118", and scenario 3, "montage" in Notes), for the browser test and its side-by-side images. A small kitchen
+ * workshop; every address is example.org.
+ */
+export const fixtureApps: SearchApp[] = [
+  { id: "mail", name: "Mail", icon: "ti ti-mail", accent: "#2563eb", tags: [{ tag: "mail", title: "Mail", description: "Mail only" }] },
+  { id: "filesv2", name: "Dateien", icon: "ti ti-folders", accent: "#0e7490", tags: [{ tag: "file", title: "Dateien", description: "Files only" }] },
+  { id: "grids", name: "Grids", icon: "ti ti-table", accent: "#059669", tags: [{ tag: "grid", title: "Grids", description: "Grids only" }] },
+  { id: "assistant", name: "Gustav", icon: "ti ti-sparkles", accent: "#7c3aed", tags: [{ tag: "chat", title: "Chats", description: "Chats only" }] },
+  {
+    id: "notebooks",
+    name: "Notizen",
+    icon: "ti ti-notebook",
+    accent: "#c2410c",
+    tags: [
+      { tag: "note", title: "Notizen", description: "Notes only" },
+      { tag: "notebook", title: "Notizbücher", description: "Notebooks only" },
+    ],
+  },
+  { id: "spaces", name: "Spaces", icon: "ti ti-layout-kanban", accent: "#db2777", tags: [{ tag: "task", title: "Aufgaben", description: "Tasks only" }] },
+];
+
+const app = (id: string) => fixtureApps.find((entry) => entry.id === id)!;
+const row = (
+  appId: string,
+  id: string,
+  fields: Partial<SearchItem> & Pick<SearchItem, "title">,
+  tag = app(appId).tags?.[0]?.tag,
+): SearchItem => ({
+  appId,
+  appName: app(appId).name,
+  appIcon: app(appId).icon,
+  appAccent: app(appId).accent,
+  readable: true,
+  ref: { type: `${appId}.${id.replace(/\d+$/, "")}`, id },
+  href: `/app/${appId}/${id}`,
+  tag,
+  ...fields,
+});
+const at = (iso: string) => [{ label: "Datum", value: iso, format: "date-time" as const }];
+
+/** Scenario 1, as each app answers it. */
+export const invoiceRows: Record<string, SearchItem[]> = {
+  mail: [
+    row("mail", "message1", {
+      title: "Re: Rechnung 2026-118 – Küche Berger",
+      typeName: "Nachricht",
+      icon: "ti ti-mail",
+      context: "Sabine Berger",
+      preview: "die Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag",
+      metadata: at("2026-11-29T09:14:00+01:00"),
+    }),
+    row("mail", "message2", {
+      title: "Rechnung 2026-118 für Ihre neue Küche",
+      typeName: "Nachricht",
+      icon: "ti ti-mail",
+      context: "Anna Huber",
+      preview: "Anhang Rechnung_2026-118.pdf: Rechnung Nr. 2026-118 · Küche Eiche massiv, Montage KW 46 · Gesamt 16.993,20 €",
+      metadata: at("2026-11-12T10:05:00+01:00"),
+    }),
+  ],
+  filesv2: [
+    row("filesv2", "entry1", {
+      title: "Rechnung_2026-118.pdf",
+      typeName: "PDF",
+      icon: "ti ti-file-type-pdf",
+      context: "Buchhaltung / Rechnungen / 2026",
+      metadata: at("2026-11-12T10:02:00+01:00"),
+    }),
+    row("filesv2", "entry2", {
+      title: "Lieferschein zu 2026-118.pdf",
+      typeName: "PDF",
+      icon: "ti ti-file-type-pdf",
+      context: "Werkstatt / Lieferscheine",
+      metadata: at("2026-11-20T07:40:00+01:00"),
+    }),
+  ],
+  grids: [
+    row("grids", "record1", {
+      title: "2026-118 · Küche Berger",
+      typeName: "Datensatz",
+      icon: "ti ti-receipt",
+      context: "Rechnungen 2026",
+      preview: "Überfällig · offen 8.493,20 €",
+      metadata: at("2026-11-26T00:00:00+01:00"),
+    }),
+  ],
+  assistant: [
+    row("assistant", "chat1", {
+      title: "Offene Rechnungen im November",
+      typeName: "Chat",
+      icon: "ti ti-messages",
+      context: "Gustav",
+      preview: "2026-118 ist seit 3 Tagen überfällig; die Restzahlung ist für Freitag angekündigt",
+      metadata: at("2026-11-28T16:20:00+01:00"),
+    }),
+  ],
+};
+
+/** Scenario 3: "montage" in Notes, notes and notebooks. */
+export const notesRows: SearchItem[] = [
+  row("notebooks", "note1", {
+    title: "Montage Küche Berger – Ablauf",
+    typeName: "Notiz",
+    icon: "ti ti-file-text",
+    context: "Werkstatt",
+    preview: "Do 03.12. 7:00 Anlieferung, Lastenaufzug bis 9 Uhr; danach Granitplatte",
+    metadata: at("2026-11-27T11:00:00+01:00"),
+  }),
+  row("notebooks", "note2", {
+    title: "Checkliste Montage",
+    typeName: "Notiz",
+    icon: "ti ti-file-text",
+    context: "Werkstatt",
+    preview: "Wasseranschluss abgesperrt? Steckdosen geprüft? Schutzfolie Boden",
+    metadata: at("2026-10-14T08:30:00+02:00"),
+  }),
+  row(
+    "notebooks",
+    "notebook1",
+    { title: "Montagen 2026", typeName: "Notizbuch", icon: "ti ti-notebook", context: "12 Notizen", metadata: at("2026-11-27T11:00:00+01:00") },
+    "notebook",
+  ),
+];
+
+/** The reader views the preview loads, by row id. */
+export const previewViews: Record<string, Block[]> = {
+  message1: [
+    {
+      kind: "Detail",
+      title: "Nachricht",
+      items: [
+        { label: "Von", value: "Sabine Berger <s.berger@example.org>" },
+        { label: "An", value: "Buchhaltung <buchhaltung@example.org>" },
+        { label: "Datum", value: "29.11.2026, 09:14" },
+      ],
+    },
+    {
+      kind: "Text",
+      text:
+        "Guten Morgen Frau Huber,\n\ndie Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Küche ist wunderschön geworden.\n\n" +
+        "Wir hatten vor der Montage bereits 8.500,00 € angezahlt. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag, den 4. Dezember.\n\n" +
+        "Viele Grüße\nSabine Berger",
+    },
+  ],
+  record1: [
+    {
+      kind: "Stats",
+      items: [
+        { label: "Gesamt", value: "16.993,20 €" },
+        { label: "Bezahlt", value: "8.500,00 €" },
+        { label: "Offen", value: "8.493,20 €", note: "fällig seit 26.11." },
+      ],
+    },
+    {
+      kind: "Detail",
+      title: "Rechnung",
+      items: [
+        { label: "Kunde", value: "Sabine & Markus Berger" },
+        { label: "Rechnungsdatum", value: "12.11.2026" },
+        { label: "Fällig", value: "26.11.2026" },
+        { label: "Status", value: "Überfällig" },
+      ],
+    },
+  ],
+};

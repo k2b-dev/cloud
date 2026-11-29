@@ -17,6 +17,8 @@ export { type PageAccent, pageAccent } from "./accent";
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
+// The floating bar of the actions on one thing, such as a search hit in its preview (look rule 12).
+export { ActionBar, type ActionBarAction, type ActionBarProps } from "./action-bar";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
@@ -128,6 +130,8 @@ export {
   Cells,
   Pane,
   type PaneProps,
+  Seam,
+  type SeamProps,
   type Tile,
   type TileCreate,
   type TilePreview,
@@ -181,7 +185,7 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
-export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
+export { type ConfirmOptions, confirm, Dialog, type DialogProps, SearchDialog, type SearchDialogProps } from "./overlays";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";

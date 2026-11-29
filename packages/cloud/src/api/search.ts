@@ -51,8 +51,11 @@ type HttpSearchProvider = {
   appId: string;
   appName: string;
   appIcon: string;
+  appAccent?: string;
   endpoint: string;
   tags: string[];
+  /** The first tag the Query declares: what its rows are, for the type filters of the search dialog. */
+  facet?: string;
   scopeTypes: string[];
   typeIds: Set<string>;
   schemaHash: string;
@@ -71,8 +74,10 @@ const getSearchProviders = (entries: CapabilityRegistryEntry[]): HttpSearchProvi
               appId: entry.appId,
               appName: entry.appName,
               appIcon: entry.appIcon,
+              ...(entry.appAccent ? { appAccent: entry.appAccent } : {}),
               endpoint: `${entry.endpoint}/queries/${encodeURIComponent(query.localId)}`,
               tags: query.universalSearch.tags.flatMap((tag) => [tag.tag, ...(tag.aliases ?? [])]),
+              facet: query.universalSearch.tags[0]?.tag.toLowerCase(),
               scopeTypes: (query.universalSearch.scopeTypes ?? []).map((type) => `${entry.appId}.${type}`),
               typeIds: new Set(entry.manifest.types.map((type) => `${entry.appId}.${type.localId}`)),
               schemaHash: query.schemaHash,
@@ -163,16 +168,20 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
       }
       const providers = getSearchProviders(entries);
       const requestLocale = preferredLocale(c.req.raw.headers) ?? "en";
+      // The type names in the reader's language: a row says what it is ("Message", "Note").
+      const typeTitles = new Map<string, string>();
       const apps = entries
         .flatMap((entry) => {
           const manifest = resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, requestLocale);
           const queries = manifest.queries.filter((operation) => operation.universalSearch);
           if (!queries.length) return [];
+          for (const type of manifest.types) typeTitles.set(`${entry.appId}.${type.localId}`, type.title);
           return [
             {
               id: entry.appId,
               name: entry.appName,
               icon: entry.appIcon,
+              ...(entry.appAccent ? { accent: entry.appAccent } : {}),
               tags: [
                 ...new Map(
                   queries.flatMap((operation) => (operation.universalSearch?.tags ?? []).map((tag) => [tag.tag, tag] as const)),
@@ -379,6 +388,9 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
             appId: provider.appId,
             appName: provider.appName,
             appIcon: provider.appIcon,
+            appAccent: provider.appAccent,
+            tag: provider.facet,
+            typeName: typeTitles.get(view.ref.type),
             readable: readableTypes.has(view.ref.type),
           });
           if (!parsed.success) {

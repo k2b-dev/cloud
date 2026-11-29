@@ -68,6 +68,8 @@ export const SearchAppSchema = z.object({
   id: z.string(),
   name: z.string(),
   icon: z.string(),
+  /** The app's colour (`#rrggbb`), for the marks of its rows. */
+  accent: z.string().optional(),
   tags: z.array(CapabilitySearchTagManifestSchema).optional(),
 });
 
@@ -76,6 +78,12 @@ export const SearchItemSchema = z.object({
   appName: z.string(),
   group: z.string().min(1).max(120).optional(),
   appIcon: z.string(),
+  /** The app's colour (`#rrggbb`), for the row's mark. */
+  appAccent: z.string().optional(),
+  /** The first tag of the Query that found the row, such as `note`: the type filter it belongs to. */
+  tag: z.string().optional(),
+  /** The name of the row's type in the reader's language, such as "Note". */
+  typeName: z.string().optional(),
   readable: z.boolean(),
   ref: CloudResourceRefSchema,
   title: z.string(),

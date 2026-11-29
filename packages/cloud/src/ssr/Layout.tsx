@@ -2,7 +2,11 @@ import type { DateContext } from "@k2b/stdlib";
 import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
-import { readAppWorkspaceLayoutCookie, resolveAppWorkspaceLayoutForSidebar } from "../_internal/app-workspace-state";
+import {
+  readAppWorkspaceLayoutCookie,
+  readSearchListWidthCookie,
+  resolveAppWorkspaceLayoutForSidebar,
+} from "../_internal/app-workspace-state";
 import { readPanelCookie } from "../_internal/panel-cookie";
 import { readShellFocusCookie } from "../_internal/shell-focus";
 import { resolveNavMatch } from "../contracts/app"; // ==========================
@@ -462,7 +466,7 @@ export default function Layout(props: LayoutProps) {
           pageTrail
           focus={showRail}
           help={runtimeHelp}
-          commands={{ searchResources: !!user }}
+          commands={{ searchResources: !!user, listWidth: readSearchListWidthCookie(cookie) }}
           push={!!user}
           announcements={
             user && announcements?.announcements.length

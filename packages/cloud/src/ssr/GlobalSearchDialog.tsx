@@ -1,33 +1,30 @@
 import { query } from "@k2b/stdlib/solid";
-import { type DialogRender, toast, useLocale } from "@k2b/ui";
-import { createEffect, createSignal, For, onCleanup, onMount } from "solid-js";
+import { toast, useLocale } from "@k2b/ui";
+import { Failed, SearchDialog } from "@k2b/ui/v2";
+import { createEffect, createSignal, ErrorBoundary, onCleanup, onMount } from "solid-js";
+import { render } from "solid-js/web";
 import type { SearchItem } from "../api/search/schemas";
-import CloudResourceSearch from "../browser/CloudResourceSearch";
 import { COMMANDS_CHANGED, collectContextAwareCommands } from "../browser/command-bridge";
 import { contextCommandsWithShortcuts } from "../browser/command-shortcuts";
 import { openCommand, runContextAwareCommand } from "../browser/commands";
 import type { NavigationSearchItem } from "../browser/navigation-search";
 import { resourceSearchMessages } from "../browser/resource-search-messages";
+import { type CloudResourceSearchProps, createResourceSearch } from "../browser/resource-search-state";
 import { type GlobalSearchOptions, requestSearchNavigation } from "../browser/search-bridge";
 import { loadSearchCommands, type PaletteCommand } from "../browser/search-commands";
-import { attachSpotlightPosition } from "../browser/spotlight-position";
 import { resolveCommand } from "../capabilities/client";
-
-const MAXIMIZED_KEY = "cloud.search.maximized.v1";
-const readMaximized = () => {
-  try {
-    return window.localStorage.getItem(MAXIMIZED_KEY) === "true";
-  } catch {
-    return false;
-  }
-};
+import { searchDialogMessages } from "../browser/search-dialog-messages";
+import GlobalSearchPort from "./global-search.port";
 
 type GlobalSearchDialogProps = {
   request?: GlobalSearchOptions;
   close: () => void;
-  context?: Parameters<DialogRender<void>>[1];
   searchLinks?: NavigationSearchItem[];
   searchResources?: boolean;
+  /** The list's width the person dragged, as the server read it from `k2b-search-layout`. */
+  listWidth?: number;
+  /** Keeps a dragged width (`undefined`: the default again) for the next opening and the next page. */
+  onListWidth?: (px: number | undefined) => void;
 };
 
 export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
@@ -89,22 +86,6 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       toast.error(error instanceof Error && error.message ? error.message : messages().commandFailed);
     }
   };
-  // The browser remembers the size the person chose last.
-  const [maximized, setMaximized] = createSignal(readMaximized());
-  const toggleMaximized = () => {
-    const next = !maximized();
-    setMaximized(next);
-    try {
-      if (next) window.localStorage.setItem(MAXIMIZED_KEY, "true");
-      else window.localStorage.removeItem(MAXIMIZED_KEY);
-    } catch {
-      /* Without storage the size holds for this opening only. */
-    }
-  };
-  let host!: HTMLDivElement;
-  onMount(() => {
-    if (props.context) onCleanup(attachSpotlightPosition(host, props.context, messages));
-  });
   const openInNewTab = (item: SearchItem) => {
     window.open(item.href, "_blank", "noopener,noreferrer");
   };
@@ -136,27 +117,107 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       if (active) setNavigating(false);
     }
   };
+  const searchProps: CloudResourceSearchProps = {
+    get commands() {
+      return [
+        ...contextCommands(),
+        ...(commandsQuery.data() ?? []).filter((command) => !contextCommands().some((context) => context.id === command.id)),
+      ];
+    },
+    get commandsLoading() {
+      return commandsQuery.loading();
+    },
+    get commandsError() {
+      return Boolean(commandsQuery.error());
+    },
+    get onCommand() {
+      return props.searchResources === false ? undefined : (command: PaletteCommand, newTab: boolean) => void runCommand(command, newTab);
+    },
+    get request() {
+      return props.request;
+    },
+    get disabled() {
+      return navigating();
+    },
+    get navigationError() {
+      return navigationError() ? messages().navigationFailed : undefined;
+    },
+    get navigationItems() {
+      return props.searchLinks;
+    },
+    get searchResources() {
+      return props.searchResources;
+    },
+    onClose: () => props.close(),
+    onSelect: (item) => void openItem(item),
+    onOpenInNewTab: openInNewTab,
+  };
+  // Until hits carry actions of their own, a hit's main action is to open it.
+  const search = createResourceSearch(searchProps, { keys: "v2", onPrimary: (item) => void openItem(item) });
   return (
-    <div ref={host} class="cloud-global-search" data-maximized={maximized() ? "true" : undefined}>
-      <CloudResourceSearch
-        commands={[
-          ...contextCommands(),
-          ...(commandsQuery.data() ?? []).filter((command) => !contextCommands().some((context) => context.id === command.id)),
-        ]}
-        commandsLoading={commandsQuery.loading()}
-        commandsError={Boolean(commandsQuery.error())}
-        onCommand={props.searchResources === false ? undefined : (command, newTab) => void runCommand(command, newTab)}
-        request={props.request}
-        disabled={navigating()}
-        navigationError={navigationError() ? messages().navigationFailed : undefined}
-        navigationItems={props.searchLinks}
-        searchResources={props.searchResources}
-        onClose={props.close}
-        maximize={{ on: maximized(), toggle: toggleMaximized }}
-        onSelect={(item) => void openItem(item)}
-        onOpenInNewTab={openInNewTab}
-      />
-      <For each={["top", "right", "bottom", "left"]}>{(edge) => <div aria-hidden="true" data-search-grip={edge} />}</For>
-    </div>
+    <GlobalSearchPort
+      search={search}
+      listWidth={props.listWidth}
+      onListWidth={(px) => props.onListWidth?.(px)}
+      onOpen={(item) => void openItem(item)}
+      onClose={() => props.close()}
+      commandsLoading={commandsQuery.loading()}
+      commandsError={Boolean(commandsQuery.error())}
+      navigationError={navigationError() ? messages().navigationFailed : undefined}
+    />
   );
 }
+
+export type GlobalSearchMount = Omit<GlobalSearchDialogProps, "close" | "request"> & {
+  request: () => GlobalSearchOptions;
+  /** Ends the dialog from outside, such as the layout leaving the page. */
+  signal: AbortSignal;
+  /** Called once the dialog has closed and left the page. */
+  onClosed: () => void;
+};
+
+/**
+ * Opens the global search in the v2 frame (`SearchDialog`), in a v2 scope of its own at the end of the page, for as
+ * long as it is open. A dialog that cannot render shows the failure with "Try again" inside the frame.
+ */
+export const mountGlobalSearch = (options: GlobalSearchMount): void => {
+  const locale = document.documentElement.lang || "en";
+  const host = document.createElement("div");
+  host.className = "k2-ui";
+  host.style.display = "contents";
+  document.body.append(host);
+  let stop: (() => void) | undefined;
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    options.signal.removeEventListener("abort", end);
+    stop?.();
+    host.remove();
+    options.onClosed();
+  };
+  stop = render(() => {
+    const [open, setOpen] = createSignal(true);
+    const close = () => {
+      setOpen(false);
+      // the frame has given the focus back; the dialog leaves the page with its scope
+      queueMicrotask(end);
+    };
+    return (
+      <SearchDialog label={searchDialogMessages.resolve([locale]).t.dialog} open={open()} onOpenChange={(next) => !next && close()}>
+        <ErrorBoundary fallback={(_, reset) => <Failed text={resourceSearchMessages.resolve([locale]).t.searchFailed} onRetry={reset} />}>
+          <GlobalSearchDialog
+            request={options.request()}
+            searchLinks={options.searchLinks}
+            searchResources={options.searchResources}
+            listWidth={options.listWidth}
+            onListWidth={options.onListWidth}
+            close={close}
+          />
+        </ErrorBoundary>
+      </SearchDialog>
+    );
+  }, host);
+  if (options.signal.aborted) end();
+  else options.signal.addEventListener("abort", end);
+};
