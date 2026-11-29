@@ -412,7 +412,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       viewRequests.splice(0);
       // Only urgent tasks: the row's tasks no longer answer the filter, so it waits for the ones that do.
       // The filter bar under the head: "+ Filter", the field, then its value.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
       await page.getByRole("menuitem", { name: "Priorität" }).click();
       await page.getByRole("option", { name: "Dringend", exact: true }).click();
       await page.keyboard.press("Escape");
@@ -691,8 +691,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
       // New event left the calendar's header: it is the head's main menu, on a phone the page's main button.
       const create =
         view === phone
-          ? page.locator(".k2-fab").getByText("Neuer Termin")
-          : page.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Neuer Termin" });
+          ? page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin")
+          : page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]').getByRole("button", { name: "Neuer Termin" });
       expect(await create.isVisible()).toBe(true);
       await page.context().close();
     }

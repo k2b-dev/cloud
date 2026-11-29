@@ -307,9 +307,12 @@ const box = async (page: Page, selector: string): Promise<Box> => {
  */
 const filterBarLines = (page: Page) =>
   page.evaluate(() => {
-    const bar = document.querySelector('[data-k2-part="FilterBar"]')!.getBoundingClientRect();
-    const flow = document.querySelector('[data-k2-part="FilterBar"] .k2-fbar-flow')!.getBoundingClientRect();
-    const tail = document.querySelector('[data-k2-part="FilterBar"] .k2-fbar-tail')?.getBoundingClientRect();
+    const element = document.querySelector('[data-k2-part="FilterBar"]')!;
+    const bar = element.getBoundingClientRect();
+    // The bar's two blocks: the statements with "+ Filter", then (with `data-tail`) its end; its buttons stand apart.
+    const [statements, end] = element.querySelectorAll(":scope > div");
+    const flow = statements!.getBoundingClientRect();
+    const tail = element.hasAttribute("data-tail") ? end?.getBoundingClientRect() : undefined;
     const endBelow = tail !== undefined && tail.height > 0 && tail.top >= flow.bottom;
     return {
       oneRowOrEndBelow: bar.height <= 56 || (endBelow && flow.height <= 36),
@@ -448,7 +451,7 @@ const quickCreateWhen = (page: Page) =>
 const menuEntries = (page: Page) => page.locator(".k2b-context-menu[role='menu']").getByRole("menuitem").allTextContents();
 /** The page's one row under the head: the filters, then the count and the colour choice at its end. */
 const filterBar = (page: Page) => page.locator('[data-k2-part="FilterBar"]');
-const pageHead = (page: Page) => page.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]');
+const pageHead = (page: Page) => page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
 /** New event in the page head opens its menu; Blank event opens the full dialog. */
 const newBlankEvent = async (page: Page) => {
   await pageHead(page).getByRole("button", { name: "New event" }).click();
@@ -460,17 +463,28 @@ const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
     (element) =>
       `${element.textContent ?? ""} ${Array.from(element.querySelectorAll<HTMLInputElement>("input"), (input) => input.value).join(" ")}`,
   );
+/** The bar's "+ Filter", which adds a filter. */
+const addFilter = (page: Page) => filterBar(page).getByRole("button", { name: "Filter", exact: true });
+/** The bar's count of what the calendar shows, as the page says it in English. */
+const COUNT = /^\d+ shown$|^Nothing planned$/;
 /** The boxes of the bar's visible controls and its count, rounded, to show that nothing in it moved. */
 const barControls = (page: Page) =>
-  filterBar(page).evaluate((bar) =>
-    Array.from(bar.querySelectorAll<HTMLElement>("button, .k2-fbar-results"))
-      .filter((element) => element.getClientRects().length > 0)
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        // A symbol button, such as the colour choice, is named by its label.
-        const name = element.textContent?.trim() || element.getAttribute("aria-label") || "";
-        return { name, x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width) };
-      }),
+  filterBar(page).evaluate(
+    (bar, count) =>
+      Array.from(bar.querySelectorAll<HTMLElement>("button, span"))
+        .filter(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            (element.localName === "button" ||
+              (element.children.length === 0 && new RegExp(count).test(element.textContent?.trim() ?? ""))),
+        )
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          // A symbol button, such as the colour choice, is named by its label.
+          const name = element.textContent?.trim() || element.getAttribute("aria-label") || "";
+          return { name, x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width) };
+        }),
+    COUNT.source,
   );
 /** Controls of the bar and of the calendar's own header that reach past either one's edges. */
 const overflowing = (page: Page) =>
@@ -606,9 +620,9 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(bar.y).toBeGreaterThanOrEqual(header.y);
       expect(bar.y + bar.height).toBeLessThanOrEqual(header.y + header.height);
       expect(bar.height).toBeLessThanOrEqual(56);
-      expect(await filterBar(page).locator(".k2-fbar-results").textContent()).toBe("13 shown");
+      expect(await filterBar(page).getByText(COUNT).textContent()).toBe("13 shown");
       // A filter stands in the bar as a statement; the bar keeps its one row.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+      await addFilter(page).click();
       await page.getByRole("menuitem", { name: "Priority" }).click();
       await page.getByRole("option", { name: "High", exact: true }).click();
       await page.waitForURL(/cpriority=high/);
@@ -618,14 +632,22 @@ describe(`Spaces month view in ${browserName}`, () => {
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
       expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Color by: Tag"]));
-      const middles = await filterBar(page).evaluate((element) =>
-        Array.from(
-          element.querySelectorAll<HTMLElement>(".k2-stmt, .k2-fbar-add button, .k2-fbar-results, .k2-fbar-tail button"),
-          (part) => {
-            const rect = part.getBoundingClientRect();
-            return Math.round(rect.top + rect.height / 2);
-          },
-        ),
+      // The statements, the visible buttons beside them and the count.
+      const middles = await filterBar(page).evaluate(
+        (element, count) =>
+          Array.from(element.querySelectorAll<HTMLElement>(".k2-stmt, button, span"))
+            .filter((part) =>
+              part.matches(".k2-stmt")
+                ? true
+                : part.getClientRects().length > 0 &&
+                  part.closest(".k2-stmt") === null &&
+                  (part.localName === "button" || (part.children.length === 0 && new RegExp(count).test(part.textContent?.trim() ?? ""))),
+            )
+            .map((part) => {
+              const rect = part.getBoundingClientRect();
+              return Math.round(rect.top + rect.height / 2);
+            }),
+        COUNT.source,
       );
       expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
       expect((await box(page, '[data-k2-part="FilterBar"]')).height).toBe(bar.height);
@@ -636,7 +658,8 @@ describe(`Spaces month view in ${browserName}`, () => {
       };
       const title = await middle(".k2b-calendar-header__title");
       expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
-      expect(Math.abs((await middle('[data-k2-part="FilterBar"] .k2-fbar-add button')) - title)).toBeLessThanOrEqual(2);
+      const add = (await addFilter(page).boundingBox())!;
+      expect(Math.abs(Math.round(add.y + add.height / 2) - title)).toBeLessThanOrEqual(2);
       expect(header.height).toBeLessThanOrEqual(72);
 
       // Months with titles of other widths move nothing in the bar; only its count follows the shown days.
@@ -1235,7 +1258,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       };
       const title = await middle(".k2b-calendar-header__title");
       expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
-      expect(await page.locator(".k2-fab").getByText("Neuer Termin").isVisible()).toBe(true);
+      expect(await page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin").isVisible()).toBe(true);
       // Nothing in the calendar's header leaves it, and the page never scrolls sideways.
       const overflow = await page.evaluate(() => {
         const header = document.querySelector(".k2b-calendar-header")!.getBoundingClientRect();

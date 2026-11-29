@@ -386,7 +386,12 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect(await openMenu(page)).toEqual({ scrolls: false, choices: 4, wrapped: 0, resets: 0 });
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "detached" });
-      expect(await page.locator('[data-k2-part="FilterBar"] .k2-fbar-reset').count()).toBe(0);
+      expect(
+        await page
+          .locator('[data-k2-part="FilterBar"]')
+          .getByRole("button", { name: /^(Reset|Zurücksetzen)$/ })
+          .count(),
+      ).toBe(0);
 
       await chooseColor(page, "Status");
       await page.waitForURL(/ccolor=status/);

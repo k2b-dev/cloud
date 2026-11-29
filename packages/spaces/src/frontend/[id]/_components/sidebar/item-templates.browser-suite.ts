@@ -220,7 +220,7 @@ const openPage = async (view: View, locale: "en" | "de", query = "") => {
 const plus = (page: Page, locale: "en" | "de" = "en") =>
   page.locator('[data-slot="head"]').getByRole("button", { name: locale === "de" ? "Neue Aufgabe" : "New task" });
 const mainAction = (page: Page, locale: "en" | "de" = "en") =>
-  page.locator(".k2-fab", { hasText: locale === "de" ? "Neue Aufgabe" : "New task" });
+  page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]', { hasText: locale === "de" ? "Neue Aufgabe" : "New task" });
 const form = (page: Page) => page.getByRole("dialog");
 /** A blank task: from the head's menu on a wide screen, from the main action on the phone (it starts one at once). */
 const openDialog = async (view: View, locale: "en" | "de") => {

@@ -521,7 +521,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
   test("the head's New event opens one menu with both kinds of templates, and the quick create takes a template", async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {
-      const head = page.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]');
+      const head = page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
       await head.getByRole("button", { name: "Neuer Termin" }).click();
       const menu = page.getByRole("menu");
       await menu.waitFor();
@@ -732,7 +732,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const before = await box(page, monday);
     viewRequests.splice(0);
     // The filter bar in the calendar's header: "+ Filter", the field, then its value.
-    await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+    await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("menuitem", { name: "Priorität" }).click();
     await page.getByRole("option", { name: "Hoch", exact: true }).click();
     await page.keyboard.press("Escape");
@@ -767,7 +767,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const pending = await eventually(() => viewRequests.find((request) => request.from && Date.parse(request.from) < Date.parse(first)));
       expect(pending.includeTray).toBe("false");
       // The filter bar under the head: "+ Filter", the field, then its value.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
       await page.getByRole("menuitem", { name: "Priorität" }).click();
       await page.getByRole("option", { name: "Hoch", exact: true }).click();
       await page.keyboard.press("Escape");
