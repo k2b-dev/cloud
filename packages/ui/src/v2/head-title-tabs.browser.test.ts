@@ -63,7 +63,7 @@ for (const width of [1440, 1024])
       expect(found.gap).toBeGreaterThan(8);
       expect(found.gap).toBeLessThanOrEqual(40);
       for (const area of areas)
-        await expect(page.locator(".k2-tabs-nav").getByRole("link", { name: area, exact: true }).first().isVisible()).resolves.toBe(true);
+        expect(await page.locator(".k2-tabs-nav").getByRole("link", { name: area, exact: true }).first().isVisible()).toBe(true);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
@@ -71,11 +71,9 @@ for (const width of [1440, 1024])
 test("390 px: the head and its tabs stay, the path gives way, and every area stays in reach", async () => {
   await withPage(390, async (page) => {
     const head = page.locator("[data-slot='head'] > .k2-bar");
-    await expect(head.isVisible()).resolves.toBe(true);
-    await expect(page.locator(".k2-path").isVisible()).resolves.toBe(false);
-    await expect(page.locator(".k2-tabs-nav").getByRole("link", { name: "Allgemein", exact: true }).first().isVisible()).resolves.toBe(
-      true,
-    );
+    expect(await head.isVisible()).toBe(true);
+    expect(await page.locator(".k2-path").isVisible()).toBe(false);
+    expect(await page.locator(".k2-tabs-nav").getByRole("link", { name: "Allgemein", exact: true }).first().isVisible()).toBe(true);
     // the areas without room fold into "Mehr"; together every area is there
     const shown: string[] = [];
     for (const area of areas)
@@ -84,7 +82,7 @@ test("390 px: the head and its tabs stay, the path gives way, and every area sta
     if (shown.length < areas.length) {
       await more.click();
       for (const area of areas.filter((each) => !shown.includes(each)))
-        await expect(page.getByRole("menuitem", { name: area }).count()).resolves.toBe(1);
+        expect(await page.getByRole("menuitem", { name: area }).count()).toBe(1);
       await page.keyboard.press("Escape");
     }
     // the tabs fill the head's row from its start
