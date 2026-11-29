@@ -214,6 +214,7 @@ test("a drag by the grip moves the tile where the pointer lets go; its copy look
     await page.mouse.down();
     await page.mouse.move(grip!.x + 20, grip!.y - 20, { steps: 4 });
     await page.mouse.move(target!.x + 20, target!.y + 20, { steps: 8 });
+    await settled(page);
     const copy = await page.evaluate(() => {
       const preview = document.querySelector<HTMLElement>("body > [data-drag-preview]");
       if (!preview) return null;
