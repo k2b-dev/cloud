@@ -11,7 +11,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { User } from "../contracts/shared";
 import type { RuntimeContext } from "./runtime";
 
-// The shell around every v2 page passes axe (WCAG 2.1 A and AA, and the landmark rules) at 1440 and 390 px, so an app
+// The shell around every v2 page passes axe (WCAG 2.1 A and AA, and the landmark rules) at 1920, 1440 and 390 px, so an app
 // page's check finds only what the app owns: the rail, the phone bar, the search, the profile and the notices above the
 // page. The page is the real `Layout`'s server HTML with the global stylesheet, as Chat on v2 draws it (a sidebar, no
 // head), for a complete profile and for the worst case (no names, an account that runs out in three days).
@@ -153,7 +153,8 @@ const cases = [
   { who: "worst", lang: "de", name: "the worst case" },
   { who: "worst", lang: "en", name: "the worst case in English" },
 ] as const;
-for (const width of [1440, 390])
+// 1920 px: the rail spreads out with its names and the search's shortcut
+for (const width of [1920, 1440, 390])
   for (const { who, lang, name } of cases)
     test(`${width} px, ${name}: the shell has no axe violations`, async () => {
       const page = await open(width, who, lang);

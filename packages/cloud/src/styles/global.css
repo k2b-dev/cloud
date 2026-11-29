@@ -782,6 +782,10 @@ solid-island {
       display: inline-flex;
       flex: none;
     }
+    /* the search's caps are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
+    & .rail-item-keys .k2b-kbd__key::before {
+      content: attr(data-key);
+    }
     & [data-cloud-rail-apps] > [role="separator"] {
       background: transparent !important;
     }
