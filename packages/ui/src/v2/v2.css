@@ -2557,6 +2557,19 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* one label column for every Facts of a record (Facts fixedLabels), so the values of several sections stand on one
+   edge; 104 px on the phone (below) */
+.k2-ui .k2-facts[data-fixed] {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
+  max-width: none;
+}
+/* a person's own words (Fact quote): a quiet line at their start */
+.k2-ui .k2-fact-value[data-quote] {
+  border-left: 2px solid var(--k2-n200);
+  padding-left: 10px;
+}
 /* the copy button stands 2 px below the top of its row and adds no height to it */
 .k2-ui .k2-fact-pair > dd > .k2-btn {
   margin: -4px -6px -4px 0;
@@ -7676,5 +7689,11 @@
   html[data-k2-print] .k2-ui [data-print-region] .k2-row,
   html[data-k2-print] .k2-ui [data-print-region] .k2-notice {
     break-inside: avoid;
+  }
+}
+/* one label column of a record's Facts on the phone */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-facts[data-fixed] {
+    grid-template-columns: 104px minmax(0, 1fr);
   }
 }
