@@ -70,6 +70,7 @@ const lines = (page: Page) =>
       });
       frame.remove();
       return {
+        border: style.borderBottomWidth,
         title: row.querySelector(".k2-row-l1")!.textContent,
         level: row.getAttribute("aria-level"),
         height: Math.round(box.height),
@@ -121,6 +122,28 @@ for (const width of [1440, 390])
         expect(pauschale.verticals).toEqual([[column(1), 0, mid(pauschale)]]);
         // no line and no elbow reaches the text
         for (const row of rows) for (const [, end] of row.elbows) expect(end).toBeLessThan(row.text);
+        // an outline: the tree lines carry the structure, so rows part with no line and stand at an outline's height
+        expect(rows.map((row) => row.border)).toEqual(rows.map(() => "0px"));
+        expect(rows.map((row) => row.height)).toEqual(rows.map(() => 32));
         expect((await measureV2Layout(page)).problems).toEqual([]);
       });
     });
+
+test("on a touch screen an outline's rows give a finger 44 px, and the lines follow", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(true);
+    const rows = await lines(page);
+    expect(rows.map((row) => row.height)).toEqual(rows.map(() => 44));
+    const papiere = rows.find((row) => row.title === "Papiere und Lieferschein")!;
+    expect(papiere.verticals.at(-1)).toEqual([42, 0, 22]);
+  } finally {
+    await page.close();
+  }
+});
