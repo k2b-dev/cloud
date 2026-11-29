@@ -2700,6 +2700,11 @@
   max-width: calc(var(--k2-measure) + 2 * var(--k2-edge));
   overflow-wrap: anywhere;
 }
+/* reading text that opens a column (a page of Markdown under its head) keeps the air of the edge above it, so its first
+   words never stick to the head's line */
+.k2-ui .k2-scroll > .k2-prose:first-child {
+  padding-top: var(--k2-edge);
+}
 /* the gap of 8 px is the only space between blocks of reading text */
 .k2-ui .k2-prose :where(p, h1, h2, h3, h4, ul, ol, blockquote, pre) {
   margin: 0;
