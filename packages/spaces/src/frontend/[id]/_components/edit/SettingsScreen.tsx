@@ -8,7 +8,8 @@ import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } f
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
 import type { SpaceSettingsContext } from "@/settings-context";
-import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "../../../_components/spaces-nav";
+import { SPACE_MARK_ICON } from "../../../_components/space-mark";
+import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesSidebarData } from "../sidebar/spaces-navigation";
 import { ApiKeysSection, PermissionsSection } from "./AccessSection";

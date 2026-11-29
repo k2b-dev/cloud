@@ -8,7 +8,7 @@ import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
 import type { SpaceSettingsContext } from "@/settings-context";
 import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-colors";
-import { SPACE_MARK_ICON } from "../../../_components/spaces-nav";
+import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
 import {
   type EventsDaysAhead,
