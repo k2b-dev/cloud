@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-button-small.client";
-import { measureV2Layout } from "./testing";
+import { describeV2Page, measureV2Layout } from "./testing";
 
 // The controls of a bar in a ported head (test/v2-button-small.client.tsx): a plain v2 Bar in the port's markup makes them
 // 28 px as everywhere; with a touch screen each has a hit area of 44 px, without growing or moving anything beside it.
@@ -81,6 +81,9 @@ test("on a touch screen a bar's small button keeps its 28 px and gives a finger 
     const box = (await page.getByRole("button", { name: "Vorherige Aufgabe" }).boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y - 6);
     expect(await page.evaluate(() => window.__k2Pressed)).toEqual(["up"]);
+    // the empty hit area is no part of a label: nothing reads as cut (WebKit's touch screens failed this in #4767)
+    expect((await measureV2Layout(page)).problems).toEqual([]);
+    expect(await describeV2Page(page)).not.toContain("cuts its label");
   } finally {
     await page.close();
   }
