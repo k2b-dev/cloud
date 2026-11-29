@@ -416,7 +416,7 @@ describe("a Space on v2", () => {
     const wideOpen = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       await wideOpen.tab.locator(".it-dhead").waitFor();
-      expect(await wideOpen.tab.locator(".it-foot").isVisible()).toBe(false);
+      await wideOpen.tab.locator(".it-foot").waitFor({ state: "hidden" });
     } finally {
       await wideOpen.context.close();
     }
