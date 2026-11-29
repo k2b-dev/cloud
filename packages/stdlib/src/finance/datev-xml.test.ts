@@ -4,7 +4,7 @@ import { SaxesParser } from "saxes";
 import { datevBeleglinkExample } from "../../examples/datev-beleglink";
 import { datevXmlExample, samplePdf } from "../../examples/datev-xml";
 import { datevExample } from "../../examples/finance";
-import { ensureDatevXmlFixtures } from "../../scripts/datev-xml-fixtures";
+import { cachedDatevXmlFixtures } from "../../scripts/datev-xml-cache";
 import { loadDatevXmlSchemas } from "../bun";
 import { unwrap } from "../result";
 import {
@@ -16,13 +16,24 @@ import {
   datevXml,
   datevXmlLimits,
 } from "./index";
-import { createDatevXmlPackage, datevXmlSchemaSha256, datevXmlSchemaSource, validateDatevXml } from "./validate";
+import { createDatevXmlPackage, type DatevXmlSchemas, datevXmlSchemaSha256, datevXmlSchemaSource, validateDatevXml } from "./validate";
 
-// DATEV's XSDs and samples are not in the repository; this fetches the pinned archives once
-// into the git-ignored .cache/datev-xml/ (see scripts/datev-xml-fixtures.ts).
-const datevCache = await ensureDatevXmlFixtures();
-const schemas = await loadDatevXmlSchemas(join(datevCache, "xsd"));
-const sample = (name: string) => Bun.file(join(datevCache, "samples", name)).text();
+// DATEV's XSDs and samples are not in the repository, and a unit run never downloads them: a
+// slow developer.datev.de must not fail unrelated CI shards. The tests that need them read the
+// git-ignored .cache/datev-xml/ that `bun run datev:fixtures` fills (scripts/datev-xml-fixtures.ts)
+// and skip with the reason below while it is empty. The stdlib CI job downloads first and sets
+// STDLIB_DATEV_XML_FIXTURES=required, so there an empty cache fails instead of skipping.
+const datevCache = await cachedDatevXmlFixtures();
+if (!datevCache) {
+  const reason = "DATEV's XSDs and samples are not cached; run `bun run --cwd packages/stdlib datev:fixtures`";
+  if (process.env.STDLIB_DATEV_XML_FIXTURES === "required") throw new Error(reason);
+  console.warn(`datev-xml.test.ts skips the tests that need DATEV's files: ${reason}.`);
+}
+const xsd = datevCache && join(datevCache, "xsd");
+const schemas: DatevXmlSchemas = xsd ? await loadDatevXmlSchemas(xsd) : {};
+const sample = (name: string) => Bun.file(join(datevCache ?? "", "samples", name)).text();
+/** A test that needs DATEV's schemas or samples. */
+const xsdTest = test.skipIf(!datevCache);
 
 const fixtures = new URL("../../examples/fixtures/datev-xml/", import.meta.url);
 const fixture = (path: string) => Bun.file(new URL(path, fixtures)).text();
@@ -185,14 +196,14 @@ describe("DATEV XML-Schnittstelle online package", () => {
     expect(entries[2]!.bytes).toEqual(datevXmlExample.documents[0]!.files[0]!.bytes);
   });
 
-  test("every document kind passes the pinned DATEV XSD", async () => {
+  xsdTest("every document kind passes the pinned DATEV XSD", async () => {
     const file = await expectSchemaValid(datevXmlExample);
     expect(file.documents).toHaveLength(3);
     for (const document of [payable(), receivable(), cash(), cash({ cashRegister: { accountNumber: "1000" } })])
       await expectSchemaValid(pack([document]));
   });
 
-  test("file-only documents pass the official XSD without any ledger file", async () => {
+  xsdTest("file-only documents pass the official XSD without any ledger file", async () => {
     for (const guid of [image().guid, image().guid.toLowerCase()]) {
       const document = image({
         guid,
@@ -218,7 +229,7 @@ describe("DATEV XML-Schnittstelle online package", () => {
     }
   });
 
-  test("mixed image and ledger documents retain order, numbering and booking totals", async () => {
+  xsdTest("mixed image and ledger documents retain order, numbering and booking totals", async () => {
     const file = await expectSchemaValid(pack([image(), cash({ files: [{ name: "cash.pdf", bytes: pdf }] })]));
     const ledger = file.documents[1]!;
     if (ledger.dataFile === undefined) throw new Error("Expected a ledger data file.");
@@ -235,7 +246,7 @@ describe("DATEV XML-Schnittstelle online package", () => {
     expect(readZip(file.bytes).map((entry) => entry.name)).toEqual(["document.xml", "image.pdf", "datev-ledger-0002.xml", "cash.pdf"]);
   });
 
-  test("requires guid and files for document images, rejects ledger fields", async () => {
+  xsdTest("requires guid and files for document images, rejects ledger fields", async () => {
     const { guid, ...withoutGuid } = image();
     expectIssue(pack([loose(withoutGuid)]), ["documents", 0, "guid"]);
     expectIssue(pack([image({ files: [] })]), ["documents", 0, "files"]);
@@ -267,7 +278,7 @@ describe("DATEV XML-Schnittstelle online package", () => {
     );
   });
 
-  test("the booking link uses exactly the GUID written to the image document", async () => {
+  xsdTest("the booking link uses exactly the GUID written to the image document", async () => {
     const document = image();
     const file = await expectSchemaValid(pack([document]));
     const csv = unwrap(
@@ -277,7 +288,7 @@ describe("DATEV XML-Schnittstelle online package", () => {
     expect(file.documentXml).toContain(`<document guid="${document.guid}">`);
   });
 
-  test("the combined public example produces a checked image ZIP and matching CSV link", async () => {
+  xsdTest("the combined public example produces a checked image ZIP and matching CSV link", async () => {
     const result = await datevBeleglinkExample(pdf, schemas);
     if (!result.ok) throw new Error(JSON.stringify(result.error));
     const entries = readZip(result.data.imageZip);
@@ -307,7 +318,7 @@ describe("DATEV XML-Schnittstelle online package", () => {
 });
 
 describe("amounts and signs", () => {
-  test("credits are negative invoices; mixed signs within an invoice fail", async () => {
+  xsdTest("credits are negative invoices; mixed signs within an invoice fail", async () => {
     await expectSchemaValid(
       pack([
         payable({ lines: [{ amount: "-10.00" }, { amount: "-5.35", taxRate: "7.00" }] }),
@@ -332,7 +343,7 @@ describe("amounts and signs", () => {
     expectIssue(pack([payable({ lines: [{ amount: loose(12.3) }] })]), ["documents", 0, "lines", 0, "amount"]);
   });
 
-  test("cash lines may mix signs and net to zero", async () => {
+  xsdTest("cash lines may mix signs and net to zero", async () => {
     const file = await expectSchemaValid(
       pack([
         cash({
@@ -347,7 +358,7 @@ describe("amounts and signs", () => {
     expect(file.documents[0]!.xml).toContain('consolidatedAmount="0.00"');
   });
 
-  test("several tax rates sum exactly", async () => {
+  xsdTest("several tax rates sum exactly", async () => {
     const lines = ["19.00", "7.00", "0.00", "16.00", "5.00"].map((taxRate, i) => ({ amount: `${i + 1}0.01`, taxRate }));
     const file = await expectSchemaValid(pack([payable({ lines })]));
     expect(file.documents[0]!.amount).toBe("150.05");
@@ -356,7 +367,7 @@ describe("amounts and signs", () => {
       expectIssue(pack([payable({ lines: [{ amount: "1.00", taxRate }] })]), ["documents", 0, "lines", 0, "taxRate"]);
   });
 
-  test("the consolidated amount must stay within DATEV's range", async () => {
+  xsdTest("the consolidated amount must stay within DATEV's range", async () => {
     const max = { amount: "9999999999.99" };
     await expectSchemaValid(
       pack([
@@ -378,7 +389,7 @@ describe("amounts and signs", () => {
 });
 
 describe("text, characters and lengths", () => {
-  test("German umlauts and XML-special characters are escaped and round-trip", async () => {
+  xsdTest("German umlauts and XML-special characters are escaped and round-trip", async () => {
     const special = `Müller & Söhne <"Ä">`;
     const file = await expectSchemaValid(
       pack([
@@ -416,7 +427,7 @@ describe("text, characters and lengths", () => {
     expectIssue(pack([payable({ folder: " Eingang" })]), ["documents", 0, "folder"], /whitespace/);
   });
 
-  test("maximum lengths pass the XSD; one more character fails", async () => {
+  xsdTest("maximum lengths pass the XSD; one more character fails", async () => {
     const at = (n: number) => "ä".repeat(n);
     await expectSchemaValid(
       pack(
@@ -490,7 +501,7 @@ describe("required fields, dates and identifiers", () => {
       expectIssue(pack([payable()], { createdAt }), ["createdAt"]);
   });
 
-  test("GUIDs need a file and must be unique", async () => {
+  xsdTest("GUIDs need a file and must be unique", async () => {
     const guid = "9FFD1116-DA0C-4A30-95D4-EF93FE31097A";
     const file = await expectSchemaValid(pack([cash({ guid, files: [{ name: "bon.pdf", bytes: pdf }] })]));
     expect(file.documentXml).toContain(`<document guid="${guid}">`);
@@ -506,7 +517,7 @@ describe("required fields, dates and identifiers", () => {
     expectIssue(pack([payable({ guid: "not-a-guid", files: [{ name: "a.pdf", bytes: pdf }] })]), ["documents", 0, "guid"]);
   });
 
-  test("accounts, BU keys, IBAN, BIC and VAT IDs are checked", async () => {
+  xsdTest("accounts, BU keys, IBAN, BIC and VAT IDs are checked", async () => {
     await expectSchemaValid(
       pack([
         payable({
@@ -634,22 +645,26 @@ describe("files", () => {
 });
 
 describe("volume", () => {
-  test("4999 documents and 5000 lines are accepted; one more fails", async () => {
-    const many = Array.from({ length: datevXmlLimits.documents }, (_, i) => cash({ lines: [{ amount: "1.00", text: `Bon ${i}` }] }));
-    const file = unwrap(datevXml.serialize(pack(many)));
-    expect(file.documents).toHaveLength(4999);
-    expect(file.documents.at(-1)!.dataFile).toBe("datev-ledger-4999.xml");
-    unwrap(await validateDatevXml(file.documentXml, { schema: "document", schemas }));
-    expectIssue(pack([...many, cash()]), ["documents"]);
-    const lines = Array.from({ length: datevXmlLimits.lines }, (_, i) => ({ amount: "0.01", text: `Zeile ${i}` }));
-    const large = await expectSchemaValid(pack([cash({ lines })]));
-    expect(large.documents[0]!.amount).toBe("50.00");
-    expectIssue(pack([cash({ lines: [...lines, lines[0]!] })]), ["documents", 0, "lines"]);
-  }, 60_000);
+  xsdTest(
+    "4999 documents and 5000 lines are accepted; one more fails",
+    async () => {
+      const many = Array.from({ length: datevXmlLimits.documents }, (_, i) => cash({ lines: [{ amount: "1.00", text: `Bon ${i}` }] }));
+      const file = unwrap(datevXml.serialize(pack(many)));
+      expect(file.documents).toHaveLength(4999);
+      expect(file.documents.at(-1)!.dataFile).toBe("datev-ledger-4999.xml");
+      unwrap(await validateDatevXml(file.documentXml, { schema: "document", schemas }));
+      expectIssue(pack([...many, cash()]), ["documents"]);
+      const lines = Array.from({ length: datevXmlLimits.lines }, (_, i) => ({ amount: "0.01", text: `Zeile ${i}` }));
+      const large = await expectSchemaValid(pack([cash({ lines })]));
+      expect(large.documents[0]!.amount).toBe("50.00");
+      expectIssue(pack([cash({ lines: [...lines, lines[0]!] })]), ["documents", 0, "lines"]);
+    },
+    60_000,
+  );
 });
 
 describe("XSD validation entry point", () => {
-  test("DATEV's own sample files validate unchanged", async () => {
+  xsdTest("DATEV's own sample files validate unchanged", async () => {
     for (const [name, schema] of [
       ["ER_document.xml", "document"],
       ["Kasse_einzelDateien_document.xml", "document"],
@@ -661,7 +676,7 @@ describe("XSD validation entry point", () => {
       unwrap(await validateDatevXml(await sample(name), { schema, schemas }));
   });
 
-  test("schema violations are reported with locations", async () => {
+  xsdTest("schema violations are reported with locations", async () => {
     const ledger = await fixture("golden/datev-ledger-0003.xml");
     for (const broken of [
       ledger.replace("<amount>-23.80</amount>", "<amount>0.00</amount>"),
@@ -687,7 +702,7 @@ describe("XSD validation entry point", () => {
     ).toBe(false);
   });
 
-  test("DTDs, CDATA, malformed XML and unknown schema names fail safely", async () => {
+  xsdTest("DTDs, CDATA, malformed XML and unknown schema names fail safely", async () => {
     const ledger = await fixture("golden/datev-ledger-0003.xml");
     const doctype = await validateDatevXml(`<!DOCTYPE x [<!ENTITY a "b">]>${ledger.slice(ledger.indexOf("<LedgerImport"))}`, {
       schema: "ledger",
@@ -702,12 +717,12 @@ describe("XSD validation entry point", () => {
     expect(!schema.ok && schema.error.issues[0]!.path).toEqual(["options", "schema"]);
   });
 
-  test("createDatevXmlPackage returns no bytes for invalid input", async () => {
+  xsdTest("createDatevXmlPackage returns no bytes for invalid input", async () => {
     const result = await createDatevXmlPackage(pack([payable({ lines: [{ amount: "0.00" }] })]), { schemas });
     expect(!result.ok && result.error.code).toBe("BAD_INPUT");
   });
 
-  test("missing or altered schemas are INTERNAL and never skip the check", async () => {
+  xsdTest("missing or altered schemas are INTERNAL and never skip the check", async () => {
     expect(Object.values(datevXmlSchemaSha256).every((hash) => /^[0-9a-f]{64}$/.test(hash))).toBe(true);
     const ledger = await fixture("golden/datev-ledger-0003.xml");
     const { "Document_types_v060.xsd": _types, ...incomplete } = schemas;
@@ -762,14 +777,14 @@ describe("XSD validation entry point", () => {
     return output.trim();
   };
 
-  test("schemas stay usable after another consumer resets the input providers", async () => {
+  xsdTest("schemas stay usable after another consumer resets the input providers", async () => {
     expect(
       await isolated(`
       const { xmlCleanupInputProvider } = await import("libxml2-wasm");
       const { validateDatevXml, createDatevXmlPackage } = await import("./src/finance/validate.ts");
       const { loadDatevXmlSchemas } = await import("./src/bun/index.ts");
       const { datevXmlExample } = await import("./examples/datev-xml.ts");
-      const schemas = await loadDatevXmlSchemas(${JSON.stringify(join(datevCache, "xsd"))});
+      const schemas = await loadDatevXmlSchemas(${JSON.stringify(xsd)});
       const first = await validateDatevXml(await Bun.file("examples/fixtures/datev-xml/golden/document.xml").text(), { schema: "document", schemas });
       xmlCleanupInputProvider();
       const second = await createDatevXmlPackage(datevXmlExample, { schemas });
@@ -778,11 +793,11 @@ describe("XSD validation entry point", () => {
     ).toBe("ok");
   });
 
-  test("an unavailable validator is a structured INTERNAL result, never a rejection", async () => {
+  xsdTest("an unavailable validator is a structured INTERNAL result, never a rejection", async () => {
     expect(
       await isolated(`
       const { loadDatevXmlSchemas } = await import("./src/bun/index.ts");
-      const schemas = await loadDatevXmlSchemas(${JSON.stringify(join(datevCache, "xsd"))});
+      const schemas = await loadDatevXmlSchemas(${JSON.stringify(xsd)});
       Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
       const { validateDatevXml, createDatevXmlPackage } = await import("./src/finance/validate.ts");
       const { datevXmlExample } = await import("./examples/datev-xml.ts");
@@ -792,12 +807,12 @@ describe("XSD validation entry point", () => {
     ).toBe("INTERNAL:validator_unavailable,INTERNAL:validator_unavailable");
   });
 
-  test("missing peer dependencies are validator_unavailable, also for invoices", async () => {
+  xsdTest("missing peer dependencies are validator_unavailable, also for invoices", async () => {
     // A runtime plugin makes the peers unresolvable, as in an install without them.
     expect(
       await isolated(`
       const { loadDatevXmlSchemas } = await import("./src/bun/index.ts");
-      const schemas = await loadDatevXmlSchemas(${JSON.stringify(join(datevCache, "xsd"))});
+      const schemas = await loadDatevXmlSchemas(${JSON.stringify(xsd)});
       Bun.plugin({ name: "missing-peers", setup(build) {
         build.onLoad({ filter: /node_modules\\/(zod|saxes)\\// }, () => { throw new Error("missing peer"); });
       } });
@@ -827,73 +842,77 @@ describe("property: random valid packages", () => {
     ..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÄÖÜäöüß§@€#|`´'^°%&\"*~:;.-/+=_?$!{}[](),<>\\éàçñ漢字한국 ",
   ];
 
-  test("serialize, pass the XSD, and round-trip amounts, texts and files", async () => {
-    const next = random(20261018);
-    const int = (max: number) => Math.floor(next() * max);
-    const pick = <T>(values: readonly T[]) => values[int(values.length)]!;
-    const word = (max: number) => {
-      const length = 1 + int(max);
-      let value = "";
-      for (let i = 0; i < length; i++) value += pick(alphabet);
-      value = value.trim();
-      return value.length ? value : "x";
-    };
-    const cents = (signed: boolean) => {
-      const value = BigInt(1 + int(10 ** (1 + int(9))));
-      const negative = signed && next() < 0.5;
-      const text = `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
-      return negative ? `-${text}` : text;
-    };
-    for (let round = 0; round < 60; round++) {
-      let fileIndex = 0;
-      const documents: DatevXmlDocument[] = Array.from({ length: 1 + int(5) }, () => {
-        const day = String(1 + int(28)).padStart(2, "0");
-        const files = Array.from({ length: int(3) }, () => ({ name: `f${fileIndex++}.pdf`, bytes: samplePdf(String(int(1e6))) }));
-        const line = () => ({
-          ...(next() < 0.5 ? { taxRate: pick(["19.00", "7.00", "0.00"]) } : {}),
-          ...(next() < 0.3 ? { costCenter1: word(36) } : {}),
-          ...(next() < 0.3 ? { information: word(120) } : {}),
-          ...(next() < 0.2 ? { account: String(1000 + int(9000)) } : {}),
-        });
-        if (next() < 0.4) {
-          return cash({
-            documentDate: `2026-10-${day}`,
-            files,
-            lines: Array.from({ length: 1 + int(6) }, () => ({ amount: cents(true), text: word(30), ...line() })),
+  xsdTest(
+    "serialize, pass the XSD, and round-trip amounts, texts and files",
+    async () => {
+      const next = random(20261018);
+      const int = (max: number) => Math.floor(next() * max);
+      const pick = <T>(values: readonly T[]) => values[int(values.length)]!;
+      const word = (max: number) => {
+        const length = 1 + int(max);
+        let value = "";
+        for (let i = 0; i < length; i++) value += pick(alphabet);
+        value = value.trim();
+        return value.length ? value : "x";
+      };
+      const cents = (signed: boolean) => {
+        const value = BigInt(1 + int(10 ** (1 + int(9))));
+        const negative = signed && next() < 0.5;
+        const text = `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
+        return negative ? `-${text}` : text;
+      };
+      for (let round = 0; round < 60; round++) {
+        let fileIndex = 0;
+        const documents: DatevXmlDocument[] = Array.from({ length: 1 + int(5) }, () => {
+          const day = String(1 + int(28)).padStart(2, "0");
+          const files = Array.from({ length: int(3) }, () => ({ name: `f${fileIndex++}.pdf`, bytes: samplePdf(String(int(1e6))) }));
+          const line = () => ({
+            ...(next() < 0.5 ? { taxRate: pick(["19.00", "7.00", "0.00"]) } : {}),
+            ...(next() < 0.3 ? { costCenter1: word(36) } : {}),
+            ...(next() < 0.3 ? { information: word(120) } : {}),
+            ...(next() < 0.2 ? { account: String(1000 + int(9000)) } : {}),
           });
-        }
-        const negative = next() < 0.3;
-        const make = next() < 0.5 ? payable : receivable;
-        return make({
-          documentDate: `2026-10-${day}`,
-          documentNumber: `R-${int(1e6)}`,
-          partyName: word(50),
-          files,
-          lines: Array.from({ length: 1 + int(6) }, () => ({
-            amount: (negative ? "-" : "") + cents(false),
-            ...(next() < 0.5 ? { text: word(30) } : {}),
-            ...line(),
-          })),
+          if (next() < 0.4) {
+            return cash({
+              documentDate: `2026-10-${day}`,
+              files,
+              lines: Array.from({ length: 1 + int(6) }, () => ({ amount: cents(true), text: word(30), ...line() })),
+            });
+          }
+          const negative = next() < 0.3;
+          const make = next() < 0.5 ? payable : receivable;
+          return make({
+            documentDate: `2026-10-${day}`,
+            documentNumber: `R-${int(1e6)}`,
+            partyName: word(50),
+            files,
+            lines: Array.from({ length: 1 + int(6) }, () => ({
+              amount: (negative ? "-" : "") + cents(false),
+              ...(next() < 0.5 ? { text: word(30) } : {}),
+              ...line(),
+            })),
+          });
         });
-      });
-      const input = pack(documents, { description: word(255) });
-      const file = await expectSchemaValid(input);
-      const entries = readZip(file.bytes);
-      const byName = new Map(entries.map((entry) => [entry.name, entry.bytes]));
-      input.documents.forEach((document, index) => {
-        if (document.kind === "documentImage") throw new Error("Expected a ledger document.");
-        const written = file.documents[index]!;
-        if (written.dataFile === undefined) throw new Error("Expected a ledger data file.");
-        const sum = document.lines.reduce((total, line) => total + BigInt(line.amount.replace(".", "")), 0n);
-        expect(BigInt(written.amount.replace(".", ""))).toBe(sum);
-        expect(new TextDecoder().decode(byName.get(written.dataFile))).toBe(written.xml);
-        expect(texts(written.xml, "amount")).toEqual(document.lines.map((line) => line.amount));
-        expect(texts(written.xml, "bookingText")).toEqual(document.lines.flatMap((line) => (line.text === undefined ? [] : [line.text])));
-        for (const attachment of document.files) expect(byName.get(attachment.name)).toEqual(attachment.bytes);
-      });
-      expect(entries).toHaveLength(1 + input.documents.length + fileIndex);
-    }
-  }, 60_000);
+        const input = pack(documents, { description: word(255) });
+        const file = await expectSchemaValid(input);
+        const entries = readZip(file.bytes);
+        const byName = new Map(entries.map((entry) => [entry.name, entry.bytes]));
+        input.documents.forEach((document, index) => {
+          if (document.kind === "documentImage") throw new Error("Expected a ledger document.");
+          const written = file.documents[index]!;
+          if (written.dataFile === undefined) throw new Error("Expected a ledger data file.");
+          const sum = document.lines.reduce((total, line) => total + BigInt(line.amount.replace(".", "")), 0n);
+          expect(BigInt(written.amount.replace(".", ""))).toBe(sum);
+          expect(new TextDecoder().decode(byName.get(written.dataFile))).toBe(written.xml);
+          expect(texts(written.xml, "amount")).toEqual(document.lines.map((line) => line.amount));
+          expect(texts(written.xml, "bookingText")).toEqual(document.lines.flatMap((line) => (line.text === undefined ? [] : [line.text])));
+          for (const attachment of document.files) expect(byName.get(attachment.name)).toEqual(attachment.bytes);
+        });
+        expect(entries).toHaveLength(1 + input.documents.length + fileIndex);
+      }
+    },
+    60_000,
+  );
 
   test("random BMP text is accepted exactly when it is inside the DATEV repertoire", () => {
     const next = random(7);

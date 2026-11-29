@@ -69,7 +69,7 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
   a button with its action, a field, a row's actions, a filter bar. An island
   stands wherever its primitive stands. v2.css and `describeV2` look through
   the `<solid-island>` and `<solid-client>` wrappers, so the layout stays the
-  same. Never make the whole screen one island to keep its layout.
+  same. Never make the whole screen one island: the frame is server markup that `attachWorkspaces()` brings alive (Workspace in [primitives](references/primitives.md)).
 - Strings come from the app's message catalog; recipes inline German sample
   text only to look like the real thing.
 - A v2 island imports only from `@k2b/ui/v2`, including `useLocale` for the

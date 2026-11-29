@@ -17,6 +17,7 @@ export { type PageAccent, pageAccent } from "./accent";
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
+export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
@@ -133,6 +134,8 @@ export {
   Tiles,
   type TilesProps,
   Workspace,
+  WorkspaceLayout,
+  type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
@@ -172,9 +175,13 @@ export {
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
+// "Now" between two rows of a list in time order, and where it stands.
+export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// A main action with a menu of its other ways beside it.
+export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";

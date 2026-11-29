@@ -834,7 +834,11 @@ branch:
   `fonts.css` and reports each served face to `served`. After `setContent`,
   some runs set the page in the fallback font. Without the preloads, a late
   face stays out of the server's page, but WebKit draws text laid out later
-  with it, such as an island's first render. The `core-font-preloads` rule
+  with it, such as an island's first render. A test of a slow first visit
+  puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `scripts/fixtures/cloud-font-head.ts`) and delays
+  the font files in its server: a route held in Playwright stays a failed face
+  in WebKit, so it never shows what a late download does. The `core-font-preloads` rule
   reports a test or fixture that builds `fonts.css` without `plexPreloads`;
   its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
@@ -1434,6 +1438,15 @@ the same PR; merge queue runs each have a unique concurrency group and are
 never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
+
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
