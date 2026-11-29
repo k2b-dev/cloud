@@ -349,7 +349,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             baseUrl={route.itemLinkBaseUrl}
             wormholes={state.wormholes}
             initialBuckets={state.kanbanBuckets}
-            foldedColumns={state.settings.foldedColumns ?? []}
+            foldedColumns={state.settings.foldedColumns}
             selectedItemId={state.selectedItemDetail?.item.id ?? ""}
             dateConfig={props.dateConfig}
             canWrite={state.canWrite}

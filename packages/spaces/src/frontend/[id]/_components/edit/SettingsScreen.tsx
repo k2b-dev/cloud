@@ -3,18 +3,19 @@ import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Bar, confirm, Notice, Pane, Tabs, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
+import { Canvas, confirm, Notice, Pane, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
 import type { SpaceSettingsContext } from "@/settings-context";
-import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
+import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesSidebarData } from "../sidebar/spaces-navigation";
 import { ApiKeysSection, PermissionsSection } from "./AccessSection";
 import { CalendarSection, createIdentityForm, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
+import { PortBody, PortHead } from "./settings-port";
 import { type SettingsSection, type SettingsTab, settingsPlaceOf, visibleSections, visibleTabs } from "./settings-tabs";
 import { TagsSection } from "./TagsSection";
 import { TemplatesSection } from "./TemplatesSection";
@@ -210,26 +211,18 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
-      // One head row: the four tabs, as a Space's views stand in its head; the sidebar shows the Space and the shell's
-      // phone bar names the page.
-      // k2b-ui gap (UP): title + tabs in one head row. Today the page's name cannot stand beside the tabs on both widths: a Path takes
-      // the start's whole room (v2.css `.k2-bar-start > .k2-path`), so the tabs stand at the head's far end, and the
-      // phone hides a start that holds a Path, tabs included (`[data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path)`);
-      // a lead title keeps its words on the phone and folds three tabs into "More"; tabs in the end miss the bar's line.
+      // MOCKUP PORT (spaces-v2-mockup v6, frame "settings"): one head row with the Space's mark, the page's name and the
+      // four tabs, as the mockup draws it (styles/settings.port.css); the phone hides the name, the shell's bar names it.
       head={
-        <Bar
-          start={
-            <Tabs
-              label={m.spaceSettings}
-              items={tabs().map((id) => ({
-                label: label(id),
-                href: tabHref(id),
-                current: id === tab(),
-                onNavigate: () => void open(id),
-              }))}
-            />
-          }
-        />
+        <Canvas label={m.spaceSettings}>
+          <PortHead
+            title={m.spaceSettings}
+            color={space().color}
+            icon={SPACE_MARK_ICON}
+            label={m.spaceSettings}
+            tabs={tabs().map((id) => ({ id, label: label(id), href: tabHref(id), current: id === tab(), onOpen: () => void open(id) }))}
+          />
+        </Canvas>
       }
     >
       <Pane label={label(tab())} scrollKey={`spaces-settings-${space().id}`}>
@@ -238,7 +231,11 @@ export default function SettingsScreen(props: SettingsScreenProps) {
             {m.settingsChangedElsewhere}
           </Notice>
         </Show>
-        <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
+        <Canvas label={label(tab())}>
+          <PortBody color={space().color}>
+            <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
+          </PortBody>
+        </Canvas>
         {/* last in the pane, so it floats at its bottom and covers no last row */}
         <Show when={visibleSections(tab(), permission()).includes("identity")}>
           <UnsavedBar draft={identity.draft} onSave={identity.save} />

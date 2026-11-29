@@ -21,6 +21,22 @@ test("a Space without folded columns carries no folded list", () => {
   expect(parseSpaceSettings(undefined, "Space1")).toEqual({ view: "list", hideSettings: false });
 });
 
+test("an empty folded list is the person's choice to fold nothing, so it stays and is kept in the cookie", () => {
+  // Without a list the board folds done columns by default; an empty list says the person unfolded them (spaces-v2-mockup v6).
+  expect(parseSpaceSettings(cookie({ Space1: { view: "kanban", foldedColumns: [] } }), "Space1")).toEqual({
+    view: "kanban",
+    hideSettings: false,
+    foldedColumns: [],
+  });
+  const fitted = fitSettingsCookie({
+    lastSpaceId: null,
+    pinnedSpaceIds: [],
+    recentSpaceIds: [],
+    spaces: { Space1: { view: "list", hideSettings: false, foldedColumns: [] } },
+  });
+  expect(fitted.spaces.Space1?.foldedColumns).toEqual([]);
+});
+
 test("the settings cookie keeps within its size budget by dropping default and least recently written Spaces", () => {
   const folded = Array.from({ length: 40 }, (_, index) => `column:Col${String(index).padStart(3, "0")}`);
   const spaces = Object.fromEntries(

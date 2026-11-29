@@ -166,6 +166,8 @@ type Scenario = {
   locale: "en" | "de";
   query?: string;
   folded?: string[];
+  /** The person has made no fold choice yet (no list in the settings cookie): the board folds its done columns. */
+  noFoldChoice?: boolean;
   buckets?: KanbanBucketInitial[];
   canWrite?: boolean;
   wormholes?: SpaceWormhole[];
@@ -184,7 +186,8 @@ const serverBody = (scenario: Scenario) => {
         tags: [{ id: "Tag001", spaceId: "Space1", name: "Logistics", color: "#0ea5e9" }],
         wormholes: scenario.wormholes ?? [],
         initialBuckets: scenario.buckets ?? unfiltered(),
-        foldedColumns: scenario.folded ?? [],
+        // an explicit choice, nothing folded, unless the case says the person has made none yet
+        foldedColumns: scenario.noFoldChoice ? undefined : (scenario.folded ?? []),
         selectedItemId: "",
         canWrite: scenario.canWrite ?? true,
         currentUserId: me.id,
@@ -949,16 +952,14 @@ describePart("board", "Spaces Kanban board in a browser", () => {
   }, 30_000);
 
   test("iPad landscape: writers' cards select no text and open no callout, while readers' cards and the toolbar still select", async () => {
-    // Only iOS WebKit knows the callout property, so the stylesheet shows that the card asks for it.
-    expect(css).toMatch(/\.\\\[-webkit-touch-callout\\:none\\\]\s*\{[^}]*-webkit-touch-callout:\s*none\s*;[^}]*\}/);
+    // Only iOS WebKit knows the callout property, so the stylesheet shows that a writer's card asks for it.
+    expect(css).toMatch(/\.sp-kc\.sp-write\s*\{[^}]*-webkit-touch-callout:\s*none\s*;[^}]*\}/);
     for (const canWrite of [true, false]) {
       const page = await open(iPadLandscape, { locale: "en", canWrite });
       try {
-        expect(
-          await page
-            .locator('article:has([data-item-id="Item02"])')
-            .evaluate((card) => card.classList.contains("[-webkit-touch-callout:none]")),
-        ).toBe(canWrite);
+        expect(await page.locator('article:has([data-item-id="Item02"])').evaluate((card) => card.classList.contains("sp-write"))).toBe(
+          canWrite,
+        );
         const selection = (selector: string) =>
           page
             .locator(selector)
@@ -1041,9 +1042,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the bar and the board share the one hairline between them
         expect(client.board.top).toBeGreaterThanOrEqual(client.toolbar.top + client.toolbar.height - 1);
         expect(client.documentScroll.width).toBe(client.documentScroll.client);
-        // The folded column is a narrow strip; open columns keep their width (224 px, the approved board of mockup v6) and
-        // scroll sideways on a phone.
-        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [224, 224, 40, 224]);
+        // The folded column is a narrow strip; open columns keep their width (cards of 224 px and 6 px of touch reach on
+        // each side, the approved board of mockup v6) and scroll sideways on a phone.
+        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [236, 236, 40, 236]);
         if (view === phone) expect(client.boardScroll.width).toBeGreaterThan(client.boardScroll.client);
         expect(await page.locator('[role="region"]').getAttribute("aria-describedby")).toBe("spaces-kanban-shortcuts-Space1");
         expect(await page.locator("#spaces-kanban-shortcuts-Space1").textContent()).toContain("Pfeiltasten");
@@ -1052,6 +1053,40 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       }
     }, 30_000);
   }
+
+  // Approved mockup v6 (frame "kanban"): Done stands as a folded strip until the person unfolds it, and the head counts
+  // the open items ("41 open"), as the list does.
+  test("with no fold choice yet the done columns stand folded, from the server on; a choice wins; the head counts the open items", async () => {
+    const open_ = unfiltered()
+      .filter((bucket) => bucket.kind === "column" && !bucket.isDone)
+      .reduce((sum, bucket) => sum + bucket.total, 0);
+    for (const javaScript of [false, true]) {
+      const page = await open(desktop, { locale: "en", noFoldChoice: true }, { javaScript });
+      try {
+        await page.locator('[data-spaces-kanban-fold="column:Col004"][aria-expanded="false"]').waitFor();
+        // the port's root carries data-port, so the v2 measurement treats it as ported markup (#4721)
+        expect(await page.locator(".sp-board[data-port]").count()).toBe(1);
+        const strip = page.locator('[data-spaces-kanban-fold="column:Col004"]');
+        expect(await strip.getAttribute("aria-label")).toMatch(/^Done \d+, unfold$/);
+        // the strip's visible text, read as one string, starts its name (axe label-content-name-mismatch)
+        const shown = await strip.evaluate((element) => (element.textContent ?? "").trim());
+        expect((await strip.getAttribute("aria-label"))?.startsWith(`${shown},`)).toBe(true);
+        // the other columns stay open
+        for (const key of ["column:Col001", "column:Col002", "column:Col003"])
+          expect(await page.locator(`[data-spaces-kanban-fold="${key}"]`).getAttribute("aria-expanded")).toBe("true");
+        await page.getByText(`${open_} open`, { exact: true }).waitFor();
+      } finally {
+        await page.context().close();
+      }
+    }
+    // the person's choice (here: nothing folded) wins over the default
+    const page = await open(desktop, { locale: "en", folded: [] });
+    try {
+      expect(await page.locator('[data-spaces-kanban-fold="column:Col004"]').getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
   test("hovering cards and columns moves nothing", async () => {
     const page = await open(desktop, { locale: "en" });
@@ -1074,7 +1109,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       await page.keyboard.press("Enter");
       await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="false"]');
       expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
-      expect(await fold.getAttribute("aria-label")).toBe("Unfold In progress, 2 items");
+      // the strip's name starts with what it shows, its name and count (axe label-content-name-mismatch)
+      expect(await fold.getAttribute("aria-label")).toBe("In progress 2, unfold");
       const settings = async () => {
         const cookie = await storedCookie(page, "settings-app-spaces");
         return cookie ? JSON.parse(decodeURIComponent(cookie.value)).spaces.Space1 : undefined;
@@ -1085,7 +1121,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       await page.keyboard.press("Enter");
       await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="true"]');
       expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
-      expect((await settings())?.foldedColumns).toBeUndefined();
+      // unfolding the last column is a choice too: an empty list, so done columns do not fold back by default
+      expect((await settings())?.foldedColumns).toEqual([]);
     } finally {
       await page.context().close();
     }
@@ -1530,11 +1567,11 @@ describePart("head", "Spaces Kanban board in a browser", () => {
       await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() =>
-        [...document.querySelectorAll('[role="region"] header span[title] > [aria-hidden="true"]')].some(
+        [...document.querySelectorAll('[role="region"] header em[title] > [aria-hidden="true"]')].some(
           (count) => count.textContent === "1/3",
         ),
       );
-      expect(await page.locator('[role="region"] header span[title] > [aria-hidden="true"]').allTextContents()).toEqual([
+      expect(await page.locator('[role="region"] header em[title] > [aria-hidden="true"]').allTextContents()).toEqual([
         "1/3",
         "1/2",
         "0/1",
@@ -1706,7 +1743,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(await cardsIn(page, "virtual:overdue")).toEqual(["Item09"]);
       expect(await cardsIn(page, "column:Col001")).toEqual(["Item01", "Item02", "Item03"]);
       expect(await cardsIn(page, "column:Col003")).toEqual(["Item06"]);
-      expect(await page.locator('[role="region"] header span[title] > [aria-hidden="true"]').allTextContents()).toEqual([
+      expect(await page.locator('[role="region"] header em[title] > [aria-hidden="true"]').allTextContents()).toEqual([
         "3",
         "2",
         "2",
@@ -1849,9 +1886,9 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     try {
       const handle = await cardHandle(page, "Hang the signs");
       await drag(page, handle, { x: handle.x + 30, y: handle.y + 60 });
-      await page.waitForFunction(() => document.querySelector('body > .spaces-kanban-card[aria-hidden="true"]') !== null);
+      await page.waitForFunction(() => document.querySelector('body > .sp-kc[aria-hidden="true"]') !== null);
       const shadows = await page.evaluate(() => {
-        const ghost = document.querySelector<HTMLElement>('body > .spaces-kanban-card[aria-hidden="true"]');
+        const ghost = document.querySelector<HTMLElement>('body > .sp-kc[aria-hidden="true"]');
         const probe = document.body.appendChild(document.createElement("div"));
         probe.style.boxShadow = "var(--k2b-shadow-float)";
         const float = getComputedStyle(probe).boxShadow;
@@ -2083,7 +2120,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
           ["Item11", "Item12"].map((id) => {
             const link = window.document.querySelector(`[data-spaces-kanban-card][data-item-id="${id}"]`)!;
             const card = link.closest("article")!.getBoundingClientRect();
-            const title = link.querySelector(".spaces-kanban-card-title")!;
+            const title = link.querySelector(".sp-kt")!;
             return {
               id,
               past: Math.max(0, Math.round(title.getBoundingClientRect().right - card.right)),
@@ -2287,7 +2324,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     try {
       moves.splice(0);
       const strip = page.locator('[data-spaces-kanban-fold="virtual:blocked"]');
-      expect(await strip.getAttribute("aria-label")).toBe("Blockiert ausklappen, 2 Einträge");
+      expect(await strip.getAttribute("aria-label")).toBe("Blockiert 2, ausklappen");
       expect((await page.locator('[data-spaces-kanban-column="virtual:blocked"]').boundingBox())!.width).toBe(40);
       await drag(page, await cardHandle(page, "Ask the bakery"), await center(strip));
       await page.waitForSelector('[data-spaces-kanban-fold="virtual:blocked"][data-spaces-kanban-no-drop]');
@@ -2662,9 +2699,9 @@ describePart("cards", "Spaces Kanban reactions", () => {
       await settled(page);
       const full = reactionCard(page, "ReactFull");
       const plain = reactionCard(page, "React03");
-      // The footer is one line of 24 px: nothing wrapped to a second row.
+      // The footer is one line of 22 px (mockup v6): nothing wrapped to a second row.
       const footer = await full.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
-      expect(footer).toBe(24);
+      expect(footer).toBe(22);
       expect(await reactionCount(page, "ReactFull").count()).toBe(1);
       expect((await full.boundingBox())!.height).toBe((await plain.boundingBox())!.height);
     } finally {
@@ -2778,7 +2815,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
       // A reader's card without reactions is its title and its facts line, nothing more.
       const plain = reactionCard(page, "React03");
       const footer = await plain.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
-      expect(footer).toBe(24);
+      expect(footer).toBe(22);
     } finally {
       await page.context().close();
     }
