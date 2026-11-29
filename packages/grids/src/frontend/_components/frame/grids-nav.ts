@@ -21,7 +21,10 @@ export const v2Icon = (value: string | null | undefined, fallback: string) => (v
 
 /**
  * How many places a group of the sidebar shows before its "N weitere": what one desktop sidebar shows without
- * scrolling at 900 px height, for a base with one group of places and "Auswertung" (derivation below).
+ * scrolling at 900 px height. There its places have 826 px (from the base's heading to the sidebar's end), and each
+ * row or heading takes 36 (32 and a gap of 4): 23 rows. A base with one long group, one short one (a heading and a
+ * place) and "Auswertung" (a heading, the queries, the documents and two workflows) needs 11 of them for the
+ * overview, the headings, the other places and "N weitere"; 12 remain for the long group.
  */
 export const NAV_GROUP_LIMIT = 12;
 
