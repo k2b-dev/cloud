@@ -312,7 +312,7 @@ describe("Spaces feedback channels", () => {
     const { prompts, toast } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
     const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
-    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection");
+    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection.port");
     const dispose = render(
       () =>
         createComponent(CommentsSection, {

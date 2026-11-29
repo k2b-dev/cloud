@@ -229,6 +229,46 @@
   background: var(--k2-warn-dot);
 }
 
+/* comments (spaces.css: `.cmt`, `.composer`) and the history (`.tli`) */
+.it-cmt {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.it-sh + .it-cmt {
+  border-top: 0;
+}
+.it-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.it-who b {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.it-who small,
+.it-hs small {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.it-composer {
+  margin-top: 10px;
+}
+.it-cf {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+.it-hs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 0;
+}
+
 /* the checklist (spaces.css: `.kmeter`, `.drow.chk`): progress after the count, rows with their box, the field to add */
 .it-kmeter {
   display: flex;

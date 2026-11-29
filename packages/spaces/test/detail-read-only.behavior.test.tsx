@@ -235,7 +235,7 @@ describe("Spaces detail for readers and occurrences", () => {
 
   test("who has access shows only to people with access of their own; while it loads or fails it keeps its place", async () => {
     const section = (dom: DomTestHarness) =>
-      [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"]')].find((entry) =>
+      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
         entry.textContent?.includes("Who has access"),
       );
     // A public link or public access alone reads the item, never who else may.
@@ -303,7 +303,7 @@ describe("Spaces detail for readers and occurrences", () => {
     const { dates } = await import("@k2b/stdlib");
     const dom = fresh();
     const dispose = await mount(dom, { canWrite: false });
-    const more = [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"]')].find((entry) =>
+    const more = [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
       entry.textContent?.startsWith("More about this task"),
     );
     const facts = [...(more?.querySelectorAll(".k2-fact-pair") ?? [])].map((pair) => [

@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce, MarkdownEditor } from "@k2b/ui";
-import { Bar, Button, Canvas, confirm, Dialog, Failed, Field, Input, Loading, Menu, Prose, Row, Section, useToast } from "@k2b/ui/v2";
+import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Prose, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceComment } from "@/contracts";
@@ -112,32 +112,38 @@ export default function CommentsSection(props: Props) {
   };
   const sortedComments = () => [...props.comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-  // The section's deeds stand where they draw no second line: earlier comments load from its head, and the composer's
-  // button follows the section (a Bar inside a Section draws a line on its head or on its end line).
+  // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section's head counts the comments and
+  // loads earlier ones; each comment its face, its writer, its time and its words; the composer with its foot (the hint
+  // and "Post comment"), in the open item's Canvas.
   return (
-    <>
-      <Section
-        title={props.recurrenceId ? t.occurrenceComments : t.comments}
-        count={props.total}
-        actions={
-          props.hasMore
-            ? [{ label: t.loadEarlierComments, icon: "chevron-up", disabled: props.loadingMore, onClick: () => void props.onLoadMore() }]
-            : undefined
-        }
-      >
-        <Show when={props.loadError}>{(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}</Show>
-        <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
-          <For each={sortedComments()}>
-            {(comment) => (
-              <>
-                <Row
-                  avatar={{
-                    name: comment.userName ?? t.unknownUser,
-                    image: comment.userId && comment.userAvatarHash ? cloudAvatarSource(comment.userId, comment.userAvatarHash) : undefined,
-                  }}
-                  lines={[comment.userName ?? t.unknownUser, dates.formatDateTimeRelative(comment.createdAt, props.dateConfig)]}
-                  end={
-                    props.canWrite && (comment.canEdit || comment.canDelete) ? (
+    <section class="it-sec" aria-label={props.recurrenceId ? t.occurrenceComments : t.comments}>
+      <h3 class="it-sh">
+        {props.recurrenceId ? t.occurrenceComments : t.comments}
+        <em>{props.total}</em>
+        <Show when={props.hasMore}>
+          <span class="it-sh-act">
+            <Button variant="text" icon="chevron-up" disabled={props.loadingMore} onClick={() => void props.onLoadMore()}>
+              {t.loadEarlierComments}
+            </Button>
+          </span>
+        </Show>
+      </h3>
+      <Show when={props.loadError}>{(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}</Show>
+      <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
+        <For each={sortedComments()}>
+          {(comment) => (
+            <div class="it-cmt">
+              <Avatar
+                name={comment.userName ?? t.unknownUser}
+                image={comment.userId && comment.userAvatarHash ? cloudAvatarSource(comment.userId, comment.userAvatarHash) : undefined}
+                decorative
+              />
+              <div>
+                <div class="it-who">
+                  <b>{comment.userName ?? t.unknownUser}</b>
+                  <small>{dates.formatDateTimeRelative(comment.createdAt, props.dateConfig)}</small>
+                  <Show when={props.canWrite && (comment.canEdit || comment.canDelete)}>
+                    <span class="it-end">
                       <Menu
                         label={t.moreActionsFor({ label: comment.userName ?? t.unknownUser })}
                         items={[
@@ -158,63 +164,58 @@ export default function CommentsSection(props: Props) {
                             : []),
                         ]}
                       />
-                    ) : undefined
-                  }
-                />
+                    </span>
+                  </Show>
+                </div>
                 <Prose markdown={comment.content} />
-              </>
-            )}
-          </For>
-        </Show>
-        <Show when={props.canWrite}>
-          {/* main's composer: the Markdown editor of @k2b/ui, as v1's Discussion.Composer embedded it. Ctrl or Cmd with Enter
-            sends, Enter starts a new line or the next list entry, and the formatting keys format.
-            k2b-ui gap: v2 has no message composer of its own yet, so the rich editor stands in a Canvas as it is. */}
-          <Canvas label={t.addComment}>
-            <MarkdownEditor
-              aria-label={t.addComment}
-              value={draft}
-              onValueChange={setDraft}
-              placeholder={t.commentPlaceholder}
-              lines={4}
-              noToolbar
-              showStats={false}
-              font="sans"
-              disabled={createCommentMutation.loading()}
-              error={createCommentMutation.error()?.message}
-              onSubmit={() => void post()}
-            />
-          </Canvas>
-        </Show>
-        <Show when={editing()}>
-          <Dialog
-            title={t.editComment}
-            open
-            onOpenChange={(open) => !open && setEditing(null)}
-            foot={
-              <>
-                <Button onClick={() => setEditing(null)}>{t.cancel}</Button>
-                <Button variant="primary" disabled={!edited().trim()} onClick={() => void saveEdit()}>
-                  {t.saveComment}
-                </Button>
-              </>
-            }
-          >
-            <Field label={t.comment} name="comment-edit" required>
-              <Input multiline value={edited()} onInput={setEdited} />
-            </Field>
-          </Dialog>
-        </Show>
-      </Section>
+              </div>
+            </div>
+          )}
+        </For>
+      </Show>
       <Show when={props.canWrite}>
-        <Bar
-          end={
+        {/* main's composer: the Markdown editor of @k2b/ui, as v1's Discussion.Composer embedded it. Ctrl or Cmd with Enter
+            sends, Enter starts a new line or the next list entry, and the formatting keys format. */}
+        <div class="it-composer">
+          <MarkdownEditor
+            aria-label={t.addComment}
+            value={draft}
+            onValueChange={setDraft}
+            placeholder={t.commentPlaceholder}
+            lines={4}
+            noToolbar
+            showStats={false}
+            font="sans"
+            disabled={createCommentMutation.loading()}
+            error={createCommentMutation.error()?.message}
+            onSubmit={() => void post()}
+          />
+          <div class="it-cf">
             <Button busy={createCommentMutation.loading()} disabled={!draft().trim()} onClick={() => void post()}>
               {t.postComment}
             </Button>
-          }
-        />
+          </div>
+        </div>
       </Show>
-    </>
+      <Show when={editing()}>
+        <Dialog
+          title={t.editComment}
+          open
+          onOpenChange={(open) => !open && setEditing(null)}
+          foot={
+            <>
+              <Button onClick={() => setEditing(null)}>{t.cancel}</Button>
+              <Button variant="primary" disabled={!edited().trim()} onClick={() => void saveEdit()}>
+                {t.saveComment}
+              </Button>
+            </>
+          }
+        >
+          <Field label={t.comment} name="comment-edit" required>
+            <Input multiline value={edited()} onInput={setEdited} />
+          </Field>
+        </Dialog>
+      </Show>
+    </section>
   );
 }

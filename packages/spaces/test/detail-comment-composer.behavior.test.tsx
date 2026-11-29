@@ -57,7 +57,7 @@ describe("Spaces comment composer", () => {
 
   const mount = async () => {
     const { LocaleProvider } = await import("@k2b/ui");
-    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection");
+    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection.port");
     dispose = render(
       () =>
         createComponent(LocaleProvider, {

@@ -28,7 +28,6 @@ import {
   Popover,
   Prose,
   Row,
-  Section,
   Text,
   useToast,
 } from "@k2b/ui/v2";
@@ -60,9 +59,9 @@ import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemRea
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
-import CommentsSection from "./CommentsSection";
+import CommentsSection from "./CommentsSection.port";
 import EventInvitations from "./EventInvitations";
-import ItemHistorySection from "./ItemHistorySection";
+import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
 import type { useItemDetailRoute } from "./item-detail-route";
 import TaskAttachmentsSection from "./TaskAttachmentsSection.port";
@@ -1330,64 +1329,67 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             onChanged={reconcileAfterWrite}
           />
         </Show>
-      </Canvas>
 
-      {/* What it is comes first, then who said and did what: comments, then the history. */}
-      <Show when={props.canWrite || comments.page().total > 0}>
-        <CommentsSection
-          spaceId={spaceId}
-          itemId={props.detail.commentTarget.itemId}
-          recurrenceId={props.detail.commentTarget.recurrenceId}
-          comments={comments.page().items}
-          total={comments.page().total}
-          loading={comments.query.loading()}
-          hasMore={comments.page().hasNext}
-          loadingMore={comments.query.loadingMore()}
-          loadError={comments.query.error()?.message}
-          onLoadMore={() => comments.query.loadMore()}
-          onRetry={() => comments.query.refresh()}
-          currentUserId={props.currentUserId}
-          onUpdate={comments.refresh}
-          dateConfig={props.dateConfig}
-          canWrite={props.canWrite}
-        />
-      </Show>
+        {/* What it is comes first, then who said and did what: comments, then the history. */}
+        <Show when={props.canWrite || comments.page().total > 0}>
+          <CommentsSection
+            spaceId={spaceId}
+            itemId={props.detail.commentTarget.itemId}
+            recurrenceId={props.detail.commentTarget.recurrenceId}
+            comments={comments.page().items}
+            total={comments.page().total}
+            loading={comments.query.loading()}
+            hasMore={comments.page().hasNext}
+            loadingMore={comments.query.loadingMore()}
+            loadError={comments.query.error()?.message}
+            onLoadMore={() => comments.query.loadMore()}
+            onRetry={() => comments.query.refresh()}
+            currentUserId={props.currentUserId}
+            onUpdate={comments.refresh}
+            dateConfig={props.dateConfig}
+            canWrite={props.canWrite}
+          />
+        </Show>
 
-      <Show when={props.route.detail()?.item.id === item().id}>
-        <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
-      </Show>
+        <Show when={props.route.detail()?.item.id === item().id}>
+          <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
+        </Show>
 
-      <Section title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-        <Facts
-          items={[
-            { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-            { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-            { label: "ID", value: item().id, mono: true, copy: item().id },
-          ]}
-        />
-      </Section>
-      <Show when={props.route.access()}>
-        {(access) => (
-          <Section title={t.accessTitle} summary={t.accessWholeSpace}>
-            <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
-              <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
-                <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
-                  {(entry) =>
-                    entry.kind === "person" ? (
-                      <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
-                    ) : (
-                      <Row
-                        icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
-                        lines={[entry.name, entry.role]}
-                      />
-                    )
-                  }
-                </For>
+        <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+          <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
+          <Facts
+            items={[
+              { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+              { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+              { label: "ID", value: item().id, mono: true, copy: item().id },
+            ]}
+          />
+        </section>
+        <Show when={props.route.access()}>
+          {(access) => (
+            <section class="it-sec" aria-label={t.accessTitle}>
+              <h3 class="it-sh">{t.accessTitle}</h3>
+              <p class="it-quiet">{t.accessWholeSpace}</p>
+              <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
+                <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
+                  <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
+                    {(entry) =>
+                      entry.kind === "person" ? (
+                        <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
+                      ) : (
+                        <Row
+                          icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
+                          lines={[entry.name, entry.role]}
+                        />
+                      )
+                    }
+                  </For>
+                </Show>
               </Show>
-            </Show>
-          </Section>
-        )}
-      </Show>
+            </section>
+          )}
+        </Show>
+      </Canvas>
       {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
           (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open
           item has no floating main action (#4373), so nothing covers it. */}

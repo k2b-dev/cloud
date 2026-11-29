@@ -457,6 +457,25 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame's comments, history and the quiet sections at the end (item.port.css): the composer with its own foot
+  // ("Post comment"), the history behind "Show history", More about and who has access as sections of the same form.
+  test("an open task's comments, history and More about are the frame's sections", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const comments = detail.locator('.it-sec[aria-label="Comments"]');
+      await comments.waitFor();
+      expect(await comments.locator(".it-composer .it-cf").getByRole("button", { name: "Post comment" }).count()).toBe(1);
+      const history = detail.locator('.it-sec[aria-label="History"]');
+      expect(await history.locator("h3").getByRole("button", { name: "Show history" }).count()).toBe(1);
+      expect(await detail.locator('.it-sec[aria-label="More about this task"] h3').textContent()).toBe("More about this task");
+      expect(await detail.locator('[data-k2-part="Section"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

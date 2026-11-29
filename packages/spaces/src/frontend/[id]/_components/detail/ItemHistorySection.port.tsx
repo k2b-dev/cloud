@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Failed, Loading, Row, Section } from "@k2b/ui/v2";
+import { Button, Failed, Loading } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
@@ -59,34 +59,58 @@ export default function ItemHistorySection(props: Props) {
     setExpanded(true);
   };
 
+  // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section shows its history on request;
+  // each entry its symbol, its sentence and its time, and the way to older ones is its own link under them.
   return (
-    <Section
-      title={t.history}
-      actions={shown() ? undefined : [{ label: t.historyShow, icon: "history", onClick: () => setShown(true) }]}
-      // The way to older entries is the section's own: a Bar as its last part would draw a second end line.
-      more={
-        shown() && (history.pages().length || !history.loading()) && more() && !history.error()
-          ? { label: t.historyOlder, disabled: history.loadingMore(), onClick: showOlder }
-          : undefined
-      }
-    >
+    <section class="it-sec" aria-label={t.history}>
+      <h3 class="it-sh">
+        {t.history}
+        <Show when={!shown()}>
+          <span class="it-sh-act">
+            <Button variant="text" icon="history" onClick={() => setShown(true)}>
+              {t.historyShow}
+            </Button>
+          </span>
+        </Show>
+      </h3>
       <Show when={shown()}>
         <Show when={history.pages().length || !history.loading()} fallback={<Loading rows={2} lines={2} />}>
           <For each={visible()}>
             {(row) => (
-              <Row
-                icon={row.icon.replace(/^ti\s+ti-/, "")}
-                lines={[row.sentence, dates.formatDateTime(row.at, props.dateConfig)]}
-                href={row.origin?.href ?? undefined}
-                action={row.origin?.runHref ? { label: t.historyOpenRun, href: row.origin.runHref } : undefined}
-              />
+              <div class="it-drow it-hist">
+                <i class={`${row.icon} it-lead`} aria-hidden="true" />
+                <span class="it-hs">
+                  <Show when={row.origin?.href} fallback={row.sentence}>
+                    {(href) => (
+                      <a class="it-nm" href={href()}>
+                        {row.sentence}
+                      </a>
+                    )}
+                  </Show>
+                  <small>{dates.formatDateTime(row.at, props.dateConfig)}</small>
+                </span>
+                <Show when={row.origin?.runHref}>
+                  {(runHref) => (
+                    <span class="it-end">
+                      <Button variant="text" href={runHref()}>
+                        {t.historyOpenRun}
+                      </Button>
+                    </span>
+                  )}
+                </Show>
+              </div>
             )}
           </For>
           <Show when={history.error()}>
             <Failed text={t.historyFailed} onRetry={() => void history.refresh()} />
           </Show>
+          <Show when={(history.pages().length || !history.loading()) && more() && !history.error()}>
+            <button type="button" class="it-more" disabled={history.loadingMore()} onClick={showOlder}>
+              {t.historyOlder}
+            </button>
+          </Show>
         </Show>
       </Show>
-    </Section>
+    </section>
   );
 }
