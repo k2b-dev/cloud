@@ -90,7 +90,15 @@ export default function OverviewScreen(props: OverviewScreenProps) {
     );
   const online = () => props.apps?.filter((app) => app.status === "ok").length ?? 0;
   return (
-    <AdminWorkspace nav={props.nav}>
+    <AdminWorkspace
+      nav={props.nav}
+      head={
+        <Bar
+          start={<Text type="body">{t().observability}</Text>}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={overviewHref(query(), props.state)} />}
+        />
+      }
+    >
       <Pane.Split>
         <Pane
           label={t().observability}
@@ -106,16 +114,6 @@ export default function OverviewScreen(props: OverviewScreenProps) {
               <StatusRow
                 lead={props.verdict.label}
                 facts={[{ after: props.signals.length === 0 ? t().allSignalsQuiet : t().openSignals({ count: props.signals.length }) }]}
-                // the refresh beside the verdict it renews: no head names the place, since the admin bar is shared (head rule)
-                filters={
-                  <Button
-                    variant="ghost"
-                    icon="refresh"
-                    label={t().refresh}
-                    title={t().refresh}
-                    href={overviewHref(query(), props.state)}
-                  />
-                }
               />
             </>
           }

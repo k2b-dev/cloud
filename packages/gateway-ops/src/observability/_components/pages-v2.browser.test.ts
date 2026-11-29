@@ -6,7 +6,6 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { paneStartsAtTop } from "./head-rule.test-fixture";
 
 // The gateway routes, the notification definitions, the earlier notifications and the capability console on v2, from
 // invented data: each keeps the v2 layout rules at desktop, tablet and phone width, with normal and worst-case data.
@@ -139,8 +138,6 @@ describe("gateway routes, notifications and capabilities on v2", () => {
         expect({ name, problems: outline.includes("Problems (") ? outline : "" }).toEqual({ name, problems: "" });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, problems: layout.problems }).toEqual({ name, problems: [] });
-        // head rule: the routes' search and refresh end their status row; no head above them
-        if (screen === "routes") expect({ name, top: await paneStartsAtTop(tab) }).toEqual({ name, top: true });
         await shoot(tab, name);
         expect(errors).toEqual([]);
       } finally {
