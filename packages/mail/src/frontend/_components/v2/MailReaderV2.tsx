@@ -516,15 +516,17 @@ export default function MailReaderV2(props: {
                 </Show>
                 <Menu icon="clock" label={props.text.later} items={menus.later()} />
                 <Menu items={menus.more()} />
-                <Button
-                  variant="ghost"
-                  icon="x"
-                  label={props.text.close}
-                  href={listHref()}
-                  onNavigate={(nav) => c().closeConversation(nav)}
-                  closes
-                />
               </>
+            }
+            close={
+              <Button
+                variant="ghost"
+                icon="x"
+                label={props.text.close}
+                href={listHref()}
+                onNavigate={(nav) => c().closeConversation(nav)}
+                closes
+              />
             }
           />
         </Canvas>

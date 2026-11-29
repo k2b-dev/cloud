@@ -34,7 +34,7 @@ export function ListHero(props: { figure: string; title: string; line?: string |
 export type ReaderFact = { label: string; value: JSX.Element; dot?: "ok" | "warn" };
 
 /** The head: the conversation's name and where it stands, its deeds at the end, its facts under them. */
-export function ReaderHead(props: { title: string; meta: string; actions: JSX.Element; facts: ReaderFact[] }) {
+export function ReaderHead(props: { title: string; meta: string; actions: JSX.Element; close: JSX.Element; facts: ReaderFact[] }) {
   return (
     <div class="mail-rp ohead">
       <div class="orow">
@@ -42,7 +42,11 @@ export function ReaderHead(props: { title: string; meta: string; actions: JSX.El
           <h1 title={props.title}>{props.title}</h1>
           <p class="ometa">{props.meta}</p>
         </div>
-        <div class="hacts">{props.actions}</div>
+        <div class="hacts">
+          {props.actions}
+          {/* on the phone the way back of the pane takes the close's place */}
+          <span class="close">{props.close}</span>
+        </div>
       </div>
       <Show when={props.facts.length > 0}>
         <dl class="facts">

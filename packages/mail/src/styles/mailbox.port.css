@@ -358,7 +358,26 @@
   .mail-rp.ohead {
     padding: 12px 16px;
   }
+  /* the deeds stand in their own row above the name, which then takes the whole width; the way back of the pane
+     takes the close's place */
   .mail-rp .orow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mail-rp .hacts {
+    order: -1;
+    margin-left: auto;
+  }
+  .mail-rp .oname {
+    flex-basis: 100%;
+  }
+  .mail-rp .oname h1 {
+    white-space: normal;
+  }
+  .mail-rp .hacts > .close {
+    display: none;
+  }
+  .mail-rp .brief .bh {
     flex-wrap: wrap;
   }
   .mail-rp.thread {
