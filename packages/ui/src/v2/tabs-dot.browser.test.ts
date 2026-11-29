@@ -87,8 +87,8 @@ for (const width of [1440, 1024])
       await settled(page);
       expect((await tabs(page)).lefts).toEqual(on.lefts);
       // the dot's word follows the tab's name
-      await expect(page.getByRole("link", { name: "Ablauf 3 nicht gespeichert" }).count()).resolves.toBe(1);
-      await expect(page.getByRole("link", { name: "Prüfung fehlgeschlagen" }).count()).resolves.toBe(1);
+      expect(await page.getByRole("link", { name: "Ablauf 3 nicht gespeichert" }).count()).toBe(1);
+      expect(await page.getByRole("link", { name: "Prüfung fehlgeschlagen" }).count()).toBe(1);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
@@ -103,7 +103,7 @@ test("390 px: a tab without room goes into the menu of further views with its co
     expect(hidden).toContain("Archiv");
     await page.locator(".k2-tabs-nav").getByRole("button", { name: /Mehr/ }).click();
     const archive = page.getByRole("menuitem", { name: /Archiv/ });
-    await expect(archive.textContent()).resolves.toContain("12 · wartet");
+    expect(await archive.textContent()).toContain("12 · wartet");
     await page.keyboard.press("Escape");
     await settled(page);
     expect((await measureV2Layout(page)).problems).toEqual([]);
