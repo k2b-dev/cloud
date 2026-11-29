@@ -475,6 +475,13 @@ name wraps in a small table and ends with "…" in one with column widths.
 
 ### Icon, Avatar, Chip, Progress, Ticks, RangeBar, Heat
 
+`Ticks` states: `ok`, `warn` (slow or waiting, amber), `bad` (failed, red,
+taller), `none` (no data, a low stub) and `open` (a place not filled, such as
+a shift short of a person: an amber outline). `DayBar` draws a day over its
+hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
+`label`, `color`) with one `label`. `Text type="figure"` (30/34) is the one
+figure of a screen or tile.
+
 - `Icon`: `name`, `label` (without one it is decoration), `tone`.
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
   lies over the initials: while it loads and when it fails the initials
