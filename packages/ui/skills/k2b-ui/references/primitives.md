@@ -775,6 +775,18 @@ name wraps in a small table and ends with "…" in one with column widths.
   cut; the head grows from 57 to 73 px, so a rename from one line to two
   moves the content below by 16 px.
 
+### SplitButton
+
+`SplitButton action={{ label, icon, onClick | href }} items={[…]} label="Weitere Arten anlegen"`:
+a main way with a menu of the other ways beside it ("Neue Aufgabe ▾" with
+"Neuer Termin" and templates). Two buttons joined into one shape, each a
+Tab stop; the chevron opens the menu (Enter, Space, arrow down). `label`
+names the chevron. `variant="primary"` for the page's main action; with
+`floats` (and the same action as `Workspace primary`) the phone shows the
+main way as the floating button and the other ways behind a "…" in the head.
+For a button whose only deed is its menu, use `Menu` with words or an
+`Action` with `items`.
+
 ## Overlays: Dialog, Menu, Popover, Toast
 
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open

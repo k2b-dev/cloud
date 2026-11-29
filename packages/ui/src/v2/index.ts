@@ -170,6 +170,8 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// A main action with a menu of its other ways beside it.
+export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
