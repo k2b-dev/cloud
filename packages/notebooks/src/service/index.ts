@@ -45,7 +45,6 @@ export const notebooksService = {
     list: activity.list,
     record: activity.record,
     noteAuthors: activity.noteAuthors,
-    noteEditDays: activity.noteEditDays,
   },
   notebook: {
     list: async (config: {
@@ -284,9 +283,8 @@ export const notebooksService = {
   pages: {
     list: pageList.listPages,
   },
-  /** The key figures in the head of a notebook's workspace screens: changes per day, notes, attachments. */
+  /** The key figures in the head of the attachments page. */
   figures: {
-    notes: notebookFigures.notesFigures,
     attachments: notebookFigures.attachmentFigures,
   },
   tag: {

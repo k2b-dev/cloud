@@ -2,10 +2,8 @@ import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import {
-  Avatar,
   Bar,
   Button,
-  Cells,
   Chip,
   FilterBar,
   Inline,
@@ -20,8 +18,7 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { NotesFigures } from "../../../service/notebook-figures";
-import type { PageEditor, PageListEntry } from "../../../service/page-list";
+import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
 import { buildNoteUrl } from "../../params";
 import NotebookSidebarBody from "../_components/sidebar/NotebookSidebarBody";
@@ -37,8 +34,6 @@ export type NotesListScreenProps = {
   pages: number;
   total: number;
   items: PageListEntry[];
-  /** The notebook's key figures for the head of the list: changes per day, notes, the last change. */
-  figures: NotesFigures;
   /** Parameters of the address that did not apply, already worded. */
   ignored: string | null;
   /** The presentation the list was opened in (`book` for readers); links to notes keep it. */
@@ -59,10 +54,12 @@ const personOf = (editor: { kind: string; id: string | null; displayName?: strin
 });
 
 /**
- * The notebook's notes as one table on v2: all of them or the favorites (views in the head), a tag and favorites as
- * statements, the search in the head, the order in words. Above it the notebook's key figures: how much changed in
- * the last days and by whom, and its notes. Each row shows who changed the note lately. It replaces the
- * tag page; every change shows the list again from the server, which filters it with the person's access.
+ * The notebook's notes as one calm table on v2 (notebooks-v2-mockup): all of them or the favorites (views in the
+ * head), a tag and favorites as statements, the search in the head, the order in words. Sorted by a time, the rows
+ * stand in groups of that time (today, yesterday, the last 7 and 30 days, older): the question one arrives with is
+ * what changed and where to go on. A row is the note's title with its first sentence, its tags, who changed it last
+ * and when. No figures above the list. It replaces the tag page; every change shows the list again from the server,
+ * which filters it with the person's access.
  */
 export default function NotesListScreen(props: NotesListScreenProps) {
   const locale = useLocale();
@@ -77,9 +74,26 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
   const favoritesView = () => notesViews(query()).favorites;
   const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
-  /** A filter or a search narrows the list; an order alone does not, so the hero's count stays the only one. */
-  const narrowed = () => Object.values(state().filters).some((value) => value != null) || Boolean(state().search);
-  const days = () => props.figures.days.length;
+  /** The rows' time: when the note was created or changed, by the order of the list. */
+  const stampOf = (note: PageListEntry) => (state().sort.field === "created" ? note.createdAt : note.updatedAt);
+  /** Days between a time and now in the person's time zone (0 = today): the group a row stands in. */
+  const dayKey = (at: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: props.ctx.dateConfig.timeZone ?? "UTC" }).format(new Date(at));
+  const daysAgo = (at: string) => Math.round((Date.parse(dayKey(props.now)) - Date.parse(dayKey(at))) / 86_400_000);
+  const groupOf = (note: PageListEntry) => {
+    const days = daysAgo(stampOf(note));
+    const [key, head] =
+      days <= 0
+        ? (["today", t().groupToday] as const)
+        : days === 1
+          ? (["yesterday", t().groupYesterday] as const)
+          : days < 7
+            ? (["week", t().groupWeek] as const)
+            : days < 30
+              ? (["month", t().groupMonth] as const)
+              : (["older", t().groupOlder] as const);
+    return { key, head: () => head };
+  };
 
   const change = (next: NotesState) => {
     setState(next);
@@ -95,7 +109,6 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const canWrite = sidebar.canWrite;
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
-  const editorsLabel = (editors: PageEditor[]) => t().changedByNames({ names: editors.map((editor) => editor.name).join(", ") });
 
   return (
     <>
@@ -158,37 +171,13 @@ export default function NotesListScreen(props: NotesListScreenProps) {
           scrollKey={`notebooks-notes-${notebookId()}`}
           status={
             <>
-              {/* k2b-ui gap: hero band + tinted object head (DP) – the notebook's hero figure with its real trend and
-                  its key facts stand in Cells until the band (figure 30, the trend as a chart) exists. */}
-              <Cells>
-                <Cells.Cell
-                  icon="pencil"
-                  label={t().changes({ days: days() })}
-                  value={number(props.figures.changes)}
-                  meta={props.figures.people > 0 ? t().byPeople({ count: number(props.figures.people) }) : t().noChangesYet}
-                  trend={{
-                    values: props.figures.days,
-                    label: t().changesTrend({
-                      days: days(),
-                      total: number(props.figures.changes),
-                      today: number(props.figures.days.at(-1) ?? 0),
-                    }),
-                  }}
-                />
-                <Cells.Cell
-                  icon="notes"
-                  label={t().notes}
-                  value={number(props.figures.notes)}
-                  meta={t().newNotes({ count: number(props.figures.newNotes), days: days() })}
-                />
-              </Cells>
               <FilterBar
                 query={query()}
                 state={state()}
                 onChange={change}
                 icons={{ favorite: "star", tag: "hash" }}
-                // the hero counts the notebook's notes; the bar counts only what a filter or search leaves
-                results={narrowed() ? t().notesCount({ count: number(props.total) }) : undefined}
+                // the one count of the list: the notes it holds, all of them or what a filter or search leaves
+                results={t().notesCount({ count: number(props.total) })}
                 end={<ListOrder query={query()} state={state()} onChange={change} />}
               />
             </>
@@ -205,6 +194,8 @@ export default function NotesListScreen(props: NotesListScreenProps) {
             label={t().notes}
             rows={props.items}
             rowKey={(note) => note.shortId}
+            // in the order of a time the rows stand in groups of that time; by title they need none
+            group={state().sort.field === "title" ? undefined : groupOf}
             open={(note) => ({ href: buildNoteUrl(notebookId(), note.shortId, props.mode === "book" ? "book" : undefined) })}
             empty={
               changed() || state().search
@@ -228,14 +219,22 @@ export default function NotesListScreen(props: NotesListScreenProps) {
               {
                 title: t().note,
                 // sized columns keep every row one line: long words end in "…" (B: rows keep one height)
-                width: { min: 180, default: 260 },
+                // k2b-ui gap: a column that takes the rest of a wide row (only the last one does); the note keeps a
+                // width that also fits 1024 px beside the sidebar
+                width: { min: 240, default: 380 },
                 mark: (note) => ({ icon: note.lockedAt ? "lock" : "file-text", label: note.lockedAt ? t().locked : undefined }),
-                cell: (note) => note.title,
+                // the title, then what the note is about in its first sentence, in one line
+                cell: (note) => (
+                  <Inline>
+                    <Text weight="medium">{note.title}</Text>
+                    <Show when={note.lockedAt ? t().lockedNote : note.preview}>{(about) => <Text type="meta">{about()}</Text>}</Show>
+                  </Inline>
+                ),
               },
               {
                 title: t().tags,
                 // two usual tags fit side by side ("#vertrieb" and "#planung"); a longer one is the gap below
-                width: { min: 120, default: 210 },
+                width: { min: 120, default: 170 },
                 drop: true,
                 // k2b-ui gap: Table cells (R) – a cell's content ends with "…" and shows its full text as a hint; until
                 // then a second tag that does not fit is cut at the column's edge.
@@ -253,18 +252,16 @@ export default function NotesListScreen(props: NotesListScreenProps) {
               },
               {
                 title: state().sort.field === "created" ? t().created : t().lastChanged,
-                width: { min: 110, default: 130 },
+                width: { min: 110, default: 120 },
                 align: "end",
                 cell: (note) => timeOf(note),
               },
               {
-                // the data column, last: it takes the rest of a wide row, so the facts stay together on the left
-                // instead of the row stretching between them (B: large screens never stretch rows)
                 title: t().changedBy,
                 drop: true,
-                // who changed the note lately, the last one first
-                cell: (note) =>
-                  note.editors.length > 0 ? <Avatar.Stack people={note.editors.map(personOf)} label={editorsLabel(note.editors)} /> : "",
+                // who changed the note last, by face and name; last, so it takes the rest of a wide row
+                avatar: (note) => (note.editors[0] ? personOf(note.editors[0]) : undefined),
+                cell: (note) => note.editors[0]?.name ?? "",
               },
             ]}
           />

@@ -96,12 +96,8 @@ function Harness() {
             <DetailPanel.Body>
               <nav>Ansichten</nav>
               <NoteViewMenu mode="edit" fullWidth={initial} initialRich host={() => port} />
-              <Section title="Inhalt" icon="ti ti-list">
-                Einleitung und Planung
-              </Section>
-              <Section title="Informationen" icon="ti ti-info-circle">
-                Unsere gemeinsame Notiz
-              </Section>
+              <Section title="Inhalt">Einleitung und Planung</Section>
+              <Section title="Informationen">Unsere gemeinsame Notiz</Section>
             </DetailPanel.Body>
           </DetailPanel>
         </AppWorkspace.Detail>

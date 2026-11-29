@@ -7,7 +7,6 @@ import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
-  Cells,
   confirm,
   Empty,
   Input,
@@ -87,10 +86,8 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
   const locale = useLocale();
   const t = createMemo(() => notebookWorkspaceMessages.resolve([locale()]).t);
   const words = createMemo(() => attachmentsPageMessages.resolve([locale()]).t);
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   // the head's figures follow a delete here, so the count, the bytes and the uploads never wait for a reload
   const [figures, setFigures] = createSignal(props.figures);
-  const days = () => figures().days.length;
   const toast = useToast();
   const sidebar = useNotebookSidebar({ ctx: props.ctx, current: "attachments", graphBack: props.graphBack });
   const notebookId = () => props.ctx.notebook.id;
@@ -190,29 +187,14 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
           scrollKey={`notebooks-attachments-${notebookId()}`}
           status={
             <>
-              {/* k2b-ui gap: hero band + tinted object head (DP) – the notebook's attachment figure with its real trend
-                  stands in Cells until the band (figure 30, the trend as a chart) exists. */}
-              <Cells>
-                <Cells.Cell
-                  icon="paperclip"
-                  label={words().attachmentsFigure}
-                  value={number(figures().count)}
-                  meta={words().addedIn({ count: number(figures().added), days: days() })}
-                  trend={{
-                    values: figures().days,
-                    label: words().uploadsTrend({
-                      days: days(),
-                      count: number(figures().added),
-                      today: number(figures().days.at(-1) ?? 0),
-                    }),
-                  }}
-                />
-                <Cells.Cell icon="database" label={words().storage} value={formatBytes(figures().bytes)} />
-              </Cells>
-              {/* the count of a search: what the search found, once; without one the figure above says it */}
-              <Show when={props.search}>
-                <StatusRow lead={t().attachmentCount({ count: props.total })} />
-              </Show>
+              {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
+              <StatusRow
+                lead={
+                  props.search
+                    ? t().attachmentCount({ count: props.total })
+                    : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes)}`
+                }
+              />
             </>
           }
         >

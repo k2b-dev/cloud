@@ -999,9 +999,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
           onNavigate: () => closePanel(),
         }}
         scrollKey="notebook-detail"
-        // k2b-ui gap: ObjectHead (DP) – the open note's tinted head (app tint ground, 40 px sign, name 18, meta line and
-        // key facts in one block). Until it lands, the note's mark and name stand in the head bar, and its meta line, three key
-        // facts and its one action in the first band.
+        // The note's head as in notebooks-v2-mockup: its sign and name (a record head would be the page's heading, which
+        // the note itself is); its meta line, key facts and one action follow in the first band.
         head={
           <Bar
             start={
@@ -1066,7 +1065,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Band>
 
         <Section
-          icon="users"
           title={t().hereNow}
           count={presencePeople().length || undefined}
           actions={[{ label: t().copyNoteLink, icon: "link", onClick: copyNoteLink }]}
@@ -1112,7 +1110,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         />
 
         <Show when={tasks().total > 0}>
-          <Section icon="list-check" title={t().tasks}>
+          <Section title={t().tasks}>
             {/* in a section the bar is inline: Inline gives it the text edge of the rows around it */}
             <Inline>
               <Progress value={tasks().done} of={tasks().total} label={t().tasksDone({ done: tasks().done, total: tasks().total })} />
@@ -1121,7 +1119,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Show>
 
         <Show when={outline().length >= 2}>
-          <Section icon="list-tree" title={t().contents} count={outline().length}>
+          <Section title={t().contents} count={outline().length}>
             {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
             <Index each={outline()}>
               {(item) => (
@@ -1141,7 +1139,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Section>
         </Show>
 
-        <Section icon="hash" title={t().tags} count={relations().tags.length || undefined}>
+        <Section title={t().tags} count={relations().tags.length || undefined}>
           <Show
             when={relations().tags.length > 0}
             fallback={
@@ -1168,7 +1166,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         <Show
           when={backlinksTotal() > 0 || relations().outgoing.length > 0}
           fallback={
-            <Section icon="link" title={t().noteLinks}>
+            <Section title={t().noteLinks}>
               <Text type="meta" muted>
                 {t().noneYet}
               </Text>
@@ -1178,7 +1176,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
           {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
           <Show when={backlinksTotal() > 0}>
             <Section
-              icon="arrow-back-up"
               title={t().linkedBy}
               count={backlinksTotal()}
               more={
@@ -1201,7 +1198,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             </Section>
           </Show>
           <Show when={relations().outgoing.length > 0}>
-            <Section icon="arrow-forward-up" title={t().linksTo} count={relations().outgoing.length}>
+            <Section title={t().linksTo} count={relations().outgoing.length}>
               <For each={relations().outgoing.map(linkItem)}>
                 {(link) => <Row lines={link.trailing ? [link.title, link.trailing] : [link.title]} href={link.href} />}
               </For>
@@ -1210,7 +1207,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Show>
 
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
-          <Section icon="paperclip" title={t().attachments} count={visibleAttachments().length || undefined}>
+          <Section title={t().attachments} count={visibleAttachments().length || undefined}>
             <Show
               when={!attachmentMetadata.error()}
               fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
@@ -1236,7 +1233,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Show>
 
         <Show when={namedBlocks().length > 0}>
-          <Section icon="at" title={t().references} count={namedBlocks().length}>
+          <Section title={t().references} count={namedBlocks().length}>
             <Index each={namedBlocks()}>
               {(block) => (
                 <Row
@@ -1253,7 +1250,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
         {/* Read-only for everyone with access of their own; public-link readers never get the list. */}
         <Show when={props.accessVisible}>
           <Section
-            icon="lock-access"
             title={t().access}
             summary={t().accessWholeNotebook}
             actions={
@@ -1288,17 +1284,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Section>
         </Show>
 
-        <Section
-          icon="info-circle"
-          title={t().properties}
-          more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}
-        >
+        <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
           <Facts items={facts()} />
         </Section>
 
         {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
         <Section
-          icon="activity"
           title={t().activity}
           more={
             !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
