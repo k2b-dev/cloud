@@ -2667,6 +2667,13 @@
 .k2-ui .k2-prose :where(ol) {
   list-style: decimal;
 }
+/* an image of this site (`images`) is at most as wide as the text and keeps its proportions */
+.k2-ui .k2-prose :where(img) {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: var(--k2-r-mark);
+}
 /* A table in reading text reads like a small v2 table: cells 12 px apart and flush with the text edge at both ends, the
    head in the type of a Table head, a hairline between rows. A column the author aligns right (`--:` in Markdown) holds
    numbers: they stand at the end in tabular figures, so amounts line up. */

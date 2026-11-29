@@ -1,0 +1,6 @@
+### v2 reading text dropped the images of a task
+
+- **What happened:** A Spaces task description with an attached image (`![Plan](/api/spaces/files/…)`) showed the image on v1 screens through `MarkdownView`. On the v2 detail, `Prose` showed only the image's words. Descriptions, comments and work notes lost their pictures (#4546).
+- **Root cause:** `Prose` always rendered Markdown with `allowImages: false`. That kept other sites from learning who read a text, but it had no way to show the images of the site itself.
+- **Error class:** A safety default with no safe way out. Each app that needs the blocked part has to go back to the old component or find a way around the default.
+- **Guard:** `Prose` has an opt-in `images`. It loads only a path of this site (`imageSources: "same-origin"` in `renderSafeMarkdown`); another site, a protocol-relative URL, `/\` and a path with a tab inside it show their words. `packages/ui/src/content/MarkdownView.policy.test.ts` checks each of those sources. `packages/ui/src/v2/server-markup.test.ts` checks that the server sends the image only with `images` and never in a compact text. `packages/ui/src/v2/prose-images.browser.test.ts` loads a wide image at 1440 and 390 px, checks that it stays within the text, and checks that the other site gets no request.

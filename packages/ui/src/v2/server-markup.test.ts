@@ -461,3 +461,15 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(person).not.toContain("k2-record-strut");
   expect(mark).toContain('data-record=""');
 });
+
+// #4546: reading text shows the images of this site where it asks for them (`images`), such as a task's attached plan;
+// without it, in a compact comment and from any other site an image shows its words and loads nothing
+test("Prose with `images` sends the images of this site in the server's markup, and only there", async () => {
+  const { Prose } = await import("./content");
+  const markdown = "![Plan](/api/spaces/files/f1) ![Pixel](https://example.com/pixel.png)";
+  const prose = (props: { images?: boolean; compact?: boolean }) => renderToString(() => createComponent(Prose, { markdown, ...props }));
+  const shown = prose({ images: true });
+  expect(shown.match(/<img [^>]*>/g)).toEqual([expect.stringContaining('src="/api/spaces/files/f1" alt="Plan"')]);
+  expect(shown).toContain("Pixel");
+  for (const props of [{}, { images: true, compact: true }]) expect(prose(props)).not.toContain("<img");
+});

@@ -448,8 +448,10 @@ inline. Emphasis is a weight, never a size.
 
 ### Prose
 
-Reading text (14/22, measure 720): `markdown` (rendered safely: no images,
-safe links only) or children. A Markdown table reads like a small table
+Reading text (14/22, measure 720): `markdown` (rendered safely: images as
+their words, safe links only) or children. `images` lets the Markdown's
+images of this site show (a path such as `/api/spaces/files/…`), at most
+as wide as the text; an image of any other site still shows its words. A Markdown table reads like a small table
 (cells 12 px apart, the head as a Table head); align a column of numbers
 right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the

@@ -34,6 +34,12 @@ export type MarkdownRenderOptions = {
   inlineTokens?: readonly string[];
   /** Whether to render images. False renders alt text without resource requests. Defaults to true. */
   allowImages?: boolean;
+  /**
+   * Which rendered images load. `"same-origin"` loads only a path on this site (`/api/…`); any other source, such as
+   * another site or a protocol-relative URL, renders its alt text, so no other server learns who read the text.
+   * Defaults to every safe source.
+   */
+  imageSources?: "same-origin";
   /** Whether to render tables. False renders each row as a line of text, its cells joined by " · ". Defaults to true. */
   allowTables?: boolean;
   /** Optional protocol allowlist, including trailing colons. Relative URLs resolve as HTTPS. */
@@ -46,11 +52,16 @@ export type MarkdownRenderOptions = {
 export const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
+/** The URL as a browser reads it: it drops control characters and white space inside a URL. */
+const urlAsRead = (value: string): string => value.trim().replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, "");
+
 const safeUrl = (value: string): string | null => {
-  const normalized = value.trim().replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, "");
-  if (/^(?:javascript|vbscript|data):/i.test(normalized)) return null;
+  if (/^(?:javascript|vbscript|data):/i.test(urlAsRead(value))) return null;
   return value;
 };
+
+/** A path on this site: one leading "/", never "//" or "/\" (which a browser reads as another host). */
+const sameOriginPath = (value: string): boolean => /^\/(?![/\\])/.test(urlAsRead(value));
 
 const normalizeInlineTokens = (tokens: readonly string[] | undefined): string[] =>
   [...new Set(tokens?.filter(Boolean) ?? [])].sort((left, right) => right.length - left.length);
@@ -111,6 +122,7 @@ export const createSafeRenderer = (options: MarkdownRenderOptions = {}): Rendere
   renderer.image = ({ href, title, text }: Tokens.Image) => {
     const url = safeUrl(href);
     if (!url || options.allowImages === false) return escapeHtml(text);
+    if (options.imageSources === "same-origin" && !sameOriginPath(url)) return escapeHtml(text);
     const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
     return `<img src="${escapeHtml(url)}" alt="${escapeHtml(text)}"${titleAttribute}>`;
   };

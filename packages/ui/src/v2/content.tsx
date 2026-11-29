@@ -100,11 +100,17 @@ export type ProseProps = {
    * its rows as lines of text. Images show their words as always; links and inline code stay.
    */
   compact?: boolean;
+  /**
+   * The Markdown's images of this site show, such as a file attached to a task (`![Plan](/api/spaces/files/…)`), at
+   * most as wide as the text. An image from any other site shows its words, so no other server learns who read the
+   * text. Off by default; a `compact` text shows every image as its words.
+   */
+  images?: boolean;
 } & (
   | {
       /**
        * Text in Markdown, such as a message. Raw HTML in it shows as text; links lead only to web pages and mail
-       * addresses; images show their words, they load nothing.
+       * addresses; images show their words and load nothing, unless `images` lets those of this site show.
        */
       markdown: string;
       children?: never;
@@ -135,7 +141,8 @@ export const Prose = (props: ProseProps) => {
         data-compact={props.compact ? "" : undefined}
         innerHTML={renderSafeMarkdown(props.markdown ?? "", {
           locale: locale(),
-          allowImages: false,
+          allowImages: props.images === true && !props.compact,
+          imageSources: "same-origin",
           allowTables: !props.compact,
           linkProtocols: proseLinks,
         })}
