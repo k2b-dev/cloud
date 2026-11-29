@@ -25,6 +25,13 @@ The workspace decides from its own width, on the server's page too, so nothing j
 - **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
 - **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
 
+## No head without a reason
+
+A head stands above the columns only when it adds something: the views of a list, the identity of a record with its facts or tabs, a list's filters and order. Where it would only say where the page stands, with a search and the main action, leave `head` out: the current row in the sidebar shows the place, and the workspace draws no head row on any width.
+
+- The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
+- On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
+
 ## Tabs or path?
 
 ### Tabs
@@ -99,13 +106,14 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav`, its views in `Tabs`, and its main action in the head and in `Workspace primary`.
+- Put the app's places in `Nav`, its views in `Tabs`, and its main action in `Nav primary` and `Workspace primary` (or, where the page keeps a head, in the head with `floats`).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.
 
 ### Don't
 
+- Keep a head that only says where the page stands, or put a search field in a head.
 - Put views or filters in the sidebar: a tag filters, it is no place.
 - Open an entry with `onClick` when it has an address.
 - Give the open entry a second way back on the phone.
