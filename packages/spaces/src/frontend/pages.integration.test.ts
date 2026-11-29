@@ -378,22 +378,32 @@ suite("every Spaces page's first view (integration)", () => {
   });
 
   // The danger zone names what deleting the Space takes away (mockup v6): its open and done items, tags and templates,
-  // counted on the server. The one-column Space holds three open tasks; the test adds one done task, a tag and two
-  // templates, so the line shows singular and plural.
+  // counted on the server, kinds without any left out, joined as the locale lists them. The one-column Space holds three
+  // open tasks; the test adds one done task, a tag and two templates, then takes everything away again.
   test("the danger zone names what deleting the Space takes away, counted on the server", async () => {
     const fixture = await seed(USUAL);
     const [space] = await sql<{ id: string; column_id: string }[]>`
       SELECT s.id, c.id AS column_id FROM spaces.spaces s JOIN spaces.columns c ON c.space_id = s.id WHERE s.short_id = ${fixture.single}`;
+    const line = async () => {
+      const response = await server.request(`${origin}/app/spaces/${fixture.single}/settings?tab=general`, {
+        headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() },
+      });
+      expect(response.status).toBe(200);
+      return /Deletes [^<]*undone\./.exec(await response.text())?.[0];
+    };
+    // only open tasks: no done items, tags or templates named
+    expect(await line()).toBe("Deletes 3 open items and every comment. This cannot be undone.");
     await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, rank, completed_at)
       VALUES (${shortId()}, ${space!.id}::uuid, ${space!.column_id}::uuid, 'Finished', 9 * 1024, ${NOW}::timestamptz)`;
     await sql`INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${shortId()}, ${space!.id}::uuid, 'Only tag', '#6366f1')`;
     await sql`INSERT INTO spaces.item_templates (short_id, space_id, kind, name)
       VALUES (${shortId()}, ${space!.id}::uuid, 'task', 'Weekly'), (${shortId()}, ${space!.id}::uuid, 'event', 'Review')`;
-    const response = await server.request(`${origin}/app/spaces/${fixture.single}/settings?tab=general`, {
-      headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() },
-    });
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Deletes 3 open and 1 done item, 1 tag, 2 templates and every comment. This cannot be undone.");
+    expect(await line()).toBe("Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. This cannot be undone.");
+    // nothing left but the Space itself
+    await sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
+    await sql`DELETE FROM spaces.tags WHERE space_id = ${space!.id}::uuid`;
+    await sql`DELETE FROM spaces.item_templates WHERE space_id = ${space!.id}::uuid`;
+    expect(await line()).toBe("Deletes this Space and every comment. This cannot be undone.");
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.

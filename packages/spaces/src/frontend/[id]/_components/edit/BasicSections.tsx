@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { i18n } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -284,9 +285,23 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
   );
 }
 
+/**
+ * What deleting the Space takes away, as the server counted it: the kinds it holds (none left out as "0 tags"), listed
+ * as the locale lists them, and every comment last.
+ */
+const deletionLine = (m: ReturnType<typeof useSpaceMessages>, locale: string, scope: NonNullable<SpaceSettingsContext["deletion"]>) => {
+  const kinds = [
+    scope.open + scope.done > 0 ? m.deleteItems(scope) : undefined,
+    scope.tags > 0 ? m.deleteTags({ count: scope.tags }) : undefined,
+    scope.templates > 0 ? m.deleteTemplates({ count: scope.templates }) : undefined,
+  ].filter((kind) => kind !== undefined);
+  return kinds.length === 0 ? m.deleteSpaceOnly : m.deleteSpaceScope({ list: i18n.formatList([...kinds, m.deleteEveryComment], locale) });
+};
+
 /** Deleting the Space with everything in it, after one question. */
 export function DangerSection(props: { spaceId: string; spaceName: string; deletion: SpaceSettingsContext["deletion"] }) {
   const m = useSpaceMessages();
+  const locale = useLocale();
   const toast = useToast();
   const remove = mutations.create<void, void>({
     mutation: async () => {
@@ -314,7 +329,7 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
           {
             title: m.deleteSpace,
             // what deleting takes away, counted by the server; the general sentence where no count came
-            text: props.deletion ? m.deleteSpaceScope(props.deletion) : m.deleteSpaceDescription,
+            text: props.deletion ? deletionLine(m, locale(), props.deletion) : m.deleteSpaceDescription,
             action: { label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() },
           },
         ]}
