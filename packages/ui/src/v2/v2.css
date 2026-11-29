@@ -1747,6 +1747,18 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+/* a quiet note after the count (Section meta), such as the day of a day list; it gives way first, cut with "…" */
+.k2-ui .k2-sh > .k2-sh-meta {
+  /* it takes only the room the title leaves (up to its own width), so the title never gives way for it */
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
 .k2-ui .k2-sh > .k2-sh-end {
   margin-left: auto;
   display: flex;
