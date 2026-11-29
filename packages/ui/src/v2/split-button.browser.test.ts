@@ -52,7 +52,7 @@ for (const width of [1440, 1024])
       const main = head(page).getByRole("button", { name: "Neue Aufgabe", exact: true });
       const more = head(page).getByRole("button", { name: "Weitere Arten anlegen", exact: true });
       // one button each; the phone's "…" stays away
-      await expect(more.count()).resolves.toBe(1);
+      expect(await more.count()).toBe(1);
       const shape = await page.locator(".k2-split-btn").evaluate((split) => {
         const [first, second] = [...split.querySelectorAll<HTMLElement>(":scope > .k2-btn")].filter(
           (button) => getComputedStyle(button).display !== "none",
@@ -93,10 +93,10 @@ for (const width of [1440, 1024])
 
 test("390 px: the floating button is the main way, and the head keeps the other ways behind a …", async () => {
   await withPage(390, async (page) => {
-    await expect(head(page).getByRole("button", { name: "Neue Aufgabe", exact: true }).count()).resolves.toBe(0);
+    expect(await head(page).getByRole("button", { name: "Neue Aufgabe", exact: true }).count()).toBe(0);
     const more = head(page).getByRole("button", { name: "Weitere Arten anlegen", exact: true });
-    await expect(more.count()).resolves.toBe(1);
-    await expect(more.locator(".ti-dots").count()).resolves.toBe(1);
+    expect(await more.count()).toBe(1);
+    expect(await more.locator(".ti-dots").count()).toBe(1);
     await page.locator(".k2-fab").click();
     expect(await pressed(page)).toEqual(["fab"]);
     await more.click();
