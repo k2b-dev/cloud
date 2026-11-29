@@ -483,16 +483,17 @@ function HomeBody(props: HomeProps) {
                                     )}
                                   </Show>
                                   <Show when={row.note || row.bad}>
+                                    {/* what failed first: where the row has no room, its kind gives way, never the failures */}
                                     <span class="gp-kind">
-                                      {row.note}
                                       <Show when={row.bad}>
                                         {(bad) => (
                                           <>
-                                            {row.note ? " · " : ""}
                                             <span class="gp-bad">{bad()}</span>
+                                            {row.note ? " · " : ""}
                                           </>
                                         )}
                                       </Show>
+                                      {row.note}
                                     </span>
                                   </Show>
                                 </td>

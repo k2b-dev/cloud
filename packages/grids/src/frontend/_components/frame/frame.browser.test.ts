@@ -483,7 +483,7 @@ describe("a base home on v2", () => {
       // the documents: how many, new since Monday, and the workflow that made the newest
       expect(await cells("Dokumente")).toEqual(["DokumenteRechnung", "214", "+11", "Rechnung stellen · vor 48 Minuten", ""]);
       // each workflow: its failed runs and its newest run; the one that is off has not run
-      expect(await cells("Rechnung stellen")).toEqual(["Rechnung stellenWorkflow · 4 fehlgeschlagen", "", "", "Lauf · vor 5 Minuten", ""]);
+      expect(await cells("Rechnung stellen")).toEqual(["Rechnung stellen4 fehlgeschlagen · Workflow", "", "", "Lauf · vor 5 Minuten", ""]);
       expect(await row("Rechnung stellen").locator(".gp-bad").textContent()).toBe("4 fehlgeschlagen");
       expect(await cells("Erinnerung")).toEqual(["ErinnerungWorkflow · aus", "", "", "", ""]);
       // no "–" pairs under Auswertung

@@ -260,7 +260,7 @@ describe("Grids base home on v2 (mockup w4-grids-home v3, p-home)", () => {
     expect(analysis).toMatch(/<span class="gp-plus" aria-hidden="true">\+<\/span>11<\/span>/);
     expect(analysis).toContain("Send invoice · 48 minutes ago");
     // each workflow: its failed runs in red and its newest run
-    expect(analysis).toContain('Workflow · <span class="gp-bad">4 failed</span>');
+    expect(analysis).toContain('<span class="gp-bad">4 failed</span> · Workflow');
     expect(analysis).toContain("Run · 5 minutes ago");
     // one failing workflow is named in the head, and its runs are the way out
     expect(html).toContain("4 runs of “Send invoice” failed");
