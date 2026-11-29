@@ -172,6 +172,8 @@ export type Fact = {
    * mid-word, and one click selects all of it for copying.
    */
   mono?: boolean;
+  /** A person's own words, such as a customer's wish: a quote with a quiet line at its start. */
+  quote?: boolean;
 };
 
 export type FactsProps = {
@@ -179,6 +181,12 @@ export type FactsProps = {
   items: readonly Fact[];
   /** All facts on one line, labels quiet before their values. */
   inline?: boolean;
+  /**
+   * One label column for every `Facts` of a record (116 px, 104 px on the phone; a longer label wraps), so the values
+   * of several sections stand on one edge, such as "Angaben" and "Eingaben". Without it the column takes its longest
+   * label.
+   */
+  fixedLabels?: boolean;
   /** At the end of the inline line, such as "Print". */
   end?: JSX.Element;
   /**
@@ -198,13 +206,19 @@ export type FactsProps = {
 export const Facts = (props: FactsProps) => {
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
-    <dl class="k2-facts" data-k2-part={part} data-inline={props.inline ? "" : undefined} aria-busy={props.loading ? "true" : undefined}>
+    <dl
+      class="k2-facts"
+      data-k2-part={part}
+      data-inline={props.inline ? "" : undefined}
+      data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      aria-busy={props.loading ? "true" : undefined}
+    >
       <For each={props.items}>
         {(item) => (
           <div class="k2-fact-pair">
             <dt>{item.label}</dt>
             <dd>
-              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined}>
+              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
                 <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
                   {item.value}
                 </Show>
@@ -354,8 +368,14 @@ export type RowProps = {
    * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
    */
   mark?: MarkProps;
-  /** … or a person. */
+  /** … or a person … */
   avatar?: Person;
+  /**
+   * … or the state of what the row stands for, as a dot, such as a run that failed (`bad`), waits (`warn`), went
+   * well (`ok`) or runs now (`app`): for rows of runs and jobs, where a tile would say less. Its `label` names it
+   * for assistive technology ("Fehlgeschlagen"); where the word should show too, put it in the row's words.
+   */
+  state?: { status: Status | "app"; label: string };
   /**
    * A small symbol on the lead's bottom right, such as a pin on a pinned chat's face, in place of a mark beside the
    * name; its label names it for assistive technology and as its hint.
@@ -607,28 +627,35 @@ export const Row = (props: RowProps) => {
           when={props.tick}
           fallback={
             <Show
-              when={props.avatar}
+              when={props.state}
               fallback={
                 <Show
-                  when={props.mark}
+                  when={props.avatar}
                   fallback={
                     <Show
-                      when={props.icon}
+                      when={props.mark}
                       fallback={
-                        <Show when={props.unread}>
-                          <Dot status="ok" />
+                        <Show
+                          when={props.icon}
+                          fallback={
+                            <Show when={props.unread}>
+                              <Dot status="ok" />
+                            </Show>
+                          }
+                        >
+                          {(name) => <Icon name={name()} />}
                         </Show>
                       }
                     >
-                      {(name) => <Icon name={name()} />}
+                      {(mark) => <Mark {...mark()} />}
                     </Show>
                   }
                 >
-                  {(mark) => <Mark {...mark()} />}
+                  {(person) => <Avatar {...person()} />}
                 </Show>
               }
             >
-              {(person) => <Avatar {...person()} />}
+              {(state) => <Dot status={state().status} label={state().label} />}
             </Show>
           }
         >

@@ -328,9 +328,9 @@ content, a list and its detail, one section and the next. A `Row`:
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
-  table; 24 px, 32 in a list that shows pictures of its things (a mark
-  with `image` or `kind`, and the folders beside them); a row with a mark
-  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or a
+  table; 24 px on one line, 32 px on two or three), or `avatar`, or
+  `state: { status, label }` (a run or a job: the dot of its state, `app`
+  for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
   colour of what it belongs to, such as a date in its place's green: the
   symbol alone, no tile, 3:1 to the surface in light and dark), or a dot
@@ -360,6 +360,19 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
+- `tick: { done, onChange(done) }`: a task. A round tick of 18 px is the
+  row's lead (its symbol, mark or person give way), a checkbox named by the
+  title: a click or Space ticks it off without opening the row. A `done`
+  row shows the tick filled in the colour of done and its title struck
+  through and quiet; nothing moves. The row shows what the app holds: a
+  tick the app does not take (yet) springs back. On a touch screen the
+  tick takes 44 px. It is never the square box of a selection: a row with
+  a tick takes no `select`. Dates beside tasks keep their symbol; every
+  lead of such a list is as wide as the tick, so the titles start in one
+  line. `disabled` (a reader, a blocked task: the state shows, dimmed, no
+  change) and `saving` (the change is on its way: a ring turns around the
+  face, still for less motion; a second press waits); nothing moves between
+  the states.
 - `NowLine time="10:40"` (with `datetime` for machines) between two rows
   of a list in time order: a line of 1.5 px in the app's colour with the
   time at its start. It takes no height, so no row moves when it comes,
@@ -465,10 +478,13 @@ no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
-`items: { label, value, hint?, copy?, mono? }[]`: label 12 quiet, value 13, 32 px
+`items: { label, value, hint?, copy?, mono?, quote? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
-edges.
+edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
+one label column of 116 px (104 on the phone, a longer label wraps), so
+every value of the record stands on one edge. `quote` shows a person's own
+words (a customer's wish) with a quiet line at their start.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
