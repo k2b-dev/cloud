@@ -101,6 +101,8 @@ export {
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
+// A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
+export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
@@ -167,6 +169,8 @@ export {
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
+// "Now" between two rows of a list in time order, and where it stands.
+export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
@@ -175,3 +179,4 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, Status, TwoActions, Width } from "./types";
+export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";

@@ -331,6 +331,13 @@ content, a list and its detail, one section and the next. A `Row`:
   a tick takes no `select`. Dates beside tasks keep their symbol; every
   lead of such a list is as wide as the tick, so the titles start in one
   line.
+- `NowLine time="10:40"` (with `datetime` for machines) between two rows
+  of a list in time order: a line of 1.5 px in the app's colour with the
+  time at its start. It takes no height, so no row moves when it comes,
+  goes or moves on; it covers the rows' quiet line. Put it where your sort
+  key says: `nowIndex(keys, now)` is the index of the first row after now
+  (the list's length when all are earlier). Assistive technology hears it as
+  an entry "Jetzt, 10:40".
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
@@ -562,6 +569,18 @@ name wraps in a small table and ends with "…" in one with column widths.
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
+- `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
+  The draft holds the form's values against what is stored: `value()`,
+  `set(key, value)` from each control, `changes()` (fields that differ; a
+  field changed back is no change), `discard()` and `saved(stored, sent)`
+  (a field changed while the save ran keeps its change). `UnsavedBar draft
+  onSave`, last in the form's `Pane`, shows "1 Änderung · Verwerfen ·
+  Speichern" floating at the bottom of the pane (across it on the phone)
+  only while something changed; it covers no last row and moves nothing.
+  `onSave(value)` stores and resolves with what is stored now, or nothing;
+  a save that throws keeps the bar with the reason and "Erneut versuchen".
+  Escape discards (it asks first when more than one change would go), and
+  leaving the page with changes asks first. No footer save `Bar` beside it.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
