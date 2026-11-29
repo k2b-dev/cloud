@@ -377,11 +377,15 @@ for (const [width, height] of [
         { props: propsFor(`/app/chat/c/${chat}?panel=info`) },
       );
       await settled(page);
-      await page.route("**/*.js", (route) => route.abort());
+      // Only the dialogs' chunk fails: the page's other parts load their code on demand too (the info, and the chunks
+      // its code asks for), and a cut of every script reached them in WebKit, whose toast then covered the head (#4635).
+      await page.route("**/ChatDialogsV2-*.js", (route) => route.abort());
       await infoMenu(page, "Edit details");
       await page.getByText("Not opened", { exact: true }).waitFor();
       await page.getByText("This window could not be loaded. Try again.", { exact: true }).waitFor();
       expect(await page.getByRole("dialog", { name: "Chat details" }).count()).toBe(0);
+      // the dialog's own toast, never the one of a part of the page that could not load
+      expect(await page.getByText("Part of this page could not load", { exact: false }).count()).toBe(0);
       await settled(page);
       await shoot(page, `28-toast-dialog-failed-light-${width}`);
       expect(
