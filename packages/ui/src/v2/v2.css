@@ -128,6 +128,7 @@
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
   --k2-t-lead: 600 18px/24px var(--k2-font);
+  --k2-t-figure: 600 30px/34px var(--k2-font);
 
   font: var(--k2-t-row);
   color: var(--k2-text);
@@ -213,6 +214,9 @@
 }
 .k2-ui .k2-t-lead {
   font: var(--k2-t-lead);
+}
+.k2-ui .k2-t-figure {
+  font: var(--k2-t-figure);
 }
 .k2-ui .k2-strong {
   font-weight: 600;
@@ -1030,6 +1034,172 @@
 }
 .k2-ui .k2-band > :is(.k2-bar, .k2-notice, .k2-cells, .k2-sec, .k2-facts-line, .k2-table-scroll) {
   border-block: 0;
+}
+
+/* ── Figures: the head of a page that answers with a number ──────────────────────────────────────────────────
+   The main figure large with its label beside it and a quiet line, its history as bars, and up to three figures at
+   the end with a line between them; where the row has no room the figures take the next row. On the phone they stand
+   three across under the main figure, without their quiet units. */
+.k2-ui .k2-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  padding: 16px var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  color: var(--k2-text);
+  min-width: 0;
+}
+.k2-ui .k2-figures-main {
+  display: flex;
+  align-items: center;
+  gap: 12px 16px;
+  min-width: 0;
+}
+.k2-ui .k2-figures-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-figures-value[data-tone="app"] {
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-figures-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-figures-label {
+  font: var(--k2-t-row);
+  font-weight: 600;
+}
+.k2-ui .k2-figures-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-figures-trend {
+  display: grid;
+  gap: 2px;
+  flex: none;
+}
+.k2-ui .k2-figures-trend > .k2-spark {
+  gap: 3px;
+  height: 40px;
+}
+.k2-ui .k2-figures-trend > .k2-spark > i {
+  width: 6px;
+}
+.k2-ui .k2-figures-trend:is([data-status="ok"], [data-status="warn"], [data-status="bad"]) > .k2-spark {
+  --k2-c-soft: color-mix(in srgb, var(--k2-state-dot) 35%, var(--k2-surface));
+  --k2-c-ink: var(--k2-state-dot);
+}
+.k2-ui .k2-figures-trend[data-status="ok"] {
+  --k2-state-dot: var(--k2-ok-dot);
+}
+.k2-ui .k2-figures-trend[data-status="warn"] {
+  --k2-state-dot: var(--k2-warn-dot);
+}
+.k2-ui .k2-figures-trend[data-status="bad"] {
+  --k2-state-dot: var(--k2-bad-dot);
+}
+.k2-ui .k2-figures-span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-figures-list {
+  display: flex;
+  margin: 0 0 0 auto;
+  min-width: 0;
+}
+.k2-ui .k2-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-inline: 16px;
+}
+.k2-ui .k2-figure:first-child {
+  padding-inline-start: 0;
+}
+.k2-ui .k2-figure + .k2-figure {
+  border-inline-start: var(--k2-hairline);
+}
+.k2-ui .k2-figure > dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+.k2-ui .k2-figure > dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+  min-width: 0;
+}
+.k2-ui .k2-figure > dd > b {
+  font: var(--k2-t-lead);
+  font-variant-numeric: tabular-nums;
+}
+/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
+.k2-ui .k2-figure > dd[data-status] > b::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: var(--k2-r-round);
+  vertical-align: middle;
+  background: var(--k2-state-dot);
+}
+.k2-ui .k2-figure > dd[data-status="ok"] {
+  --k2-state-dot: var(--k2-ok-dot);
+  color: var(--k2-ok);
+}
+.k2-ui .k2-figure > dd[data-status="warn"] {
+  --k2-state-dot: var(--k2-warn-dot);
+  color: var(--k2-warn);
+}
+.k2-ui .k2-figure > dd[data-status="bad"] {
+  --k2-state-dot: var(--k2-bad-dot);
+  color: var(--k2-bad);
+}
+.k2-ui .k2-figure-unit,
+.k2-ui .k2-figure-link {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  text-decoration: none;
+}
+.k2-ui .k2-figure-link[href]:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-figures-main {
+    flex: 1 1 100%;
+  }
+  .k2-ui .k2-figures-trend {
+    margin-inline-start: auto;
+  }
+  .k2-ui .k2-figures-trend > .k2-spark {
+    gap: 2px;
+  }
+  .k2-ui .k2-figures-trend > .k2-spark > i {
+    width: 4px;
+  }
+  .k2-ui .k2-figures-list {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+  .k2-ui .k2-figure {
+    flex: 1 1 0;
+  }
+  .k2-ui .k2-figure-unit {
+    display: none;
+  }
 }
 
 /* ── Cells: two to four equal cells with a line between them ────────────────────────────────────────────────── */

@@ -32,7 +32,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Text
 
-Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size.
+Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
 

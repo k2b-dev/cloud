@@ -68,7 +68,7 @@ describe("v2.css in a browser", () => {
     [390, textEdge.phone],
   ] as const)
     test(
-      `${width} px: four type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
+      `${width} px: the type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
       async () => {
         const page = await open(
           `${Object.keys(typeRoles)
