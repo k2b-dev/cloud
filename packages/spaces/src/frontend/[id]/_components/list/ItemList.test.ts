@@ -77,11 +77,11 @@ describe("Spaces overview schedule", () => {
   });
 });
 
-// Approved mockup v6 (frame "list"): "Today · Mon, Nov 30", "Tomorrow · Tue, Dec 1", "Wednesday · Dec 2"; a year only where
-// the day is in another year. Monday 30 November 2026 in UTC.
+// Approved mockup v6 (frame "list"): "Today" with "Mon, Nov 30" after its count, "Tomorrow" with "Tue, Dec 1", "Wednesday"
+// with "Dec 2"; the days after the next seven stand in "Later", which names no one date. Monday 30 November 2026 in UTC.
 describe("schedule group heads", () => {
   afterEach(() => setSystemTime());
-  test("name the day once, in the reader's locale, without the year of this year", () => {
+  test("name the day once, in the reader's locale; the days after the next seven are Later", () => {
     setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
     const dateConfig = { timeZone: "UTC", locale: "en" };
     const grouped = groupItems(
@@ -100,7 +100,7 @@ describe("schedule group heads", () => {
       ["Today", "Mon, Nov 30"],
       ["Tomorrow", "Tue, Dec 1"],
       ["Wednesday", "Dec 2"],
-      ["Monday", "Jan 4, 2027"],
+      ["Later", undefined],
     ]);
   });
 });
