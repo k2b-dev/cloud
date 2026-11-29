@@ -4283,11 +4283,13 @@
    of a thing are, so ten stand in a field's row, after what they mark in the chosen colour (`preview`) */
 .k2-ui .k2-color[data-swatches-only] {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   max-width: none;
 }
+/* the first row of swatches stands beside the middle of the 32 px mark, also when the row must wrap */
 .k2-ui .k2-color[data-swatches-only] > .k2-color-swatches {
   gap: 6px;
+  padding-block: 4px;
 }
 .k2-ui .k2-color[data-swatches-only] .k2-color-preset {
   width: 24px;

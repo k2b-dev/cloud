@@ -63,6 +63,15 @@ for (const width of [1440, 1024, 390])
       const [markBox, firstBox] = await Promise.all([mark.boundingBox(), list.getByRole("option").first().boundingBox()]);
       expect(markBox!.x + markBox!.width <= firstBox!.x).toBe(true);
       expect(Math.abs(markBox!.y + markBox!.height / 2 - (firstBox!.y + firstBox!.height / 2))).toBeLessThanOrEqual(1);
+      // where the row must wrap (a narrow place), the mark stays beside the first row of swatches
+      await list.evaluate((row) => {
+        row.style.maxWidth = "150px";
+      });
+      const [wrappedMark, wrappedFirst] = await Promise.all([mark.boundingBox(), list.getByRole("option").first().boundingBox()]);
+      expect(Math.abs(wrappedMark!.y + wrappedMark!.height / 2 - (wrappedFirst!.y + wrappedFirst!.height / 2))).toBeLessThanOrEqual(1);
+      await list.evaluate((row) => {
+        row.style.maxWidth = "";
+      });
       // no code and no picker of an own colour
       expect(await page.getByRole("textbox").count()).toBe(0);
       expect(await page.locator(".k2-color-swatch").count()).toBe(0);
