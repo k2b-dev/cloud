@@ -367,7 +367,11 @@ lines), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
-page itself if it needs one. The last column takes the rest. Chips,
+page itself if it needs one. The last column takes the rest, unless one
+column has `rest` (the name, so a quiet "Geändert" after it keeps its
+width at the end); then every other column keeps its width, the rest
+column's own `width` is its least, and a place narrower than all widths
+together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
 onOpen }` makes each row open its entry.
 
