@@ -98,6 +98,11 @@
 }
 
 /* ── days and rows (gustav.css .grp2; taste.css .rows/.r/.mark) ── */
+/* the scrolling list (Cloud's VirtualFeed): its own height inside the dialog, so the rows it renders stay few */
+.gc .gc-list {
+  height: min(520px, 60dvh);
+}
+.gc .gc-day,
 .gc-grp h3 {
   padding: 14px 0 4px;
   font-size: 12px;

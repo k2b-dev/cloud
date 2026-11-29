@@ -1,10 +1,10 @@
 import type { AiConversation, AiProject } from "@k2b/cloud/ai";
 import { Link } from "@k2b/ssr/nav";
-import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Dialog, Empty, Failed, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
+import { useLocale, VirtualFeed } from "@k2b/ui";
+import { Canvas, Dialog, Empty, Failed, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { type ChatView, createAllChats, emptyViewText } from "../all-chats-state";
+import { type ChatView, createAllChatsFeed, emptyViewText } from "../all-chats-state";
 import { assistantConversationHref, type ConversationOpenResult, shouldCommitConversationNavigation } from "../assistant-navigation";
 import { contextBoxWhen } from "../chat-context-box";
 import { useAssistantText } from "../ui-copy";
@@ -24,8 +24,9 @@ const dayGroup = (iso: string, now: Date, timeZone: string): "today" | "yesterda
  * All chats on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 6 "Alle Chats": `.dlg`,
  * `.tabs`, `.grp2`, `.rows`, `.r`): its views Offen · Erledigt · Archiv, the search and the Project filter, then the
  * chats by day, each with its Project's mark (or a calm chat sign) and name (or "privat"), its state and its time. An
- * archived chat is restored from its row; any other row opens its chat and closes the dialog. The same state as v1
- * (`createAllChats`), with its other filters (new responses, running …) in the filter menu. Styles:
+ * archived chat is restored from its row; any other row opens its chat and closes the dialog. The chats are one list
+ * without a bound: Cloud's `VirtualFeed` keeps the rendered rows few and asks for the next page of twenty as the person
+ * scrolls (`createAllChatsFeed`); v1's other filters (new responses, running …) stand in the filter menu. Styles:
  * `styles/all-chats.port.css`.
  */
 export default function AssistantAllChatsDialogV2(props: {
@@ -40,7 +41,7 @@ export default function AssistantAllChatsDialogV2(props: {
   const t = () => assistantV2Messages.resolve([locale()]).t;
   const toast = useToast();
   // v2 opens on the open chats; "Alle erledigten Chats …" opens on its tab.
-  const all = createAllChats({
+  const all = createAllChatsFeed({
     close: props.onClose,
     initialView: !props.initialView || props.initialView === "all" ? "open" : props.initialView,
     openConversation: props.openConversation,
@@ -63,17 +64,16 @@ export default function AssistantAllChatsDialogV2(props: {
     setRestoring(chat.id);
     try {
       await assistantApi.restoreConversation(chat.id);
-      void all.result.refresh();
+      void all.feed.refresh();
     } catch {
       toast(text("Could not restore chat"), { status: "bad", retry: () => restore(chat) });
     } finally {
       setRestoring(null);
     }
   };
-  const busy = () => all.result.loading() || all.result.refreshing();
   // Each view's count (mockup screen 6): one bounded read per view (a page of one), for the chosen Project, not the search.
   const [counts] = createResource(
-    () => ({ project: all.project(), changed: all.result.data() }),
+    () => ({ project: all.project(), changed: all.feed.pages()[0] }),
     async ({ project }) => {
       const total = (input: { done?: boolean; archived?: boolean }) =>
         assistantApi
@@ -86,19 +86,10 @@ export default function AssistantAllChatsDialogV2(props: {
   );
   const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (chat: AiConversation) => (all.view() === "done" ? chat.lastUsedAt : chat.updatedAt);
-  /** The page's chats by day, newest first: a pinned chat stands in its day (the sidebar keeps the pinned on top). */
-  const groups = () => {
-    const now = new Date();
-    const out: { key: string; label: string; items: AiConversation[] }[] = [];
-    const items = (all.result.data()?.items ?? []).toSorted((a, b) => Date.parse(when(b)) - Date.parse(when(a)));
-    for (const chat of items) {
-      const key = dayGroup(when(chat), now, timeZone());
-      const last = out.at(-1);
-      if (last?.key === key) last.items.push(chat);
-      else out.push({ key, label: t().allGroup({ group: key }), items: [chat] });
-    }
-    return out;
-  };
+  /** The loaded chats newest first: a pinned chat stands in its day (the sidebar keeps the pinned on top). */
+  const ordered = () => all.items().toSorted((a, b) => Date.parse(when(b)) - Date.parse(when(a)));
+  const now = new Date();
+  const groupOf = (chat: AiConversation) => dayGroup(when(chat), now, timeZone());
   const filterLabel = () => {
     const project = props.projects().find((entry) => entry.id === all.project());
     const state = states().find((entry) => entry.value === all.view());
@@ -112,18 +103,11 @@ export default function AssistantAllChatsDialogV2(props: {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
+      // No pages to turn: the list loads on as it scrolls; the foot says how many chats the view holds.
       foot={
-        <>
-          <Text muted>
-            {text("Page")} {all.page()} {text("of")} {all.totalPages()}
-          </Text>
-          <Button icon="chevron-left" disabled={all.page() <= 1 || busy()} onClick={() => all.setPage((value) => Math.max(1, value - 1))}>
-            {text("Previous")}
-          </Button>
-          <Button icon="chevron-right" disabled={!all.result.data()?.hasNext || busy()} onClick={() => all.setPage((value) => value + 1)}>
-            {text("Next")}
-          </Button>
-        </>
+        <Show when={all.total() !== undefined}>
+          <Text muted>{t().allCount({ count: all.total() ?? 0 })}</Text>
+        </Show>
       }
     >
       <Canvas label={text("All chats")}>
@@ -173,95 +157,85 @@ export default function AssistantAllChatsDialogV2(props: {
             </Menu>
           </div>
           <Show
-            when={all.result.data()}
+            when={all.feed.pages().length > 0}
             fallback={
-              <Show when={all.result.error()} fallback={<Loading rows={6} lines={1} />}>
-                {(error) => (
-                  <Failed text={`${text("Could not load chats")} ${error().message}`} onRetry={() => void all.result.refresh()} />
-                )}
+              <Show when={all.feed.error()} fallback={<Loading rows={6} lines={1} />}>
+                {(error) => <Failed text={`${text("Could not load chats")} ${error().message}`} onRetry={() => void all.feed.refresh()} />}
               </Show>
             }
           >
-            {(page) => (
-              <Show
-                when={page().items.length > 0}
-                fallback={<Empty icon="messages" text={emptyViewText(all.view(), all.query().trim(), text)} />}
+            <Show
+              when={all.items().length > 0}
+              fallback={<Empty icon="messages" text={emptyViewText(all.view(), all.query().trim(), text)} />}
+            >
+              <VirtualFeed
+                class="gc-list"
+                anchor="start"
+                label={text("All chats")}
+                items={ordered()}
+                getKey={(chat) => chat.id}
+                estimateSize={() => 44}
+                itemLabel={(chat) => chat.title}
+                totalCount={all.total()}
+                busy={all.feed.loading() || all.feed.loadingMore()}
+                hasMore={all.feed.hasMore()}
+                onLoadMore={() => all.feed.loadMore()}
+                // A day's head above its first chat, as the mockup groups them.
+                separator={(chat, previous) =>
+                  previous && groupOf(previous) === groupOf(chat) ? undefined : (
+                    <h3 class="gc-day">{t().allGroup({ group: groupOf(chat) })}</h3>
+                  )
+                }
               >
-                <div
-                  class="gc-list"
-                  role="group"
-                  aria-label={`${text("All chats")} · ${text("Page")} ${all.page()} ${text("of")} ${all.totalPages()}`}
-                >
-                  <For each={groups()}>
-                    {(group) => (
-                      <section class="gc-grp" aria-label={group.label}>
-                        <h3>{group.label}</h3>
-                        <ul class="gc-rows">
-                          <For each={group.items}>
-                            {(chat) => {
-                              const project = () => projectOf(chat);
-                              const row = (
-                                <>
-                                  <span class="gc-mark" data-project={project() ? "" : undefined} aria-hidden="true">
-                                    <i
-                                      class={`ti ti-${archived() ? "archive" : project() ? iconName(project()!.icon, "folder") : "message"}`}
-                                    />
-                                  </span>
-                                  <span class="gc-main">
-                                    <span class="gc-nm">{chat.title}</span>
-                                    <span class="gc-meta">{project()?.name ?? t().allPrivate}</span>
-                                  </span>
-                                </>
-                              );
-                              return (
-                                <li class="gc-r">
-                                  <Show
-                                    when={!archived()}
-                                    fallback={
-                                      <>
-                                        <span class="gc-r__main">{row}</span>
-                                        <button
-                                          type="button"
-                                          class="gc-btn"
-                                          disabled={restoring() !== null}
-                                          onClick={() => void restore(chat)}
-                                        >
-                                          <i class="ti ti-restore" aria-hidden="true" />
-                                          {text("Restore chat")}
-                                        </button>
-                                      </>
-                                    }
-                                  >
-                                    <Link
-                                      class="gc-r__main"
-                                      href={assistantConversationHref(props.basePath ?? "/app/assistant", chat.id)}
-                                      scroll="manual"
-                                      onNavigate={async (nav) => {
-                                        const opened = await all.openConversation(chat);
-                                        if (shouldCommitConversationNavigation(opened, window.location.href, nav.url.href))
-                                          nav.push(undefined, { scroll: "manual" });
-                                      }}
-                                    >
-                                      {row}
-                                    </Link>
-                                    <span class="gc-end">
-                                      <ProjectChatState chat={chat} />
-                                      <span class="gc-time">
-                                        {contextBoxWhen(when(chat), new Date().toISOString(), timeZone(), locale())}
-                                      </span>
-                                    </span>
-                                  </Show>
-                                </li>
-                              );
-                            }}
-                          </For>
-                        </ul>
-                      </section>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            )}
+                {(chat) => {
+                  const project = () => projectOf(chat);
+                  const row = (
+                    <>
+                      <span class="gc-mark" data-project={project() ? "" : undefined} aria-hidden="true">
+                        <i class={`ti ti-${archived() ? "archive" : project() ? iconName(project()!.icon, "folder") : "message"}`} />
+                      </span>
+                      <span class="gc-main">
+                        <span class="gc-nm">{chat.title}</span>
+                        <span class="gc-meta">{project()?.name ?? t().allPrivate}</span>
+                      </span>
+                    </>
+                  );
+                  return (
+                    <div class="gc-r">
+                      <Show
+                        when={!archived()}
+                        fallback={
+                          <>
+                            <span class="gc-r__main">{row}</span>
+                            <button type="button" class="gc-btn" disabled={restoring() !== null} onClick={() => void restore(chat)}>
+                              <i class="ti ti-restore" aria-hidden="true" />
+                              {text("Restore chat")}
+                            </button>
+                          </>
+                        }
+                      >
+                        <Link
+                          class="gc-r__main"
+                          href={assistantConversationHref(props.basePath ?? "/app/assistant", chat.id)}
+                          scroll="manual"
+                          onNavigate={async (nav) => {
+                            const opened = await all.openConversation(chat);
+                            if (shouldCommitConversationNavigation(opened, window.location.href, nav.url.href))
+                              nav.push(undefined, { scroll: "manual" });
+                          }}
+                        >
+                          {row}
+                        </Link>
+                        <span class="gc-end">
+                          <ProjectChatState chat={chat} />
+                          <span class="gc-time">{contextBoxWhen(when(chat), new Date().toISOString(), timeZone(), locale())}</span>
+                        </span>
+                      </Show>
+                    </div>
+                  );
+                }}
+              </VirtualFeed>
+            </Show>
           </Show>
         </div>
       </Canvas>
