@@ -202,6 +202,16 @@ what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
 
+### Figures
+
+The head of a page whose question is a number ("311 Serverfehler",
+"192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
+`trend` (56 px bars beside it, `label` between `from` and `to` under
+them, `status`), `figures`
+(up to three `{ label, value, unit?, status?, link? }` at the end, a line
+between; three across on the phone without units). Only where the figure
+answers the page's question, once per screen, at the top; never decoration.
+
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
