@@ -2507,6 +2507,8 @@ const reactionScenario = (canWrite = true): Scenario => ({
         deadline: "2026-10-16",
         deadlineAllDay: true,
         assignees: [me, kim],
+        // A tag fills the line now that the status of an automatic column is read out but not shown (mockup v6).
+        tags: [{ id: "Tag020", spaceId: "Space1", name: "Main stage and sound", color: "#f59e0b" }],
       }),
     ]),
   ],
@@ -2672,7 +2674,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
       const card = reactionCard(page, "ReactFull");
       const footer = card.locator("[data-spaces-kanban-card-footer]");
       expect(await footer.locator("[data-spaces-kanban-card-status]").count()).toBe(1);
-      // Status, deadline, and two avatars leave room for "Add reaction" but not for a chip beside it.
+      // The deadline, a tag and two avatars leave room for "Add reaction" but not for a chip beside it.
       await page.route("**/reactions/*", async (route) => {
         const response = await route.fetch();
         await answered;
