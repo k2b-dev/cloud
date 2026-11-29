@@ -1,0 +1,101 @@
+import { For, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { linkOr } from "./link";
+import { Spark, type SparkProps } from "./marks";
+import type { OnNavigate, Status } from "./types";
+
+/** One figure beside the main one, such as "Läufe 3.482". */
+export type Figure = {
+  /** What it counts, such as "Apps online". */
+  label: string;
+  /** The figure, such as "10" or "3 warten". */
+  value: string | number;
+  /** Quiet words after the value, such as "von 12" or "p95 4,2 s"; they leave on the phone. */
+  unit?: string;
+  /** The value in the colour of its state with its dot, such as "3 warten" in `warn`; the words carry the meaning. */
+  status?: Status;
+  /** A quiet way to the things it counts after the value, such as "prüfen". */
+  link?: { label: string; href: string; onNavigate?: OnNavigate };
+};
+
+export type FiguresProps = {
+  /** The main figure, such as 311. */
+  value: string | number;
+  /** What the main figure counts, under it, such as "Serverfehler". */
+  label: string;
+  /** A quiet line under the label, such as "0,68 % von 45.530 Anfragen". */
+  meta?: string;
+  /** The main figure in the ink of the app, for a figure that is the page's own subject, such as its accounts. */
+  tone?: "app";
+  /**
+   * A short history of the main figure as bars beside it, with what they count (`label`, such as "Serverfehler je
+   * Stunde") between their first and last time under them (`from` "Fr. 15:00", `to` "jetzt"); on the phone only the
+   * times. `status` colours the bars by the state they count.
+   */
+  trend?: SparkProps & { from: string; to: string; status?: Status };
+  /** Up to three figures beside it, each with its label; side by side also on the phone. */
+  figures?: readonly Figure[];
+};
+
+/**
+ * The head of a page that answers a question with a number: how many server errors, how many accounts. One main figure
+ * with its label and a quiet line under it, optionally its short history beside it and up to three figures at the end,
+ * in a band from edge to edge. Only where the figure answers the question the page is for; never as decoration.
+ */
+export const Figures = (props: FiguresProps) => (
+  <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
+    <div class="k2-figures-main">
+      <span class="k2-figures-words">
+        <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
+          {props.value}
+        </span>
+        <span class="k2-figures-label">{props.label}</span>
+        <Show when={props.meta}>
+          <span class="k2-figures-meta">{props.meta}</span>
+        </Show>
+      </span>
+      <Show when={props.trend}>
+        {(trend) => (
+          <span class="k2-figures-trend" data-status={trend().status}>
+            <Spark values={trend().values} label={trend().label} max={trend().max} />
+            <span class="k2-figures-span" aria-hidden="true">
+              <span>{trend().from}</span>
+              <span class="k2-figures-what">{trend().label}</span>
+              <span>{trend().to}</span>
+            </span>
+          </span>
+        )}
+      </Show>
+    </div>
+    <Show when={props.figures?.length}>
+      <dl class="k2-figures-list">
+        <For each={props.figures}>
+          {(figure) => (
+            <div class="k2-figure">
+              <dt>{figure.label}</dt>
+              <dd data-status={figure.status}>
+                <b>{figure.value}</b>
+                <Show when={figure.unit}>
+                  <span class="k2-figure-unit">{figure.unit}</span>
+                </Show>
+                <Show when={figure.link}>
+                  {(link) => (
+                    <Dynamic
+                      component={linkOr(link().href, "span")}
+                      class="k2-figure-link"
+                      href={link().href}
+                      onNavigate={link().onNavigate}
+                    >
+                      {link().label}
+                      <span aria-hidden="true"> ›</span>
+                    </Dynamic>
+                  )}
+                </Show>
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Show>
+  </section>
+);

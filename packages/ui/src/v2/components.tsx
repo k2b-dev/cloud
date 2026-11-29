@@ -27,6 +27,7 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
+import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
@@ -62,6 +63,8 @@ export type NavItem = NavEntryBase &
     | {
         /** A Tabler icon before the words. */
         icon: string;
+        /** A person's place, such as their mailbox: their face (20 px) in the place of the symbol, from `navFace(person)`. */
+        face?: NavFace;
         /**
          * The data colour of the place, such as a base, a storage or a mailbox: the symbol then stands on a tint of it,
          * as the place's mark (`Mark`), so the same thing looks the same in the sidebar, a list and a tile.
@@ -89,6 +92,7 @@ export type NavItem = NavEntryBase &
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
         icon?: undefined;
+        face?: undefined;
         color?: undefined;
         href?: undefined;
         onNavigate?: undefined;
@@ -235,8 +239,15 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
-    <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
-      {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+    <Show
+      when={props.item.face}
+      fallback={
+        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+        </Show>
+      }
+    >
+      {(face) => face().render()}
     </Show>
     <NavEnd item={props.item} />
   </Dynamic>
@@ -925,14 +936,23 @@ export const StatusRow = (props: StatusRowProps) => {
 type NoticeBase = {
   /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
   tone: "note" | "ai" | "bad" | "warn";
-  /** A symbol other than the one of the tone, such as a pin for a pinned note. */
-  icon?: string;
+  /**
+   * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
+   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   */
+  icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
   title?: string;
   /** Quiet words after the title: who and when. */
   meta?: string;
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
+  /**
+   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
+   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
+   * notice is a band from edge to edge with a line under it.
+   */
+  inset?: boolean;
 };
 
 /** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
@@ -963,9 +983,13 @@ export const Notice = (props: NoticeProps) => (
     data-k2-part="Notice"
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
+    data-inset={props.inset ? "" : undefined}
+    data-bare={props.icon === false ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
+    <Show when={props.icon !== false}>
+      <Icon name={props.icon || toneIcon[props.tone]} />
+    </Show>
     <Show when={props.title}>
       <span class="k2-notice-title">
         {props.title}
@@ -1013,9 +1037,9 @@ export type ActivityEntry = {
    * `<Mark icon color />` followed by its name, so it looks the same as in its list.
    */
   text: JSX.Element;
-  /** When, such as "09:42" or "gestern, 16:40". */
+  /** When, such as "vor 8 Min." or "Gestern, 16:20": it leads the quiet line. */
   time: string;
-  /** Where, quiet before the time, such as the base "Werkstatt". */
+  /** Where, quiet after the time, such as the base "Werkstatt". */
   place?: string;
   /** The page of the thing that changed: the sentence becomes the link … */
   href?: string;
@@ -1028,14 +1052,20 @@ export type DigestProps =
       /** The dated entries, newest first. */
       items: readonly DigestEntry[];
       activity?: never;
+      timeline?: never;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
     }
   | {
       items?: never;
-      /** What people did, newest first: an avatar, a sentence that may wrap, then place and time. */
+      /** What people did, newest first: an avatar, a sentence that may wrap, then time and place. */
       activity: readonly ActivityEntry[];
+      /**
+       * A timeline, such as the activity in a side column: 28 px faces joined by a line from one to the next, so the
+       * entries read as one course of events.
+       */
+      timeline?: boolean;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
@@ -1043,6 +1073,7 @@ export type DigestProps =
   | {
       items?: never;
       activity?: never;
+      timeline?: never;
       /** Plain `Row`s whose second line is a sentence, instead of dated entries. */
       children: JSX.Element;
       /** The name of the list, for assistive technology. */
@@ -1058,7 +1089,13 @@ export const Digest = (props: DigestProps) => {
   const items = createMemo(() => props.items);
   const activity = createMemo(() => props.activity);
   return (
-    <div class="k2-list k2-digest" data-k2-part="Digest" role="list" aria-label={props.label}>
+    <div
+      class="k2-list k2-digest"
+      data-k2-part="Digest"
+      role="list"
+      aria-label={props.label}
+      data-timeline={activity() && props.timeline ? "" : undefined}
+    >
       <Show when={activity()}>
         {(list) => (
           <For each={list()}>
@@ -1079,7 +1116,7 @@ export const Digest = (props: DigestProps) => {
                     {entry.text}
                   </RowOpen>
                 </span>
-                <span class="k2-row-l2">{entry.place ? `${entry.place} · ${entry.time}` : entry.time}</span>
+                <span class="k2-row-l2">{entry.place ? `${entry.time} · ${entry.place}` : entry.time}</span>
               </div>
             )}
           </For>
