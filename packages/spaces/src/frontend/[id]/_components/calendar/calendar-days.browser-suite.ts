@@ -662,6 +662,35 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("a drag down a week day from 10:00 to 11:30 opens the quick create at that time", async () => {
+    const page = await open(desktop, { href: hrefOf(TODAY, "week") });
+    try {
+      // Where an hour's line is: the gutter places each label's top on its line (the port's 56 px hours included).
+      const lineAt = (label: string) =>
+        page.evaluate((text) => {
+          const hour = [...document.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour:not([data-night])")].find(
+            (element) => element.textContent?.trim() === text,
+          )!;
+          return (hour.offsetParent as HTMLElement).getBoundingClientRect().top + Number.parseFloat(getComputedStyle(hour).top);
+        }, label);
+      const ten = await lineAt("10:00");
+      const half = ((await lineAt("11:00")) + (await lineAt("12:00"))) / 2;
+      const column = (await page.locator('[data-calendar-column][data-calendar-body="2026-10-07"]').boundingBox())!;
+      const x = column.x + column.width / 2;
+      await page.mouse.move(x, ten + 2);
+      await page.mouse.down();
+      await page.mouse.move(x, ten + 30, { steps: 3 });
+      // the end rounds up to the next quarter hour, so the pointer stops just above the 11:30 line
+      await page.mouse.move(x, half - 3, { steps: 3 });
+      await page.mouse.up();
+      const popover = page.locator(".k2b-calendar-popover:popover-open");
+      await popover.waitFor();
+      expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Mi 7. Okt · 10:00–11:30");
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("plans a task from the row below into free time by dragging it there", async () => {
     const page = await open(desktop);
     writes.splice(0);
