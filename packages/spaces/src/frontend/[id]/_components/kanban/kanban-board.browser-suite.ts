@@ -949,16 +949,14 @@ describePart("board", "Spaces Kanban board in a browser", () => {
   }, 30_000);
 
   test("iPad landscape: writers' cards select no text and open no callout, while readers' cards and the toolbar still select", async () => {
-    // Only iOS WebKit knows the callout property, so the stylesheet shows that the card asks for it.
-    expect(css).toMatch(/\.\\\[-webkit-touch-callout\\:none\\\]\s*\{[^}]*-webkit-touch-callout:\s*none\s*;[^}]*\}/);
+    // Only iOS WebKit knows the callout property, so the stylesheet shows that a writer's card asks for it.
+    expect(css).toMatch(/\.sp-kc\.sp-write\s*\{[^}]*-webkit-touch-callout:\s*none\s*;[^}]*\}/);
     for (const canWrite of [true, false]) {
       const page = await open(iPadLandscape, { locale: "en", canWrite });
       try {
-        expect(
-          await page
-            .locator('article:has([data-item-id="Item02"])')
-            .evaluate((card) => card.classList.contains("[-webkit-touch-callout:none]")),
-        ).toBe(canWrite);
+        expect(await page.locator('article:has([data-item-id="Item02"])').evaluate((card) => card.classList.contains("sp-write"))).toBe(
+          canWrite,
+        );
         const selection = (selector: string) =>
           page
             .locator(selector)
@@ -1041,9 +1039,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the bar and the board share the one hairline between them
         expect(client.board.top).toBeGreaterThanOrEqual(client.toolbar.top + client.toolbar.height - 1);
         expect(client.documentScroll.width).toBe(client.documentScroll.client);
-        // The folded column is a narrow strip; open columns keep their width (224 px, the approved board of mockup v6) and
-        // scroll sideways on a phone.
-        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [224, 224, 40, 224]);
+        // The folded column is a narrow strip; open columns keep their width (cards of 224 px and 6 px of touch reach on
+        // each side, the approved board of mockup v6) and scroll sideways on a phone.
+        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [236, 236, 40, 236]);
         if (view === phone) expect(client.boardScroll.width).toBeGreaterThan(client.boardScroll.client);
         expect(await page.locator('[role="region"]').getAttribute("aria-describedby")).toBe("spaces-kanban-shortcuts-Space1");
         expect(await page.locator("#spaces-kanban-shortcuts-Space1").textContent()).toContain("Pfeiltasten");
@@ -1530,11 +1528,11 @@ describePart("head", "Spaces Kanban board in a browser", () => {
       await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() =>
-        [...document.querySelectorAll('[role="region"] header span[title] > [aria-hidden="true"]')].some(
+        [...document.querySelectorAll('[role="region"] header em[title] > [aria-hidden="true"]')].some(
           (count) => count.textContent === "1/3",
         ),
       );
-      expect(await page.locator('[role="region"] header span[title] > [aria-hidden="true"]').allTextContents()).toEqual([
+      expect(await page.locator('[role="region"] header em[title] > [aria-hidden="true"]').allTextContents()).toEqual([
         "1/3",
         "1/2",
         "0/1",
@@ -1706,7 +1704,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(await cardsIn(page, "virtual:overdue")).toEqual(["Item09"]);
       expect(await cardsIn(page, "column:Col001")).toEqual(["Item01", "Item02", "Item03"]);
       expect(await cardsIn(page, "column:Col003")).toEqual(["Item06"]);
-      expect(await page.locator('[role="region"] header span[title] > [aria-hidden="true"]').allTextContents()).toEqual([
+      expect(await page.locator('[role="region"] header em[title] > [aria-hidden="true"]').allTextContents()).toEqual([
         "3",
         "2",
         "2",
@@ -1849,9 +1847,9 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     try {
       const handle = await cardHandle(page, "Hang the signs");
       await drag(page, handle, { x: handle.x + 30, y: handle.y + 60 });
-      await page.waitForFunction(() => document.querySelector('body > .spaces-kanban-card[aria-hidden="true"]') !== null);
+      await page.waitForFunction(() => document.querySelector('body > .sp-kc[aria-hidden="true"]') !== null);
       const shadows = await page.evaluate(() => {
-        const ghost = document.querySelector<HTMLElement>('body > .spaces-kanban-card[aria-hidden="true"]');
+        const ghost = document.querySelector<HTMLElement>('body > .sp-kc[aria-hidden="true"]');
         const probe = document.body.appendChild(document.createElement("div"));
         probe.style.boxShadow = "var(--k2b-shadow-float)";
         const float = getComputedStyle(probe).boxShadow;
@@ -2083,7 +2081,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
           ["Item11", "Item12"].map((id) => {
             const link = window.document.querySelector(`[data-spaces-kanban-card][data-item-id="${id}"]`)!;
             const card = link.closest("article")!.getBoundingClientRect();
-            const title = link.querySelector(".spaces-kanban-card-title")!;
+            const title = link.querySelector(".sp-kt")!;
             return {
               id,
               past: Math.max(0, Math.round(title.getBoundingClientRect().right - card.right)),
@@ -2662,9 +2660,9 @@ describePart("cards", "Spaces Kanban reactions", () => {
       await settled(page);
       const full = reactionCard(page, "ReactFull");
       const plain = reactionCard(page, "React03");
-      // The footer is one line of 24 px: nothing wrapped to a second row.
+      // The footer is one line of 22 px (mockup v6): nothing wrapped to a second row.
       const footer = await full.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
-      expect(footer).toBe(24);
+      expect(footer).toBe(22);
       expect(await reactionCount(page, "ReactFull").count()).toBe(1);
       expect((await full.boundingBox())!.height).toBe((await plain.boundingBox())!.height);
     } finally {
@@ -2778,7 +2776,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
       // A reader's card without reactions is its title and its facts line, nothing more.
       const plain = reactionCard(page, "React03");
       const footer = await plain.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
-      expect(footer).toBe(24);
+      expect(footer).toBe(22);
     } finally {
       await page.context().close();
     }

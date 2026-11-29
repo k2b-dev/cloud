@@ -1344,14 +1344,16 @@ export default function KanbanBoard(props: Props) {
     );
   };
   const ColumnCount = (countProps: { bucket: KanbanBucketInitial }) => (
-    <span class="shrink-0 text-xs tabular-nums text-dimmed" title={countLabel(countProps.bucket)}>
+    <em title={countLabel(countProps.bucket)}>
       <span aria-hidden="true">{countText(countProps.bucket)}</span>
       <span class="sr-only">{countLabel(countProps.bucket)}</span>
-    </span>
+    </em>
   );
 
   return (
-    <div class="flex h-full min-h-0 flex-col">
+    // MOCKUP PORT (spaces-v2-mockup v6, frame "kanban"): the board's markup as the mockup draws it, styled by
+    // styles/board.port.css (scope `.sp-board`); the behaviour (drag and drop, keys, menus) is the board's own.
+    <div class="sp-board">
       <p id={`spaces-kanban-shortcuts-${props.spaceId}`} class="sr-only">
         {props.canWrite ? t.kanbanKeyboardHelp : t.kanbanKeyboardHelpReadOnly}
       </p>
@@ -1387,10 +1389,10 @@ export default function KanbanBoard(props: Props) {
             }
           });
         }}
-        class="spaces-kanban-scroll k2b-detail-trail k2b-quiet-scrollbar relative min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+        class="sp-scroll k2b-detail-trail k2b-quiet-scrollbar"
         data-scroll-preserve={`spaces-kanban-board-${props.spaceId}`}
       >
-        <div class="spaces-kanban-columns flex h-full min-w-max items-stretch">
+        <div class="sp-cols">
           <For each={bucketKeys()}>
             {(key, bucketIndex) => {
               const bucket = createMemo<KanbanBucketInitial>((previous) => getBucketByKey(key) ?? previous, getBucketByKey(key)!);
@@ -1446,12 +1448,9 @@ export default function KanbanBoard(props: Props) {
               );
               const ColumnMark = (markProps: { class?: string }) =>
                 virtual ? (
-                  <i class={`ti ${virtualColumnIcon[virtual]} shrink-0 text-xs text-dimmed ${markProps.class ?? ""}`} aria-hidden="true" />
+                  <i class={`ti ${virtualColumnIcon[virtual]} sp-cicon ${markProps.class ?? ""}`} aria-hidden="true" />
                 ) : (
-                  <span
-                    class={`h-2 w-2 shrink-0 rounded-full ${markProps.class ?? ""}`}
-                    style={`background-color:${bucketColor(bucket())}`}
-                  />
+                  <span class={`sp-sdot ${markProps.class ?? ""}`} style={{ "--sp-c": bucketColor(bucket()) }} />
                 );
 
               return (
@@ -1459,11 +1458,7 @@ export default function KanbanBoard(props: Props) {
                   when={!props.folded.has(key)}
                   fallback={
                     // A folded column stays a drop target: a card dropped on it lands at the top of the column.
-                    <section
-                      ref={(element) => registerColumn(element, false)}
-                      data-spaces-kanban-column={key}
-                      class="relative flex h-full w-10 shrink-0 flex-col"
-                    >
+                    <section ref={(element) => registerColumn(element, false)} data-spaces-kanban-column={key} class="sp-foldcol">
                       <ColumnDropLine />
                       <button
                         type="button"
@@ -1479,17 +1474,14 @@ export default function KanbanBoard(props: Props) {
                         aria-label={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
                         title={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
                         onClick={() => toggleFolded(key)}
-                        class={`focus-ui flex min-h-0 flex-1 flex-col items-center gap-2 rounded-[var(--ui-radius-control)] px-1 py-1.5 transition-[background-color] ${
-                          isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "hover:bg-[var(--ui-hover)]"
-                        } ${refuseDrop() ? "cursor-not-allowed outline-1 outline-dashed outline-[var(--ui-border-strong)]" : ""}`}
+                        class="sp-fold"
+                        classList={{ "sp-target": isColumnTargetActive(key), "sp-bad": virtual === "overdue" }}
                         data-spaces-kanban-no-drop={refuseDrop() ? "" : undefined}
                       >
-                        <ColumnMark class="mt-1" />
-                        <span class="text-xs tabular-nums text-dimmed" aria-hidden="true">
-                          {countText(bucket())}
-                        </span>
-                        <span class="min-h-0 truncate text-sm font-semibold [writing-mode:vertical-rl]" aria-hidden="true">
-                          {bucket().label}
+                        <ColumnMark />
+                        <span class="sp-v" aria-hidden="true">
+                          <span class="sp-vn">{bucket().label}</span>
+                          <em>{countText(bucket())}</em>
                         </span>
                       </button>
                     </section>
@@ -1499,16 +1491,17 @@ export default function KanbanBoard(props: Props) {
                     ref={(element) => registerColumn(element, true)}
                     data-spaces-kanban-column={key}
                     aria-labelledby={`spaces-kanban-column-${props.spaceId}-${key}`}
-                    class="spaces-kanban-column relative flex h-full shrink-0 flex-col"
+                    class="sp-col"
                   >
                     <ColumnDropLine />
-                    <header class="k2b-progressive-row flex h-10 items-center gap-1 pl-1.5 pr-1">
+                    <header class="sp-colh k2b-progressive-row" classList={{ "sp-bad": virtual === "overdue" }}>
                       {/* The title is the drag handle for people who may reorder the board; others get no affordance. A
                           touch on it still scrolls the board, so a swipe never reorders it for everyone: on touch
                           screens the ⋯ menu moves columns. */}
                       <div
                         data-spaces-kanban-column-handle={props.canWrite ? "" : undefined}
-                        class={`flex min-w-0 flex-1 items-center gap-2 ${props.canWrite ? "cursor-grab select-none active:cursor-grabbing" : ""}`}
+                        class="sp-colhandle"
+                        classList={{ "sp-grab": props.canWrite }}
                       >
                         <Show when={virtual} fallback={<ColumnMark />}>
                           {(kind) => (
@@ -1519,7 +1512,7 @@ export default function KanbanBoard(props: Props) {
                             </Tooltip.Anchor>
                           )}
                         </Show>
-                        <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="min-w-0 truncate text-sm font-semibold">
+                        <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="sp-cn">
                           {bucket().label}
                           <Show when={virtual}>
                             {(kind) => <span class="sr-only">. {kind() === "blocked" ? t.blockedColumnHelp : t.overdueColumnHelp}</span>}
@@ -1530,7 +1523,18 @@ export default function KanbanBoard(props: Props) {
                       {/* Quiet until the column is hovered or focused; touch screens always show them. The column's own
                           "+" stands here, not under its cards, so an empty column says one sentence and the head's
                           New task stays the screen's one visible create action. */}
-                      <span class="k2b-progressive-action flex items-center">
+                      <span class="sp-end">
+                        {/* Folding waits until the column is hovered or focused; at rest the head shows "+" and "⋯" (mockup v6). */}
+                        <IconButton
+                          label={t.foldColumn({ column: bucket().label })}
+                          size="xs"
+                          class="k2b-progressive-action sp-ib"
+                          data-spaces-kanban-fold={key}
+                          aria-expanded="true"
+                          onClick={() => toggleFolded(key)}
+                        >
+                          <i class="ti ti-viewport-narrow" aria-hidden="true" />
+                        </IconButton>
                         <Show when={props.canWrite && bucket().columnId}>
                           {(columnId) => (
                             <CreateItemButton
@@ -1573,28 +1577,18 @@ export default function KanbanBoard(props: Props) {
                               iconOnly
                               size="xs"
                               variant="ghost"
-                              class="h-6 w-6 text-dimmed"
+                              class="sp-ib"
                               label={t.columnActions({ column: bucket().label })}
                               data-spaces-kanban-column-menu={key}
                             >
-                              <i class="ti ti-dots text-sm" aria-hidden="true" />
+                              <i class="ti ti-dots" aria-hidden="true" />
                             </Dropdown.Trigger>
                           </Dropdown.Root>
                         </Show>
-                        <IconButton
-                          label={t.foldColumn({ column: bucket().label })}
-                          size="xs"
-                          class="h-6 w-6 text-dimmed"
-                          data-spaces-kanban-fold={key}
-                          aria-expanded="true"
-                          onClick={() => toggleFolded(key)}
-                        >
-                          <i class="ti ti-viewport-narrow text-sm" aria-hidden="true" />
-                        </IconButton>
                       </span>
                     </header>
 
-                    <div class="relative flex min-h-0 flex-1 flex-col">
+                    <div class="sp-colbody">
                       <Show when={refuseDrop()}>
                         <div
                           aria-hidden="true"
@@ -1615,9 +1609,8 @@ export default function KanbanBoard(props: Props) {
                         }}
                         // 6 px hold the cards' touch hit areas, which reach past a card's edge; less would let the column
                         // scroll sideways by the difference.
-                        class={`k2b-quiet-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-[var(--ui-radius-control)] p-1.5 transition-[background-color] ${
-                          isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "bg-transparent"
-                        }`}
+                        class="sp-cards k2b-quiet-scrollbar"
+                        classList={{ "sp-target": isColumnTargetActive(key) }}
                         data-scroll-preserve={`spaces-kanban-column-${props.spaceId}-${key}`}
                       >
                         <Show
@@ -1690,7 +1683,8 @@ export default function KanbanBoard(props: Props) {
                                     data-spaces-kanban-card-state={
                                       isPickedUpThis() || heldItemId() === id ? "held" : isSelected() ? "selected" : undefined
                                     }
-                                    class={`spaces-kanban-card k2b-progressive-row relative rounded-[var(--ui-radius-control)] px-2.5 py-2 any-pointer-coarse:has-[[data-spaces-claim-action]]:min-h-[5.125rem] ${isDraggingThis() ? "opacity-40" : ""} ${props.canWrite ? "select-none [-webkit-touch-callout:none]" : ""}`}
+                                    class="sp-kc k2b-progressive-row"
+                                    classList={{ "sp-lifted": isDraggingThis(), "sp-write": props.canWrite }}
                                   >
                                     <Show when={props.canWrite}>
                                       <Show
@@ -1763,22 +1757,17 @@ export default function KanbanBoard(props: Props) {
                                       // The link spans the whole card through its ::after, which also carries the focus ring; the footer
                                       // lies above it and lets the pointer through to it except on reaction controls. On touch screens
                                       // the grip's area reaches 12 px past its box; the text ends before it, so a tap on it opens the item.
-                                      class={`block rounded-[var(--ui-radius-control)] outline-none after:absolute after:-inset-px after:rounded-[var(--ui-radius-control)] focus-visible:after:shadow-[var(--ui-focus)] ${props.canWrite ? "pr-5 any-pointer-coarse:pr-8" : ""}`}
+                                      class="sp-klink"
                                     >
                                       {/* Two lines at most, so a long title does not make a tall card; the detail shows it whole. */}
-                                      <p
-                                        class={`spaces-kanban-card-title line-clamp-2 ${item().completedAt ? "line-through text-dimmed" : ""}`}
-                                      >
+                                      <p class="sp-kt" classList={{ "sp-done": !!item().completedAt }}>
                                         {item().title}
                                       </p>
                                     </a>
 
                                     {/* A sibling of the link, because its reaction chips and "Add reaction" are buttons. For writers the
                                         row keeps the chips' height, so the first reaction does not grow a card whose row has room. */}
-                                    <div
-                                      data-spaces-kanban-card-footer
-                                      class={`spaces-kanban-card-line pointer-events-none relative z-[1] mt-1 flex items-center gap-x-1 ${props.canWrite ? "pr-6 any-pointer-coarse:pr-8" : ""}`}
-                                    >
+                                    <div data-spaces-kanban-card-footer class="sp-km">
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
                                           deadline, and people. The reactions are their own controls and stay out of it. It is one line
                                           that never wraps: a long tag name gives way first, so every card of a column keeps one height. */}
@@ -1791,10 +1780,7 @@ export default function KanbanBoard(props: Props) {
                                             >
                                               {/* k2b-ui gap: the v2 `Dot` cannot stand in this v1 board (one v2 value import puts the whole
                                                   file under v2-app-layout-css); owner DP, with the card surface. */}
-                                              <span
-                                                class="spaces-kanban-card-urgency-dot h-2 w-2 shrink-0 rounded-full"
-                                                aria-hidden="true"
-                                              />
+                                              <span class="spaces-kanban-card-urgency-dot" aria-hidden="true" />
                                               {word()}
                                             </span>
                                           )}
@@ -1935,16 +1921,19 @@ export default function KanbanBoard(props: Props) {
                         </Show>
 
                         <Show when={bucketQuery(key)?.hasMore()}>
-                          <IconButton
-                            label={t.loadMoreIn({ group: bucket().label })}
-                            size="sm"
+                          {/* What the column holds beyond its loaded cards, as a quiet link under them (mockup v6). */}
+                          <button
+                            type="button"
+                            class="sp-colmore"
+                            aria-label={t.loadMoreIn({ group: bucket().label })}
                             onClick={() => void bucketQuery(key)?.loadMore()}
                             disabled={bucketQuery(key)?.loadingMore()}
-                            class="mx-auto mt-1 h-7 w-7"
-                            title={t.loadMore}
+                            aria-busy={bucketQuery(key)?.loadingMore() ? "true" : undefined}
                           >
-                            <i class={`ti ${bucketQuery(key)?.loadingMore() ? "ti-loader-2 animate-spin" : "ti-arrow-down"} text-sm`} />
-                          </IconButton>
+                            {bucket().total > bucket().items.length
+                              ? t.showMoreCount({ count: bucket().total - bucket().items.length })
+                              : t.loadMore}
+                          </button>
                         </Show>
 
                         <Show when={bucketQuery(key)?.error()}>
@@ -1966,57 +1955,44 @@ export default function KanbanBoard(props: Props) {
             }}
           </For>
 
+          {/* Each wormhole is a dashed strip at the board's end, named by its Space and status (mockup v6, "Ideas · Inbox"):
+              a card dropped on it moves there. */}
           <Show when={showWormholes()}>
-            <section class="spaces-kanban-column relative flex h-full shrink-0 flex-col">
-              <header class="flex h-10 items-center gap-2 pl-1.5 pr-1">
-                <i class="ti ti-arrow-bounce shrink-0 text-sm text-dimmed" />
-                <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{t.wormholes}</h3>
-                <Tooltip.Anchor content={t.wormholesHelp}>
-                  <IconButton label={t.aboutWormholes} size="xs" class="h-5 w-5">
-                    <i class="ti ti-info-circle text-xs" />
-                  </IconButton>
-                </Tooltip.Anchor>
-              </header>
-
-              <div class="k2b-quiet-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-[var(--ui-radius-control)] p-1.5">
-                <For each={props.wormholes}>
-                  {(wormhole) => (
-                    <Show when={wormhole.target} keyed>
-                      {(target) => {
-                        const active = () => isWormholeTargetActive(wormhole.id);
-                        const dropLabel = t.moveItemTo({ spaceName: target.spaceName, columnName: target.columnName });
-
-                        return (
-                          <div
-                            ref={(element) => {
-                              boardDnd.droppable(element, () => ({
-                                id: `drop:wormhole:${wormhole.id}`,
-                                disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
-                                meta: { kind: "wormhole", wormholeId: wormhole.id },
-                              }));
-                            }}
-                            class={`flex h-36 shrink-0 flex-col items-center justify-center rounded-[var(--ui-radius-control)] border bg-[var(--ui-field)] px-5 py-4 text-center transition-[background-color,border-color,box-shadow] ${
-                              active() ? "bg-[var(--ui-selected)]" : ""
-                            }`}
-                            style={
-                              active()
-                                ? `border-color:${hexColor(wormhole.color) ?? "var(--ui-border)"};box-shadow:var(--ui-focus)`
-                                : `border-color:color-mix(in srgb, ${hexColor(wormhole.color) ?? "var(--ui-border)"} 30%, var(--ui-border))`
-                            }
-                            title={dropLabel}
-                          >
-                            <i class="ti ti-arrow-bounce text-2xl" style={`color:${hexColor(wormhole.color) ?? "currentColor"}`} />
-                            <p class="mt-2 max-w-full truncate text-xs font-medium text-primary">{target.spaceName}</p>
-                            <p class="mt-0.5 max-w-full truncate text-[11px] text-dimmed">{target.columnName}</p>
-                            <p class="mt-2 text-[11px] font-medium text-dimmed">{active() ? t.releaseToMove : t.dropItemHere}</p>
-                          </div>
-                        );
-                      }}
-                    </Show>
-                  )}
-                </For>
-              </div>
-            </section>
+            <For each={props.wormholes}>
+              {(wormhole) => (
+                <Show when={wormhole.target} keyed>
+                  {(target) => {
+                    const active = () => isWormholeTargetActive(wormhole.id);
+                    const dropLabel = t.moveItemTo({ spaceName: target.spaceName, columnName: target.columnName });
+                    return (
+                      <section class="sp-wormcol" aria-label={`${t.wormholes}: ${target.spaceName} · ${target.columnName}`}>
+                        <div
+                          ref={(element) => {
+                            boardDnd.droppable(element, () => ({
+                              id: `drop:wormhole:${wormhole.id}`,
+                              disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
+                              meta: { kind: "wormhole", wormholeId: wormhole.id },
+                            }));
+                          }}
+                          class="sp-fold sp-worm"
+                          classList={{ "sp-target": active() }}
+                          style={{ "--sp-c": hexColor(wormhole.color) }}
+                          title={`${dropLabel}. ${t.wormholesHelp}`}
+                        >
+                          <i class="ti ti-arrow-bounce" aria-hidden="true" />
+                          <span class="sp-v">
+                            <span class="sp-vn">
+                              {target.spaceName} · {target.columnName}
+                            </span>
+                          </span>
+                          <span class="sr-only">{active() ? t.releaseToMove : t.dropItemHere}</span>
+                        </div>
+                      </section>
+                    );
+                  }}
+                </Show>
+              )}
+            </For>
           </Show>
         </div>
       </div>
