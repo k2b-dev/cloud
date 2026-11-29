@@ -1028,14 +1028,16 @@ describe("the home of a base with 1,000 tables stays bounded", () => {
       page: document.querySelectorAll("*").length,
       ready: Math.round((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).domContentLoadedEventEnd),
     }));
-  /** Scrolls the page the home stands in, as the reader's wheel does: `to` is the part of its scroll range. */
+  /**
+   * Scrolls the home as the reader's wheel does: `to` is the part of its scroll range. The drawing of a Canvas that
+   * fills its pane scrolls itself; it returns how far the column heads stand below the top of the scroll area.
+   */
   const scrollHome = (tab: Page, to: number) =>
     tab.evaluate((to) => {
-      let element = document.querySelector(".gp-home")?.parentElement ?? null;
-      while (element && !(element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)))
-        element = element.parentElement;
-      const scroller = element ?? document.scrollingElement;
-      scroller?.scrollTo({ top: (scroller.scrollHeight - scroller.clientHeight) * to });
+      const home = document.querySelector<HTMLElement>(".gp-home");
+      if (!home || home.scrollHeight <= home.clientHeight) throw new Error("the home does not scroll");
+      home.scrollTop = (home.scrollHeight - home.clientHeight) * to;
+      return Math.round((home.querySelector("thead th")?.getBoundingClientRect().top ?? -1) - home.getBoundingClientRect().top);
     }, to);
   const focusedPlace = (tab: Page) =>
     tab.evaluate(() => (document.activeElement?.closest("[data-k2-canvas]") ? document.activeElement.textContent?.trim() : null));
@@ -1085,7 +1087,8 @@ describe("the home of a base with 1,000 tables stays bounded", () => {
       expect(step).toBeLessThanOrEqual(100 * 18);
       // no new address and no request: the catalog the page holds lists every table
       expect(tab.url()).toBe(address);
-      await scrollHome(tab, 0.5);
+      // in the middle the head has scrolled away and the column heads stay at the top
+      expect(await scrollHome(tab, 0.5)).toBe(0);
       await shoot(tab, "grids-home-huge-middle-light-1440");
       // page by page to the end: the last page shows the 88 that are left, and the row of "N weitere" goes
       for (let rest = 888; rest > 0; rest -= 100) {
