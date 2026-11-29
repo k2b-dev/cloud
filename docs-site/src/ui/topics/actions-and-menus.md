@@ -46,6 +46,12 @@ The one button: `primary` once per page, framed by default, `ghost` and `text` f
 
 <Props of="Button" />
 
+### SplitButton
+
+A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with "Neuer Termin" and templates: two buttons joined into one shape, each a Tab stop of its own; the chevron opens the menu. As the page's main action it is `primary` and `floats`: on the phone the floating button stands for the main way and the head keeps the other ways behind a "…", so no way is lost. A button whose only deed is its menu is a `Menu` with words instead.
+
+<Props of="SplitButton" />
+
 ### Menu
 
 More deeds behind a button or behind "…": items, sections, one choice, toggles and submenus. An entry may carry a data `color`, such as the colour of an area in a filter: a dot before its words, in place of an icon; it adds nothing to the entry's name. An entry whose `onClick` returns a Promise keeps the menu open and turns until it settles.

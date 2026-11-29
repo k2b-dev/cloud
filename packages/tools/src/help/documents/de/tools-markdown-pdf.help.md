@@ -10,7 +10,7 @@ Nutze **Markdown zu PDF**, um Markdown in ein herunterladbares A4-PDF zu verwand
 
 :::steps
 1. Gib Markdown ein oder füge es ein.
-2. Wähle unter **Vorlage** eine Druckvorlage.
+2. Wähle neben **PDF erstellen** eine Druckvorlage.
 3. Wähle **PDF erstellen**.
 4. Prüfe die erzeugten Seiten, bevor du sie herunterlädst.
 :::

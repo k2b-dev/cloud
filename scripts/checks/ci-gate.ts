@@ -4,13 +4,26 @@ import { z } from "zod";
 import type { Finding, Rule } from "./rule";
 
 /** The parts of ci.yml the gate depends on. Actions turns every `env` value into a string. */
+const permissionsSchema = z.record(z.string(), z.string()).optional();
+
 export const workflowSchema = z.object({
+  permissions: permissionsSchema,
   jobs: z.record(
     z.string(),
     z.object({
       needs: z.union([z.string().transform((id) => [id]), z.array(z.string())]).default([]),
       if: z.union([z.string(), z.boolean()]).optional(),
-      steps: z.array(z.object({ env: z.record(z.string(), z.coerce.string()).optional(), run: z.string().optional() })).default([]),
+      permissions: permissionsSchema,
+      steps: z
+        .array(
+          z.object({
+            if: z.string().optional(),
+            uses: z.string().optional(),
+            env: z.record(z.string(), z.coerce.string()).optional(),
+            run: z.string().optional(),
+          }),
+        )
+        .default([]),
     }),
   ),
 });
@@ -33,6 +46,30 @@ const isPathFiltered = (job: Job) =>
 const isDraftFiltered = (job: Job) =>
   typeof job.if === "string" && (job.if === fullCiCondition || (hasDraftPrefix(job.if) && isPathFiltered(job)));
 
+/**
+ * A failed merge group cannot merge, so a small job cancels the rest of its run after the jobs that
+ * fail early while the test shards still run. Pull requests run every job. The stop jobs alone may
+ * write actions: they check out nothing and run one command.
+ */
+export const stoppedJobs = ["check", "docs"];
+export const stopJobId = (id: string) => `stop-after-${id}`;
+export const stopCondition = "failure() && github.event_name == 'merge_group'";
+export const stopCommand = 'gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"';
+const stopJobIds = stoppedJobs.map(stopJobId);
+const stopJobFindings = (id: string, job: Job | undefined, target: string): string[] => {
+  if (!job) return [`${id} must stop a failed merge group run after ${target}`];
+  const [step, ...rest] = job.steps;
+  const permissions = Object.entries(job.permissions ?? {});
+  return [
+    ...(job.needs.length === 1 && job.needs[0] === target ? [] : [`${id} must need only ${target}`]),
+    ...(job.if === stopCondition ? [] : [`${id} must run only with \`if: ${stopCondition}\``]),
+    ...(permissions.length === 1 && job.permissions?.actions === "write" ? [] : [`${id} must have only \`actions: write\``]),
+    ...(step && rest.length === 0 && !step.uses && step.run === stopCommand && step.env?.GH_TOKEN === "${{ github.token }}"
+      ? []
+      : [`${id} must run one step, \`${stopCommand}\` with GH_TOKEN, and check out nothing`]),
+  ];
+};
+
 const differences = (subject: string, expected: string[], actual: string[]): string[] => [
   ...expected.filter((id) => !actual.includes(id)).map((id) => `${subject} is missing ${id}`),
   ...actual.filter((id) => !expected.includes(id)).map((id) => `${subject} lists ${id}, which it must not`),
@@ -46,17 +83,19 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
  * accept a skip only where the job's own path filter caused it. Draft gates
  * always fail so a light result cannot authorize a PR after it becomes ready. A skip that
  * cascades from a failed or abandoned upstream job is then always visible as
- * that upstream job's result.
+ * that upstream job's result. The stop jobs are not gate inputs; see
+ * `stoppedJobs`.
  */
 export const rule: Rule = {
   name: "ci-gate",
-  description: "the CI gate needs every job and allows only path-filter skips outside draft PRs",
+  description:
+    "the CI gate needs every job, allows only path-filter skips outside draft PRs, and a failed merge group stops after check or docs",
   run: async ({ workspaceRoot }) => {
     const file = join(workspaceRoot, ".github", "workflows", "ci.yml");
     const parsed = workflowSchema.safeParse(Bun.YAML.parse(readFileSync(file, "utf8")));
     if (!parsed.success) return [{ file, message: `ci.yml has an unexpected shape:\n${z.prettifyError(parsed.error)}` }];
     const workflow = parsed.data;
-    const jobs = Object.entries(workflow.jobs).filter(([id]) => id !== "gate");
+    const jobs = Object.entries(workflow.jobs).filter(([id]) => id !== "gate" && !stopJobIds.includes(id));
     const gate = workflow.jobs.gate;
     const step = gateStep(workflow);
     if (!gate || !step?.env?.MAY_SKIP) return [{ file, message: "jobs.gate needs a step with a MAY_SKIP environment variable" }];
@@ -94,6 +133,13 @@ export const rule: Rule = {
             .filter((need) => maySkip.includes(need))
             .map((need) => `${id} needs ${need}, which may be skipped; a cascading skip would hide in the gate`),
         ),
+      ...stoppedJobs.flatMap((target) => stopJobFindings(stopJobId(target), workflow.jobs[stopJobId(target)], target)),
+      ...(workflow.permissions?.actions === "write"
+        ? ["ci.yml may grant `actions: write` only to its stop jobs, not to the workflow"]
+        : []),
+      ...[...jobs, ["gate", gate] as const]
+        .filter(([, job]) => job.permissions?.actions === "write")
+        .map(([id]) => `${id} may not have \`actions: write\`; only the stop jobs may`),
     ];
     return messages.map((message): Finding => ({ file, message }));
   },
