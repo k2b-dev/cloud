@@ -389,7 +389,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     try {
       expect(await page.locator(TRAY).count()).toBe(0);
       // the page's view menu ("Monat ▾", mockup v7) opens the day
-      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Monat", exact: true }).click();
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Monat", exact: true }).click();
       await page.locator('[data-k2-part="Menu"]').getByText("Tag", { exact: true }).click();
       await page.locator(`${TRAY}[aria-busy="true"]`).waitFor();
       const before = await rounded(page, DAY);
@@ -696,7 +696,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
           todayFirst: today.right <= first.left,
         };
       });
-      expect(row).toEqual({ parts: true, oneRow: true, todayFirst: true });
+      expect({ width: view.width, ...row }).toEqual({ width: view.width, parts: true, oneRow: true, todayFirst: true });
       // New event left the calendar's header: it stands at the top of the sidebar (head rule, #4636), on a phone it is the
       // page's main button.
       const create =

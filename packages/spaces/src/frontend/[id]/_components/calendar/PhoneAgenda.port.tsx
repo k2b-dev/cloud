@@ -316,3 +316,53 @@ export default function PhoneAgenda(props: {
     </div>
   );
 }
+
+/**
+ * The phone's toolbar start for the month and the week (approved mockup v7, "Phone"): Today, the arrows and the whole
+ * period title, from the route's day. The calendar's own title, arrows and Today follow its grid, which the phone does not
+ * show, so they give way to this one there (calendar.port.css). Links, so they work before the page is live.
+ */
+export function PhoneNav(props: {
+  view: "month" | "week";
+  date: Date;
+  dateConfig?: DateContext;
+  dayHref: (day: Date) => string;
+  onOpen?: (href: string) => void;
+}): JSX.Element {
+  const t = useSpaceMessages();
+  const locale = useLocale();
+  const zone = () => props.dateConfig?.timeZone;
+  const step = (direction: 1 | -1) =>
+    props.view === "month"
+      ? dates.addMonths(props.date, direction, props.dateConfig)
+      : dates.addDays(props.date, 7 * direction, props.dateConfig);
+  const title = () => {
+    if (props.view === "month") return dates.formatMonthYear(props.date, props.dateConfig);
+    const start = dates.startOfWeek(props.date, { weekStartsOn: 1, ...props.dateConfig });
+    const end = dates.addDays(start, 6, props.dateConfig);
+    const day = (value: Date) => new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: zone() }).format(value);
+    return `${day(start)} – ${day(end)}`;
+  };
+  const open = (event: MouseEvent) => {
+    if (!props.onOpen || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.currentTarget as HTMLAnchorElement;
+    event.preventDefault();
+    props.onOpen(link.getAttribute("href") ?? "");
+  };
+  return (
+    <span class="sp-cal-pnav" data-port>
+      <a class="sp-cal-ptoday" href={props.dayHref(dates.today(props.dateConfig))} onClick={open}>
+        {t.today}
+      </a>
+      <a class="sp-cal-parrow" href={props.dayHref(step(-1))} onClick={open}>
+        <i class="ti ti-chevron-left" aria-hidden="true" />
+        <span class="sr-only">{t.calendarPrevious}</span>
+      </a>
+      <a class="sp-cal-parrow" href={props.dayHref(step(1))} onClick={open}>
+        <i class="ti ti-chevron-right" aria-hidden="true" />
+        <span class="sr-only">{t.calendarNext}</span>
+      </a>
+      <span class="sp-cal-ptitle">{title()}</span>
+    </span>
+  );
+}

@@ -118,6 +118,59 @@
   font-weight: 600;
   white-space: nowrap;
 }
+/* the phone's Today, arrows and period title for the month and the week (PhoneNav); shown on the phone only */
+.sp-cal-pnav {
+  display: none;
+}
+.sp-cal-ptoday {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border: 1px solid var(--k2-line-control, var(--k2-line));
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n950);
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex: none;
+}
+.sp-cal-parrow {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n800);
+  font-size: 16px;
+  text-decoration: none;
+  flex: none;
+}
+.sp-cal-ptitle {
+  min-width: 0;
+  margin-left: 4px;
+  overflow: hidden;
+  color: var(--k2-n950);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.sp-cal-ptoday, .sp-cal-parrow):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* the view: in words beside the bar, a named symbol on the phone (below) */
+.sp-cal-view {
+  display: inline-flex;
+  flex: none;
+}
+.sp-cal-narrow {
+  display: none;
+}
 .sp-cal-exc {
   display: inline-flex;
   align-items: center;
@@ -335,6 +388,12 @@
 }
 /* the mockup hides times below a 1200 px window, a pane of about 900 px */
 @container sp-cal (max-width: 900px) {
+  .sp-cal[data-view] .sp-cal-wide {
+    display: none;
+  }
+  .sp-cal[data-view] .sp-cal-narrow {
+    display: inline-flex;
+  }
   .sp-cal :is(.sp-cal-tm, .sp-cal-dots) {
     display: none;
   }
@@ -434,6 +493,12 @@
   .sp-cal[data-view="week"] > .sp-cal-main {
     flex: none;
   }
+  .sp-cal[data-view] .sp-cal-wide {
+    display: none;
+  }
+  .sp-cal[data-view] .sp-cal-narrow {
+    display: inline-flex;
+  }
   /* the phone names what is overdue in its own line below the days */
   .sp-cal[data-view] .sp-cal-exc {
     display: none;
@@ -451,6 +516,36 @@
   }
   .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-content-calendar > :not(.k2b-calendar-header) {
     display: none;
+  }
+  /* the month and the week: the phone's own Today, arrows and whole period title (PhoneNav) stand in for the
+     calendar's, which follow its hidden grid */
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__navigation,
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__actions > * {
+    display: none;
+  }
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__content {
+    flex: 1 1 auto;
+  }
+  /* the bar keeps room for statements it has none of on the phone; its wrapper takes what "Filter" needs */
+  /* the bar keeps its edge padding and the room of its empty end slots; in this row only its Filter button stands, so
+     its wrapper takes the padding back and ends after the button (k2b-ui gap: FilterBar has no form for a toolbar row) */
+  .sp-cal[data-view] .sp-cal-tools {
+    flex: none;
+    max-width: 6rem;
+    margin-inline-start: calc(-1 * var(--k2-edge));
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+  /* the bar lets its end go on the phone but keeps its room; the colour choice leaves the phone's row entirely */
+  .sp-cal[data-view] .sp-cal-color {
+    display: none;
+  }
+  .sp-cal-pnav {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
   }
   .sp-cal-phone {
     display: block;

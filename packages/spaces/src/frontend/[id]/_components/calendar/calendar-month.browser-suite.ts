@@ -321,11 +321,20 @@ const filterBarLines = (page: Page) =>
     };
   });
 const day = (key: string) => `[data-calendar-day-key="${key}"]`;
-/** The page's view menu ("Month ▾", mockup v7), the first display menu of the calendar's filter bar: chooses a view. */
+/** The period title of the calendar's toolbar as it shows: its words and whether all of them fit. */
+const periodTitle = (page: Page) =>
+  page.evaluate(() => {
+    // the phone's own title for the month and the week, else the calendar's
+    const title = [...document.querySelectorAll<HTMLElement>(".sp-cal-ptitle, .k2b-calendar-header__title > span")].find(
+      (element) => element.clientWidth > 0,
+    );
+    return { text: title?.textContent ?? null, whole: Boolean(title && title.scrollWidth <= title.clientWidth + 0.5) };
+  });
+/** The page's view menu ("Month ▾", mockup v7) in the calendar's toolbar row: chooses a view. */
 const chooseView = async (page: Page, name: string) => {
+  // English only: the colour choice beside it is named "Tag (color by)"; "Tag" is also German for Day
   await page
-    .locator('[data-k2-part="FilterBar"]')
-    // English only: the colour choice beside it is named "Tag" (by tag), which is also German for Day
+    .locator(".k2b-calendar-header")
     .getByRole("button", { name: /^(Day|Week|Month|Year)$/ })
     .click();
   await page.locator('[data-k2-part="Menu"]').getByText(name, { exact: true }).click();
@@ -596,7 +605,10 @@ describe(`Spaces month view in ${browserName}`, () => {
   test("phone at 390px shows the compact month with dots and the chosen day's agenda; a day opens by a tap", async () => {
     const page = await open(phone);
     try {
-      // The approved mockup v7 ("Phone"): six weeks of day links with dots, then the agenda in My work's rows.
+      // The approved mockup v7 ("Phone"): the toolbar reads "Today ‹ › October 2026" whole, with the view and the filter
+      // as named symbols beside it; then six weeks of day links with dots, then the agenda in My work's rows.
+      expect(await periodTitle(page)).toEqual({ text: "October 2026", whole: true });
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Calendar view: Month" }).waitFor();
       await page.locator(".k2b-calendar-month").waitFor({ state: "hidden" });
       const days = page.locator(".sp-cal-phone .sp-cal-pd");
       expect(await days.count()).toBe(42);
@@ -638,7 +650,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Month", "Tag (color by)"]));
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Tag (color by)"]));
       // The statements, the visible buttons beside them and the count.
       const middles = await filterBar(page).evaluate(
         (element, count) =>
@@ -1236,6 +1248,8 @@ describe(`Spaces month view in ${browserName}`, () => {
   test("phone in German: the filter bar is one line with its sheet, and the compact month stands below it", async () => {
     const page = await open(phone, { locale: "de" });
     try {
+      // The whole period title fits beside Today, the arrows and the symbols (mockup v7, "Phone").
+      expect(await periodTitle(page)).toEqual({ text: "Oktober 2026", whole: true });
       const parts = await page.evaluate(() =>
         Array.from(document.querySelector(".k2b-content-calendar")!.children, (child) => child.className.split(" ")[0]),
       );
@@ -1261,8 +1275,9 @@ describe(`Spaces month view in ${browserName}`, () => {
         const found = await box(page, selector);
         return Math.round(found.y + found.height / 2);
       };
-      const title = await middle(".k2b-calendar-header__title");
-      expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
+      // The phone's own Today and title (the month's grid is not shown there) share the row.
+      const title = await middle(".sp-cal-ptitle");
+      expect(Math.abs((await middle(".sp-cal-ptoday")) - title)).toBeLessThanOrEqual(2);
       expect(await page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin").isVisible()).toBe(true);
       // Nothing in the calendar's header leaves it, and the page never scrolls sideways.
       const overflow = await page.evaluate(() => {

@@ -59,6 +59,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   let listedFilter: { tagIds?: string[]; columnIds?: string[] } | undefined;
   let listedFilters: Array<Record<string, unknown>> = [];
   let listedCalendarRanges: Array<{ from: string; to: string }> = [];
+  let readOverdue: Array<{ spaceId?: string; type?: string }> = [];
 
   const space = {
     id: SPACE_ID,
@@ -237,6 +238,11 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
             listedCalendarRanges.push({ from: params.from, to: params.to });
             return [];
           },
+          // The month's and the week's overdue line: one read with the calendar's filter.
+          overdue: async (params: { spaceId?: string; type?: string }) => {
+            readOverdue.push({ spaceId: params.spaceId, type: params.type });
+            return { total: 2, firstTitle: "Countersign the contract" };
+          },
         },
       },
       comment: {
@@ -286,6 +292,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     listedFilter = undefined;
     listedFilters = [];
     listedCalendarRanges = [];
+    readOverdue = [];
   });
 
   describe("Spaces workspace SSR state", () => {
@@ -517,11 +524,20 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       const day = await loadSpacesViewSnapshot(request);
       expect(listedFilters.map((filter) => filter.deadlineFilter)).toEqual(["overdue", "none"]);
       expect(day).toMatchObject({ kind: "calendar", view: "day", tray: { overdue: { total: 1 }, undated: { total: 1 } } });
+      // The day has its tray; the overdue line is the month's and the week's.
+      expect(readOverdue).toEqual([]);
+      expect(day).not.toHaveProperty("overdue");
 
       listedFilters = [];
       const week = await loadSpacesViewSnapshot({ ...request, href: request.href.replace("cv=day", "cv=week") });
       expect(listedFilters).toEqual([]);
-      expect(week).toMatchObject({ kind: "calendar", view: "week", tray: null });
+      expect(week).toMatchObject({
+        kind: "calendar",
+        view: "week",
+        tray: null,
+        overdue: { total: 2, firstTitle: "Countersign the contract" },
+      });
+      expect(readOverdue).toEqual([{ spaceId: SPACE_ID, type: "all" }]);
     });
 
     test("loads one generated occurrence with an occurrence-scoped comment target", async () => {

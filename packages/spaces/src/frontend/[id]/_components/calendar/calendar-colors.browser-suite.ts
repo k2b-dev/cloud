@@ -493,7 +493,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     const page = await open(desktop, { locale: "en", view: "month", search: "?view=calendar&cv=timeline&cd=2026-10-12" });
     try {
       // The four views are the page's view menu ("Month ▾", mockup v7), with the month chosen.
-      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Month", exact: true }).click();
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Month", exact: true }).click();
       const views = await page
         .getByRole("menu")
         .locator("[role='menuitemradio']")
