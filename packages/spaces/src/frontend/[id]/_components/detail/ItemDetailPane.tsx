@@ -100,14 +100,10 @@ const daysAway = (deadline: string, now: number, dateConfig: DateContext | undef
   return Math.abs(days) < 7 ? format.format(days, "day") : format.format(Math.round(days / 7), "week");
 };
 
-/**
- * Hands the focus to the title in the head of the open detail; false while there is none.
- * k2b-ui gap (#4547): the title of a detail Pane's head is no focus target, so the app makes it one (tabindex -1) by its part.
- */
+/** Hands the focus to the name in the open item's identity head (a focus target of its own); false while there is none. */
 const focusDetailTitle = () => {
-  const title = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] > [data-slot="head"] [data-k2-part="Text"]');
+  const title = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-dhead .it-h1');
   if (!title) return false;
-  title.tabIndex = -1;
   title.focus({ preventScroll: true });
   return true;
 };
@@ -989,7 +985,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <i class={`ti ti-${isEvent() ? "calendar-event" : "circle-check"}`} aria-hidden="true" />
             </span>
             <div>
-              <h1 class="it-h1">{item().title}</h1>
+              <h1 class="it-h1" tabIndex={-1}>
+                {item().title}
+              </h1>
               <p class="it-ometa">
                 {quietLine()}
                 <Show when={recurring()}>
