@@ -6,7 +6,6 @@ import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
   Avatar,
-  Band,
   Bar,
   Button,
   Canvas,
@@ -679,17 +678,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     ) : (
       due(deadline)
     );
-  /** A status in colour, symbol and word: done is a check, the first column not started, the others under way. */
-  const statusChip = () => {
-    const current = column();
-    if (!current) return "—";
-    const first = props.space.columns[0]?.id === current.id;
-    return (
-      <Chip tag color={current.color ?? undefined} icon={current.isDone ? "circle-check" : first ? "circle-dashed" : "progress"}>
-        {current.name}
-      </Chip>
-    );
-  };
+  /** A stored colour goes into a style only as a hex colour (#4367). */
+  const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
   /** Urgent and high stand out in their tone; medium and low are quiet words with the flag. */
   const priorityChip = (priority: string | null) => {
     const label = priorityLabel(priority);
@@ -795,100 +785,17 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         : dates.formatDateTime(end, props.dateConfig)
     }`;
   };
-  /**
-   * The three key facts of the open item (identity B), said once: when, who, and its state; an overdue task stands red
-   * right there. Editors change each in place.
-   * k2b-ui gap (DP, tinted head): the study's open object (oauth-b) has a head on the owner's tint (7 % into white,
-   * padding 14 12 16 20) with a 40 px sign, the name in 600 18/24, one meta line 12/16, and these three facts as
-   * label 12/16 over value 600 15/20, 28 px apart; v2 has no tinted object head, so the facts stand as a Facts list
-   * (label 12 left, value 13) in a Band under the head. An inline Facts row would come closer, but on the phone it
-   * breaks a label away from its value (k2b-ui gap, owner DP: inline facts wrap pair by pair).
-   */
-  const keyFacts = () => (
-    <Band label={t.keyFacts}>
-      <Facts
-        items={[
-          isEvent()
-            ? {
-                label: t.when,
-                value: `${eventWhen()} · ${dates.formatDuration(scheduleStart()!, scheduleEnd()!, props.dateConfig)}`,
-              }
-            : {
-                label: t.due,
-                value: editable(dueText(deadlineEdit.value()), () => (
-                  // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
-                  <Popover
-                    variant="text"
-                    title={t.due}
-                    content={
-                      <>
-                        {dueFields()}
-                        <Bar
-                          end={
-                            <>
-                              <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                              <Button onClick={() => void saveDue()}>{t.save}</Button>
-                            </>
-                          }
-                        />
-                      </>
-                    }
-                  >
-                    {dueText(deadlineEdit.value())}
-                  </Popover>
-                )),
-              },
-          {
-            label: isEvent() ? t.participants : t.assignedPeople,
-            value: editable(
-              <>
-                {stack()}
-                {people() || "—"}
-              </>,
-              () => (
-                <>
-                  {stack()}
-                  <Popover
-                    variant="text"
-                    title={isEvent() ? t.participants : t.assignedPeople}
-                    content={
-                      <Lookup
-                        label={t.searchPeople}
-                        value={(item().assignees ?? []).map((assignee) => assignee.id)}
-                        known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
-                        load={loadPeople}
-                        onChange={(ids) => void updateAssignees(ids)}
-                      />
-                    }
-                  >
-                    {peopleLabel() || t.nobodyAssigned}
-                  </Popover>
-                </>
-              ),
-            ),
-          },
-          {
-            label: t.status,
-            value: editable(statusChip(), () => (
-              <Menu
-                variant="text"
-                items={[
-                  {
-                    title: t.status,
-                    choice: columnEdit.value(),
-                    onChoose: (value) => void columnEdit.update(value),
-                    items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
-                  },
-                ]}
-              >
-                {statusChip()}
-              </Menu>
-            )),
-          },
-        ]}
-      />
-    </Band>
-  );
+  /** The quiet line under the name: its kind, its Space, and its state where it is not simply open. */
+  const quietLine = () =>
+    [
+      isEvent() ? t.event : t.task,
+      props.spaceName,
+      isCompleted() ? t.completed : completionBlocked() ? t.blockedByCount({ count: activeBlockerCount() }) : undefined,
+      recurring() ? t.thisOccurrence : undefined,
+      props.canWrite ? undefined : t.readOnly,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const facts = (): Fact[] => {
     const schedule: Fact[] = isEvent()
       ? [
@@ -1018,16 +925,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
-  const stateChip = () =>
-    isCompleted() ? (
-      <Chip status="ok">{t.completed}</Chip>
-    ) : completionBlocked() ? (
-      <Chip status="warn" icon="lock">
-        {t.blockedByCount({ count: activeBlockerCount() })}
-      </Chip>
-    ) : (
-      <Chip>{t.active}</Chip>
-    );
   const claimAction = () => {
     const claim = item().claim;
     if (isEvent() || isCompleted() || !canEditItem()) return undefined;
@@ -1055,18 +952,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
-      // k2b-ui gap (UP): RecordHead with facts (#4650) – the v6 "task" frame's tinted head: kind mark, name, the quiet line
-      // "Task · Planning · created by … on …", and Due, Assigned and Status as its facts. Until it lands, the title leads the
-      // head and the facts stay rows below.
+      // The pane's head holds the deeds (the mockup's bar: claim, Mark complete, the menu, close); the name and the key
+      // facts stand in the tinted identity head under it (item.port.css). k2b-ui gap (UP): the bar on the Space's tint,
+      // the step arrows and "4 of 12" (J and K step through the rows today).
       head={
         <Bar
-          start={
-            <Text type="lead" title={item().title}>
-              {item().title}
-            </Text>
-          }
           end={
             <>
+              {claimAction()}
               {/* Tasks and events alike are marked done, as on main; the D key does the same. */}
               <Show when={canEditItem()}>
                 <Button
@@ -1085,34 +978,122 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           }
         />
       }
-      status={
-        <Bar
-          start={
-            <Inline>
-              <Text type="meta">{isEvent() ? t.event : t.task}</Text>
-              {stateChip()}
-              <Show when={recurring()}>
-                <Chip icon="repeat">{t.thisOccurrence}</Chip>
-              </Show>
-              <Show when={!props.canWrite}>
-                <Chip icon="lock">{t.readOnly}</Chip>
-              </Show>
-            </Inline>
-          }
-          end={
-            <>
-              {claimAction()}
-              <Show when={recurring()}>
-                <Button variant="text" icon="repeat" href={seriesHref()} onNavigate={() => open(seriesHref())}>
-                  {t.viewSeries}
-                </Button>
-              </Show>
-            </>
-          }
-        />
-      }
     >
-      {keyFacts()}
+      {/* The open item's identity head, ported from the approved mockup v6 (frame "task", styles in item.port.css): on the
+          Space's tint its kind's mark, its name, one quiet line, and the three key facts side by side – when, who and its
+          status, each changed in place by an editor. The pane's head keeps the deeds. */}
+      <Canvas label={t.keyFacts}>
+        <header class="it-dhead" data-port="" style={{ "--it-c": hex(props.space.color) }}>
+          <div class="it-top">
+            <span class="it-mark">
+              <i class={`ti ti-${isEvent() ? "calendar-event" : "circle-check"}`} aria-hidden="true" />
+            </span>
+            <div>
+              <h1 class="it-h1">{item().title}</h1>
+              <p class="it-ometa">
+                {quietLine()}
+                <Show when={recurring()}>
+                  {" · "}
+                  <a
+                    class="it-series"
+                    href={seriesHref()}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      open(seriesHref());
+                    }}
+                  >
+                    {t.viewSeries}
+                  </a>
+                </Show>
+              </p>
+            </div>
+          </div>
+          <dl class="it-dfacts">
+            <div>
+              <dt>{isEvent() ? t.when : t.due}</dt>
+              <dd>
+                {isEvent()
+                  ? `${eventWhen()} · ${dates.formatDuration(scheduleStart()!, scheduleEnd()!, props.dateConfig)}`
+                  : editable(dueText(deadlineEdit.value()), () => (
+                      // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
+                      <Popover
+                        variant="text"
+                        title={t.due}
+                        content={
+                          <>
+                            {dueFields()}
+                            <Bar
+                              end={
+                                <>
+                                  <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                                  <Button onClick={() => void saveDue()}>{t.save}</Button>
+                                </>
+                              }
+                            />
+                          </>
+                        }
+                      >
+                        {dueText(deadlineEdit.value())}
+                      </Popover>
+                    ))}
+              </dd>
+            </div>
+            <div>
+              <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
+              <dd>
+                {stack()}
+                {editable(people() || "—", () => (
+                  <Popover
+                    variant="text"
+                    title={isEvent() ? t.participants : t.assignedPeople}
+                    content={
+                      <Lookup
+                        label={t.searchPeople}
+                        value={(item().assignees ?? []).map((assignee) => assignee.id)}
+                        known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
+                        load={loadPeople}
+                        onChange={(ids) => void updateAssignees(ids)}
+                      />
+                    }
+                  >
+                    {peopleLabel() || t.nobodyAssigned}
+                  </Popover>
+                ))}
+              </dd>
+            </div>
+            <div>
+              <dt>{t.status}</dt>
+              <dd>
+                {editable(
+                  <span class="it-state">
+                    <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                    {column()?.name ?? "—"}
+                  </span>,
+                  () => (
+                    <Menu
+                      variant="text"
+                      items={[
+                        {
+                          title: t.status,
+                          choice: columnEdit.value(),
+                          onChoose: (value) => void columnEdit.update(value),
+                          items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
+                        },
+                      ]}
+                    >
+                      <span class="it-state">
+                        <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                        {column()?.name ?? "—"}
+                      </span>
+                    </Menu>
+                  ),
+                )}
+              </dd>
+            </div>
+          </dl>
+        </header>
+      </Canvas>
       <Section
         title={t.properties}
         actions={canEditItem() ? [{ label: t.editItem, icon: "pencil", onClick: () => void handleEdit() }] : undefined}

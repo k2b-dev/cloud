@@ -321,6 +321,26 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
+  // Ported from the approved mockup v6 (frame "task", item.port.css): the open item leads with its identity head on the
+  // Space's tint – its kind's mark, its name, one quiet line (kind · Space · state), and Due, Assigned and Status side by
+  // side; no status row of its own under the pane's head.
+  test("an open task leads with its tinted identity head: mark, name, the quiet line and three facts", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item01");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const head = detail.locator(".it-dhead[data-port]");
+      await head.waitFor();
+      expect(await head.locator("h1").textContent()).toBe("Clear out shelf B");
+      expect(await head.locator(".it-mark .ti-circle-check").count()).toBe(1);
+      expect((await head.locator(".it-ometa").textContent())?.startsWith("Task · ")).toBe(true);
+      expect(await head.locator(".it-dfacts dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);
+      expect(await detail.locator(':scope > [data-slot="status"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

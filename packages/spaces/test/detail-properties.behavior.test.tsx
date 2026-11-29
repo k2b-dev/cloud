@@ -158,8 +158,9 @@ describe("Spaces detail planning rows", () => {
     const dispose = await mount(dom, {
       item: { startsAt: "2026-09-28T09:00:00.000Z", endsAt: "2026-09-28T10:00:00.000Z", priority: null },
     });
-    expect(Array.from(dom.root.querySelectorAll(".k2-fact-pair > dt"), (label) => label.textContent)).toContain("Participants");
-    const picker = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".k2-fact-pair button")).find(
+    // the key facts stand in the open item's identity head (item.port.css)
+    expect(Array.from(dom.root.querySelectorAll(".it-dfacts dt"), (label) => label.textContent)).toContain("Participants");
+    const picker = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".it-dfacts button")).find(
       (button) => button.textContent?.trim() === "Nobody",
     )!;
     picker.click();
