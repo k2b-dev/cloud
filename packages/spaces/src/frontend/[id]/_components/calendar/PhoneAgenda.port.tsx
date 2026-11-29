@@ -354,11 +354,13 @@ export function PhoneNav(props: {
       <a class="sp-cal-ptoday" href={props.dayHref(dates.today(props.dateConfig))} onClick={open}>
         {t.today}
       </a>
-      <a class="sp-cal-parrow" href={props.dayHref(step(-1))} aria-label={t.calendarPrevious} onClick={open}>
+      <a class="sp-cal-parrow" href={props.dayHref(step(-1))} onClick={open}>
         <i class="ti ti-chevron-left" aria-hidden="true" />
+        <span class="sr-only">{t.calendarPrevious}</span>
       </a>
-      <a class="sp-cal-parrow" href={props.dayHref(step(1))} aria-label={t.calendarNext} onClick={open}>
+      <a class="sp-cal-parrow" href={props.dayHref(step(1))} onClick={open}>
         <i class="ti ti-chevron-right" aria-hidden="true" />
+        <span class="sr-only">{t.calendarNext}</span>
       </a>
       <span class="sp-cal-ptitle">{title()}</span>
     </span>

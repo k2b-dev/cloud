@@ -1275,8 +1275,9 @@ describe(`Spaces month view in ${browserName}`, () => {
         const found = await box(page, selector);
         return Math.round(found.y + found.height / 2);
       };
-      const title = await middle(".k2b-calendar-header__title");
-      expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
+      // The phone's own Today and title (the month's grid is not shown there) share the row.
+      const title = await middle(".sp-cal-ptitle");
+      expect(Math.abs((await middle(".sp-cal-ptoday")) - title)).toBeLessThanOrEqual(2);
       expect(await page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin").isVisible()).toBe(true);
       // Nothing in the calendar's header leaves it, and the page never scrolls sideways.
       const overflow = await page.evaluate(() => {
