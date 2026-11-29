@@ -310,11 +310,12 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    */
   quick?: JSX.Element;
   /**
-   * Quiet words about the list that are no filter, with at most a text link, such as where a document's numbers come
-   * from: "Aus Aufträge · nächste Nr. A-1043 · Vorlage bearbeiten". They follow the filters: in the head's row while
-   * nothing is set, after the statements once one is; cut with "…" where the row is short, and not on the phone.
+   * Quiet words about the list that are no filter, such as where a document's numbers come from: "Aus Aufträge ·
+   * nächste Nr. A-1043 · geändert von Mira". They follow the filters: in the head's row while nothing is set, after the
+   * statements once one is; cut with "…" where the row is short, gone where under ten signs are left, not on the phone.
+   * Words only, since they may be cut: a link that belongs to them ("Vorlage bearbeiten") stands whole in `end`.
    */
-  note?: JSX.Element;
+  note?: string;
   /**
    * At the end of the bar, after `results` in quiet words: how the list shows, such as its `ListOrder` and a choice
    * of list or grid. With it the bar is the one status row of its list (52 px), so the page head keeps at most two
@@ -519,9 +520,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
   const tail = resolveChildren(() => props.end);
-  // the quick filter and the note too: made once, read from here
+  // the quick filter too: made once, read from here
   const quick = resolveChildren(() => props.quick);
-  const note = resolveChildren(() => props.note);
   const hasTail = () => tail() !== undefined || quick() !== undefined || Boolean(props.display?.length);
   // The phone's one menu of how the list shows: the sort, the grouping, then the app's own choices (display).
   const viewSections = (): MenuEntry[] => {
@@ -615,7 +615,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </span>
         </Show>
         {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
-        <Show when={note()}>
+        <Show when={props.note}>
           {(words) => (
             <span class="k2-fbar-note">
               <span class="k2-fbar-note-words">{words()}</span>

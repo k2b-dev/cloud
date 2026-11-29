@@ -7522,7 +7522,7 @@
   display: contents;
 }
 /* words about the list that are no filter (FilterBar note): quiet, after the filters, cut with "…" where the row is
-   short; a text link in them stays a button of the row */
+   short (words only: a control is never cut, a link that belongs to them stands in the end) */
 .k2-ui .k2-fbar-note {
   /* the rest of its line, never a line of its own: it is planned at no width and cut where the room ends */
   flex: 1 1 0;

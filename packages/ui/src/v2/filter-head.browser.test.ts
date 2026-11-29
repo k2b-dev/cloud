@@ -124,8 +124,9 @@ test("a scope left for another value is a filter: removing it returns to the sco
   });
 });
 
-// A line about the list that is no filter (W4, a documents screen: where its numbers come from, a link to the template)
-// follows the filters: in the head's row while nothing is set, after the statement once one is; not on the phone.
+// A line about the list that is no filter (W4, a documents screen: where its numbers come from) follows the filters:
+// in the head's row while nothing is set, after the statement once one is; not on the phone. Its words may be cut, a
+// control never: the link to the template stands whole in the bar's end, which folds it into "…".
 const note = (page: Page) =>
   page.evaluate(() => {
     const words = document.querySelector<HTMLElement>(".k2-fbar-note");
@@ -133,20 +134,18 @@ const note = (page: Page) =>
     const rect = words?.getBoundingClientRect();
     const inner = words?.querySelector<HTMLElement>(".k2-fbar-note-words");
     return {
-      shown: inner !== null && inner !== undefined && inner.checkVisibility({ visibilityProperty: true }),
+      shown: inner !== null && inner !== undefined && inner.getClientRects().length > 0 && getComputedStyle(inner).visibility !== "hidden",
       text: words?.textContent?.replace(/\s+/g, " ").trim() ?? null,
-      link: words?.querySelector("a")?.getAttribute("href") ?? null,
       // in the head's row: its middle at the end's middle
       inHeadRow: rect ? Math.abs(rect.top + rect.height / 2 - (end.top + end.height / 2)) < 4 : false,
     };
   });
 
 test("a note about the list stands in the head's row while nothing is set, and after the filter once one is", async () => {
-  await withPage("?note", 1440, async (page) => {
+  await withPage("?note&link", 1440, async (page) => {
     expect(await note(page)).toEqual({
       shown: true,
-      text: "Aus Aufträge · nächste Nr. A-1043Vorlage bearbeiten",
-      link: "#vorlage",
+      text: "Aus Aufträge · nächste Nr. A-1043 · geändert von Mira",
       inHeadRow: true,
     });
     expect((await look(page)).block).toBe("line");
@@ -171,24 +170,35 @@ test("a note about the list stands in the head's row while nothing is set, and a
 
 // W4: with a filter set and the detail open the list is about 480 px wide; a note with less than ten signs of room
 // says nothing ("A…"), so its words go, and nothing beside it moves
-test("in a list 480 px wide with a filter the note gives up its words where under ten signs are left, and nothing moves", async () => {
+test("in a list of 480 px and narrower with a filter the note gives up its words where under ten signs are left", async () => {
   await withPage("?note&tag=a", 1440, async (page) => {
     expect((await note(page)).shown).toBe(true);
-    await page.evaluate(() => {
-      const root = document.getElementById("root")!;
-      root.style.right = "auto";
-      root.style.width = "480px";
-    });
-    await settled(page);
-    expect((await note(page)).shown).toBe(false);
-    // the link has gone with its words: Tab does not reach what cannot be seen
-    expect(
-      await page.evaluate(() => document.querySelector<HTMLElement>(".k2-fbar-note a")!.checkVisibility({ visibilityProperty: true })),
-    ).toBe(false);
-    // the note keeps its place (the rest of the line), so nothing beside it moves as its words go and come
-    const room = await page.evaluate(() => document.querySelector(".k2-fbar-note")!.getBoundingClientRect().width);
-    expect(room).toBeGreaterThan(0);
-    const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
-    expect(layout.problems).toEqual([]);
+    // the room a list of 480 px leaves depends on the engine's words beside it, so each width asks the rule itself: the
+    // words stand exactly where ten signs of the note's font have room
+    const seen: boolean[] = [];
+    for (const width of [480, 440, 400]) {
+      await page.evaluate((px) => {
+        const root = document.getElementById("root")!;
+        root.style.right = "auto";
+        root.style.width = `${px}px`;
+      }, width);
+      await settled(page);
+      const room = await page.evaluate(() => {
+        const box = document.querySelector<HTMLElement>(".k2-fbar-note")!;
+        const probe = document.createElement("span");
+        probe.style.cssText = "position:absolute;width:10ch";
+        box.append(probe);
+        const ten = probe.getBoundingClientRect().width;
+        probe.remove();
+        return { width: box.getBoundingClientRect().width, ten };
+      });
+      const shown = (await note(page)).shown;
+      expect({ width, shown }).toEqual({ width, shown: room.width >= room.ten });
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      seen.push(shown);
+    }
+    // and somewhere in this narrowing list the room is under ten signs in every engine: the rule is not idle
+    expect(seen).toContain(false);
   });
 });

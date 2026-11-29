@@ -69,17 +69,18 @@ const Screen = () => {
                 2 fehlgeschlagen
               </Chip>
             }
-            end={<ListOrder query={query} state={state()} onChange={setState} />}
-            note={
-              new URLSearchParams(location.search).has("note") ? (
-                <>
-                  Aus Aufträge · nächste Nr. A-1043
+            end={
+              <>
+                {/* the note's link is a control: it stands whole in the end, never cut inside the note's words */}
+                {new URLSearchParams(location.search).has("link") ? (
                   <Button variant="text" href="#vorlage">
                     Vorlage bearbeiten
                   </Button>
-                </>
-              ) : undefined
+                ) : undefined}
+                <ListOrder query={query} state={state()} onChange={setState} />
+              </>
             }
+            note={new URLSearchParams(location.search).has("note") ? "Aus Aufträge · nächste Nr. A-1043 · geändert von Mira" : undefined}
           />
         }
       >
