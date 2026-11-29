@@ -78,6 +78,10 @@ const head = (page: Page) =>
       tabs: [...bar.querySelectorAll(".k2-tab")]
         .filter((tab) => shown(tab) && tab.getBoundingClientRect().top < row.bottom)
         .map((tab) => tab.textContent?.trim()),
+      // a tab that shows but lies outside the room of its tabs is cut (a tab is never cut)
+      cut: [...bar.querySelectorAll(".k2-tabs > .k2-tab:not([data-overflow])")]
+        .filter((tab) => tab.getBoundingClientRect().right > tab.parentElement!.getBoundingClientRect().right + 0.5)
+        .map((tab) => tab.textContent?.trim()),
       actions: [...bar.querySelectorAll(".k2-bar-end > *")].filter(shown).map(name),
       search: Math.round(bar.querySelector(".k2-input[data-search]")!.getBoundingClientRect().width),
       outside: [...bar.querySelectorAll(".k2-bar-start > *, .k2-bar-end > *")]
@@ -103,7 +107,9 @@ for (const width of [1024, 1280, 1366])
       expect(seen.outside).toEqual([]);
       // before, the actions kept their room: 171, 427 and 513 px of the 583 px name
       expect(seen.title).toBeGreaterThanOrEqual(Math.min(seen.whole - 2, 340));
-      expect(seen.tabs).toContain("Liste");
+      // the tabs gave way before the title: whole tabs where they have room, the rest (or all of them) in "Mehr"
+      expect(seen.cut).toEqual([]);
+      expect(seen.tabs.length).toBeGreaterThan(0);
     } finally {
       await page.close();
     }
