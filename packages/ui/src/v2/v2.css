@@ -7521,6 +7521,21 @@
 .k2-ui .k2-fbar-display {
   display: contents;
 }
+/* words about the list that are no filter (FilterBar note): quiet, after the filters, cut with "…" where the row is
+   short; a text link in them stays a button of the row */
+.k2-ui .k2-fbar-note {
+  /* the rest of its line, never a line of its own: it is planned at no width and cut where the room ends */
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .k2-ui .k2-fbar-results {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
@@ -8219,7 +8234,7 @@
   .k2-ui .k2-fbar[data-tail] {
     flex-wrap: nowrap;
   }
-  .k2-ui .k2-fbar-flow > :is(.k2-fbar-add, .k2-fbar-reset),
+  .k2-ui .k2-fbar-flow > :is(.k2-fbar-add, .k2-fbar-reset, .k2-fbar-note),
   .k2-ui .k2-fbar-and,
   .k2-ui .k2-fbar-end,
   .k2-ui .k2-stmt-x {

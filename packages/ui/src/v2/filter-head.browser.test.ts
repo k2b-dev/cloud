@@ -123,3 +123,47 @@ test("a scope left for another value is a filter: removing it returns to the sco
     expect(await page.evaluate(() => document.activeElement?.closest(".k2-fbar-add") !== null)).toBe(true);
   });
 });
+
+// A line about the list that is no filter (W4, a documents screen: where its numbers come from, a link to the template)
+// follows the filters: in the head's row while nothing is set, after the statement once one is; not on the phone.
+const note = (page: Page) =>
+  page.evaluate(() => {
+    const words = document.querySelector<HTMLElement>(".k2-fbar-note");
+    const end = document.querySelector('[data-slot="head"] > .k2-bar > .k2-bar-end')!.getBoundingClientRect();
+    const rect = words?.getBoundingClientRect();
+    return {
+      shown: words !== null && (words.getClientRects().length ?? 0) > 0,
+      text: words?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+      link: words?.querySelector("a")?.getAttribute("href") ?? null,
+      // in the head's row: its middle at the end's middle
+      inHeadRow: rect ? Math.abs(rect.top + rect.height / 2 - (end.top + end.height / 2)) < 4 : false,
+    };
+  });
+
+test("a note about the list stands in the head's row while nothing is set, and after the filter once one is", async () => {
+  await withPage("?note", 1440, async (page) => {
+    expect(await note(page)).toEqual({
+      shown: true,
+      text: "Aus Aufträge · nächste Nr. A-1043Vorlage bearbeiten",
+      link: "#vorlage",
+      inHeadRow: true,
+    });
+    expect((await look(page)).block).toBe("line");
+    const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+    expect(layout.problems).toEqual([]);
+  });
+  await withPage("?note&tag=a", 1024, async (page) => {
+    const found = await note(page);
+    expect([found.shown, found.inHeadRow]).toEqual([true, false]);
+    // it follows the statement in the bar's row
+    const order = await page.evaluate(() => {
+      const statement = document.querySelector(".k2-fbar-item")!.getBoundingClientRect();
+      const words = document.querySelector(".k2-fbar-note")!.getBoundingClientRect();
+      return words.left > statement.right;
+    });
+    expect(order).toBe(true);
+  });
+  await withPage("?note", 390, async (page) => {
+    expect((await note(page)).shown).toBe(false);
+  });
+});

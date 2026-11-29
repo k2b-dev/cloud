@@ -814,7 +814,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   the head, which pushes the list down once and moves nothing in the head.
   `quick` is a quick way into a filter that matters now, a pressable `Chip`
   such as "● 2 fehlgeschlagen", at the start of the end (also on the
-  phone). A field with `required` and `quiet: true` is the list's scope at
+  phone). `note` holds quiet words about the list that are no filter, with
+  at most a text link ("Aus Aufträge · nächste Nr. A-1043 · Vorlage
+  bearbeiten"): after the filters, in the head's row while nothing is set,
+  cut with "…" where the row is short, not on the phone. A field with
+  `required` and `quiet: true` is the list's scope at
   that value (a space's active cards): no statement, and `results` names
   it ("41 offen"); another value is a filter with ×, which returns to it.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in

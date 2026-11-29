@@ -70,6 +70,16 @@ const Screen = () => {
               </Chip>
             }
             end={<ListOrder query={query} state={state()} onChange={setState} />}
+            note={
+              new URLSearchParams(location.search).has("note") ? (
+                <>
+                  Aus Aufträge · nächste Nr. A-1043
+                  <Button variant="text" href="#vorlage">
+                    Vorlage bearbeiten
+                  </Button>
+                </>
+              ) : undefined
+            }
           />
         }
       >
