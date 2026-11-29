@@ -131,7 +131,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const [
     graph,
     versionHistory,
-    editDays,
     attachmentCount,
     tags,
     favoriteRows,
@@ -149,12 +148,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     isVersionsMode && selected.note && selected.internalNoteId
       ? notebooksService.note.versions
           .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 } })
-          .catch(() => null)
-      : null,
-    // The version history's hero: the note's edits per day over 30 days, in the reader's days.
-    isVersionsMode && selected.note && selected.internalNoteId
-      ? notebooksService.activity
-          .noteEditDays({ noteId: selected.internalNoteId, days: 30, timeZone: getDateConfig(c).timeZone ?? "UTC" })
           .catch(() => null)
       : null,
     notebooksService.attachment.count({ notebookId }),
@@ -258,7 +251,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     bookHtml: selected.bookHtml,
     graph,
     versionHistory: publicVersionHistory,
-    editDays,
     ctx,
     appUrl,
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,

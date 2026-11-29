@@ -4,16 +4,13 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
-  Avatar,
   Bar,
   Button,
   Canvas,
-  Cells,
   Chip,
   Empty,
   Failed,
   Inline,
-  List,
   Loading,
   Mark,
   Menu,
@@ -31,7 +28,6 @@ import { diffLines } from "diff";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
-import type { NoteEditDays } from "../../../../service/activity";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { readErrorMessage } from "../settings/utils";
@@ -71,8 +67,6 @@ export type VersionsWorkspaceProps = {
   initialTotal?: number;
   /** The version in the address (`?version=`), open from the first picture on. */
   initialVersionId: string | null;
-  /** The note's edits per day over 30 days, for the hero; absent when they could not be read. */
-  edits?: NoteEditDays;
 };
 
 const PER_PAGE = 20;
@@ -189,8 +183,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
 
   const formatDate = (iso: string) => dates.formatDateTime(iso, props.dateConfig);
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const editsTotal = () => (props.edits?.perDay ?? []).reduce((sum, count) => sum + count, 0);
   const selectedVersionMeta = () => versions().find((version) => version.id === selectedVersionId()) ?? null;
 
   // ── Comparison ──
@@ -324,29 +316,48 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         : undefined,
   });
 
-  /** One row per saved version: its date, how long ago, and who changed the note in it. */
+  /** The versions by the day they were saved, newest first: a day is a group, a version its time and its people. */
+  const versionDays = () => {
+    const days: { day: string; versions: NoteVersion[] }[] = [];
+    for (const version of versions()) {
+      const day = dates.formatDate(version.createdAt, props.dateConfig);
+      const last = days.at(-1);
+      if (last?.day === day) last.versions.push(version);
+      else days.push({ day, versions: [version] });
+    }
+    return days;
+  };
+  const contributorNames = (version: NoteVersion) => (version.contributors ?? []).map((one) => contributor(one).name).join(", ");
   const versionRows = () => (
-    <For each={versions()}>
-      {(version) => (
-        <Row
-          icon="history"
-          lines={[formatDate(version.createdAt), dates.formatDateTimeRelative(version.createdAt, props.dateConfig)]}
-          current={selectedVersionId() === version.id}
-          href={versionUrl(version.id)}
-          onNavigate={({ push }) => {
-            open(version.id);
-            push();
-          }}
-          // the list's one data column: who changed the note in this version
-          marks={
-            <Show when={(version.contributors?.length ?? 0) > 0}>
-              <Avatar.Stack people={version.contributors!.map(contributor)} />
-            </Show>
-          }
-        />
+    <For each={versionDays()}>
+      {(group) => (
+        // a day is a quiet section of its own, its line between the days (a Group would frame each day as a box)
+        <Section title={group.day} count={group.versions.length}>
+          <For each={group.versions}>{(version) => versionRow(version)}</For>
+        </Section>
       )}
     </For>
   );
+  // a version: its time and who changed the note in it, the first of them by face
+  const versionRow = (version: NoteVersion) => {
+    const first = version.contributors?.[0];
+    const lines = [
+      dates.formatTime(version.createdAt, props.dateConfig),
+      contributorNames(version) || dates.formatDateTimeRelative(version.createdAt, props.dateConfig),
+    ] as const;
+    return (
+      <Row
+        {...(first ? { avatar: contributor(first) } : { icon: "history" })}
+        lines={lines}
+        current={selectedVersionId() === version.id}
+        href={versionUrl(version.id)}
+        onNavigate={({ push }) => {
+          open(version.id);
+          push();
+        }}
+      />
+    );
+  };
 
   return (
     <>
@@ -375,27 +386,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       >
         <Pane.Split>
           <Pane label={t().savedVersions} width={{ min: 260, default: 320 }} scrollKey="notebook-versions">
-            {/* k2b-ui gap: hero band (the one figure in type 30 and the app colour beside its real trend, exceptions
-                below) – lane DP. Until it lands, the figure and its 30 days stand in the nearest part, a cell with its
-                spark, beside the number of saved versions. */}
-            <Show when={props.edits}>
-              {(edits) => (
-                <Cells>
-                  <Cells.Cell
-                    icon="pencil"
-                    color="var(--k2-app)"
-                    label={t().editsThirtyDays}
-                    value={number(editsTotal())}
-                    meta={edits().people > 0 ? t().editsPeople({ count: edits().people }) : undefined}
-                    trend={{
-                      values: edits().perDay,
-                      label: t().editsTrend({ total: number(editsTotal()), today: number(edits().perDay.at(-1) ?? 0) }),
-                    }}
-                  />
-                  <Cells.Cell icon="history" label={t().savedVersions} value={number(pagination()?.total ?? initialTotal())} />
-                </Cells>
-              )}
-            </Show>
             <Show
               when={versions().length > 0}
               fallback={
@@ -411,17 +401,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 </Show>
               }
             >
-              {/* the hero above names and counts the versions once; without it the section head does */}
-              <Show
-                when={props.edits}
-                fallback={
-                  <Section title={t().savedVersions} count={pagination()?.total}>
-                    {versionRows()}
-                  </Section>
-                }
-              >
-                <List label={t().savedVersions}>{versionRows()}</List>
-              </Show>
+              {versionRows()}
               {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
               <Show when={versionPages.error()}>
                 <Failed text={versionPages.error()!.message} onRetry={() => void versionPages.loadMore()} />

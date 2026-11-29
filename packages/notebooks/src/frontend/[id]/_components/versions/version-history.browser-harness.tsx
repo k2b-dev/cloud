@@ -1,6 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import type { NoteEditDays } from "../../../../service/activity";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import VersionsWorkspace, { type NoteVersion } from "./VersionsWorkspace";
 
@@ -42,7 +41,7 @@ const normal: NoteVersion[] = [
   },
   { ...version(3), createdAt: "2026-10-09T10:00:00.000Z" },
 ];
-const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; total: number; edits?: NoteEditDays }> = {
+const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; total: number }> = {
   normal: { title: "Runbook", versions: normal, total: 3 },
   worst: {
     title: "Statikberechnungsnachweisprüfungsergebnisprotokollzusammenfassung_final_v12_wirklich_final",
@@ -55,7 +54,6 @@ const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; t
       version(3, [person(userId(31), "🙂", null), person(userId(32), "🧪📦🚚", null)]),
     ],
     total: 3,
-    edits: { perDay: Array.from({ length: 30 }, () => 0), people: 0 },
   },
   intl: {
     title: "倉庫の棚卸し手順書（二〇二六年度版・東京第三物流センター）",
@@ -71,7 +69,6 @@ const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; t
     title: "Runbook",
     versions: Array.from({ length: 20 }, (_, index) => version(index + 1, [person(userId(2), "Jana Berger", "h1")])),
     total: 1200,
-    edits: { perDay: Array.from({ length: 30 }, (_, index) => 30 + ((index * 7) % 13)), people: 48 },
   },
 };
 
@@ -93,7 +90,6 @@ window.mountVersionHistory = (locale, isLocked, open, sample = "normal") => {
           initialVersions={data.versions}
           initialTotal={data.total}
           initialVersionId={open}
-          edits={data.edits}
         />
       </LocaleProvider>
     ),
