@@ -414,7 +414,7 @@ for (const width of [1440, 390]) {
       const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly&annotation=first");
       expect(await comments.textContent()).toContain("2");
-      if (width > 600) expect(await comments.isVisible()).toBe(true);
+      if (width > 600) await comments.waitFor({ state: "visible" });
       else {
         // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
         // the same place
@@ -422,7 +422,7 @@ for (const width of [1440, 390]) {
         await page.locator('[data-k2-workspace] [data-slot="head"] .k2-bar-fold .k2-btn').click();
         const entry = page.locator('[role="menuitem"][href="/app/notebooks/book01/notes/note02?mode=readonly&annotation=first"]');
         await entry.waitFor();
-        expect(await entry.isVisible()).toBe(true);
+        await entry.waitFor({ state: "visible" });
         await page.keyboard.press("Escape");
       }
       // with the comments in it, the head still fits
@@ -451,7 +451,7 @@ for (const width of [1440, 390]) {
       expect(count!.y + count!.height).toBeLessThanOrEqual(row!.y + row!.height);
       // the comments: their sign and number in sight, named in words, also on the phone
       const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
-      expect(await comments.isVisible()).toBe(true);
+      await comments.waitFor({ state: "visible" });
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
@@ -510,7 +510,7 @@ test("390: the shell's menu reaches Book's page tree", async () => {
     const menu = page.getByRole("dialog").filter({ hasText: "Überblick" });
     await menu.waitFor();
     expect(await menu.textContent()).toContain("Handbuch Lager");
-    expect(await menu.getByRole("link", { name: "Überblick" }).isVisible()).toBe(true);
+    await menu.getByRole("link", { name: "Überblick" }).waitFor({ state: "visible" });
     // and Cloud's search offers no command to hide a sidebar the phone does not have
     expect(await page.evaluate(() => window.navigationCommandTitle?.() ?? null)).toBeNull();
   } finally {
