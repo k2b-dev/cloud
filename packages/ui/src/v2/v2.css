@@ -1764,7 +1764,8 @@
   grid-column-end: -1;
 }
 .k2-ui .k2-row[data-time]:not([data-lines="1"]):has(> .k2-row-end) > .k2-row-l2,
-.k2-ui .k2-row[data-lines="2"]:has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-l2 {
+.k2-ui .k2-row[data-lines="2"]:has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-l2,
+.k2-ui .k2-row[data-lines="3"]:has(> .k2-row-lead > :is(.k2-av, .k2-mk)):has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-l2 {
   grid-column-end: auto;
 }
 .k2-ui .k2-row-l3 {
@@ -1876,6 +1877,33 @@
 }
 .k2-ui .k2-row[data-current] {
   background: var(--k2-app-tint);
+}
+/* A row led by a face or a mark (a mailbox's list, Mail v2) carries more: the open one a stripe of the app's colour at
+   its start beside its tint, and in a row of three lines with marks and no end the marks stand between its second and
+   third line, which give way before them. A row without such a lead keeps the Mail pilot's form: its marks on the third
+   line, its second line to its end. */
+.k2-ui .k2-row[data-current]:has(> .k2-row-lead > :is(.k2-av, .k2-mk)) {
+  box-shadow: inset 2px 0 0 var(--k2-app, var(--k2-blue));
+}
+.k2-ui .k2-row[data-lines="3"]:has(> .k2-row-lead > :is(.k2-av, .k2-mk)):has(> .k2-row-marks):not(:has(> .k2-row-end)) > .k2-row-marks {
+  grid-row: 2 / 4;
+  grid-column: -2;
+  align-self: center;
+}
+/* An unread row led by a face, a mark or a symbol keeps its dot in the gutter beside the lead, on its first line, in the
+   colour of the app; a row without a lead shows the dot as its lead. */
+.k2-ui .k2-row[data-unread]:has(> .k2-row-lead > :is(.k2-av, .k2-mk, .k2-icon)) {
+  position: relative;
+}
+.k2-ui .k2-row[data-unread]:has(> .k2-row-lead > :is(.k2-av, .k2-mk, .k2-icon))::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--k2-edge) / 2 - 3px);
+  top: 15px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-app, var(--k2-blue));
 }
 .k2-ui .k2-row[data-yours] {
   background: var(--k2-blue-tint);
