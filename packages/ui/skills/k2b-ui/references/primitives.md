@@ -299,16 +299,19 @@ content, a list and its detail, one section and the next. A `Row`:
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
   table; 24 px on one line, 32 px on two or three), or `avatar`, or a
-  quiet `icon` for a plain place or deed, or a dot when `unread`.
+  quiet `icon` for a plain place or deed, or a dot when `unread` (with a
+  lead the dot stands in the gutter beside it, on the first line).
   `badge: { icon, label }` sets a small symbol on the lead's bottom right,
   such as a pin on a pinned chat's face, in place of a mark by the name.
 - `meta` (quiet note after the title, a count), `time` (top right). Title
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
-- `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
-  2-line row they add a third line. The third line shares its width with
-  the marks, so keep it a preview text that may be cut, never an amount.
+- `marks` (chips, icons, avatars at the end): use them with 3 lines; on a
+  2-line row they add a third line. In a row led by an `avatar` or a
+  `mark` they stand between the second and third line, else on the third.
+  The lines beside them give way, so keep the third a preview text that may
+  be cut, never an amount.
 - `action` (one framed button at the end; under the text on the phone; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
@@ -319,7 +322,9 @@ content, a list and its detail, one section and the next. A `Row`:
   line then takes its column), so give the
   row the same deeds through `Menu.Context` (a long press). Use it for a
   long list whose every row has a "…".
-- states: `unread`, `strong`, `current` (the open one, app tint),
+- states: `unread`, `strong`, `current` (the open one: app tint; led by
+  an `avatar` or a `mark`, also a 2 px stripe of the app's colour at its
+  start),
   `yours` (you are next).
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
