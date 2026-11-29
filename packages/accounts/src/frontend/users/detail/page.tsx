@@ -102,28 +102,20 @@ export default ssr<AuthContext>(async (c) => {
   const factsOf = (categories: Awaited<ReturnType<typeof readAccountCategoryPolicy>>): UserFact[] => {
     const ipa = user.provider === "ipa" ? user.ipa : null;
     const subject = user;
-    const expired = subject.accountExpires ? new Date(subject.accountExpires) < now : false;
     const missing = (label: string, value: string | null | undefined, empty: string): UserFact =>
       value ? { label, value } : { label, value: empty, missing: true };
-    const expiryLabel = subject.profile === "guest" && !ipa ? t.guestExpires : t.accountExpires;
-    const expiry: UserFact = subject.accountExpires
-      ? {
-          label: expiryLabel,
-          value: `${dates.formatDate(subject.accountExpires, { locale })}${expired ? t.expiredSuffix : ""}`,
-          overdue: expired,
-        }
-      : { label: expiryLabel, value: t.never, missing: true };
     const address = ipa ? formatAddress(ipa.address) : null;
     const date = (value: string) => dates.formatDate(value, { locale });
+    // each thing once: the expiry and the last sign-in are facts of the head, so the details leave them out
     return [
-      { label: "UID", value: subject.uid, mono: true, copy: true },
-      { label: t.databaseId, value: subject.id, mono: true, copy: true },
-      { label: t.accountType, value: accountCategoryLabel(subject, categories.login.label) },
-      { label: t.access, value: subject.profile === "user" ? t.fullAccount : t.guestAccount },
       subject.mail ? { label: t.email, value: subject.mail, copy: true } : { label: t.email, value: t.notSet, missing: true },
+      { label: "UID", value: subject.uid, mono: true, copy: true },
+      {
+        label: t.access,
+        value: `${accountCategoryLabel(subject, categories.login.label)} · ${subject.profile === "user" ? t.fullAccount : t.guestAccount}`,
+      },
+      { label: t.databaseId, value: subject.id, mono: true, copy: true },
       ...(ipa ? [missing(t.passwordExpires, ipa.passwordExpires && date(ipa.passwordExpires), t.never)] : []),
-      expiry,
-      missing(t.lastWebLogin, subject.lastLoginLocal && date(subject.lastLoginLocal), t.never),
       ...(ipa ? [missing(t.lastKerberosLogin, ipa.lastLoginIpa && date(ipa.lastLoginIpa), t.neverTracked)] : []),
       ...(ipa?.employeeType ? [{ label: t.role, value: ipa.employeeType }] : []),
       ...(ipa?.mobile && ipa.mobile !== ipa.phone ? [{ label: t.mobile, value: ipa.mobile }] : []),

@@ -93,9 +93,12 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const emptyText = () =>
     changed() || state().search ? t().noGroupMatches : state().filters.scope === "managed" ? t().groupsEmptyManaged : t().groupsEmptyView;
 
+  const newGroup = () => (props.isAdmin ? { label: t().newGroup, icon: "plus", onClick: () => setCreating(true) } : undefined);
+
   return (
     <Workspace
-      sidebar={<AccountsNav active="groups" pendingRequests={props.pendingRequests} isAdmin={props.isAdmin} />}
+      // the main action stands at the sidebar's top; the head keeps the list's search until the filter row holds it
+      sidebar={<AccountsNav active="groups" pendingRequests={props.pendingRequests} isAdmin={props.isAdmin} primary={newGroup()} />}
       head={
         <Bar
           // the relations of groups are a view inside each group's record now
@@ -118,16 +121,11 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   }
                 }}
               />
-              <Show when={props.isAdmin}>
-                <Button variant="primary" floats icon="plus" onClick={() => setCreating(true)}>
-                  {t().newGroup}
-                </Button>
-              </Show>
             </>
           }
         />
       }
-      primary={props.isAdmin ? { label: t().newGroup, icon: "plus", onClick: () => setCreating(true) } : undefined}
+      primary={newGroup()}
     >
       <Show when={creating()}>
         <NewGroupDialog

@@ -95,11 +95,12 @@ const shell =
   "#rail{width:56px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:4px}" +
   "#rail i{width:36px;height:36px;display:grid;place-items:center;font-size:19px;color:#52525b;border-radius:8px}" +
   "#rail i.on{background:#fff;color:#4f46e5;box-shadow:0 0 0 1px rgb(9 9 11/.07)}" +
-  "#rail b{width:32px;height:32px;border-radius:8px;background:#09090b;margin-bottom:14px}" +
+  "#rail b{width:32px;height:32px;border-radius:8px;background:#09090b;margin-bottom:14px;display:grid;place-items:center;color:#fff;font:600 14px/1 sans-serif}" +
   "#root{flex:1;min-width:0;display:flex;position:relative;overflow:hidden;background:#fff;border-radius:14px;box-shadow:0 0 0 1px rgb(9 9 11/.07),0 1px 3px rgb(9 9 11/.05)}" +
   "@media (max-width:767px){#frame{padding:0}#rail{display:none}#root{border-radius:0;box-shadow:none}}";
 const rail = [
-  "<b></b>",
+  // the operator's sign at the top of the rail, as the real shell draws its logo there
+  "<b>C</b>",
   ...["home", "mail", "calendar", "files", "users-group", "settings"].map(
     (icon) => `<i class="ti ti-${icon}${icon === "users-group" ? " on" : ""}"></i>`,
   ),
@@ -529,6 +530,35 @@ describe("a user's record on v2", () => {
       await tab.getByText("Projekt 101", { exact: true }).first().waitFor();
       expect(await rows.count()).toBe(100);
       await shoot(tab, "huge-groups-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a copy button beside a detail says that it copied, and says what to do when the browser refuses", async () => {
+    const { context, tab, errors } = await open(wide, page);
+    try {
+      // a clipboard the test reads: the first write works, the second is refused as a browser without permission does
+      await tab.evaluate(() => {
+        const written: string[] = [];
+        Object.assign(window, { written });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              if (written.length > 0) throw new DOMException("denied", "NotAllowedError");
+              written.push(text);
+            },
+          },
+        });
+      });
+      const copyUid = tab.getByRole("button", { name: `${t.copy}: UID` });
+      await copyUid.click();
+      await tab.getByText(t.copied, { exact: true }).waitFor();
+      expect(await tab.evaluate(() => (window as unknown as { written: string[] }).written)).toEqual(["milan.horvat"]);
+      await copyUid.click();
+      await tab.getByText(t.copyFailed, { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

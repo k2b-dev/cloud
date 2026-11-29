@@ -47,9 +47,12 @@ export default function RequestsScreen(props: RequestsScreenProps) {
   const statusLabel = (value: RequestStatusView) =>
     value === "all" ? t().all : value === "pending" ? t().pending : value === "completed" ? t().completed : t().denied;
 
+  const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
+
   return (
     <Workspace
-      sidebar={<AccountsNav active="requests" pendingRequests={props.pendingRequests} />}
+      // the head keeps the view tabs; the main action stands at the sidebar's top
+      sidebar={<AccountsNav active="requests" pendingRequests={props.pendingRequests} primary={newUser} />}
       head={
         <Bar
           start={
@@ -63,14 +66,9 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               }))}
             />
           }
-          end={
-            <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
-              {t().newUser}
-            </Button>
-          }
         />
       }
-      primary={{ label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" }}
+      primary={newUser}
     >
       <Show when={denying()}>
         {(request) => (

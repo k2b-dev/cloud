@@ -2,12 +2,13 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { PosixOverridesSchema } from "@k2b/cloud/contracts";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Dialog, Facts, Field, Input, Notice, Section, Text } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { Band, Bar, Button, Dialog, Field, Input, Notice, Text } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
 import { accountLinuxError, linuxAccountMessages } from "@/shared/linux-messages";
 import { showAccountActionNotice } from "../../action-notice";
 import { useAccountsMessages } from "../../messages";
 import { useUserRecordMessages } from "./messages";
+import { PortMore, PortQuiet, RecordPortSection } from "./record-port";
 import type { LinuxSnapshot } from "./user-view";
 
 const api = coreClient.admin.core["linux-identities"].users[":id"];
@@ -90,41 +91,50 @@ export default function LinuxIdentitySection(props: { initial: LinuxSnapshot }) 
             ? t().group_conflict
             : null;
   };
-  return (
-    <Section
-      icon="terminal-2"
-      color="#0f766e"
-      title={t().title}
-      summary={`${t().description} ${(identity()?.managedBy ?? user().provider) === "ipa" ? t().managedIpa : t().managedLocal}`}
-      actions={actions()}
-      more={{ label: t().settings, href: "/admin/signin/linux", forward: true }}
-    >
+  /** The state lines the section shows instead of, or beside, the identity. */
+  const notes = () => [
+    ...(!data().config.enabled && user().provider === "local" ? [t().disabled] : []),
+    ...(user().state === "ipa_pending" ? [t().incomplete] : []),
+    ...(user().profile === "guest" && user().provider === "local" ? [t().guest] : []),
+  ];
+  const rows = (value: NonNullable<ReturnType<typeof identity>>) => [
+    { label: r().linuxUid, value: String(value.uidNumber ?? t().missing), mono: value.uidNumber !== null },
+    { label: r().linuxGid, value: String(value.primaryGidNumber ?? t().missing), mono: value.primaryGidNumber !== null },
+    { label: t().home, value: value.homeDirectory ?? t().missing, mono: value.homeDirectory !== null },
+    { label: t().shell, value: value.loginShell ?? t().missing, mono: value.loginShell !== null },
+  ];
+  const editForm = () => (
+    <Show when={editing()}>
+      <Band>
+        <Text muted>{t().pathsHint}</Text>
+        <Field name="home" label={t().home} error={pathsValid() ? undefined : t().invalid_paths}>
+          <Input value={home()} onInput={setHome} disabled={busy()} />
+        </Field>
+        <Field name="shell" label={t().shell}>
+          <Input value={shell()} onInput={setShell} disabled={busy()} />
+        </Field>
+      </Band>
+      <Bar
+        end={
+          <>
+            <Button disabled={busy()} onClick={() => setEditing(false)}>
+              {t().cancel}
+            </Button>
+            <Button busy={change.loading()} disabled={!pathsValid()} onClick={() => void submit("update")}>
+              {t().save}
+            </Button>
+          </>
+        }
+      />
+    </Show>
+  );
+  const failures = () => (
+    <>
       <Show when={problem()}>
         {(message) => (
           <Notice tone="bad" icon="alert-circle">
             {message()}
           </Notice>
-        )}
-      </Show>
-      <Show when={!data().config.enabled && user().provider === "local"}>
-        <Text muted>{t().disabled}</Text>
-      </Show>
-      <Show when={user().state === "ipa_pending"}>
-        <Text muted>{t().incomplete}</Text>
-      </Show>
-      <Show when={user().profile === "guest" && user().provider === "local"}>
-        <Text muted>{t().guest}</Text>
-      </Show>
-      <Show when={identity()}>
-        {(value) => (
-          <Facts
-            items={[
-              { label: t().uid, value: String(value().uidNumber ?? t().missing), mono: value().uidNumber !== null },
-              { label: t().gid, value: String(value().primaryGidNumber ?? t().missing), mono: value().primaryGidNumber !== null },
-              { label: t().home, value: value().homeDirectory ?? t().missing, mono: value().homeDirectory !== null },
-              { label: t().shell, value: value().loginShell ?? t().missing, mono: value().loginShell !== null },
-            ]}
-          />
         )}
       </Show>
       <Show when={change.error() ?? snapshot.error()}>
@@ -134,29 +144,32 @@ export default function LinuxIdentitySection(props: { initial: LinuxSnapshot }) 
           </Notice>
         )}
       </Show>
-      <Show when={editing()}>
-        <Band>
-          <Text muted>{t().pathsHint}</Text>
-          <Field name="home" label={t().home} error={pathsValid() ? undefined : t().invalid_paths}>
-            <Input value={home()} onInput={setHome} disabled={busy()} />
-          </Field>
-          <Field name="shell" label={t().shell}>
-            <Input value={shell()} onInput={setShell} disabled={busy()} />
-          </Field>
-        </Band>
-        <Bar
-          end={
-            <>
-              <Button disabled={busy()} onClick={() => setEditing(false)}>
-                {t().cancel}
-              </Button>
-              <Button busy={change.loading()} disabled={!pathsValid()} onClick={() => void submit("update")}>
-                {t().save}
-              </Button>
-            </>
-          }
-        />
-      </Show>
-    </Section>
+    </>
+  );
+
+  // the mockup's section (accounts-v2-mockup v4): label-left rows, the deeds at the title's end
+  return (
+    <RecordPortSection
+      id="ar-linux"
+      title={t().title}
+      actions={
+        <For each={actions() ?? []}>
+          {(action) => (
+            <Button variant="ghost" icon={action.icon} disabled={action.disabled} onClick={action.onClick}>
+              {action.label}
+            </Button>
+          )}
+        </For>
+      }
+      rows={(() => {
+        const value = identity();
+        return value ? rows(value) : undefined;
+      })()}
+    >
+      {failures()}
+      <For each={notes()}>{(note) => <PortQuiet>{note}</PortQuiet>}</For>
+      {editForm()}
+      <PortMore href="/admin/signin/linux">{t().settings}</PortMore>
+    </RecordPortSection>
   );
 }

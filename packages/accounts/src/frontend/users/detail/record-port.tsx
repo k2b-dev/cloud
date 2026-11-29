@@ -70,6 +70,53 @@ export const RecordPortHead = (props: {
   </header>
 );
 
+/**
+ * A section of the record's body as the mockup draws it: the title with its deeds at the end, then label-left rows
+ * (mono where a value is read sign by sign), then whatever the section adds (notices, an edit form, a link on).
+ */
+export const RecordPortSection = (props: {
+  id: string;
+  title: string;
+  /** The deeds at the title's end, as v2 buttons from the screen. */
+  actions?: JSX.Element;
+  rows?: readonly { label: string; value: string; mono?: boolean }[];
+  children?: JSX.Element;
+}) => (
+  <section class="ar-sec" aria-labelledby={props.id}>
+    <h3 id={props.id}>
+      {props.title}
+      <Show when={props.actions}>
+        <span class="ar-act">{props.actions}</span>
+      </Show>
+    </h3>
+    <Show when={props.rows?.length}>
+      <dl class="ar-kv">
+        <For each={props.rows}>
+          {(row) => (
+            <>
+              <dt>{row.label}</dt>
+              <dd>
+                <span classList={{ "ar-mono": row.mono }}>{row.value}</span>
+              </dd>
+            </>
+          )}
+        </For>
+      </dl>
+    </Show>
+    {props.children}
+  </section>
+);
+
+/** A quiet line in a ported section, such as why a section has nothing to show. */
+export const PortQuiet = (props: { children: JSX.Element }) => <p class="ar-empty">{props.children}</p>;
+
+/** A link on at the end of a ported section ("Alle Gruppen ›"). */
+export const PortMore = (props: { href: string; children: JSX.Element }) => (
+  <a class="ar-all" href={props.href}>
+    {props.children} ›
+  </a>
+);
+
 /** A state as dot and word, as in the mockup's facts. */
 export const PortState = (props: { tone: "ok" | "warn" | "bad" | "none"; children: JSX.Element }) => (
   <span class="ar-state" data-tone={props.tone}>

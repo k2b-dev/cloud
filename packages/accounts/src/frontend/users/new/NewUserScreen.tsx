@@ -180,19 +180,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
   return (
     <Workspace
       sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<Text type="body">{created() ? t().accountCreated : words().title}</Text>}
-          end={
-            <Show
-              when={created()}
-              fallback={<Button variant="ghost" icon="x" label={t().cancel} disabled={busy()} onClick={() => void cancel()} />}
-            >
-              <Button variant="ghost" icon="x" label={t().close} href={USERS_PATH} />
-            </Show>
-          }
-        />
-      }
+      // no head: it only named the page and held a close, which the form's own buttons at its end already offer
     >
       {/* k2b-ui gap: a Field with its label at the left (the settings row of the taste study) is not in v2 yet; until it
           lands the form is one column of Fields with their labels above. */}

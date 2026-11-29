@@ -95,6 +95,16 @@ export default function UserScreen(props: Props) {
     const open = record().area;
     return open.tab === "devices" ? open : null;
   };
+  /**
+   * A tab's count where this page already knows it (the open tab's own data, and the direct groups on the overview);
+   * the others stay without a number rather than cost a statement each on every load.
+   */
+  const tabCount = (count: number | undefined) => (count === undefined ? undefined : n(count));
+  const devicesCount = () => {
+    const open = devicesData();
+    if (!open || (open.signInDevices === null && open.appDevices === null)) return undefined;
+    return (open.signInDevices?.length ?? 0) + (open.appDevices?.length ?? 0);
+  };
   /** The direct groups this page knows, which the add dialog leaves out (the server refuses the others too). */
   const knownDirect = () =>
     overviewData()?.directGroups.map((group) => group.id) ??
@@ -152,8 +162,16 @@ export default function UserScreen(props: Props) {
       await showChanges();
     });
   const uid = () => user().uid;
-  /** A value to the clipboard, as the copy button beside a fact did. */
-  const copyText = (value: string) => void navigator.clipboard?.writeText(value);
+  /** A value to the clipboard; the toast says that it worked, or what to do when the browser refused. */
+  const copyText = async (value: string) => {
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(value);
+      toast(t().copied, { status: "ok" });
+    } catch {
+      toast(t().copyFailed, { status: "bad" });
+    }
+  };
 
   const changeAvatar = () =>
     // k2b-ui gap: the avatar dialog comes from @k2b/cloud/account/ui (v1 dialog); v2 has no image crop dialog yet. It loads
@@ -610,9 +628,27 @@ export default function UserScreen(props: Props) {
               label: r().areas,
               items: [
                 { label: r().overview, icon: "layout-grid", href: href("overview"), current: props.tab === "overview" },
-                { label: t().groups, icon: "users-group", href: href("groups", props.recursive), current: props.tab === "groups" },
-                { label: t().apiKeys, icon: "key", href: href("keys"), current: props.tab === "keys" },
-                { label: r().devices, icon: "devices", href: href("devices"), current: props.tab === "devices" },
+                {
+                  label: t().groups,
+                  icon: "users-group",
+                  count: tabCount(overviewData()?.directCount ?? groupsData()?.total),
+                  href: href("groups", props.recursive),
+                  current: props.tab === "groups",
+                },
+                {
+                  label: t().apiKeys,
+                  icon: "key",
+                  count: tabCount(keysData()?.keys?.total),
+                  href: href("keys"),
+                  current: props.tab === "keys",
+                },
+                {
+                  label: r().devices,
+                  icon: "devices",
+                  count: tabCount(devicesCount()),
+                  href: href("devices"),
+                  current: props.tab === "devices",
+                },
               ],
             }}
           />
@@ -645,7 +681,7 @@ export default function UserScreen(props: Props) {
                                   type="button"
                                   class="ar-copy"
                                   aria-label={`${t().copy}: ${fact.label}`}
-                                  onClick={() => copyText(fact.value)}
+                                  onClick={() => void copyText(fact.value)}
                                 >
                                   <i class="ti ti-copy" aria-hidden="true" />
                                 </button>
@@ -706,7 +742,7 @@ export default function UserScreen(props: Props) {
                                   type="button"
                                   class="ar-copy"
                                   aria-label={`${t().copy}: ${r().sshKeys} ${index() + 1}`}
-                                  onClick={() => copyText(value)}
+                                  onClick={() => void copyText(value)}
                                 >
                                   <i class="ti ti-copy" aria-hidden="true" />
                                 </button>

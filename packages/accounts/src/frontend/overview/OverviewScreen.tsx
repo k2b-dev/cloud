@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Icon, Menu, Pane, Tabs, Workspace } from "@k2b/ui/v2";
+import { Avatar, Canvas, Icon, Menu, Pane, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import type { AuditRow } from "../audit/rows";
@@ -105,26 +105,13 @@ export default function OverviewScreen(props: OverviewScreenProps) {
     return runs > 0 ? o().cleanRuns({ names, runs: number(runs) }) : o().noRunsYet({ names });
   };
   const markStyle = (sign: { color: string }) => ({ "--c": sign.color });
+  const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
 
   return (
     <Workspace
-      sidebar={<AccountsNav active="dashboard" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<Tabs label={o().views} items={[{ label: t().dashboard, current: true }]} />}
-          end={
-            <>
-              <Menu icon="file-text" items={admin().logs.map((link) => ({ label: t()[link.label], href: link.href }))}>
-                {o().logs}
-              </Menu>
-              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
-                {t().newUser}
-              </Button>
-            </>
-          }
-        />
-      }
-      primary={{ label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" }}
+      // no head: it only said where one is (the sidebar's row does) and held the main action, now at the sidebar's top
+      sidebar={<AccountsNav active="dashboard" pendingRequests={props.pendingRequests} primary={newUser} />}
+      primary={newUser}
     >
       <Pane label={t().dashboard} scrollKey="accounts-dashboard">
         {/* PORT (accounts-v2-mockup v4, "ovw"): the body is the approved mockup's markup and CSS, nearly 1:1. */}
@@ -244,6 +231,14 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                   <h3 id="ao-runs">
                     {t().runHealth}
                     <span class="ao-links">
+                      {/* the logs, which stood in the head before */}
+                      <Menu
+                        variant="ghost"
+                        icon="file-text"
+                        items={admin().logs.map((link) => ({ label: t()[link.label], href: link.href }))}
+                      >
+                        {o().logs}
+                      </Menu>
                       <a class="ao-lnk" href="/admin/signin/operations">
                         {t().operations}
                       </a>

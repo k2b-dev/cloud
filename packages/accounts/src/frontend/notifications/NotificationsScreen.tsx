@@ -88,6 +88,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
     void showChanges();
   };
   const newHref = () => href({ page: 1, creating: true });
+  const newNotification = () => (props.creating ? undefined : { label: t().newNotification, icon: "plus", href: newHref() });
   /**
    * What needs a look: batches that run, and batches with errors, each a quick filter at the end of the filter row. The
    * numbers count when every batch stands on this page; with more pages the quick filters filter without a number.
@@ -109,22 +110,12 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
 
   return (
     <Workspace
-      sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
+      // the head keeps the kinds as tabs; the main action stands at the sidebar's top (while the form is open, it
+      // stands for the deed; on the phone it is the page and keeps its own buttons)
+      sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} primary={newNotification()} />}
       detail={props.creating ? 400 : undefined}
-      head={
-        <Bar
-          start={<ActivityTabs kind="notifications" count={props.rows ? props.total : undefined} />}
-          end={
-            // while the form is open, it stands for the deed; on the phone it is the page and keeps its own buttons
-            props.creating ? undefined : (
-              <Button variant="primary" floats icon="plus" href={newHref()}>
-                {t().newNotification}
-              </Button>
-            )
-          }
-        />
-      }
-      primary={props.creating ? undefined : { label: t().newNotification, icon: "plus", href: newHref() }}
+      head={<Bar start={<ActivityTabs kind="notifications" count={props.rows ? props.total : undefined} />} />}
+      primary={newNotification()}
     >
       <Pane.Split>
         <Pane label={t().notifications}>
