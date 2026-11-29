@@ -80,8 +80,8 @@ for (const width of [1440, 390])
       expect(found.block).toBe("line");
       expect(found.statements).toEqual([]);
       expect(found.results).toBe("41 offen");
-      // the phone's line has no room for the quick filter: it waits for the bar's own row there
-      expect(found.quick).toBe(width >= 768);
+      // the quick filter stands beside the count, on the phone in the bar's own line
+      expect(found.quick).toBe(true);
       if (width >= 768) {
         // the filter button stands in the head's row, beside its start and its end
         expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
@@ -98,6 +98,18 @@ for (const width of [1440, 390])
       expect(layout.problems).toEqual([]);
     });
   });
+
+// A quiet bar that is only "Filter" adds no line on the phone: its symbol stands in the head's row beside the start and
+// the end, and the head keeps one row (coordinator 29.11.: room on the phone is dear)
+test('at 390 px a list whose quiet bar is only "Filter" keeps its symbol in the head\'s one row', async () => {
+  await withPage("?_bare", 390, async (page) => {
+    const found = await look(page);
+    expect([found.block, found.results, found.statements]).toEqual(["line", null, []]);
+    expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
+    expect(found.head!.height).toBeLessThan(60);
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+  });
+});
 
 for (const width of [1440, 1024, 390])
   test(`at ${width} px the first filter brings the bar, under the head below 1200 px, and nothing in the head moves`, async () => {

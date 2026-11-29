@@ -820,10 +820,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   tabs into "Mehr", and then `results`; only where the open tab or the
   primary would give way otherwise do "Filter" and "Ansicht" become the
   first entries of the head's "…". The open tab and the primary never give
-  way. On the phone a head with a start has no room beside it: the bar
-  takes the line under the start and the end, "Filter · 41 offen · Fällig ↑
-  · Nach Tag", its order and grouping leaving into "Ansicht" where they have
-  no room. The first filter brings the bar
+  way. On the phone a head with a start has no room beside it: a bar that
+  carries more than "Filter" (`results`, `quick`, an order, a grouping or
+  `display`) takes the line under the start and the end, "Filter · 41 offen
+  · Fällig ↑ · Nach Tag", its order and grouping leaving into "Ansicht"
+  where they have no room; a bar that is only "Filter" keeps its symbol in
+  the head's row and adds no line. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
   head. `quick` is a quick way into a filter that matters now, a pressable
   `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus
