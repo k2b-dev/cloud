@@ -117,7 +117,7 @@ describe("the note details on v2: recovery and pagination", () => {
       .filter((row) => row !== created())
       .map((row) => row.querySelector(".k2-row-title")?.textContent?.trim());
   // The last edit and by whom: the meta line in the head.
-  const header = () => dom.root.querySelector('[data-k2-part="Pane"] [data-k2-part="Band"] .k2-t-meta')?.textContent ?? "";
+  const header = () => dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
   const offlineNotice = () => button("Erneut verbinden") ?? null;
   const pane = () => dom.root.querySelector('[data-k2-part="Pane"]');
 
@@ -177,7 +177,7 @@ describe("the note details on v2: recovery and pagination", () => {
     ];
     const sendOutline = (items: typeof outline) => window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: items }));
     const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".nb-lrow") ?? [])];
-    const elements = () => [dom.root.querySelector('[data-k2-part="Pane"] [data-k2-part="Band"] .k2-t-meta'), ...outlineRows()];
+    const elements = () => [dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span'), ...outlineRows()];
     const dispose = await renderPanel();
     try {
       await until(() => header().includes("Author 0"));

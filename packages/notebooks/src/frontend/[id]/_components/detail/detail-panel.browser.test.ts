@@ -8,7 +8,10 @@ import { launchBrowser } from "../../../../../../ui/test/browser";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
-declare const window: { harness: DetailPanelHarness };
+declare const window: {
+  harness: DetailPanelHarness;
+  axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+};
 
 const activityPage = {
   data: ["note.edited", "comment.created", "note.restored", "note.edited", "note.created"].map((action, index) => ({
@@ -42,6 +45,20 @@ const accessMembers = [
 ];
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
+const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", `${resolve(import.meta.dir, "../../../../../../ui")}/`)).text();
+/** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
+const axeViolations = async (page: Page) => {
+  await page.addScriptTag({ content: axeSource });
+  return page.evaluate(async () => {
+    const result = await window.axe!.run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // the harness page has no title of its own; the app's Layout gives every page one
+      rules: { "document-title": { enabled: false } },
+    });
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -294,6 +311,11 @@ for (const width of [1440, 390]) {
       expect(outline.includes("Problems (") ? outline : "").toBe("");
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
+      // the tinted head names the note one level below the page (h2), never as a second h1, and axe finds nothing
+      const pane = page.locator('[data-k2-part="Pane"][data-detail]');
+      expect(await pane.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
+      expect(await pane.locator("h1").count()).toBe(0);
+      expect(await axeViolations(page)).toEqual([]);
       // nothing in the details is wider than the phone
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     } finally {

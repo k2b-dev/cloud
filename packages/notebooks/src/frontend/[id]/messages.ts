@@ -491,7 +491,7 @@ export const notebookWorkspaceMessages = i18n.define({
       noteDetails: "Note details",
       noteKeyFacts: "Key facts of the note",
       editedMeta: ({ time, name, self }: { time: string; name: string; self: boolean }) =>
-        self ? `Edited ${time} by you` : name ? `Edited ${time} by ${name}` : `Edited ${time}`,
+        self ? `You · last ${time}` : name ? `${name} · last ${time}` : `Last edited ${time}`,
       automatic: "Automatic",
       roleRead: "Can view",
       roleWrite: "Can edit",
@@ -1069,7 +1069,7 @@ export const notebookWorkspaceMessages = i18n.define({
       noteDetails: "Notizdetails",
       noteKeyFacts: "Eckdaten der Notiz",
       editedMeta: ({ time, name, self }) =>
-        self ? `Bearbeitet ${time} von dir` : name ? `Bearbeitet ${time} von ${name}` : `Bearbeitet ${time}`,
+        self ? `Du · zuletzt ${time}` : name ? `${name} · zuletzt ${time}` : `Zuletzt bearbeitet ${time}`,
       automatic: "Automatisch",
       roleRead: "Ansehen",
       roleWrite: "Bearbeiten",

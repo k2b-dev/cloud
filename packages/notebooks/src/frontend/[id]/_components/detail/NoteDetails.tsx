@@ -19,16 +19,12 @@ import {
 } from "@k2b/ui";
 import {
   Avatar,
-  Band,
-  Bar,
   Button,
   Canvas,
   type Fact,
   Facts,
   Failed,
-  Inline,
   Loading,
-  Mark,
   Menu,
   type MenuEntry,
   Notice,
@@ -36,7 +32,6 @@ import {
   type Person,
   Row,
   Section,
-  Text,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -824,9 +819,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
   // ── Drawing (v2) ──────────────────────────────────────────────────────
 
   /**
-   * The head's one meta line, the last change and who made it: "Bearbeitet vor 12 Min. von Jana Berger" (the time first,
-   * so a long name is what "…" cuts), after the state that matters more (locked, read only); offline it is the problem
-   * itself, in its colour.
+   * The head's one meta line, who changed the note last and when, as the mockup says it: "Jana Berger · zuletzt vor 12
+   * Minuten", after the state that matters more (locked, read only); offline it is the problem itself, in its colour.
    */
   const metaText = (): string => {
     if (offline()) {
@@ -915,7 +909,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const presenceLine = (entry: DetailPresencePerson) =>
     [entry.activity === "writing" ? t().presenceWriting : t().presenceReading, entry.place, entry.trailing].filter(Boolean).join(" · ");
   const accessPerson = (entry: DetailAccessEntry): Person => ({ name: entry.name, image: entry.src ?? undefined });
-  /** The three key facts of the open note, under its meta line: who made it and when, its length, its comments. */
+  /** The three key facts of the open note, first in its properties: who made it and when, its length, its comments. */
   // One list for the page's life whose labels and values follow the note: typing, saving and presence never draw its
   // rows anew.
   const keyFacts: Fact[] = [
@@ -947,21 +941,24 @@ export default function NoteDetails(props: NoteDetailsProps) {
       },
     },
   ];
-  /** What the head does not say: the note's size with its attachments (its times are in the head, once). */
-  const facts = () => {
-    const textBytes = new TextEncoder().encode(contentMd() ?? "").length;
-    const attachmentBytes = visibleAttachments().reduce((sum, attachment) => sum + attachment.sizeBytes, 0);
-    return [
-      {
-        label: t().size,
-        value: t().sizeWithAttachments({
+  /** The note's properties: the three key facts, then its size with its attachments (its last edit is in the head). */
+  const propertyFacts: Fact[] = [
+    ...keyFacts,
+    {
+      get label() {
+        return t().size;
+      },
+      get value() {
+        const textBytes = new TextEncoder().encode(contentMd() ?? "").length;
+        const attachmentBytes = visibleAttachments().reduce((sum, attachment) => sum + attachment.sizeBytes, 0);
+        return t().sizeWithAttachments({
           text: formatFileViewSize(textBytes, locale()),
           count: visibleAttachments().length,
           attachments: formatFileViewSize(attachmentBytes, locale()),
-        }),
+        });
       },
-    ];
-  };
+    },
+  ];
   const attachmentMenu = (attachment: Attachment): MenuEntry[] => [
     {
       label: t().downloadNamedAttachment({ filename: attachment.filename }),
@@ -994,73 +991,59 @@ export default function NoteDetails(props: NoteDetailsProps) {
           onNavigate: () => closePanel(),
         }}
         scrollKey="notebook-detail"
-        // The note's head as in notebooks-v2-mockup: its sign and name (a record head would be the page's heading, which
-        // the note itself is); its meta line, key facts and one action follow in the first band.
+        // The note's tinted object head as in notebooks-v2-mockup v1, screen 2 (note-details.port.css `.nb-dhead`): its
+        // sign, its name as the pane's heading (h2: the note's own title is the page's h1, so no RecordHead here), one
+        // meta line, and the actions. Offline the meta line says so and offers to reconnect beside it; only a
+        // connection that will come back promises to resend, so an ended session leaves this to the editor's own bar.
+        // The head keeps its height in every state, so nothing below moves.
         head={
-          <Bar
-            start={
-              <Inline>
-                <Mark icon="file-text" color="var(--k2-app)" />
-                <Text type="lead">{noteTitle() || t().untitled}</Text>
-              </Inline>
-            }
-            end={
-              <>
+          <Canvas label={t().noteKeyFacts}>
+            <div class="nb-dhead">
+              <span class="nb-sign" aria-hidden="true">
+                <i class="ti ti-file-text" />
+              </span>
+              <div class="nb-oname">
+                <h2 title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</h2>
+                <p class="nb-ometa" data-tone={offline() ? "bad" : undefined}>
+                  {/* a cut line shows its whole words under the pointer */}
+                  <span title={metaText()}>{metaText()}</span>
+                  <Show when={offline() && !sync().ended}>
+                    <Button
+                      variant="text"
+                      icon="refresh"
+                      busy={reconnecting()}
+                      disabled={reconnecting()}
+                      title={`${t().offlineTitle}. ${t().offlineDetail}`}
+                      onClick={reconnect}
+                    >
+                      {t().reconnect}
+                    </Button>
+                  </Show>
+                </p>
+              </div>
+              <span class="nb-x">
+                {/* the note's one action stands with the head's actions, so the head stays one block */}
+                <Show when={canEditWithAi()}>
+                  <Button
+                    variant="ghost"
+                    icon="sparkles"
+                    label={t().editWithAi}
+                    busy={editWithAi.loading()}
+                    disabled={offline()}
+                    title={offline() ? t().needsConnection : t().editWithAi}
+                    onClick={() => void editWithAi.mutate()}
+                  />
+                </Show>
                 <Menu label={t().moreActions} items={moreMenu()} />
-                <Button variant="ghost" icon="x" label={t().closeNoteDetails} onClick={closePanel} />
-              </>
-            }
-          />
+                <Button variant="ghost" icon="x" label={t().closeNoteDetails} closes onClick={closePanel} />
+              </span>
+            </div>
+          </Canvas>
         }
       >
-        {/* The rest of the note's head (see the gap above); the band takes the tinted ground once DP has it. */}
-        <Band label={t().noteKeyFacts}>
-          {/* Offline the meta line is the problem and offers to reconnect; only a connection that will come back
-              promises to resend, so an ended session leaves this to the editor's own bar. Nothing below moves when the
-              connection comes and goes. */}
-          <Bar
-            start={
-              <Text type="meta" tone={offline() ? "bad" : undefined}>
-                {metaText()}
-              </Text>
-            }
-            end={
-              <Show when={offline() && !sync().ended}>
-                <Button
-                  variant="text"
-                  icon="refresh"
-                  busy={reconnecting()}
-                  disabled={reconnecting()}
-                  title={`${t().offlineTitle}. ${t().offlineDetail}`}
-                  onClick={reconnect}
-                >
-                  {t().reconnect}
-                </Button>
-              </Show>
-            }
-          />
-          <Facts items={keyFacts} />
-          {/* The note's one action closes its head block; in the study it stands in the head row, which a 360 px pane
-              cannot give it without cutting the note's name. */}
-          <Show when={canEditWithAi()}>
-            <Bar
-              start={
-                <Button
-                  icon="sparkles"
-                  busy={editWithAi.loading()}
-                  disabled={offline()}
-                  title={offline() ? t().needsConnection : undefined}
-                  onClick={() => void editWithAi.mutate()}
-                >
-                  {t().editWithAi}
-                </Button>
-              }
-            />
-          </Show>
-        </Band>
-
         {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 2: what the note holds and how it is linked, as the
-            mockup draws it (note-details.port.css); the sections below stay v2 and keep the same order. */}
+            mockup draws it, calmer (note-details.port.css: no lines between the rows of a section); then who may see
+            it, and the sections the mockup does not draw, in v2. */}
         <Canvas label={t().noteKeyFacts}>
           <div class="nb-details">
             <Show when={outline().length >= 2}>
@@ -1200,6 +1183,44 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </div>
         </Canvas>
 
+        {/* Who may see it follows how it is linked, as in the mockup. Read-only for everyone with access of their own;
+            public-link readers never get the list. */}
+        <Show when={props.accessVisible}>
+          <Section
+            title={t().access}
+            summary={t().accessWholeNotebook}
+            actions={
+              props.canManageAccess
+                ? [
+                    {
+                      label: t().manageAccess,
+                      onClick: () =>
+                        window.dispatchEvent(
+                          new CustomEvent<OpenNotebookSettingsEventDetail>(OPEN_NOTEBOOK_SETTINGS_EVENT, { detail: { tab: "access" } }),
+                        ),
+                    },
+                  ]
+                : undefined
+            }
+          >
+            <Switch>
+              <Match when={access().state === "error"}>
+                <Failed text={t().accessLoadFailed} onRetry={() => void loadAccess()} />
+              </Match>
+              <Match when={access().state !== "ready"}>
+                <Loading rows={2} lines={2} />
+              </Match>
+              <Match when={true}>
+                <For each={accessEntries()}>
+                  {(entry) => (
+                    <Row avatar={accessPerson(entry)} lines={[entry.name, entry.detail ? `${entry.role} · ${entry.detail}` : entry.role]} />
+                  )}
+                </For>
+              </Match>
+            </Switch>
+          </Section>
+        </Show>
+
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
           <Section title={t().attachments} count={visibleAttachments().length || undefined}>
             <Show
@@ -1286,45 +1307,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
           />
         </Section>
 
-        {/* Read-only for everyone with access of their own; public-link readers never get the list. */}
-        <Show when={props.accessVisible}>
-          <Section
-            title={t().access}
-            summary={t().accessWholeNotebook}
-            actions={
-              props.canManageAccess
-                ? [
-                    {
-                      label: t().manageAccess,
-                      onClick: () =>
-                        window.dispatchEvent(
-                          new CustomEvent<OpenNotebookSettingsEventDetail>(OPEN_NOTEBOOK_SETTINGS_EVENT, { detail: { tab: "access" } }),
-                        ),
-                    },
-                  ]
-                : undefined
-            }
-          >
-            <Switch>
-              <Match when={access().state === "error"}>
-                <Failed text={t().accessLoadFailed} onRetry={() => void loadAccess()} />
-              </Match>
-              <Match when={access().state !== "ready"}>
-                <Loading rows={2} lines={2} />
-              </Match>
-              <Match when={true}>
-                <For each={accessEntries()}>
-                  {(entry) => (
-                    <Row avatar={accessPerson(entry)} lines={[entry.name, entry.detail ? `${entry.role} · ${entry.detail}` : entry.role]} />
-                  )}
-                </For>
-              </Match>
-            </Switch>
-          </Section>
-        </Show>
-
         <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
-          <Facts items={facts()} />
+          <Facts items={propertyFacts} />
         </Section>
 
         {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
