@@ -325,6 +325,20 @@ describe("the start page in the Cloud shell", () => {
         try {
           const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
           expect({ name, width, problems: layout.problems }).toEqual({ name, width, problems: [] });
+          // no card around the start page (maintainer, 29.11.): the workspace, its pane, the board and the shell's content
+          // area draw no ground of their own; the tiles are the cards on the page background
+          const grounds = await tab.evaluate(() =>
+            [".k2-ws", ".k2-pane", ".k2-board", ".layout-content-main"].map((selector) => {
+              const style = getComputedStyle(document.querySelector(selector)!);
+              return `${selector} ${style.backgroundColor} ${style.borderTopLeftRadius}`;
+            }),
+          );
+          expect(grounds).toEqual([
+            ".k2-ws rgba(0, 0, 0, 0) 0px",
+            ".k2-pane rgba(0, 0, 0, 0) 0px",
+            ".k2-board rgba(0, 0, 0, 0) 0px",
+            ".layout-content-main rgba(0, 0, 0, 0) 0px",
+          ]);
           // the widgets the server render read stand in their tiles: no placeholder on the first picture
           if (entries.length > 0) {
             expect(await tab.locator("[data-k2-board-tile]").count()).toBe(entries.length);

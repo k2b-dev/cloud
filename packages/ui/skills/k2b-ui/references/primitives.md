@@ -32,6 +32,10 @@ The working surface of an app: one per screen.
   end, so the head lets it go on the phone (one primary per page).
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
+- `plain`: no card around the content (no surface, edge or corners, no line
+  under the head); for a page of tiles that are cards of their own, such as a
+  start page's `Board`, on the page background (`Layout surface={false}` in
+  Cloud).
 - `accent={pageAccent(color)}`: the page's own colour from data (`#rrggbb`
   or `#rgb`), such as the colour a place chose for its visitor page;
   `pageAccent` is a part of its own, so a page without an accent loads none

@@ -345,7 +345,8 @@ export default function DashboardHome(props: DashboardHomeProps) {
     });
 
   return (
-    <Workspace primary={editing() ? { label: t().done, icon: "check", onClick: () => void done() } : undefined}>
+    // no card around the start page: its widgets are the cards, on the page's background (maintainer, 29.11.)
+    <Workspace plain primary={editing() ? { label: t().done, icon: "check", onClick: () => void done() } : undefined}>
       <Pane
         label={t().title}
         head={

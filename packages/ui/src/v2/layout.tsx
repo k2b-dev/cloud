@@ -163,6 +163,12 @@ export type WorkspaceProps = {
    */
   accent?: PageAccent;
   /**
+   * The workspace lays its content on the page itself, without its card: no surface, edge or corners, and no line
+   * under its head. For a page of tiles that are cards of their own, such as a start page's widgets on the page's
+   * background. A page with lists, tables or a reader keeps the card.
+   */
+  plain?: boolean;
+  /**
    * A `Pane` or `Pane.Split`, written inside the Workspace: its columns tell it their widths, so it knows when the
    * sidebar becomes a drawer. A column made before the Workspace (kept in a variable) is not counted.
    */
@@ -321,6 +327,7 @@ export const Workspace = (props: WorkspaceProps) => {
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
+      data-plain={props.plain ? "" : undefined}
       style={custom({
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,

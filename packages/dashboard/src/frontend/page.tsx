@@ -151,7 +151,7 @@ export default ssr<AuthContext>(async (c) => {
       : { answered: {} };
 
   return () => (
-    <Layout c={c} title={t.title} fullWidth ui="v2">
+    <Layout c={c} title={t.title} fullWidth ui="v2" surface={false}>
       <DashboardHome
         greeting={greeting}
         today={today}

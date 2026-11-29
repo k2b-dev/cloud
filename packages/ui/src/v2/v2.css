@@ -431,6 +431,23 @@
   border: 1px solid var(--k2-card-edge);
   border-radius: var(--k2-r-card);
 }
+/* plain: the content stands on the page itself, no card around it (a start page of tiles that are cards of their own);
+   its panes, its head and a board in it draw no ground and no line of their own */
+.k2-ui .k2-ws[data-plain] {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.k2-ui .k2-ws[data-plain] .k2-pane {
+  background: none;
+}
+/* the board's ground is the page; arranged, only its dots show on it */
+.k2-ui .k2-ws[data-plain] .k2-board {
+  background-color: transparent;
+}
+.k2-ui .k2-ws[data-plain] :is([data-slot="head"] > .k2-bar, .k2-band) {
+  border-bottom-color: transparent;
+}
 .k2-ui .k2-ws-side {
   flex: 0 1 auto;
   width: var(--k2-ws-side);
