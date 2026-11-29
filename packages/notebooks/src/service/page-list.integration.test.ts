@@ -99,6 +99,35 @@ suite("the notes list's pages", () => {
     expect(await list({ offset: 4, limit: 2 })).toEqual({ items: [], total: 4 });
   });
 
+  test("a row names the page it stands under and whether pages stand under it, for its menu", async () => {
+    const tree = crypto.randomUUID();
+    await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${tree}::uuid, ${testShortId()}, 'Tree')`;
+    try {
+      const parentShortId = testShortId();
+      const [parent] = await sql<{ id: string }[]>`
+        INSERT INTO notebooks.notes (short_id, notebook_id, title, created_at, updated_at)
+        VALUES (${parentShortId}, ${tree}::uuid, 'Lager', ${day(1)}, ${day(1)}) RETURNING id`;
+      await sql`INSERT INTO notebooks.notes (short_id, notebook_id, parent_id, title, created_at, updated_at)
+        VALUES (${testShortId()}, ${tree}::uuid, ${parent!.id}::uuid, 'Regal', ${day(2)}, ${day(2)})`;
+      const page = await listPages({
+        notebookId: tree,
+        userId,
+        favorite: undefined,
+        tag: null,
+        search: null,
+        sort: "title",
+        offset: 0,
+        limit: 50,
+      });
+      expect(page.items.map((item) => [item.title, item.parentId, item.hasChildren])).toEqual([
+        ["Lager", null, true],
+        ["Regal", parentShortId, false],
+      ]);
+    } finally {
+      await sql`DELETE FROM notebooks.notebooks WHERE id = ${tree}::uuid`;
+    }
+  });
+
   test("a page is two statements, the page and its count, whatever the filter", async () => {
     const meter = await meterSql();
     try {

@@ -43,6 +43,8 @@ export const sampleNotes = (count: number = titles.length): PageListEntry[] =>
       createdAt: at(index * 7 + 30),
       updatedAt: at(index * 3 + 1),
       lockedAt: index === 3 ? at(100) : null,
+      parentId: null,
+      hasChildren: false,
       editors: index % 7 === 6 ? [] : editorsOf(index),
     };
   });
@@ -57,6 +59,8 @@ export const worstNotes = (): PageListEntry[] => [
     createdAt: at(2),
     updatedAt: at(1),
     lockedAt: null,
+    parentId: null,
+    hasChildren: false,
     editors: Array.from({ length: 8 }, (_, index) => ({
       kind: "user" as const,
       id: `u-long-${index}`,
@@ -64,7 +68,18 @@ export const worstNotes = (): PageListEntry[] => [
       avatarHash: null,
     })),
   },
-  { shortId: "W00002", title: "A", preview: null, tags: [], createdAt: at(900), updatedAt: at(800), lockedAt: null, editors: [] },
+  {
+    shortId: "W00002",
+    title: "A",
+    preview: null,
+    tags: [],
+    createdAt: at(900),
+    updatedAt: at(800),
+    lockedAt: null,
+    parentId: null,
+    hasChildren: false,
+    editors: [],
+  },
   {
     shortId: "W00003",
     title: "https://intranet.northwind-industries-holdings.example.com/lager/wareneingang/protokolle/2026/kw48/export?format=pdf",
@@ -73,6 +88,8 @@ export const worstNotes = (): PageListEntry[] => [
     createdAt: at(30),
     updatedAt: at(3),
     lockedAt: at(3),
+    parentId: null,
+    hasChildren: false,
     editors: [
       { kind: "user", id: "u-li", name: "李小龍", avatarHash: null },
       { kind: "user", id: "u-jo", name: "Jo", avatarHash: null },
@@ -86,6 +103,8 @@ export const worstNotes = (): PageListEntry[] => [
     createdAt: at(60),
     updatedAt: at(24 * 400),
     lockedAt: null,
+    parentId: null,
+    hasChildren: false,
     editors: [
       {
         kind: "service_account",
@@ -132,6 +151,8 @@ export const intlNotes = (): PageListEntry[] =>
     createdAt: at(index * 5 + 20),
     updatedAt: at(index * 2 + 1),
     lockedAt: index === 2 ? at(4) : null,
+    parentId: null,
+    hasChildren: false,
     editors: [{ kind: "user" as const, id: `u-intl-${index}`, name, avatarHash: null }],
   }));
 

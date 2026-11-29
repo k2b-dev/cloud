@@ -5,8 +5,10 @@
    Mockup values without a token (kept as numbers):
    - head cell 34 px, row 44 px, group row 34 px, phone row 58 px; cell padding 12 px (24 px at the row's ends);
    - mark 28 px (radius 8, icon 16), phone mark 32 px (radius 9, icon 18), the mark's tint 13 % of the app colour;
-   - chip 20 px high, radius 6, padding 7 px; column hairline #f5f5f6 is the subtle line;
-   - group head 12 / 12.5 px weights 500 / 600. */
+   - chip 20 px high, radius 6, padding 7 px; no column lines (the mockup's #f5f5f6 hairlines go: maintainer, 29.11.);
+   - group head 12 / 12.5 px weights 500 / 600;
+   - a row's actions (taste.css `.acts`): 2 px apart, in a last column of their own (`.w1`); they keep v2's button size
+     (36 px, where the mockup draws 26): an app stylesheet does not restyle v2's buttons. */
 
 .nb-notes {
   container: nb-notes / inline-size;
@@ -64,9 +66,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nb-notes .nb-tbl :is(td, th) + :is(td, th) {
-  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
-}
 .nb-notes .nb-tbl :is(td, th):first-child {
   padding-left: var(--k2-edge);
 }
@@ -85,6 +84,10 @@
 }
 .nb-notes .nb-tbl col.nb-c-when {
   width: 136px;
+}
+/* the actions' own room: two buttons and their gap, inside the cell's padding; kept while they hide, so nothing moves */
+.nb-notes .nb-tbl col.nb-c-acts {
+  width: calc(12px + 2 * var(--k2-h-control) + 2px + var(--k2-edge));
 }
 /* the last row of the list draws no line under it */
 .nb-notes .nb-tbl tbody tr:last-child td {
@@ -273,4 +276,36 @@
 }
 .nb-notes .nb-pmain .nb-about {
   flex: none;
+}
+/* ── a row's actions: the star (the note's favourite) and its menu, as in the mockup's `.acts` ── */
+.nb-notes .nb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* over the row's link (its press area is the whole row), so a press on them is theirs and the rest still opens */
+.nb-notes .nb-acts {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+/* hidden until the row has the pointer or the focus, or its menu is open; a favourite keeps its star. Hidden by
+   opacity only, so the keyboard reaches them in the row's order and they show the moment the focus arrives. */
+.nb-notes .nb-acts > * {
+  opacity: 0;
+}
+.nb-notes .nb-tbl tr.nb-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .nb-acts > *,
+.nb-notes .nb-acts > [aria-pressed="true"] {
+  opacity: 1;
+}
+/* a touch screen has no hover: the actions stand in every row */
+@media (hover: none) {
+  .nb-notes .nb-acts > * {
+    opacity: 1;
+  }
 }

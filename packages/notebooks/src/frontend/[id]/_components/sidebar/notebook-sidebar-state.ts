@@ -530,6 +530,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     actions,
     noteMenu,
     listMenu,
+    favorites,
     isHomepage,
     switcher,
     mobileNavigation,
