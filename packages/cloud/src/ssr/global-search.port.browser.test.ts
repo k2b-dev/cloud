@@ -289,6 +289,10 @@ describe("global search v2 (mockup port)", () => {
       expect(await port(page).locator('input[role="combobox"]').getAttribute("placeholder")).toBe("In Notizen suchen …");
       const chips = port(page).locator(".gs-fl .gs-chip");
       expect(await chips.allTextContents()).toEqual(["Alle 3", "Notizen 2", "Notizbücher 1"]);
+      await port(page).locator(".gs-pvh h3").getByText("Montage Küche Berger – Ablauf").waitFor();
+      // without a reader view the preview shows the search facts
+      await port(page).locator(".gs-txt").waitFor();
+      await shoot(page, "scenario-3-1440");
       await chips.filter({ hasText: "Notizbücher" }).click();
       expect(await chips.filter({ hasText: "Notizbücher" }).getAttribute("aria-pressed")).toBe("true");
       await waitForRows(page, 1);
