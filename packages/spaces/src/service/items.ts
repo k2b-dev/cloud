@@ -947,9 +947,12 @@ export type RowPerson = { id: string; name: string; avatarHash: string | null };
 export type RowClaim = { id: string; by: string | null };
 /** How many people a row shows in its stack before "+n" counts the rest. */
 const ROW_PEOPLE = 3;
+/** How many tags a row names after its status (mockup v6, "Planned · offsite"). */
+const ROW_TAGS = 2;
 /**
- * A row's status (its column's name), its first people and how many there are, as columns of the row's own statement:
- * bounded correlated reads on the assignees' primary key, never a statement per row. Needs `i` and `c` in scope.
+ * A row's status (its column's name), its first people and how many there are, its place and first tags, as columns of
+ * the row's own statement: bounded correlated reads on the assignees' and tags' primary keys, never a statement per row.
+ * Needs `i` and `c` in scope.
  */
 const rowFacts = (userId: string) => sql`
   c.name AS status_name,
@@ -964,6 +967,11 @@ const rowFacts = (userId: string) => sql`
     ) p
   ) AS people,
   (SELECT COUNT(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count,
+  i.location,
+  ARRAY(
+    SELECT tg.name FROM spaces.item_tags it JOIN spaces.tags tg ON tg.id = it.tag_id
+    WHERE it.item_id = i.id ORDER BY tg.name, tg.id LIMIT ${ROW_TAGS}
+  ) AS tags,
   (
     SELECT json_build_object(
       'id', tw.claim->>'id',
@@ -995,6 +1003,9 @@ export type DashboardItem = {
   status: string;
   people: RowPerson[];
   peopleCount: number;
+  /** Where an event takes place, and the item's first tags by name. */
+  location: string | null;
+  tags: string[];
   claim: RowClaim | null;
 };
 
@@ -1090,6 +1101,8 @@ export const dashboardSnapshot = async (params: {
     status_name: string;
     people: RowPerson[];
     people_count: number;
+    location: string | null;
+    tags: string[];
     claim: RowClaim | null;
   };
 
@@ -1154,6 +1167,8 @@ export const dashboardSnapshot = async (params: {
     status: r.status_name,
     people: r.people,
     peopleCount: r.people_count,
+    location: r.location,
+    tags: r.tags,
     claim: r.claim,
   });
 
@@ -3304,6 +3319,9 @@ export type TaskItem = {
   status: string;
   people: RowPerson[];
   peopleCount: number;
+  /** Where an event takes place, and the item's first tags by name. */
+  location: string | null;
+  tags: string[];
   claim: RowClaim | null;
 };
 
@@ -3354,6 +3372,8 @@ export const listMyTasks = async (params: {
       status_name: string;
       people: RowPerson[];
       people_count: number;
+      location: string | null;
+      tags: string[];
       claim: RowClaim | null;
     }[]
   >`
@@ -3396,6 +3416,8 @@ export const listMyTasks = async (params: {
     status: r.status_name,
     people: r.people,
     peopleCount: r.people_count,
+    location: r.location,
+    tags: r.tags,
     claim: r.claim,
   }));
 };

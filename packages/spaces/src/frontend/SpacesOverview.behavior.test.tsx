@@ -18,8 +18,8 @@ const loadOverview = async () => {
 };
 const SpacesOverview = isServer ? undefined : await loadOverview();
 /** The work column and the activity column of the v2 page. */
-const work = () => document.querySelector('[data-k2-part="Pane"]:not([data-side])');
-const activity = () => document.querySelector('[data-k2-part="Pane"][data-side]');
+const work = () => document.querySelector(".xp-lpane");
+const activity = () => document.querySelector(".xp-aside");
 
 const snapshot = (view: OverviewView): OverviewWork => ({
   view,
@@ -109,7 +109,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     expect(covered).toBe(false);
     expect(work()?.textContent).toContain("mine task");
     // The sentence names who, then the item with its mark in place of the quotes.
-    expect(activity()?.textContent).toContain("System · Created mine task in Example");
+    expect(activity()?.textContent).toContain("System created mine task");
     expect(work()?.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 
@@ -136,7 +136,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       );
     await refresh;
     expect(covered).toBe(true);
-    expect(activity()?.textContent).toContain("Created Created task in Example");
+    expect(activity()?.textContent).toContain("created Created task");
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -281,13 +281,13 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     // The rows wait for the reader instead of loading by themselves.
     await Bun.sleep(30);
     expect(pages).toEqual([]);
-    button("Load more")!.click();
+    button("Show more")!.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
     // The failure stands where "Load more" was, once; the loaded rows stay.
     expect(failed()).toHaveLength(1);
     expect(failed()[0]!.textContent).toContain("Older activity is unavailable");
-    expect(button("Load more")).toBeUndefined();
+    expect(button("Show more")).toBeUndefined();
     expect(activity()?.textContent).toContain("newer task");
 
     failed()[0]!.querySelector("button")!.click();
@@ -295,7 +295,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     expect(pages).toEqual(["next", "next"]);
     expect(activity()?.textContent).toContain("older task");
     expect(failed()).toHaveLength(0);
-    expect(button("Load more")).toBeUndefined();
+    expect(button("Show more")).toBeUndefined();
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -305,7 +305,8 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
 });
 
 // Mockup v6 (frame "home"): a task of My work leads with its round tick (#4656), as in a Space's list; ticking it off
-// completes it in its Space and My work reads again. A task the reader may not change shows the tick closed.
+// completes it in its Space, and the row stays, struck through, until My work reads again (the mockup's "Done just
+// now"). A task the reader may not change shows the tick closed.
 test.skipIf(isServer)("My work's task rows lead with a tick that completes the task, closed where the reader may not", async () => {
   const dom = createDomTestHarness();
   installV2Globals(dom);
@@ -350,9 +351,10 @@ test.skipIf(isServer)("My work's task rows lead with a tick that completes the t
     dom.root,
   );
   try {
+    // the round tick before a task's title, named by the deed and the title (the port's markup)
     const tick = (title: string) =>
-      [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
-        (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.xp-tick")].find(
+        (button) => button.getAttribute("aria-label") === `Complete “${title}”`,
       );
     expect(tick("mine task")?.disabled).toBe(false);
     expect(tick("read-only task")?.disabled).toBe(true);
@@ -362,8 +364,9 @@ test.skipIf(isServer)("My work's task rows lead with a tick that completes the t
     expect(calls.filter((call) => call.path.endsWith("/completed"))).toEqual([
       { path: "/api/spaces/Space1/items/Item01/completed", body: { completed: true } },
     ]);
-    // My work reads again, and the ticked task leaves with the next answer
-    expect(calls.some((call) => call.path.endsWith("/overview/work"))).toBe(true);
+    // the row stays, ticked and struck through, and a press of the tick waits while the change is on its way
+    expect(tick("mine task")?.getAttribute("aria-pressed")).toBe("true");
+    expect(tick("mine task")?.closest(".xp-it")?.classList.contains("xp-done")).toBe(true);
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -420,9 +423,10 @@ test.skipIf(isServer)("My work's tick sends the reader's own claim and asks befo
     dom.root,
   );
   try {
+    // the round tick before a task's title, named by the deed and the title (the port's markup)
     const tick = (title: string) =>
-      [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
-        (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.xp-tick")].find(
+        (button) => button.getAttribute("aria-label") === `Complete “${title}”`,
       )!;
     tick("my claimed task").click();
     await Bun.sleep(30);
@@ -439,6 +443,10 @@ test.skipIf(isServer)("My work's tick sends the reader's own claim and asks befo
       { completed: true, claimId: "00000000-0000-4000-8000-0000000000c1" },
       { completed: true, claimId: "00000000-0000-4000-8000-0000000000c2", force: true },
     ]);
+    // A completion ends the claim: reopening the task here names none, so the server does not answer "no longer active".
+    tick("my claimed task").click();
+    await Bun.sleep(30);
+    expect(sent.at(-1)).toEqual({ completed: false });
   } finally {
     dispose();
     globalThis.fetch = originalFetch;

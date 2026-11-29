@@ -65,7 +65,8 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
           initialWork: toWorkPage({
             view: extra.initialView ?? "mine",
             nextOffset: null,
-            items: extra.items ?? [
+            items: [
+              ...(extra.items ?? []),
               {
                 shortId: "Item01",
                 spaceShortId: "Space1",
@@ -114,7 +115,7 @@ describe("Spaces overview", () => {
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");
     // The item's mark and name stand where the quotes were.
-    expect(textOf(html)).toContain("Sofie · Ship overview in Launch erledigt");
+    expect(textOf(html)).toContain("Sofie hat Ship overview erledigt");
     expect(textOf(html)).not.toContain("Completed");
   });
 
@@ -135,9 +136,8 @@ describe("Spaces overview", () => {
     // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
     expect(html).toContain("Ship overview");
     expect(html.match(/href="\/app\/spaces\/Space1\?item=Item01"/g)).toHaveLength(2);
-    expect(textOf(html)).toContain("Sofie · Completed Ship overview in Launch");
-    expect(textOf(html)).toContain("Sofie");
-    expect(textOf(html)).toContain("2 hours ago");
+    expect(textOf(html)).toContain("Sofie completed Ship overview");
+    expect(textOf(html)).toContain("2 hours ago · Launch");
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
@@ -146,19 +146,21 @@ describe("Spaces overview", () => {
     expect(textOf(html)).toContain("Could not load activity: Activity unavailable");
     expect(html).toContain("Retry");
     expect(html).not.toContain("Space and item changes will appear here.");
-    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("Completed"));
-    expect(html.indexOf("Completed")).toBeGreaterThan(-1);
+    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("completed"));
+    expect(html.indexOf("completed")).toBeGreaterThan(-1);
   });
 
   test("puts the item's name where the sentence names it, also when the deed says the same word", () => {
-    // "Completed “Completed” in Launch": the title is the slot of the message, not the first place its words appear.
-    expect(textOf(render(null, "en", { itemTitle: "Completed" }))).toContain("Sofie · Completed Completed in Launch");
-    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie · erledigt in Launch erledigt");
+    // "completed “completed”": the title is the slot of the message, not the first place its words appear.
+    expect(textOf(render(null, "en", { itemTitle: "completed" }))).toContain("Sofie completed completed");
+    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie hat erledigt erledigt");
   });
 
   test("keeps the whole sentence when a Space's name contains the sign that marks the title's place", () => {
     // A Space name is free input; with the slot sign in it the sentence would split in three and lose its end.
-    expect(textOf(render(null, "en", { activitySpace: "AB" }))).toContain("Sofie · Completed “Ship overview” in AB");
+    const text = textOf(render(null, "en", { activitySpace: "A\u{E000}B" }));
+    expect(text).toContain("Sofie completed Ship overview");
+    expect(text).toContain("2 hours ago · A\u{E000}B");
   });
 
   test("says each thing once: no line about the activity, and one search place on the phone", () => {
@@ -187,93 +189,145 @@ describe("Spaces overview", () => {
     expect(textOf(html)).not.toMatch(/Done in 14 days|Next today|Nothing else today/);
   });
 
-  test("the work stands in groups by when, each with its count: Overdue, Today, This week, Later", () => {
-    const item = (
-      shortId: string,
-      title: string,
-      when: Partial<OverviewWork["items"][number]>,
-      priority: OverviewWork["items"][number]["priority"] = null,
-    ) => ({
+  test("groups the work as a day: overdue first, today as a timeline with the now line, this week, then later", () => {
+    const row = (shortId: string, title: string, at: Partial<OverviewWork["items"][number]>) => ({
       shortId,
       spaceShortId: "Space1",
       spaceName: "Launch",
       spaceColor: "#3b82f6",
       title,
-      priority,
+      priority: null,
       startsAt: null,
       endsAt: null,
       deadline: null,
       deadlineAllDay: false,
       canWrite: true,
-      ...when,
+      ...at,
     });
-    // Thursday 20 August 2026, 14:00 in Berlin; the week ends on Sunday 23 August.
+    // Thursday 20 August, 14:00 in Berlin.
     const html = render(null, "en", {
-      day: { at: "2026-08-20T12:00:00.000Z", overdue: 2 },
       items: [
-        // The server's order is not the order of time: each group reads in time order, an entry without a date last.
-        item("Late02", "Send the guest list", {
+        row("Item02", "Later thing", { deadline: "2026-09-10", deadlineAllDay: true }),
+        row("Item03", "Undated thing", {}),
+        row("Item04", "Late thing", { deadline: "2026-08-18", deadlineAllDay: true }),
+        row("Item05", "Noon thing", { deadline: "2026-08-20T10:00:00.000Z" }),
+        // For me on the web lists the reader's events among the tasks (`kinds: "work"`)
+        row("Event1", "Afternoon call", { startsAt: "2026-08-20T14:00:00.000Z", endsAt: "2026-08-20T14:30:00.000Z" }),
+      ],
+      day: { at: "2026-08-20T12:00:00.000Z", overdue: 1 },
+    });
+    const all = textOf(html);
+    const text = all.slice(all.indexOf("Overdue"));
+    const order = [
+      "Overdue",
+      "Tue 18",
+      "Late thing",
+      "2 days late",
+      "Today",
+      "Thu 20 Aug",
+      "12:00",
+      "Noon thing",
+      "14:00",
+      "16:00",
+      "Afternoon call",
+      "until 16:30",
+      "This week",
+      "Fri 21",
+      "Ship overview",
+      "Later",
+      "10 Sep",
+      "Later thing",
+      "No date",
+      "Undated thing",
+    ];
+    const places = order.map((part) => text.indexOf(part));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    // The now line stands between the past noon task and the afternoon call; the past row goes quiet.
+    expect(html).toMatch(
+      /class="xp-it xp-past[^"]*"[\s\S]*?Noon thing[\s\S]*?class="xp-now"[^>]*aria-label="Now 14:00"[\s\S]*?Afternoon call/,
+    );
+    // Only an urgent or high item says its urgency.
+    expect(text).toContain("Urgent");
+  });
+
+  test("ticks only what the reader may change, and names each deed for assistive technology", () => {
+    const html = render(null, "en", {
+      items: [
+        {
+          shortId: "Item09",
+          spaceShortId: "Space1",
+          spaceName: "Launch",
+          spaceColor: "#3b82f6",
+          title: "Read-only thing",
+          priority: null,
+          startsAt: null,
+          endsAt: null,
+          deadline: "2026-08-21",
+          deadlineAllDay: true,
+          canWrite: false,
+        },
+      ],
+    });
+    expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*aria-label="Complete “Read-only thing”"[^>]*disabled/);
+    expect(html).toContain('aria-label="More actions for “Read-only thing”"');
+    const row = html.slice(html.indexOf("Read-only thing"), html.indexOf("</li>", html.indexOf("Read-only thing")));
+    expect(row).not.toContain("I'm on it");
+  });
+
+  // What a row says beside its title (#4636 reads it in the row's own statement): the status and tags, an event's place;
+  // three faces and "+n"; and Overdue counts every late task of the reader, also those a later page holds.
+  test("a row names its status and tags or its place, three faces and +n; Overdue counts every late task", () => {
+    const html = render(null, "en", {
+      day: { at: "2026-08-20T12:00:00.000Z", overdue: 7 },
+      items: [
+        {
+          shortId: "Late02",
+          spaceShortId: "Space1",
+          spaceName: "Launch",
+          spaceColor: "#3b82f6",
+          title: "Send the guest list",
+          priority: null,
+          startsAt: null,
+          endsAt: null,
           deadline: "2026-08-19T08:00:00.000Z",
+          deadlineAllDay: false,
+          canWrite: true,
           status: "Waiting",
+          tagNames: ["venue", "catering"],
           assigned: [
             { id: "00000000-0000-4000-8000-00000000000a", name: "Alex Example", avatarHash: null },
             { id: "00000000-0000-4000-8000-00000000000b", name: "Kim Example", avatarHash: "k1" },
             { id: "00000000-0000-4000-8000-00000000000c", name: "Sam Example", avatarHash: null },
           ],
           assignedCount: 5,
-        }),
-        item("Late01", "Sign the venue contract", { deadline: "2026-08-17", deadlineAllDay: true }, "urgent"),
-        item("Today1", "Weekly planning", { startsAt: "2026-08-20T07:30:00.000Z", endsAt: "2026-08-20T08:00:00.000Z" }),
-        item("Today2", "Order name badges", { deadline: "2026-08-20T15:00:00.000Z" }, "medium"),
-        item("Week01", "Book rooms for the offsite", { deadline: "2026-08-22", deadlineAllDay: true }, "high"),
-        item("Later1", "Prepare the yearly report", { deadline: "2026-09-14", deadlineAllDay: true }),
-        item("NoDay1", "Sort the archive", {}),
+        },
+        {
+          shortId: "Event2",
+          spaceShortId: "Space1",
+          spaceName: "Launch",
+          spaceColor: "#3b82f6",
+          title: "Site visit",
+          priority: null,
+          startsAt: "2026-08-20T15:00:00.000Z",
+          endsAt: "2026-08-20T15:30:00.000Z",
+          deadline: null,
+          deadlineAllDay: false,
+          canWrite: true,
+          place: "Hall B",
+        },
       ],
     });
-    const sections = [...html.matchAll(/<section[^>]*data-k2-part="Section"[^>]*aria-label="([^"]+)"[^>]*>(.*?)<\/section>/gs)];
-    const groups = sections.filter(([, label]) => label !== "Activity");
-    expect(groups.map(([, label]) => label)).toEqual(["Overdue", "Today", "This week", "Later"]);
-    // a row's title is the text its link is labelled by
-    const titles = (body: string) =>
-      [...new Set([...body.matchAll(/aria-labelledby="([^"]+)"/g)].map((match) => match[1]))].map(
-        (id) => new RegExp(`id="${id}"[^>]*>([^<]+)<`).exec(body)?.[1],
-      );
-    expect(groups.map(([, , body]) => titles(body ?? ""))).toEqual([
-      ["Sign the venue contract", "Send the guest list"],
-      ["Weekly planning", "Order name badges"],
-      ["Book rooms for the offsite"],
-      ["Prepare the yearly report", "Sort the archive"],
-    ]);
-    // Today's head says its date after the count, quietly (#4698 `meta`, mockup v6 "Today 5 Mon 30 Nov"); the others none
-    const metaOf = (body: string) => /<\/h3><span[^>]*>[^<]*<\/span><span[^>]*title="([^"]+)"/.exec(body)?.[1] ?? null;
-    expect(groups.map(([, , body]) => metaOf(body ?? ""))).toEqual([null, "Thu, Aug 20", null, null]);
-    // each group's head names its count after its title
-    expect(groups.map(([, , body]) => body?.match(/<\/h3><span[^>]*>([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
-    // "Now" stands in Today between the rows before and after now (#4659 `NowLine`, mockup v6), and only there.
-    expect(groups.map(([, , body]) => (body ?? "").split('data-k2-part="NowLine"').length - 1)).toEqual([0, 1, 0, 0]);
-    const today = groups[1]?.[2] ?? "";
-    expect(today.indexOf("Weekly planning") < today.indexOf('data-k2-part="NowLine"')).toBe(true);
-    expect(today.indexOf('data-k2-part="NowLine"') < today.indexOf("Order name badges")).toBe(true);
-    // Today's rows carry their time of day; urgency shows only for High and Urgent.
-    expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
-    // A date-only deadline shows its day only, never a time of its own (such as the day's end, 23:59).
-    expect(textOf(groups[2]?.[2] ?? "")).toContain("Sat 22");
-    expect(textOf(groups[2]?.[2] ?? "")).not.toMatch(/\d{2}:\d{2}/);
-    expect(textOf(groups[0]?.[2] ?? "")).toContain("Mon 17");
-    expect(textOf(html)).toContain("Urgent");
-    expect(textOf(html)).toContain("High");
-    expect(textOf(html)).not.toContain("Medium");
-    // Each row leads with its bare kind mark, no tile.
-    expect(groups.every(([, , body]) => !(body ?? "").includes('data-k2-part="Mark"'))).toBe(true);
-    expect(groups[1]?.[2]).toContain('data-name="calendar-event"');
-    // A task leads with nothing (no fake tick before the real one at the end).
-    expect(groups.every(([, , body]) => !(body ?? "").includes('data-name="checkbox"'))).toBe(true);
-    // The status stands quiet under the title, after the Space; the stack shows the first people and "+n" for the rest the count holds.
-    expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listLaunch · Waiting");
-    expect(groups[0]?.[2]).toContain('aria-label="Alex Example, Kim Example, Sam Example"');
-    expect(textOf(groups[0]?.[2] ?? "")).toContain("+2");
+    const text = textOf(html);
+    expect(text).toContain("Waiting · venue, catering");
+    expect(text).toContain("until 17:30 · Hall B");
+    expect(html).toContain('aria-label="Alex Example, Kim Example, Sam Example and 2 more"');
+    expect(text).toContain("+2");
     // a face with a picture shows it; the others show their initials
-    expect(groups[0]?.[2]).toContain("/api/accounts/users/00000000-0000-4000-8000-00000000000b/avatar?rev=k1");
+    expect(html).toContain("/api/accounts/users/00000000-0000-4000-8000-00000000000b/avatar?rev=k1");
+    const at = html.indexOf('id="xp-gh-overdue"');
+    const head = html.slice(html.lastIndexOf("<h3", at), html.indexOf("</h3>", at) + 5);
+    expect(textOf(head)).toBe("Overdue7");
   });
 });
 

@@ -24,6 +24,8 @@ const OverviewWorkItemSchema = z.object({
     .object({ id: z.string(), by: z.string().optional() })
     .optional()
     .describe("The claim the row saw: its id to send with a completion, and the holder's name when it is someone else"),
+  place: z.string().optional().describe("Where an event takes place"),
+  tagNames: z.array(z.string()).optional().describe("The item's first two tags, by name"),
 });
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,

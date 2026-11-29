@@ -30,9 +30,19 @@ test("a row carries only what it shows; what it leaves out is its default", () =
     { id: "Item01", space: "Space1", title: "Ship overview" },
     { id: "Item02", space: "Space1", title: "Ship overview", due: "2026-11-30", allDay: true },
   ]);
-  // each Space's name once for the page, not on every row
-  expect(work.spaces).toEqual({ Space1: "Launch" });
-  expect(JSON.stringify(work.rows)).not.toMatch(/spaceColor|canWrite|priority|null/);
+  // each Space's name and colour (its mark) once for the page, not on every row; no colour where it has none
+  expect(work.spaces).toEqual({ Space1: { name: "Launch", color: "#3b82f6" } });
+  expect(toWorkPage(page([item({ spaceColor: null })])).spaces).toEqual({ Space1: { name: "Launch" } });
+  expect(JSON.stringify(work.rows)).not.toMatch(/spaceColor|color|canWrite|priority|null/);
+  // an event's place and an item's first tags, where it has them (mockup v6 "until 10:00 · Room 2", "Planned · offsite")
+  expect(toWorkPage(page([item({ place: "Room 2", tagNames: ["offsite"] })])).rows[0]).toEqual({
+    id: "Item01",
+    space: "Space1",
+    title: "Ship overview",
+    place: "Room 2",
+    tags: ["offsite"],
+  });
+  expect(toWorkPage(page([item({ tagNames: [] })])).rows[0]).toEqual({ id: "Item01", space: "Space1", title: "Ship overview" });
 });
 
 test("the people on a row are the faces its stack shows, named, with a picture only where there is one, and +n", () => {

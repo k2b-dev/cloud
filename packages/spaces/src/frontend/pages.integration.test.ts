@@ -230,14 +230,15 @@ const STATEMENTS = {
  * The props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates, as islandProps() reads
  * them: exact, because the clock is frozen at NOW and every seeded date is unique, so a change of the payload shows
  * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
- * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more), and a Space's settings what
+ * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
+ * and each Space's colour once, for the port of the mockup, #4711), and a Space's settings what
  * deleting it takes away.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 5_658,
-    "home today": 4_423,
-    "home upcoming": 9_754,
+    home: 5_735,
+    "home today": 4_885,
+    "home upcoming": 10_600,
     list: 67_115,
     table: 66_540,
     kanban: 83_626,
@@ -253,9 +254,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     admin: 4_160,
   },
   worst: {
-    home: 53_648,
-    "home today": 17_492,
-    "home upcoming": 17_653,
+    home: 53_726,
+    "home today": 19_648,
+    "home upcoming": 19_963,
     list: 86_058,
     table: 89_469,
     kanban: 344_469,

@@ -8,28 +8,21 @@ import {
   Avatar,
   Bar,
   Button,
-  Chip,
+  Canvas,
   confirm,
-  Digest,
   Empty,
   Failed,
   HeadSearch,
-  List,
+  Icon,
   Loading,
-  Mark,
-  NowLine,
-  nowIndex,
+  Menu,
   Pane,
-  Row,
-  Section,
   Tabs,
-  Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { formatDeadline } from "@/presentation/deadline";
 import { spaceCommandMessages } from "../commands";
 import type { OverviewView } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
@@ -37,6 +30,7 @@ import { setItemCompleted } from "./[id]/_components/shared/completion";
 import type { SidebarSpace } from "./[id]/_components/sidebar/spaces-navigation";
 import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";
 import { readResponseError } from "./lib/response";
+import { type GroupKey, groupWork, nowIndex, type WorkEntry } from "./my-work-groups";
 import { overviewMessages } from "./overview-messages";
 import { toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
 import { createSpaceCommands } from "./space-commands";
@@ -67,22 +61,27 @@ type Props = {
   initialActivity: { items: ActivityItem[]; nextCursor: string | null };
   initialActivityError: string | null;
   dateConfig: DateContext;
-  /** The server's time, so the server and the first browser render show the same activity times. */
+  /** The server's time, so the server and the first browser render show the same groups, now line and times. */
   now: string;
 };
 
 const VIEWS = ["mine", "today", "upcoming"] as const;
 const viewHref = (view: OverviewView) => (view === "mine" ? "/app/spaces" : `/app/spaces?view=${view}`);
-const priorityStatus = { urgent: "bad", high: "warn" } as const;
 /** Stands for the item's title in an activity message, a sign no title or message contains (Unicode private use). */
-const TITLE_SLOT = "";
+const TITLE_SLOT = "\u{E000}";
 /** The quotes the catalogs put around a title, right before and right after its slot. */
 const OPENING_QUOTE = /[“„"«]$/u;
 const CLOSING_QUOTE = /^[”“"»]/u;
+/** A stored colour goes into a style only as a hex colour (#4367). */
+const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
+const userAvatar = (id: string | null, hash: string | null) =>
+  id && hash ? `/api/accounts/users/${encodeURIComponent(id)}/avatar?rev=${encodeURIComponent(hash)}` : undefined;
+const itemHref = (item: WorkRow) => `/app/spaces/${item.space}?item=${item.id}`;
+const keyOf = (item: WorkRow) => `${item.space}/${item.id}`;
 
 /**
- * Spaces home on v2: the work that waits for this person in three views, and what changed lately in their Spaces
- * beside it (below it on the phone). The address holds the view; reload and back show the same.
+ * Spaces home ("My work"): the work that waits for this person, grouped as a day (Overdue, Today with the now line,
+ * This week, Later), and what others did lately beside it. The address holds the view; reload and back show the same.
  */
 export default function SpacesOverview(props: Props) {
   createSpaceCommands({ dateConfig: props.dateConfig });
@@ -156,8 +155,6 @@ export default function SpacesOverview(props: Props) {
     getNextCursor: (page) => page.nextCursor,
   });
   const activityItems = createMemo(() => activity.pages().flatMap((page) => page.data));
-  // A failed older page keeps the loaded rows and says so where "Load more" stood; any other failure stands in place of
-  // the rows.
   const [failedPage, setFailedPage] = createSignal<Error | null>(null);
   const loadMoreActivity = async () => {
     const before = activity.error();
@@ -175,12 +172,17 @@ export default function SpacesOverview(props: Props) {
     void activity.refresh();
   };
 
+  // The page's moment: the server's at first (so both renders agree), then the clock, a minute at a time. The now line
+  // has no height, so moving it moves nothing else.
+  const [now, setNow] = createSignal(props.initialWork.day?.at ?? props.now);
   const selectView = (next: OverviewView) => {
     if (view() === next) return;
     setView(next);
     navigate(viewHref(next), { scroll: "preserve" });
   };
   onMount(() => {
+    const clock = setInterval(() => setNow(new Date().toISOString()), 60_000);
+    onCleanup(() => clearInterval(clock));
     onCleanup(
       subscribeToSpacesDataInvalidation(["view"], async () => {
         await Promise.all([work.refresh(), activity.refresh()]);
@@ -205,17 +207,143 @@ export default function SpacesOverview(props: Props) {
         });
       });
   // The head's search hands its words to the search of Spaces, which finds Spaces, tasks and events; the field folds
-  // back to its symbol. As a head search it gives way on the phone, where the shell's bar opens it.
+  // back to its symbol (the mockup's search icon). As a head search it gives way on the phone, where the shell's bar opens it.
   const [searchWords, setSearchWords] = createSignal("");
   const openSearch = (query: string) => {
     openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, ...(query ? { query } : {}) });
     setSearchWords("");
   };
-
   const viewLabel = (id: OverviewView) => (id === "mine" ? t().forMe : id === "today" ? t().today : t().upcomingView);
   const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
-  const priorityLabel = (priority: NonNullable<WorkRow["urgency"]>) => ({ urgent: t().urgent, high: t().high })[priority];
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
+  // ── the list ──
+  // For me holds the reader's tasks and events (`kinds: "work"`), so every view groups its own rows.
+  const groups = createMemo(() => {
+    const current = activeWork();
+    return current ? groupWork(current.rows, now(), props.dateConfig) : [];
+  });
+  const spaceOf = (item: WorkRow) => activeWork()?.spaces[item.space] ?? { name: "" };
+  /** Ticked off here: the row stays, struck through, until the view is read again. */
+  const [done, setDone] = createSignal<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
+  const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  };
+  /** The claims a completion here ended (a completion ends any claim): a reopen then names none; a new claim counts again. */
+  const [released, setReleased] = createSignal<ReadonlySet<string>>(new Set());
+  const complete = async (item: WorkRow, completed: boolean): Promise<void> => {
+    const key = keyOf(item);
+    // while a change is on its way a second press waits
+    if (busy().has(key)) return;
+    // A claim guards completion, as in the Space's list: the reader's own goes along, someone else's is taken over only
+    // after one question; declining changes nothing.
+    const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
+    const name = held?.by;
+    if (name) {
+      const agreed = await confirm({
+        title: t().takeOverTitle,
+        description: completed ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
+        confirm: completed ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
+        cancel: t().cancel,
+      });
+      if (!agreed) return;
+    }
+    setBusy((set) => toggle(set, key, true));
+    try {
+      await setItemCompleted(
+        {
+          spaceId: item.space,
+          itemId: item.id,
+          completed,
+          ...(held ? { claimId: held.id, ...(name ? { force: true as const } : {}) } : {}),
+        },
+        t().actionFailed,
+      );
+      // the server ends the claim on a completion and on a take-over; a reopen under the reader's own claim keeps it
+      if (held && (completed || name)) setReleased((set) => toggle(set, held.id, true));
+      setDone((set) => toggle(set, key, completed));
+      toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
+        status: "ok",
+        undo: completed ? () => complete(item, false) : undefined,
+      });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t().actionFailed, { status: "bad", retry: () => complete(item, completed) });
+    } finally {
+      setBusy((set) => toggle(set, key, false));
+    }
+  };
+  const claim = async (item: WorkRow): Promise<void> => {
+    try {
+      const response = await apiClient[":id"].items[":itemId"].claim.$post({
+        param: { id: item.space, itemId: item.id },
+        json: { claimId: crypto.randomUUID() },
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, t().actionFailed));
+      toast(t().onItDone({ title: item.title }), { status: "ok" });
+      void invalidateSpacesData().catch(() => undefined);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t().actionFailed, { status: "bad", retry: () => claim(item) });
+    }
+  };
+
+  const fmt = (options: Intl.DateTimeFormatOptions, value: Date, timeZone = "UTC") =>
+    new Intl.DateTimeFormat(locale(), { ...options, timeZone }).format(value);
+  /** A calendar day as a neutral noon, so its weekday and number never move with a time zone. */
+  const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+  /** "Thu 26": the weekday and the day of the month, as the mockup's time column writes a day of this week. */
+  const weekdayDay = (day: string) => `${fmt({ weekday: "short" }, noon(day))} ${fmt({ day: "numeric" }, noon(day))}`;
+  /** "14 Dec": a later day. */
+  const dayMonth = (day: string) =>
+    new Intl.DateTimeFormat(locale().startsWith("en") ? "en-GB" : locale(), { day: "numeric", month: "short", timeZone: "UTC" }).format(
+      noon(day),
+    );
+  const time = (value: string) => dates.formatTime(value, props.dateConfig);
+  const when = (entry: WorkEntry, group: GroupKey) => {
+    if (!entry.day) return t().noDate;
+    if (group === "today") {
+      const at = entry.item.starts ?? (entry.at !== null ? entry.item.due : null);
+      return at ? time(at) : t().allDay;
+    }
+    return group === "later" ? dayMonth(entry.day) : weekdayDay(entry.day);
+  };
+  /** The phone has no time column: the row's meta line starts with this. */
+  const phoneWhen = (entry: WorkEntry, group: GroupKey) => (group === "overdue" ? t().daysLate({ count: entry.late }) : when(entry, group));
+  const meta = (entry: WorkEntry, group: GroupKey) => {
+    const item = entry.item;
+    if (entry.event) {
+      const span =
+        group === "today"
+          ? item.ends
+            ? t().until({ time: time(item.ends) })
+            : ""
+          : item.starts
+            ? `${time(item.starts)}${item.ends ? `–${time(item.ends)}` : ""}`
+            : "";
+      return [span, item.place].filter(Boolean).join(" · ");
+    }
+    return [item.status, (item.tags ?? []).join(", ")].filter(Boolean).join(" · ");
+  };
+  const groupLabel = (key: GroupKey) =>
+    key === "overdue" ? t().overdueGroup : key === "today" ? t().today : key === "week" ? t().thisWeek : t().later;
+  const people = (item: WorkRow) => {
+    const known = item.people ?? [];
+    // Avatar.Stack counts "+n" from the list it gets: the people the server did not send stand in by count only.
+    const rest = item.more ?? 0;
+    return {
+      list: [...known, ...Array.from({ length: rest }, () => ({ name: "" }))],
+      label: t().people({ names: known.map((person) => person.name).join(", "), more: rest }),
+    };
+  };
+
+  const isDone = (item: WorkRow) => done().has(keyOf(item));
+  const isBusy = (item: WorkRow) => busy().has(keyOf(item));
+  const spaceStyle = (color: string | undefined) => ({ "--xp-c": hex(color) });
+
+  // ── the activity ──
   const activityDescription = (entry: ActivityItem, slot?: string) => {
     const text = t();
     const title = slot ?? entry.item?.title ?? String(entry.metadata.itemTitle ?? entry.space.name);
@@ -252,151 +380,10 @@ export default function SpacesOverview(props: Props) {
       "checklist.reopened": text.activityChecklistReopened(params),
       "checklist.deleted": text.activityChecklistDeleted(params),
     };
-    return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " "), space: entry.space.name });
-  };
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  /** The day comes with every first page from the server, so the groups stand from the first paint and count from then. */
-  const day = () => firstPage()?.day ?? props.initialWork.day;
-  /** The day an entry belongs to: an all-day due date as it is, else its start or due moment in the reader's zone. */
-  const dayOf = (item: WorkRow) => {
-    const when = item.starts ?? item.due;
-    if (!when) return undefined;
-    return /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : dates.formatDateKey(when, props.dateConfig);
-  };
-  /** Overdue, Today, This week (to the week's end), Later; an entry without a date stands under Later. */
-  const groups = (items: WorkRow[]) => {
-    const now = new Date(day()?.at ?? props.now);
-    const todayKey = dates.formatDateKey(now, props.dateConfig);
-    const weekEnd = dates.formatDateKey(dates.addDays(dates.startOfWeek(now, props.dateConfig), 7, props.dateConfig), props.dateConfig);
-    const order = ["overdue", "today", "week", "later"] as const;
-    const of = (item: WorkRow): (typeof order)[number] => {
-      const key = dayOf(item);
-      return !key ? "later" : key < todayKey ? "overdue" : key === todayKey ? "today" : key < weekEnd ? "week" : "later";
-    };
-    // Each group reads in the order of time (Today is a time line); an entry without a date stands last.
-    const moment = (item: WorkRow) => Date.parse(item.starts ?? item.due ?? "") || Number.POSITIVE_INFINITY;
-    return order
-      .map((id) => {
-        const rows = items.filter((item) => of(item) === id);
-        return { id, rows: [...rows].sort((a, b) => (moment(a) === moment(b) ? 0 : moment(a) < moment(b) ? -1 : 1)) };
-      })
-      .filter((group) => group.rows.length > 0);
-  };
-  const groupTitle = (id: "overdue" | "today" | "week" | "later") =>
-    ({ overdue: t().overdueGroup, today: t().today, week: t().thisWeek, later: t().later })[id];
-  /** Today's rows show their time of day (a span for an event); the other groups their day. */
-  /** When, as a row says it in its group: today its time, this week and overdue its weekday ("Thu 26"), later its date. */
-  const whenLabel = (group: "overdue" | "today" | "week" | "later", item: WorkRow) => {
-    if (group === "today") return timeOfDay(item);
-    const key = dayOf(item);
-    if (!key) return undefined;
-    // A calendar day, formatted on a neutral clock from its parts, never as an instant.
-    const [year = 1970, month = 1, date = 1] = key.split("-").map(Number);
-    const noon = new Date(Date.UTC(year, month - 1, date, 12));
-    const thisYear = String(new Date(day()?.at ?? props.now).getUTCFullYear());
-    const parts = new Intl.DateTimeFormat(locale(), {
-      timeZone: "UTC",
-      ...(group === "later" ? { day: "numeric", month: "short" } : { weekday: "short", day: "numeric" }),
-      ...(key.slice(0, 4) !== thisYear ? { year: "numeric" as const } : {}),
-    }).formatToParts(noon);
-    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((each) => each.type === type)?.value.replace(/\.$/, "");
-    // The weekday leads ("Thu 26", "Do 26"); a later day reads as its date ("14 Dec").
-    return [group === "later" ? undefined : part("weekday"), part("day"), part("month"), part("year")].filter(Boolean).join(" ");
-  };
-  /** The faces the row shows and "+n" for the rest: the row carries the faces and how many more there are. */
-  /** Now, for the line between today's rows: the server's moment first, so its picture and the first render agree. */
-  const [now, setNow] = createSignal(Date.parse(props.initialWork.day?.at ?? props.now));
-  onMount(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    onCleanup(() => clearInterval(timer));
-  });
-  const nowTime = () => dates.formatTime(new Date(now()), props.dateConfig);
-  /** Where the line stands among the rows: before the first one after now; a row without a time stands after it. */
-  const nowAt = (rows: WorkRow[]) =>
-    nowIndex(
-      rows.map((row) => Date.parse(row.starts ?? row.due ?? "") || Number.POSITIVE_INFINITY),
-      now(),
-    );
-  /** The tasks ticked off here, until My work reads again, and those whose change is on its way. */
-  const [ticked, setTicked] = createSignal<ReadonlySet<string>>(new Set());
-  const [saving, setSaving] = createSignal<ReadonlySet<string>>(new Set());
-  const rowKey = (item: WorkRow) => `${item.space}/${item.id}`;
-  const toggled = (set: ReadonlySet<string>, key: string, on: boolean) => {
-    const next = new Set(set);
-    if (on) next.add(key);
-    else next.delete(key);
-    return next;
-  };
-  /** Completes or reopens a task in its Space, as its list's tick does; My work then reads again and the task leaves. */
-  const tickOff = async (item: WorkRow, done: boolean) => {
-    const key = rowKey(item);
-    if (saving().has(key)) return;
-    // A claim guards completion, as in the Space's list: the reader's own goes along, someone else's is taken over
-    // only after one question; declining changes nothing.
-    const held = item.claim;
-    const name = held?.by;
-    if (name) {
-      const agreed = await confirm({
-        title: t().takeOverTitle,
-        description: done ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
-        confirm: done ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
-        cancel: t().cancel,
-      });
-      if (!agreed) return;
-    }
-    const claim = held ? { claimId: held.id, ...(name ? { force: true as const } : {}) } : {};
-    setSaving((set) => toggled(set, key, true));
-    setTicked((set) => toggled(set, key, done));
-    try {
-      await setItemCompleted({ spaceId: item.space, itemId: item.id, completed: done, ...claim }, t().completeFailed);
-      await invalidateSpacesData();
-    } catch (error) {
-      setTicked((set) => toggled(set, key, !done));
-      toast(error instanceof Error ? error.message : t().completeFailed, { status: "bad" });
-    } finally {
-      setSaving((set) => toggled(set, key, false));
-    }
-  };
-  const stackOf = (item: WorkRow) => [...(item.people ?? []), ...Array.from({ length: item.more ?? 0 }, () => ({ name: "" }))];
-  const timeOfDay = (item: WorkRow) =>
-    item.starts
-      ? `${dates.formatTime(item.starts, props.dateConfig)}${item.ends ? `–${dates.formatTime(item.ends, props.dateConfig)}` : ""}`
-      : item.due && !item.allDay && item.due.includes("T")
-        ? dates.formatTime(item.due, props.dateConfig)
-        : undefined;
-  /** What someone did, as one sentence: who, then the deed with the thing's mark and name, quiet place and time. */
-  const activitySentence = (entry: ActivityItem) => {
-    const title = entry.item?.title ?? String(entry.metadata.itemTitle ?? "");
-    // The message itself says where the title stands: it is written with a slot in the title's place, never searched
-    // for the title's words. The thing's mark and name take that place and the quotes around it.
-    // A Space or person may carry the slot sign in a name they chose; then anything but two parts reads as plain text.
-    const parts = title ? activityDescription(entry, TITLE_SLOT).split(TITLE_SLOT) : [];
-    const [before, after] = parts.length === 2 ? parts : [];
-    const kind = entry.action.startsWith("event.") ? "calendar-event" : entry.action.startsWith("space.") ? SPACE_MARK_ICON : "checkbox";
-    return (
-      <>
-        <Text weight="strong">{entry.actor.displayName}</Text>
-        {" · "}
-        {before === undefined || after === undefined ? (
-          activityDescription(entry)
-        ) : (
-          <>
-            {before.replace(OPENING_QUOTE, "")}
-            <Mark icon={kind} color={entry.space.color} />
-            <Text weight="strong">{title}</Text>
-            {after.replace(CLOSING_QUOTE, "")}
-          </>
-        )}
-        {entry.occurrenceCount > 1 ? ` ×${entry.occurrenceCount}` : ""}
-      </>
-    );
+    return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " ") });
   };
   const activityHref = (entry: ActivityItem) =>
     entry.item ? `/app/spaces/${entry.space.id}?item=${entry.item.id}` : `/app/spaces/${entry.space.id}`;
-  const avatarSrc = (entry: ActivityItem) =>
-    entry.actor.kind === "user" && entry.actor.id && entry.actor.avatarHash
-      ? `/api/accounts/users/${encodeURIComponent(entry.actor.id)}/avatar?rev=${encodeURIComponent(entry.actor.avatarHash)}`
-      : undefined;
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
@@ -407,7 +394,7 @@ export default function SpacesOverview(props: Props) {
               label={t().workView}
               items={VIEWS.map((id) => ({
                 label: viewLabel(id),
-                count: new Intl.NumberFormat(locale()).format(counts()[id]),
+                count: number(counts()[id]),
                 href: viewHref(id),
                 current: view() === id,
                 onNavigate: () => selectView(id),
@@ -435,162 +422,242 @@ export default function SpacesOverview(props: Props) {
       }
       primary={{ label: t().newTask, icon: "plus", onClick: () => void composeTask() }}
     >
-      <Pane.Split>
-        <Pane label={t().myWork} scrollKey="spaces-overview-work">
-          {/* No figure above the work (approved mockup v6, frame "home"): the question is "what now", and the list
-              answers it, in groups by when. One row form for tasks and events.
-              k2b-ui gap (UP): row columns – a fixed time column on the left and the Space as mark + name in its own
-              column; until then the time stands at the row's end and the Space in its second line.
-              Row hover actions ("I'm on it", "Due", "…" in `end` with `endOnHover`) come with #4655: the people and the
-              urgency must leave `end` for its cells first.
-              k2b-ui gap (UP): now-line – today's time line marks the present between two rows. */}
-          <Show
-            when={activeWork()}
-            fallback={
-              <Show when={work.error()} fallback={<Loading rows={5} lines={2} />}>
-                {(error) => <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={() => void work.refresh()} />}
-              </Show>
-            }
-          >
-            {(current) => (
-              <Show when={current().rows.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
-                <For each={groups(current().rows)}>
-                  {(group) => (
-                    // Today's head says its date after the count, quietly (mockup v6 "Today 5 Mon 30 Nov", #4698 `meta`).
-                    <Section
-                      title={groupTitle(group.id)}
-                      meta={
-                        group.id === "today"
-                          ? formatDeadline(dates.formatDateKey(new Date(day()?.at ?? props.now), props.dateConfig), props.dateConfig)
-                          : undefined
-                      }
-                      // For me counts every overdue task of the reader, also those on a later page.
-                      count={number(
-                        group.id === "overdue" && view() === "mine" ? Math.max(day()?.overdue ?? 0, group.rows.length) : group.rows.length,
-                      )}
-                    >
-                      <List label={groupTitle(group.id)}>
-                        <For each={group.rows}>
-                          {(item, index) => (
-                            <>
-                              {/* "Now" between today's rows by their time (#4659), as in a Space's list */}
-                              <Show when={group.id === "today" && index() === nowAt(group.rows)}>
-                                <NowLine time={nowTime()} datetime={new Date(now()).toISOString()} />
-                              </Show>
-                              <Row
-                                // The item's kind on the colour of its Space.
-                                // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
-                                // takes no colour, packages/ui/src/v2/content.tsx:344).
-                                icon={item.starts ? "calendar-event" : undefined}
-                                // A task leads with its round tick (#4656), as in a Space's list; closed where the reader may not.
-                                tick={
-                                  item.starts
-                                    ? undefined
-                                    : {
-                                        done: ticked().has(rowKey(item)),
-                                        onChange: (done) => void tickOff(item, done),
-                                        disabled: item.readOnly,
-                                        saving: saving().has(rowKey(item)),
+      <Pane label={t().myWork}>
+        {/* EXPERIMENT XP (29.11., approved by the maintainer for this one screen only): the body is the approved
+            mockup's markup and CSS ported nearly 1:1 (spaces-v2-mockup v6, "My work"; styles in styles/my-work.css).
+            @k2b/ui gives only the frame, behaviour and tokens here; the v2 composition rules do not apply inside. */}
+        <Canvas label={t().myWork} height="fill">
+          <div class="xp-mw">
+            <div class="xp-split">
+              <div class="xp-lpane">
+                <Show
+                  when={activeWork()}
+                  fallback={
+                    <Show when={work.error()} fallback={<Loading rows={5} lines={2} />}>
+                      {(error) => <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={() => void work.refresh()} />}
+                    </Show>
+                  }
+                >
+                  <Show when={groups().length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
+                    <For each={groups()}>
+                      {(group) => (
+                        <section class="xp-grp" aria-labelledby={`xp-gh-${group.key}`}>
+                          <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }} id={`xp-gh-${group.key}`}>
+                            {groupLabel(group.key)}
+                            {/* For me counts every overdue task of the reader, also those on a later page */}
+                            <em>
+                              {number(
+                                group.key === "overdue" && view() === "mine"
+                                  ? Math.max(firstPage()?.day?.overdue ?? 0, group.entries.length)
+                                  : group.entries.length,
+                              )}
+                            </em>
+                            <Show when={group.day}>
+                              {(day) => <span class="xp-d">{`${weekdayDay(day())} ${fmt({ month: "short" }, noon(day()))}`}</span>}
+                            </Show>
+                          </h3>
+                          <ul class="xp-lst">
+                            <For each={group.entries}>
+                              {(entry, index) => (
+                                <>
+                                  <Show when={group.key === "today" && index() === nowIndex(group.entries, now())}>
+                                    <li class="xp-now" aria-label={`${t().now} ${time(now())}`}>
+                                      <b aria-hidden="true">{time(now())}</b>
+                                    </li>
+                                  </Show>
+                                  <li class="xp-it" classList={{ "xp-past": entry.past, "xp-done": isDone(entry.item) }}>
+                                    <span class="xp-when" classList={{ "xp-bad": group.key === "overdue" }}>
+                                      {when(entry, group.key)}
+                                    </span>
+                                    <Show
+                                      when={!entry.event}
+                                      fallback={
+                                        <span class="xp-evm" style={spaceStyle(spaceOf(entry.item).color)}>
+                                          <Icon name="calendar-event" />
+                                        </span>
                                       }
-                                }
-                                // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
-                                // column waits for the row columns of UP).
-                                lines={[
-                                  item.title,
-                                  item.status
-                                    ? `${current().spaces[item.space] ?? ""} · ${item.status}`
-                                    : (current().spaces[item.space] ?? ""),
-                                ]}
-                                time={whenLabel(group.id, item)}
-                                // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
-                                end={
-                                  <>
-                                    <Show when={item.people?.length}>
-                                      <Avatar.Stack
-                                        people={stackOf(item)}
-                                        label={(item.people ?? []).map((person) => person.name).join(", ")}
+                                    >
+                                      <button
+                                        type="button"
+                                        class="xp-tick"
+                                        aria-pressed={isDone(entry.item)}
+                                        aria-label={t().completeItem({ title: entry.item.title })}
+                                        // a reader may not tick it off: it shows its state, closed; a change on its way waits
+                                        disabled={entry.item.readOnly}
+                                        aria-busy={isBusy(entry.item) ? "true" : undefined}
+                                        onClick={() => void complete(entry.item, !isDone(entry.item))}
+                                      >
+                                        <Icon name="check" />
+                                      </button>
+                                    </Show>
+                                    <div class="xp-tm">
+                                      <a class="xp-t" href={itemHref(entry.item)}>
+                                        {entry.item.title}
+                                      </a>
+                                      <span class="xp-meta">
+                                        <span class="xp-show-p">
+                                          {phoneWhen(entry, group.key)} · {spaceOf(entry.item).name}
+                                          {meta(entry, group.key) ? " · " : ""}
+                                        </span>
+                                        {meta(entry, group.key)}
+                                      </span>
+                                    </div>
+                                    <span class="xp-sp">
+                                      <span class="xp-mark" style={spaceStyle(spaceOf(entry.item).color)}>
+                                        <Icon name={SPACE_MARK_ICON} />
+                                      </span>
+                                      <span>{spaceOf(entry.item).name}</span>
+                                    </span>
+                                    <span class="xp-people">
+                                      <Show when={people(entry.item).list.length > 0}>
+                                        <Avatar.Stack people={people(entry.item).list} max={3} label={people(entry.item).label} />
+                                      </Show>
+                                    </span>
+                                    <span class="xp-urg">
+                                      <Show when={entry.item.urgency}>
+                                        <span
+                                          class="xp-state"
+                                          classList={{
+                                            "xp-bad": entry.item.urgency === "urgent",
+                                            "xp-warn": entry.item.urgency === "high",
+                                          }}
+                                        >
+                                          <span class="xp-dot" />
+                                          {entry.item.urgency === "urgent" ? t().urgent : t().high}
+                                        </span>
+                                      </Show>
+                                    </span>
+                                    <span class="xp-acts">
+                                      <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item)}>
+                                        <Button icon="player-play" onClick={() => void claim(entry.item)}>
+                                          {t().onIt}
+                                        </Button>
+                                      </Show>
+                                      <Menu
+                                        label={t().moreFor({ title: entry.item.title })}
+                                        items={[
+                                          { label: t().open, icon: "arrow-up-right", href: itemHref(entry.item) },
+                                          ...(!entry.event && !entry.item.readOnly
+                                            ? [
+                                                ...(isDone(entry.item)
+                                                  ? []
+                                                  : [{ label: t().onIt, icon: "player-play", onClick: () => claim(entry.item) }]),
+                                                {
+                                                  label: isDone(entry.item) ? t().reopen : t().complete,
+                                                  icon: isDone(entry.item) ? "arrow-back-up" : "check",
+                                                  onClick: () => complete(entry.item, !isDone(entry.item)),
+                                                },
+                                              ]
+                                            : []),
+                                        ]}
                                       />
-                                    </Show>
-                                    <Show when={item.urgency}>
-                                      {(priority) => <Chip status={priorityStatus[priority()]}>{priorityLabel(priority())}</Chip>}
-                                    </Show>
-                                  </>
-                                }
-                                href={`/app/spaces/${item.space}?item=${item.id}`}
-                              />
-                            </>
-                          )}
-                        </For>
-                        <Show when={group.id === "today" && nowAt(group.rows) === group.rows.length}>
-                          <NowLine time={nowTime()} datetime={new Date(now()).toISOString()} />
-                        </Show>
-                      </List>
-                    </Section>
-                  )}
-                </For>
-                {/* The work's last row: how much of the count it shows, and the next page. */}
-                <Show when={work.hasMore() && !workPageError()}>
-                  <List label={viewLabel(view())}>
-                    <Row
-                      lines={[t().shownOf({ shown: number(current().rows.length), total: number(counts()[view()]) })]}
-                      action={{
-                        label: t().loadMore,
-                        icon: "chevron-down",
-                        disabled: work.loadingMore(),
-                        onClick: () => void loadMoreWork(),
-                      }}
-                    />
-                  </List>
-                </Show>
-                <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
-              </Show>
-            )}
-          </Show>
-        </Pane>
-        {/* Others' activity is secondary: a side column only while it has something to show (a failure included). */}
-        <Show when={activityItems().length > 0 || activityError() || activity.loading()}>
-          <Pane side label={t().activity} width={{ min: 300, default: 380 }} scrollKey="spaces-overview-activity">
-            <Section
-              title={t().activity}
-              // the next page of older entries, under the rows as the section's own way on: a quiet link that slides under
-              // the phone's main action as the rows do, where a bar would stand as a form's footer
-              more={
-                activityItems().length > 0 && activity.hasMore() && !pageError()
-                  ? {
-                      label: activity.loadingMore() ? t().loadingMoreActivity : t().loadMore,
-                      icon: "chevron-down",
-                      disabled: activity.loadingMore(),
-                      onClick: () => void loadMoreActivity(),
-                    }
-                  : undefined
-              }
-            >
-              <Show
-                when={activityItems().length > 0}
-                fallback={
-                  <Show when={activityError()} fallback={<Loading rows={6} lines={2} />}>
-                    {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                                    </span>
+                                  </li>
+                                </>
+                              )}
+                            </For>
+                            <Show when={group.key === "today" && nowIndex(group.entries, now()) === group.entries.length}>
+                              <li class="xp-now" aria-label={`${t().now} ${time(now())}`}>
+                                <b aria-hidden="true">{time(now())}</b>
+                              </li>
+                            </Show>
+                          </ul>
+                        </section>
+                      )}
+                    </For>
+                    {/* the work's end: how much of the count it shows, and the next page */}
+                    <Show when={work.hasMore() && !workPageError()}>
+                      <div class="xp-more-w">
+                        <span>
+                          {t().shownOf({
+                            shown: number(activeWork()?.rows.length ?? 0),
+                            total: number(counts()[view()]),
+                          })}
+                        </span>
+                        <button type="button" class="xp-more-l" disabled={work.loadingMore()} onClick={() => void loadMoreWork()}>
+                          {t().loadMore}
+                        </button>
+                      </div>
+                    </Show>
+                    <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
                   </Show>
-                }
-              >
-                <Show when={activityError()}>
-                  {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
                 </Show>
-                <Digest
-                  label={t().activity}
-                  activity={activityItems().map((entry) => ({
-                    person: { name: entry.actor.displayName, image: avatarSrc(entry) },
-                    text: activitySentence(entry),
-                    time: dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now }),
-                    href: activityHref(entry),
-                  }))}
-                />
-                <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
+                <div class="xp-reserve" />
+              </div>
+              {/* Others' activity is secondary: a side column only while it has something to show (a failure included). */}
+              <Show when={activityItems().length > 0 || activityError() || activity.loading()}>
+                <aside class="xp-aside" aria-labelledby="xp-act-h">
+                  <h3 id="xp-act-h">{t().activity}</h3>
+                  <Show
+                    when={activityItems().length > 0}
+                    fallback={
+                      <Show when={activityError()} fallback={<Loading rows={6} lines={2} />}>
+                        {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                      </Show>
+                    }
+                  >
+                    <Show when={activityError()}>
+                      {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                    </Show>
+                    <ol class="xp-tl">
+                      <For each={activityItems()}>
+                        {(entry) => (
+                          <li class="xp-tli">
+                            <Avatar
+                              name={entry.actor.displayName}
+                              image={entry.actor.kind === "user" ? userAvatar(entry.actor.id, entry.actor.avatarHash) : undefined}
+                              decorative
+                            />
+                            <div>
+                              <p>
+                                {(() => {
+                                  const title = entry.item?.title ?? String(entry.metadata.itemTitle ?? "");
+                                  const parts = title ? activityDescription(entry, TITLE_SLOT).split(TITLE_SLOT) : [];
+                                  const [before, after] = parts.length === 2 ? parts : [];
+                                  return (
+                                    <>
+                                      <b>{entry.actor.displayName}</b>{" "}
+                                      {before === undefined || after === undefined ? (
+                                        activityDescription(entry)
+                                      ) : (
+                                        <>
+                                          {before.replace(OPENING_QUOTE, "")}
+                                          <a class="xp-obj" href={activityHref(entry)}>
+                                            <span class="xp-mark" style={{ "--xp-c": hex(entry.space.color) }}>
+                                              <Icon name={SPACE_MARK_ICON} />
+                                            </span>
+                                            {title}
+                                          </a>
+                                          {after.replace(CLOSING_QUOTE, "")}
+                                        </>
+                                      )}
+                                      {entry.occurrenceCount > 1 ? ` ×${entry.occurrenceCount}` : ""}
+                                    </>
+                                  );
+                                })()}
+                              </p>
+                              <small>
+                                {dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now })} ·{" "}
+                                {entry.space.name}
+                              </small>
+                            </div>
+                          </li>
+                        )}
+                      </For>
+                    </ol>
+                    <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
+                    <Show when={activity.hasMore() && !pageError()}>
+                      <button type="button" class="xp-more-l" disabled={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
+                        {activity.loadingMore() ? t().loadingMoreActivity : t().showMore}
+                      </button>
+                    </Show>
+                  </Show>
+                </aside>
               </Show>
-            </Section>
-          </Pane>
-        </Show>
-      </Pane.Split>
+            </div>
+          </div>
+        </Canvas>
+      </Pane>
     </Workspace>
   );
 }

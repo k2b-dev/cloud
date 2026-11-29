@@ -1,8 +1,9 @@
 import type { DomTestHarness } from "../../ui/test/dom";
 
 /**
- * What the v2 dialogs, menus and fields read from the window that the shared happy-dom harness leaves out: the element
- * classes the focus code of ui-sdk checks, and a media query (never the phone) for the dialog's sheet.
+ * What the v2 dialogs, menus, fields and toasts read from the window that the shared happy-dom harness leaves out: the
+ * element classes the focus code of ui-sdk checks, `NodeFilter` for the words a toast announces, and a media query (never
+ * the phone) for the dialog's sheet.
  */
 export const installV2Globals = (dom: DomTestHarness) => {
   const window = dom.window as unknown as Record<string, unknown>;
@@ -15,6 +16,7 @@ export const installV2Globals = (dom: DomTestHarness) => {
     HTMLFieldSetElement: window.HTMLFieldSetElement,
     HTMLFormElement: window.HTMLFormElement,
     HTMLLabelElement: window.HTMLLabelElement,
+    NodeFilter: window.NodeFilter,
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   });
 };

@@ -11,11 +11,15 @@ const FACES = 3;
 export type WorkRow = {
   /** The item's short ID, for its link. */
   id: string;
-  /** The Space's short ID, for the link and the Space's name in `WorkPage.spaces`. */
+  /** The Space's short ID, for the link and the Space's name and mark in `WorkPage.spaces`. */
   space: string;
   title: string;
-  /** The status (column) the row names after the Space. */
+  /** The status (column) the row names after its title. */
   status?: string;
+  /** Where an event takes place. */
+  place?: string;
+  /** The first two tags, after the status. */
+  tags?: string[];
   /** An event's start and end. */
   starts?: string;
   ends?: string;
@@ -35,8 +39,11 @@ export type WorkRow = {
   claim?: { id: string; by?: string };
 };
 
-/** A page of My work as the web page holds it: its rows, and each Space's name once. */
-export type WorkPage = Omit<OverviewWork, "items"> & { rows: WorkRow[]; spaces: Record<string, string> };
+/** A Space as its rows show it: its name, and its colour for its mark where it has one. */
+export type WorkSpace = { name: string; color?: string };
+
+/** A page of My work as the web page holds it: its rows, and each Space once. */
+export type WorkPage = Omit<OverviewWork, "items"> & { rows: WorkRow[]; spaces: Record<string, WorkSpace> };
 
 const avatarOf = (person: { id: string; avatarHash: string | null }) =>
   person.avatarHash
@@ -45,9 +52,9 @@ const avatarOf = (person: { id: string; avatarHash: string | null }) =>
 
 /** A page of the work API as the web page holds it: the server sends it so, and each later page arrives so. */
 export const toWorkPage = ({ items, ...page }: OverviewWork): WorkPage => {
-  const spaces: Record<string, string> = {};
+  const spaces: Record<string, WorkSpace> = {};
   const rows = items.map((item): WorkRow => {
-    spaces[item.spaceShortId] = item.spaceName;
+    spaces[item.spaceShortId] = item.spaceColor ? { name: item.spaceName, color: item.spaceColor } : { name: item.spaceName };
     const faces = (item.assigned ?? []).slice(0, FACES).map((person) => {
       const image = avatarOf(person);
       return image ? { name: person.name, image } : { name: person.name };
@@ -58,6 +65,8 @@ export const toWorkPage = ({ items, ...page }: OverviewWork): WorkPage => {
       space: item.spaceShortId,
       title: item.title,
       ...(item.status ? { status: item.status } : {}),
+      ...(item.place ? { place: item.place } : {}),
+      ...(item.tagNames?.length ? { tags: item.tagNames } : {}),
       ...(item.startsAt ? { starts: item.startsAt } : {}),
       ...(item.endsAt ? { ends: item.endsAt } : {}),
       ...(item.deadline ? { due: item.deadline } : {}),
