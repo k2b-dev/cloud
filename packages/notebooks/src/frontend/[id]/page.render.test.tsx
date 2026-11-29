@@ -437,7 +437,8 @@ test("the graph is one v2 workspace whose sidebar holds the note tree, also for 
     const workspaces = await select(html, "[data-k2-workspace]");
     expect(workspaces).toHaveLength(1);
     expect(workspaces[0]?.text).toContain("Private folder");
-    expect(workspaces[0]?.text).toContain("Notizen durchsuchen");
+    // search and New note are icon buttons at the top of the nav (head rule, 29.11.)
+    expect(await select(html, `[data-k2-workspace] .notebook-sidebar-head button[aria-label="Notizen durchsuchen"]`)).toHaveLength(1);
     expect(workspaces[0]?.text).toContain("Favoriten");
     expect(workspaces[0]?.text).toContain("Zuletzt");
     // the v1 frame is gone: no second sidebar, no v1 head, and no column that lists the notes again

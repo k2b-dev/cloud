@@ -11,8 +11,8 @@ export type SidebarGutter = {
 };
 
 /**
- * Measures the v1 sidebar body inside the v2 workspace's sidebar: the start and end of its top block (switcher, search
- * field, chips) and of its rows, and every link or button that comes closer to the sidebar's edge than the gutter. A
+ * Measures the v1 sidebar body inside the v2 workspace's sidebar: the start and end of its top block (switcher,
+ * chips) and of its rows, and every link or button that comes closer to the sidebar's edge than the gutter. A
  * chip row that scrolls sideways is measured as its row, since a chip past its end is cut on purpose.
  */
 export const measureSidebarGutter = (page: Page): Promise<SidebarGutter> =>
@@ -28,7 +28,6 @@ export const measureSidebarGutter = (page: Page): Promise<SidebarGutter> =>
     };
     const starts = [
       ...place("switcher", document.querySelector(`${column} .k2b-sidebar-switcher`)),
-      ...place("search", document.querySelector(`${column} .notebook-sidebar-search`)),
       ...place("chips", document.querySelector(`${column} .notebook-sidebar-chips`)),
       ...place("first row", document.querySelector(`${column} .k2b-app-workspace__sidebar-body a[href]`)),
       ...place("foot row", document.querySelector(`${column} .k2b-app-workspace__sidebar-footer a[href]`)),

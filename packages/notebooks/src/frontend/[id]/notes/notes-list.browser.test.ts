@@ -169,20 +169,23 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the search in the head finds a note by its text; favorites are a tab", async () => {
-    const { context, tab, errors } = await open(wide, PATH);
+  // Head rule (29.11.): the head keeps only the views; Search and New note stand side by side at the top of the nav.
+  test("the head holds the views only; search and new note sit at the top of the nav, and ?q still finds a note", async () => {
+    const { context, tab, errors } = await open(wide, `${PATH}?q=${encodeURIComponent("Stand 4B")}`);
     try {
-      const search = tab.getByRole("searchbox", { name: "Notizen durchsuchen" });
-      // the name says what it searches; the placeholder stays short, so the head never cuts it
-      expect(await search.getAttribute("placeholder")).toBe("Suchen");
-      await search.fill("Stand 4B");
-      await search.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
+      const head = tab.locator('[data-k2-workspace] [data-k2-part="Bar"]').first();
+      expect(await head.getByRole("searchbox").count()).toBe(0);
+      expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
+      const side = tab.locator(".notebook-sidebar-head");
+      const search = side.getByRole("button", { name: "Notizen durchsuchen" });
+      const create = side.getByRole("button", { name: "Neue Notiz" });
+      const [searchBox, createBox] = [await search.boundingBox(), await create.boundingBox()];
+      expect(Math.abs(searchBox!.y - createBox!.y)).toBeLessThanOrEqual(1);
+      expect(searchBox!.x).toBeLessThan(createBox!.x);
       await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(await titles(tab)).toEqual(["Messe Leipzig"]);
       await tab.getByRole("link", { name: "Favoriten" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("view") === "favorites");
-      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 5);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -201,15 +204,14 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the sidebar's switcher, search, chips and rows start on the v2 gutter, and nothing touches its edge", async () => {
+  test("the sidebar's switcher, chips and rows start on the v2 gutter, and nothing touches its edge", async () => {
     const { context, tab, errors } = await open(wide, PATH);
     try {
       const { starts, touching } = await measureSidebarGutter(tab);
       expect(touching).toEqual([]);
-      // one start for the whole sidebar: the top block on the rows' edge, the search field reaching as far as they do
+      // one start for the whole sidebar: the top block on the rows' edge
       expect(starts.map(({ name, left }) => [name, left])).toEqual([
         ["switcher", SIDEBAR_GUTTER],
-        ["search", SIDEBAR_GUTTER],
         ["chips", SIDEBAR_GUTTER],
         ["first row", SIDEBAR_GUTTER],
         ["foot row", SIDEBAR_GUTTER],
@@ -227,7 +229,7 @@ describe("the notes list on v2", () => {
       });
       expect(chips).toEqual({ overflow: 0, lines: 1, past: 0 });
       const right = Object.fromEntries(starts.map(({ name, right }) => [name, right]));
-      expect([right.search, right["first row"], right["foot row"]]).toEqual([SIDEBAR_GUTTER, SIDEBAR_GUTTER, SIDEBAR_GUTTER]);
+      expect([right["first row"], right["foot row"]]).toEqual([SIDEBAR_GUTTER, SIDEBAR_GUTTER]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -291,24 +293,12 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("on a phone in the Cloud shell the head shows no search of its own; the shell's bar reaches the same field", async () => {
+  // Head rule (29.11.): no search field in a head, also not folded on the phone; the shell's search is the global one.
+  test("on a phone in the Cloud shell the head holds no search field, and New note is the floating button", async () => {
     const { context, tab, errors } = await open(phone, PATH, { hostSearch: true });
     try {
-      const field = tab.locator('[data-slot="head"] [data-k2-part="Input"][data-search] input');
-      // one search place: the folded field takes no room and draws nothing in the head
-      const box = await field.boundingBox();
-      expect(box === null || (box.width <= 1 && box.height <= 1)).toBe(true);
-      // the shell's phone bar focuses this field (`openPageSearch`), and it opens over the head
-      await field.focus();
-      await tab.waitForFunction(
-        () =>
-          (document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search] input')?.getBoundingClientRect().width ?? 0) >
-          100,
-      );
-      await field.fill("Stand 4B");
-      await field.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
-      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
+      expect(await tab.locator('[data-slot="head"] [data-k2-part="Input"]').count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

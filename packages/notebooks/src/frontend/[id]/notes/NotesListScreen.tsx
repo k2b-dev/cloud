@@ -1,7 +1,7 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Empty, FilterBar, Input, ListOrder, Notice, Pane, type Person, Tabs, Workspace } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, type Person, Tabs, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
@@ -40,7 +40,7 @@ const personOf = (editor: { kind: string; id: string | null; displayName?: strin
 
 /**
  * The notebook's notes as one calm table on v2 (notebooks-v2-mockup): all of them or the favorites (views in the
- * head), a tag and favorites as statements, the search in the head, the order in words. Sorted by a time, the rows
+ * head), a tag and favorites as statements, the order in words (search and New note stand at the top of the nav). Sorted by a time, the rows
  * stand in groups of that time (today, yesterday, the last 7 and 30 days, older): the question one arrives with is
  * what changed and where to go on. A row is the note's title with its first sentence, its tags, who changed it last
  * and when. No figures above the list. It replaces the tag page; every change shows the list again from the server,
@@ -50,7 +50,7 @@ export default function NotesListScreen(props: NotesListScreenProps) {
   const locale = useLocale();
   const t = createMemo(() => notesListMessages.resolve([locale()]).t);
   const sidebar = useNotebookSidebar({ ctx: props.ctx, graphBack: props.graphBack });
-  const { showChanges, openPage } = usePageSwap();
+  const { showChanges } = usePageSwap();
   const notebookId = () => props.ctx.notebook.id;
   const query = createMemo(() => notesQuery(locale(), props.ctx.tags));
   const [state, setState] = createSignal<NotesState>(props.state);
@@ -106,10 +106,6 @@ export default function NotesListScreen(props: NotesListScreenProps) {
     setState(next);
     void showChanges();
   };
-  const search = (text: string) => {
-    const next = query().set(state(), "q", text.trim());
-    if (next) void openPage(href(next));
-  };
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
   const emptyText = () =>
     changed() || state().search ? t().noMatches : state().view === "favorites" ? t().noFavoritesYet : t().noNotesYet;
@@ -135,40 +131,10 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                 ]}
               />
             }
-            end={
-              <>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().searchNotes}
-                  placeholder={t().search}
-                  value={state().search ?? ""}
-                  onKeyDown={(event) => {
-                    if (event.isComposing) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") search(input.value);
-                    if (event.key === "Escape" && input.value) {
-                      input.value = "";
-                      search("");
-                    }
-                  }}
-                />
-                <Show when={canWrite}>
-                  {/* the Workspace's primary is the same action: on the phone it floats there, so the head lets this go */}
-                  <Button
-                    variant="primary"
-                    floats
-                    icon="pencil-plus"
-                    busy={sidebar.actions.loading()}
-                    onClick={() => sidebar.actions.handleCreateNote()}
-                  >
-                    {sidebar.t().newNote}
-                  </Button>
-                </Show>
-              </>
-            }
           />
         }
+        // Head rule (29.11.): the head keeps the views; Search and New note stand at the top of the nav, and on the
+        // phone New note is the floating button.
         primary={
           canWrite ? { label: sidebar.t().newNote, icon: "pencil-plus", onClick: () => sidebar.actions.handleCreateNote() } : undefined
         }

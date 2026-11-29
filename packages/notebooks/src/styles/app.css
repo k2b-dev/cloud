@@ -124,17 +124,9 @@
 .notebook-sidebar-head > .k2b-sidebar-switcher {
   flex: 1 1 auto;
 }
-/* The search field and the chips are wells on the muted sidebar, so they take the base surface. */
-.k2b-ui .notebook-sidebar :is(.notebook-sidebar-search, .notebook-sidebar-chip).k2b-button {
+/* The chips are wells on the muted sidebar, so they take the base surface. */
+.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button {
   background: var(--k2b-surface);
-}
-.k2b-ui .notebook-sidebar-search.k2b-button {
-  width: 100%;
-  min-height: 2rem;
-  flex: none;
-  gap: 0.5rem;
-  color: var(--k2b-text-muted);
-  font-weight: 400;
 }
 
 /* Quick filters stay on one line, so choosing a long tag never moves the tree. Chips that do not fit shorten their
