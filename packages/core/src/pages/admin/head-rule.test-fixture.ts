@@ -8,10 +8,11 @@ import type { Page } from "playwright";
  */
 export const paneStartsAtTop = (page: Page) =>
   page.evaluate(() => {
-    const main = document.querySelector("main.k2-ui .k2-ws-main");
+    const workspace = document.querySelector("main.k2-ui [data-k2-workspace]");
     // the first pane in sight: on the phone an open entry is the page and the list beside it is away
-    const pane = [...(main?.querySelectorAll(".k2-pane") ?? [])].find((each) => each.getClientRects().length > 0);
-    if (!main || !pane) return "no workspace or pane";
-    const gap = Math.round(pane.getBoundingClientRect().top - main.getBoundingClientRect().top);
-    return gap === 0 ? true : `the first pane starts ${gap} px below the main column`;
+    const pane = [...(workspace?.querySelectorAll('[data-k2-part="Pane"]') ?? [])].find((each) => each.getClientRects().length > 0);
+    if (!workspace || !pane) return "no workspace or pane";
+    const gap = Math.round(pane.getBoundingClientRect().top - workspace.getBoundingClientRect().top);
+    // the workspace's own frame line may stand above it (1 px); a head row is 48 px or more
+    return gap <= 1 ? true : `the first pane starts ${gap} px below the top of the workspace`;
   });
