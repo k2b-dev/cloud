@@ -6699,6 +6699,10 @@
   border-radius: var(--k2-r-control);
   min-width: 0;
 }
+/* the frame ends the section it closes: that section draws no line of its own under it (a second line 9 px below) */
+.k2-ui .k2-sec:has(> .k2-danger:last-child) {
+  border-bottom: 0;
+}
 .k2-ui .k2-danger-row {
   display: flex;
   align-items: center;

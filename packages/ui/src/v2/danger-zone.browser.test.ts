@@ -58,13 +58,22 @@ for (const width of [1440, 1024, 390])
           lines: rows.map((row) => getComputedStyle(row).borderTopWidth),
           button: getComputedStyle(rows[0]!.querySelector(".k2-btn")!).color,
           // the button stands at the end of its row
+          // the frame is the zone's end: the section it ends draws no line of its own under it (no second line 9 px below)
+          sectionLine: getComputedStyle(frame.closest(".k2-sec")!).borderBottomWidth,
           end: rows.every((row) => {
             const button = row.querySelector(".k2-btn")!.getBoundingClientRect();
             return Math.abs(button.right - (row.getBoundingClientRect().right - 16)) <= 1;
           }),
         };
       });
-      expect(found).toEqual({ edge: true, frame: ["1px", "solid"], lines: ["0px", "1px"], button: "rgb(185, 28, 28)", end: true });
+      expect(found).toEqual({
+        edge: true,
+        frame: ["1px", "solid"],
+        lines: ["0px", "1px"],
+        button: "rgb(185, 28, 28)",
+        sectionLine: "0px",
+        end: true,
+      });
       await zone.getByRole("button", { name: "Space löschen" }).click();
       expect(await page.evaluate(() => window.__k2DangerPressed)).toEqual(["delete"]);
       expect((await measureV2Layout(page)).problems).toEqual([]);

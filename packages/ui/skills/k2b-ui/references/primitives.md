@@ -634,7 +634,8 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
   edge in the colour of wrong, a row per deed, its button in that colour at
-  the end (the words wrap beside it on the phone). Ask with
+  the end (the words wrap beside it on the phone); its frame ends its
+  section, which draws no line under it. Ask with
   `Dialog.confirm` before the deed acts.
 - `CodeInput`: a one-time or pairing code, a box per character: `value`,
   `onInput`, `onComplete` (the last box filled), `length` (6),

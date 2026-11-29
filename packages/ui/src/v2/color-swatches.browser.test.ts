@@ -45,18 +45,18 @@ for (const width of [1440, 390])
   test(`${width} px: only the swatches, named by the field, picked by pointer and keys with a ring on the chosen one`, async () => {
     await withPage(width, async (page) => {
       const list = page.getByRole("listbox", { name: "Farbe" });
-      await expect(list.getByRole("option").count()).resolves.toBe(10);
+      expect(await list.getByRole("option").count()).toBe(10);
       // ten swatches stand in one row of the field
       const tops = await list
         .getByRole("option")
         .evaluateAll((options) => new Set(options.map((option) => Math.round(option.getBoundingClientRect().top))).size);
       expect(tops).toBe(1);
       // no code and no picker of an own colour
-      await expect(page.getByRole("textbox").count()).resolves.toBe(0);
-      await expect(page.locator(".k2-color-swatch").count()).resolves.toBe(0);
+      expect(await page.getByRole("textbox").count()).toBe(0);
+      expect(await page.locator(".k2-color-swatch").count()).toBe(0);
       // the chosen one is selected, with its ring
       const chosen = list.locator("[aria-selected='true']");
-      await expect(chosen.count()).resolves.toBe(1);
+      expect(await chosen.count()).toBe(1);
       expect(await chosen.evaluate((option) => getComputedStyle(option).boxShadow)).toContain("0px 0px 0px 4px");
       // one Tab stop: on the chosen swatch
       const stops = await list
@@ -73,7 +73,7 @@ for (const width of [1440, 390])
       await list.getByRole("option").first().click();
       await settled(page);
       expect(await page.evaluate(() => window.__k2Colour)).toBe("#2563eb");
-      await expect(list.getByRole("option").first().getAttribute("aria-selected")).resolves.toBe("true");
+      expect(await list.getByRole("option").first().getAttribute("aria-selected")).toBe("true");
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
