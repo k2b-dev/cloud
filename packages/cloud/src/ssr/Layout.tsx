@@ -363,7 +363,7 @@ export default function Layout(props: LayoutProps) {
       })
     : undefined;
   if (focusMode) {
-    const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false };
+    const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
     return (
       <LocaleProvider locale={lang}>
         <div
@@ -480,7 +480,7 @@ export default function Layout(props: LayoutProps) {
           {(() => {
             // The page renders before the shell's element, so its attributes can say what the page holds. The parts
             // render in their document order, so their ids stay as they were.
-            const content: ShellContentState = { workspaceNavigation: false, ownTitle: false };
+            const content: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
             const script = swap && <ShellDataScript data={shellData} />;
             const header = [
               <LayoutHeader
@@ -521,6 +521,8 @@ export default function Layout(props: LayoutProps) {
                 data-k2b-title-host=""
                 data-k2b-own-title={content.ownTitle ? "" : undefined}
                 data-workspace-navigation={content.workspaceNavigation ? "" : undefined}
+                // the phone bar repeats the page's menu "…" beside its search; the v2 head's twin (`Menu hosted`) then leaves
+                data-k2-host-menu={content.pageMenu ? "" : undefined}
               >
                 {script}
                 {header}
