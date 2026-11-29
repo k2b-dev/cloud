@@ -630,6 +630,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
 
   const cloudId = useCloudIdCopy();
+  /** An event shows its history and its record (created, updated, ID) once asked for in "…"; a task shows them always. */
+  const [eventRecord, setEventRecord] = createSignal(false);
   const itemMenu = (): MenuEntry[] => [
     ...(canEditItem()
       ? [
@@ -660,6 +662,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
+    ...(isEvent() && !eventRecord() ? [{ label: t.showHistoryAndDetails, icon: "history", onClick: () => setEventRecord(true) }] : []),
     ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
@@ -806,15 +809,25 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   // k2b-ui gap: no answer (RSVP) on an avatar; Spaces keeps no answers of participants yet either.
   const stack = () =>
     names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={4} label={people()} /> : undefined;
-  /** When an event takes place: its day and hours on one line, how long beside it. */
+  /** When an event takes place, as the frame writes it ("Tue 1 Dec, 13:00–14:00"): its day by the weekday, the year only
+   * where it is another one, and its hours; a whole day stands without them. */
   const eventWhen = () => {
     const start = scheduleStart()!;
     const end = scheduleEnd()!;
-    return `${dates.formatDateTime(start, props.dateConfig)}–${
-      dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig)
-        ? dates.formatTime(end, props.dateConfig)
-        : dates.formatDateTime(end, props.dateConfig)
-    }`;
+    const year = (iso: string) => new Date(iso).getUTCFullYear();
+    const day = (iso: string) =>
+      new Intl.DateTimeFormat(props.dateConfig?.locale ?? locale(), {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        ...(year(iso) === year(props.now ?? new Date().toISOString()) ? {} : { year: "numeric" }),
+        timeZone: props.dateConfig?.timeZone,
+      }).format(new Date(iso));
+    const sameDay = dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig);
+    if (item().allDay) return sameDay ? day(start) : `${day(start)} – ${day(end)}`;
+    return sameDay
+      ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
+      : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
   };
   /** The quiet line under the name: its kind, its Space, and its state where it is not simply open. */
   const quietLine = () =>
@@ -830,9 +843,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const facts = (): Fact[] => {
     const schedule: Fact[] = isEvent()
       ? [
-          ...(recurrenceSummary() ? [{ label: t.repeatTerm, value: recurrenceSummary()! }] : []),
           ...(item().location ? [{ label: t.location, value: item().location! }] : []),
           ...(item().url ? [{ label: t.url, value: <Text href={item().url!}>{item().url}</Text> }] : []),
+          ...(recurrenceSummary() ? [{ label: t.repeatTerm, value: recurrenceSummary()! }] : []),
         ]
       : [];
     return [
@@ -1070,7 +1083,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <dt>{isEvent() ? t.when : t.due}</dt>
               <dd>
                 {isEvent()
-                  ? `${eventWhen()} · ${dates.formatDuration(scheduleStart()!, scheduleEnd()!, props.dateConfig)}`
+                  ? eventWhen()
                   : editable(dueText(deadlineEdit.value()), () => (
                       // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
                       <Popover
@@ -1099,7 +1112,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
               <dd>
                 {stack()}
-                {editable(people() || "—", () => (
+                {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
                   <Popover
                     variant="text"
                     title={isEvent() ? t.participants : t.assignedPeople}
@@ -1113,7 +1126,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       />
                     }
                   >
-                    {peopleLabel() || t.nobodyAssigned}
+                    {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
                   </Popover>
                 ))}
               </dd>
@@ -1383,20 +1396,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           />
         </Show>
 
-        <Show when={props.route.detail()?.item.id === item().id}>
+        <Show when={props.route.detail()?.item.id === item().id && (!isEvent() || eventRecord())}>
           <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
         </Show>
 
-        <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-          <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
-          <Facts
-            items={[
-              { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-              { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-              { label: "ID", value: item().id, mono: true, copy: item().id },
-            ]}
-          />
-        </section>
+        <Show when={!isEvent() || eventRecord()}>
+          <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+            <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
+            <Facts
+              items={[
+                { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                { label: "ID", value: item().id, mono: true, copy: item().id },
+              ]}
+            />
+          </section>
+        </Show>
         <Show when={props.route.access()}>
           {(access) => (
             <section class="it-sec" aria-label={t.accessTitle}>

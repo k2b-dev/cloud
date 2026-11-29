@@ -60,6 +60,7 @@ export const spaceMessages = i18n.define({
       previousItem: "Previous item",
       previousTask: "Previous task",
       nextTask: "Next task",
+      showHistoryAndDetails: "Show history and details",
       /** Where the open item stands among the rows of the view: "4 of 12". */
       stepPosition: ({ position, count }: { position: string; count: string }) => `${position} of ${count}`,
       stepDescription: "Open the next or previous row of the view.",
@@ -991,6 +992,7 @@ export const spaceMessages = i18n.define({
       previousItem: "Vorheriger Eintrag",
       previousTask: "Vorherige Aufgabe",
       nextTask: "Nächste Aufgabe",
+      showHistoryAndDetails: "Verlauf und Details zeigen",
       stepPosition: ({ position, count }) => `${position} von ${count}`,
       stepDescription: "Öffnet die nächste oder vorherige Zeile der Ansicht.",
       date: "Datum",

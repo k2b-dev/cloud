@@ -617,6 +617,36 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame "event" (coordinator review 29.11.): When, Participants (faces and how many) and Status in one row, When as
+  // the frame writes it ("Tue 1 Dec, 13:00–14:00": no year, no length); Properties start with the place; History and
+  // "More about this event" leave the default view and stay one step away in "…".
+  test("1440: an open event reads as the frame: its facts, its properties, and its history behind the menu", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const facts = detail.locator(".it-dfacts > div");
+      await facts.first().waitFor();
+      expect(await facts.locator("dt").allTextContents()).toEqual(["When", "Participants", "Status"]);
+      const tops = await facts.evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);
+      const when = (await facts.nth(0).locator("dd").textContent())?.trim() ?? "";
+      expect(when).toMatch(/\d{1,2}:\d{2}–\d{1,2}:\d{2}$/);
+      expect(when).not.toContain("2026");
+      expect(when).not.toContain("·");
+      expect((await facts.nth(1).locator("dd").textContent())?.trim()).toMatch(/2$/);
+      expect(await detail.locator('.it-sec[aria-label="Properties"] dt').first().textContent()).toBe("Location");
+      expect(await detail.locator('.it-sec[aria-label="History"]').count()).toBe(0);
+      expect(await detail.locator('.it-sec[aria-label="More about this event"]').count()).toBe(0);
+      await detail.getByRole("button", { name: "More item actions" }).first().click();
+      await tab.getByRole("menuitem", { name: "Show history and details" }).click();
+      await detail.locator('.it-sec[aria-label="History"]').waitFor();
+      await detail.locator('.it-sec[aria-label="More about this event"]').waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
   // its head, where the invitation stands and the people invited as rows.
   test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {
