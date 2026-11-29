@@ -344,6 +344,11 @@ export type RowProps = {
   /** The lead: a quiet symbol for what the row is … */
   icon?: string;
   /**
+   * … in the data colour of what it belongs to, such as a date of a place in that place's green: the symbol alone,
+   * without the tile of a `mark`, at least 3:1 to the surface in light and dark. Without it the symbol stays quiet.
+   */
+  iconColor?: string;
+  /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
    * its colour, or its picture; 24 px in a row of one line, 32 px in a row of two or three …
    */
@@ -578,6 +583,8 @@ export const Row = (props: RowProps) => {
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
+        data-color={props.icon && props.iconColor ? "" : undefined}
+        style={props.icon ? custom({ "--k2-c": props.iconColor }) : undefined}
         onClick={(event) => {
           shift = event.shiftKey;
         }}

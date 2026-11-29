@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Testing
@@ -242,6 +242,17 @@ whose duration is the subject of the test. The reason must be non-empty.
 Known findings live in `scripts/checks/test-waits.baseline`. Its counts can
 only decrease; `bun scripts/check.ts test-waits --fix` lowers counts and
 removes entries when findings are gone.
+
+Visibility is a state to wait for, not a value to read once. `isVisible()`
+and `isHidden()` return the page's state at that moment and do not wait, so
+`expect(await locator.isVisible()).toBe(true)` right after an action depends on
+how fast the browser renders. WebKit in CI is slower than a laptop
+([#4606](https://github.com/k2b-dev/cloud/issues/4606)). Write
+`await locator.waitFor({ state: "visible" })` or `{ state: "hidden" }`
+instead. The `one-shot-visibility` check rejects new one-shot visibility
+assertions in browser tests, suites, and harnesses. Known findings live in
+`scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
+`bun scripts/check.ts one-shot-visibility --fix` lowers them.
 
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
@@ -903,6 +914,14 @@ the SSR helper or SSR preload. For server fragments without framework islands
 whose browser assets are built separately, pass `componentRoots: []`; other
 fixtures discover only their own island roots.
 
+A budget on island props reads them from the rendered HTML with
+`islandProps()` from `scripts/fixtures/island-props.ts`. It parses each
+wrapper's `<!--ssr-props:…-->` comment as `mount()` does and returns the bytes
+per island and in total. It fails on HTML without islands, on a wrapper
+without its comment, and on 0 bytes, so a format change fails the budget
+instead of passing it. The `island-props-reads` check rejects test code that
+reads the former `data-props` attribute.
+
 The `test-solid-plugins` check rejects direct process-wide plugin registration
 in tests and test helpers. A different compiler can silently change components
 loaded by later files, even with `--isolate`. Compilers for a fixture bundle
@@ -1171,7 +1190,11 @@ stack's cached settings to the tests and the tests' values to the stack. The dev
 stack therefore runs a second Valkey only for tests on port `6380`; the one on
 `6379` belongs to the applications. A database index is no way out, because
 the fixture refuses one. In CI, the gate's Valkey serves only the tests, so it
-stays on `6379`.
+stays on `6379`. Within the test Valkey, `scripts/fixtures/test-valkey.ts` leases
+each test process a numbered database of its own for as long as it lives and
+empties it only right after the lease; when all are leased, the process shares
+database 0 without emptying it. The platform's clients and `requireInfraUrl("valkey")` use it, and a
+process a test starts inherits it, so test files never share cache keys (#4629).
 
 ```bash
 CLOUD_TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/cloud_{checkout}_test' \
