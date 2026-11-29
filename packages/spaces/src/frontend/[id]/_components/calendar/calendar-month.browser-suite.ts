@@ -321,6 +321,12 @@ const filterBarLines = (page: Page) =>
     };
   });
 const day = (key: string) => `[data-calendar-day-key="${key}"]`;
+/** The period title of the calendar's toolbar as it shows: its words and whether all of them fit. */
+const periodTitle = (page: Page) =>
+  page
+    .locator(".k2b-calendar-header__title > span")
+    .first()
+    .evaluate((title) => ({ text: title.textContent, whole: title.scrollWidth <= title.clientWidth + 0.5 && title.clientWidth > 0 }));
 /** The page's view menu ("Month ▾", mockup v7), the first display menu of the calendar's filter bar: chooses a view. */
 const chooseView = async (page: Page, name: string) => {
   await page
@@ -596,7 +602,10 @@ describe(`Spaces month view in ${browserName}`, () => {
   test("phone at 390px shows the compact month with dots and the chosen day's agenda; a day opens by a tap", async () => {
     const page = await open(phone);
     try {
-      // The approved mockup v7 ("Phone"): six weeks of day links with dots, then the agenda in My work's rows.
+      // The approved mockup v7 ("Phone"): the toolbar reads "Today ‹ › October 2026" whole, with the view and the filter
+      // as named symbols beside it; then six weeks of day links with dots, then the agenda in My work's rows.
+      expect(await periodTitle(page)).toEqual({ text: "October 2026", whole: true });
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Calendar view: Month" }).waitFor();
       await page.locator(".k2b-calendar-month").waitFor({ state: "hidden" });
       const days = page.locator(".sp-cal-phone .sp-cal-pd");
       expect(await days.count()).toBe(42);
@@ -1236,6 +1245,8 @@ describe(`Spaces month view in ${browserName}`, () => {
   test("phone in German: the filter bar is one line with its sheet, and the compact month stands below it", async () => {
     const page = await open(phone, { locale: "de" });
     try {
+      // The whole period title fits beside Today, the arrows and the symbols (mockup v7, "Phone").
+      expect(await periodTitle(page)).toEqual({ text: "Oktober 2026", whole: true });
       const parts = await page.evaluate(() =>
         Array.from(document.querySelector(".k2b-content-calendar")!.children, (child) => child.className.split(" ")[0]),
       );
