@@ -110,7 +110,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                           <Loaded_
                             {...view().editor}
                             pagePill={() => <NotePagePill {...page(view())} />}
-                            pageSheet={(comments) => <NotePageSheet {...page(view())} comments={comments} />}
+                            pageSheet={(comments, writing) => <NotePageSheet {...page(view())} comments={comments} writing={writing} />}
                           />
                         );
                       }}

@@ -18,7 +18,18 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { Button, FileDropTarget, InlineGuidance, NoticeCard, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
+import {
+  Button,
+  type DropdownItem,
+  FileDropTarget,
+  InlineGuidance,
+  NoticeCard,
+  prompts,
+  ScrollArea,
+  TextInput,
+  toast,
+  useLocale,
+} from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -141,7 +152,7 @@ type EditorInstanceProps = {
   liveDictation?: boolean;
   /** The page half of the tool pill and the phone's round button; the workspace draws them (NotePageControls). */
   pagePill?: () => JSX.Element;
-  pageSheet?: (comments: { open: number; onOpen: () => void }) => JSX.Element;
+  pageSheet?: (comments: { open: number; onOpen: () => void }, writing: () => DropdownItem[]) => JSX.Element;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
 };
@@ -1644,12 +1655,17 @@ function EditorInstance(
                 comments={{ open: comments.openCount(), onOpen: comments.ui.requestList }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
                 page={props.pagePill?.()}
-                sheet={props.pageSheet?.({
-                  get open() {
-                    return comments.openCount();
-                  },
-                  onOpen: comments.ui.requestList,
-                })}
+                sheet={(writing) =>
+                  props.pageSheet?.(
+                    {
+                      get open() {
+                        return comments.openCount();
+                      },
+                      onOpen: comments.ui.requestList,
+                    },
+                    writing,
+                  )
+                }
               />
             </Show>
           }
