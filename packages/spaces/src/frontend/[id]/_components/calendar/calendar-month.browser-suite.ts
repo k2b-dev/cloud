@@ -310,9 +310,8 @@ const filterBarLines = (page: Page) =>
     const element = document.querySelector('[data-k2-part="FilterBar"]')!;
     const bar = element.getBoundingClientRect();
     // The bar's two blocks: the statements with "+ Filter", then (with `data-tail`) its end; its buttons stand apart.
-    const [statements, end] = element.querySelectorAll(":scope > div");
-    const flow = statements!.getBoundingClientRect();
-    const tail = element.hasAttribute("data-tail") ? end?.getBoundingClientRect() : undefined;
+    const flow = element.querySelector('[data-slot="statements"]')!.getBoundingClientRect();
+    const tail = element.hasAttribute("data-tail") ? element.querySelector('[data-slot="end"]')?.getBoundingClientRect() : undefined;
     const endBelow = tail !== undefined && tail.height > 0 && tail.top >= flow.bottom;
     return {
       oneRowOrEndBelow: bar.height <= 56 || (endBelow && flow.height <= 36),
