@@ -693,7 +693,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
         view === phone
           ? page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin")
           : page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]').getByRole("button", { name: "Neuer Termin" });
-      expect(await create.isVisible()).toBe(true);
+      await create.waitFor({ state: "visible" });
       await page.context().close();
     }
   }, 90_000);

@@ -1319,7 +1319,7 @@ describe(`Spaces month view in ${browserName}`, () => {
         await sheet.waitFor();
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await page.waitForTimeout(300);
-        expect(await sheet.isVisible()).toBe(true);
+        await sheet.waitFor({ state: "visible" });
         expect(await sheet.getByRole("menuitem").allTextContents()).toEqual([
           "Neuer Termin",
           "Neuer ganztägiger Termin",

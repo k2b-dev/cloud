@@ -329,7 +329,7 @@ describe("a Space on v2", () => {
       await back.waitFor();
       expect(await back.getAttribute("href")).toBe("/app/spaces/Space1?view=list");
       // The head's close × is the second way back; on the phone it leaves the head (`closes`).
-      expect(await tab.getByRole("link", { name: "Close item details" }).isVisible()).toBe(false);
+      await tab.getByRole("link", { name: "Close item details" }).waitFor({ state: "hidden" });
       await back.click();
       await tab.waitForFunction(() => !location.search.includes("item="));
       await tab.getByText("Clear out shelf B", { exact: true }).waitFor();
@@ -346,17 +346,16 @@ describe("a Space on v2", () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list");
     try {
       const fab = tab.locator(".k2-fab");
-      expect(await fab.isVisible()).toBe(true);
+      await fab.waitFor({ state: "visible" });
       await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
       await tab.waitForURL(/item=Item05/);
       const head = tab.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
       await head.getByRole("button", { name: "Mark complete" }).waitFor();
       expect(await fab.count()).toBe(0);
-      expect(await tab.locator('[data-k2-part="Back"] a').isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Back"] a').waitFor({ state: "visible" });
       await tab.locator('[data-k2-part="Back"] a').click();
       await tab.waitForFunction(() => !location.search.includes("item="));
-      await fab.waitFor();
-      expect(await fab.isVisible()).toBe(true);
+      await fab.waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
