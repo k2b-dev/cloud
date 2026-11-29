@@ -505,6 +505,12 @@
     --k2-ws-drawer: 0;
   }
 }
+/* a person's place leads with their face, 20 px like a mark in the sidebar */
+.k2-ui .k2-ni > .k2-av {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
   position: fixed;
