@@ -10,7 +10,8 @@ type Props = {
   tags: SpaceTag[];
   wormholes: SpaceWormhole[];
   initialBuckets: KanbanBucketInitial[];
-  foldedColumns: string[];
+  /** The person's folded columns; none given means no choice yet, and the board folds its done columns. */
+  foldedColumns?: string[];
   selectedItemId: string;
   canWrite: boolean;
   currentUserId: string;
@@ -54,7 +55,7 @@ export default function KanbanFixture(props: Props) {
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],
           currentUserId: props.currentUserId,
           space,
-          settings: { view, hideSettings: false, ...(props.foldedColumns.length ? { foldedColumns: props.foldedColumns } : {}) },
+          settings: { view, hideSettings: false, ...(props.foldedColumns ? { foldedColumns: props.foldedColumns } : {}) },
           currentView: view,
           hasOverride: false,
           isAdmin: false,

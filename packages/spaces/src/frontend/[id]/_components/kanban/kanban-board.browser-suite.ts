@@ -166,6 +166,8 @@ type Scenario = {
   locale: "en" | "de";
   query?: string;
   folded?: string[];
+  /** The person has made no fold choice yet (no list in the settings cookie): the board folds its done columns. */
+  noFoldChoice?: boolean;
   buckets?: KanbanBucketInitial[];
   canWrite?: boolean;
   wormholes?: SpaceWormhole[];
@@ -184,7 +186,8 @@ const serverBody = (scenario: Scenario) => {
         tags: [{ id: "Tag001", spaceId: "Space1", name: "Logistics", color: "#0ea5e9" }],
         wormholes: scenario.wormholes ?? [],
         initialBuckets: scenario.buckets ?? unfiltered(),
-        foldedColumns: scenario.folded ?? [],
+        // an explicit choice, nothing folded, unless the case says the person has made none yet
+        foldedColumns: scenario.noFoldChoice ? undefined : (scenario.folded ?? []),
         selectedItemId: "",
         canWrite: scenario.canWrite ?? true,
         currentUserId: me.id,
@@ -1051,6 +1054,34 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     }, 30_000);
   }
 
+  // Approved mockup v6 (frame "kanban"): Done stands as a folded strip until the person unfolds it, and the head counts
+  // the open items ("41 open"), as the list does.
+  test("with no fold choice yet the done columns stand folded, from the server on; a choice wins; the head counts the open items", async () => {
+    const open_ = unfiltered()
+      .filter((bucket) => bucket.kind === "column" && !bucket.isDone)
+      .reduce((sum, bucket) => sum + bucket.total, 0);
+    for (const javaScript of [false, true]) {
+      const page = await open(desktop, { locale: "en", noFoldChoice: true }, { javaScript });
+      try {
+        await page.locator('[data-spaces-kanban-fold="column:Col004"][aria-expanded="false"]').waitFor();
+        expect(await page.locator('[data-spaces-kanban-fold="column:Col004"]').getAttribute("aria-label")).toMatch(/^Done \d+, unfold$/);
+        // the other columns stay open
+        for (const key of ["column:Col001", "column:Col002", "column:Col003"])
+          expect(await page.locator(`[data-spaces-kanban-fold="${key}"]`).getAttribute("aria-expanded")).toBe("true");
+        await page.getByText(`${open_} open`, { exact: true }).waitFor();
+      } finally {
+        await page.context().close();
+      }
+    }
+    // the person's choice (here: nothing folded) wins over the default
+    const page = await open(desktop, { locale: "en", folded: [] });
+    try {
+      expect(await page.locator('[data-spaces-kanban-fold="column:Col004"]').getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test("hovering cards and columns moves nothing", async () => {
     const page = await open(desktop, { locale: "en" });
     try {
@@ -1072,7 +1103,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       await page.keyboard.press("Enter");
       await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="false"]');
       expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
-      expect(await fold.getAttribute("aria-label")).toBe("Unfold In progress, 2 items");
+      // the strip's name starts with what it shows, its name and count (axe label-content-name-mismatch)
+      expect(await fold.getAttribute("aria-label")).toBe("In progress 2, unfold");
       const settings = async () => {
         const cookie = await storedCookie(page, "settings-app-spaces");
         return cookie ? JSON.parse(decodeURIComponent(cookie.value)).spaces.Space1 : undefined;
@@ -1083,7 +1115,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       await page.keyboard.press("Enter");
       await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="true"]');
       expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
-      expect((await settings())?.foldedColumns).toBeUndefined();
+      // unfolding the last column is a choice too: an empty list, so done columns do not fold back by default
+      expect((await settings())?.foldedColumns).toEqual([]);
     } finally {
       await page.context().close();
     }
@@ -2285,7 +2318,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     try {
       moves.splice(0);
       const strip = page.locator('[data-spaces-kanban-fold="virtual:blocked"]');
-      expect(await strip.getAttribute("aria-label")).toBe("Blockiert ausklappen, 2 Einträge");
+      expect(await strip.getAttribute("aria-label")).toBe("Blockiert 2, ausklappen");
       expect((await page.locator('[data-spaces-kanban-column="virtual:blocked"]').boundingBox())!.width).toBe(40);
       await drag(page, await cardHandle(page, "Ask the bakery"), await center(strip));
       await page.waitForSelector('[data-spaces-kanban-fold="virtual:blocked"][data-spaces-kanban-no-drop]');
