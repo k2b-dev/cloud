@@ -5366,7 +5366,12 @@
   color: var(--k2-muted);
   white-space: nowrap;
 }
-.k2-ui .k2-record-id > b {
+.k2-ui .k2-record-id-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-record-id-text > b {
   color: var(--k2-text);
   font-weight: 600;
 }
