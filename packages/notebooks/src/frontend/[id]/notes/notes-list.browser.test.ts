@@ -123,14 +123,14 @@ const open = async (
   });
   await tab.goto(`${origin}${address}`);
   // the list (or its empty state) stands; its size, not a wall-clock time, is what a large notebook must keep small
-  // the table carries its phone rows too; one of the two is hidden at any width, so the page waits for it to stand
-  await tab.locator('[data-k2-part="Table"], [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
+  // the ported list carries its phone rows too; one of the two is hidden at any width, so the page waits for it to stand
+  await tab.locator('.nb-notes, [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
   return { context, tab, errors, pages };
 };
 
-const titles = (tab: Page) => tab.locator('[data-k2-part="List"] [data-k2-part="Row"] .k2-row-title').allTextContents();
+const titles = (tab: Page) => tab.locator(".nb-notes .nb-tbl .nb-t").allTextContents();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `notebooks-notes-v2-${name}.png`) });
 };
@@ -155,7 +155,7 @@ describe("the notes list on v2", () => {
       await tab.getByRole("option", { name: /#logistik/ }).click();
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("tag") === "logistik");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 2);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 2);
       expect(await titles(tab)).toEqual(["Tourenplanung KW 48", "Retouren Oktober"]);
       // a filter's result is counted in the bar
       expect(await tab.locator(".k2-fbar-results").textContent()).toBe("2 Notizen");
@@ -178,11 +178,11 @@ describe("the notes list on v2", () => {
       await search.fill("Stand 4B");
       await search.press("Enter");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 1);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(await titles(tab)).toEqual(["Messe Leipzig"]);
       await tab.getByRole("link", { name: "Favoriten" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("view") === "favorites");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 5);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 5);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -192,7 +192,7 @@ describe("the notes list on v2", () => {
   test("a reader in Book opens notes in Book and cannot create one", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?mode=book`, { permission: "read" });
     try {
-      const first = tab.locator('[data-k2-part="List"] [data-k2-part="Row"] a').first();
+      const first = tab.locator(".nb-notes .nb-tbl .nb-t").first();
       expect(await first.getAttribute("href")).toMatch(/\/app\/notebooks\/Lager1\/notes\/N\d{5}\?mode=book$/);
       expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       expect(errors).toEqual([]);
@@ -238,7 +238,7 @@ describe("the notes list on v2", () => {
     const { context, tab, errors } = await open(wide, `${PATH}?sort=title.asc`);
     try {
       expect(await titles(tab)).toHaveLength(10);
-      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBe(0);
+      expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBe(0);
       expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
       expect(errors).toEqual([]);
     } finally {
@@ -308,7 +308,7 @@ describe("the notes list on v2", () => {
       await field.fill("Stand 4B");
       await field.press("Enter");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 1);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -321,9 +321,9 @@ describe("the notes list on v2", () => {
       await expectOutlineClean(tab);
       await shoot(tab, "worst-light-1440");
       // the groups of the list's time, in order, each once
-      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBeGreaterThan(0);
+      expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBeGreaterThan(0);
       // who changed a note last: one face and the name
-      const editor = tab.locator('[data-k2-part="Table"] tbody tr').first().locator('[data-k2-part="Avatar"]');
+      const editor = tab.locator(".nb-notes .nb-tbl tr.nb-row").first().locator('[data-k2-part="Avatar"]');
       expect(await editor.count()).toBeLessThanOrEqual(1);
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(errors).toEqual([]);

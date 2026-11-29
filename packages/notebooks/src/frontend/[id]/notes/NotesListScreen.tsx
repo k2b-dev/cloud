@@ -1,22 +1,7 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  FilterBar,
-  Inline,
-  Input,
-  ListOrder,
-  Notice,
-  Pane,
-  type Person,
-  Table,
-  Tabs,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Empty, FilterBar, Input, ListOrder, Notice, Pane, type Person, Tabs, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
@@ -94,6 +79,28 @@ export default function NotesListScreen(props: NotesListScreenProps) {
               : (["older", t().groupOlder] as const);
     return { key, head: () => head };
   };
+
+  /** The rows in their groups, in the list's order; by title one group without a head. */
+  const groups = createMemo(() => {
+    const out: { key: string; head?: string; notes: PageListEntry[] }[] = [];
+    for (const note of props.items) {
+      if (state().sort.field === "title") {
+        if (!out[0]) out.push({ key: "all", notes: [] });
+        out[0]!.notes.push(note);
+        continue;
+      }
+      const group = groupOf(note);
+      const last = out.at(-1);
+      if (last?.key === group.key) last.notes.push(note);
+      else out.push({ key: group.key, head: group.head(), notes: [note] });
+    }
+    return out;
+  });
+  const noteHref = (note: PageListEntry) => buildNoteUrl(notebookId(), note.shortId, props.mode === "book" ? "book" : undefined);
+  const phoneMeta = (note: PageListEntry) =>
+    [...note.tags.slice(0, 1).map((tag) => `#${tag}`), note.lockedAt ? t().lockedNote : null, note.editors[0]?.name, timeOf(note)]
+      .filter(Boolean)
+      .join(" · ");
 
   const change = (next: NotesState) => {
     setState(next);
@@ -190,95 +197,156 @@ export default function NotesListScreen(props: NotesListScreenProps) {
               </Notice>
             )}
           </Show>
-          <Table
-            label={t().notes}
-            rows={props.items}
-            rowKey={(note) => note.shortId}
-            // in the order of a time the rows stand in groups of that time; by title they need none
-            group={state().sort.field === "title" ? undefined : groupOf}
-            open={(note) => ({ href: buildNoteUrl(notebookId(), note.shortId, props.mode === "book" ? "book" : undefined) })}
-            empty={
-              changed() || state().search
-                ? {
-                    icon: "filter-off",
-                    text: state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText(),
-                    action: {
-                      label: t().resetFilters,
-                      icon: "filter-off",
-                      href: notesHref(notebookId(), query(), query().reset(), 1, props.mode),
-                    },
-                  }
-                : { icon: state().view === "favorites" ? "star" : "file-text", text: emptyText() }
+          <Show
+            when={props.items.length > 0}
+            fallback={
+              <Empty
+                icon={changed() || state().search ? "filter-off" : state().view === "favorites" ? "star" : "file-text"}
+                text={state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText()}
+                action={
+                  changed() || state().search
+                    ? {
+                        label: t().resetFilters,
+                        icon: "filter-off",
+                        href: notesHref(notebookId(), query(), query().reset(), 1, props.mode),
+                      }
+                    : undefined
+                }
+              />
             }
-            phone={(note) => ({
-              mark: { icon: note.lockedAt ? "lock" : "file-text", label: note.lockedAt ? t().locked : undefined },
-              lines: [note.title, [...note.tags.slice(0, 2).map((tag) => `#${tag}`), note.editors[0]?.name].filter(Boolean).join(" · ")],
-              time: timeOf(note),
-            })}
-            columns={[
-              {
-                title: t().note,
-                // sized columns keep every row one line: long words end in "…" (B: rows keep one height)
-                // k2b-ui gap: a column that takes the rest of a wide row (only the last one does); the note keeps a
-                // width that also fits 1024 px beside the sidebar
-                width: { min: 240, default: 380 },
-                mark: (note) => ({ icon: note.lockedAt ? "lock" : "file-text", label: note.lockedAt ? t().locked : undefined }),
-                // the title, then what the note is about in its first sentence, in one line
-                cell: (note) => (
-                  <Inline>
-                    <Text weight="medium">{note.title}</Text>
-                    <Show when={note.lockedAt ? t().lockedNote : note.preview}>{(about) => <Text type="meta">{about()}</Text>}</Show>
-                  </Inline>
-                ),
-              },
-              {
-                title: t().tags,
-                // two usual tags fit side by side ("#vertrieb" and "#planung"); a longer one is the gap below
-                width: { min: 120, default: 170 },
-                drop: true,
-                // k2b-ui gap: Table cells (R) – a cell's content ends with "…" and shows its full text as a hint; until
-                // then a second tag that does not fit is cut at the column's edge.
-                cell: (note) => (
-                  <Inline>
-                    <For each={note.tags.slice(0, 2)}>
-                      {(tag) => (
-                        <Chip tag href={tagHref(tag)}>
-                          {`#${tag}`}
-                        </Chip>
+          >
+            {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 1: the mockup's table (and its phone list) as they are,
+                styled by notes-list.port.css; the frame around it stays v2. */}
+            <Canvas label={t().notes} height="fill">
+              <div class="nb-notes">
+                <table class="nb-tbl" aria-label={t().notes}>
+                  <colgroup>
+                    <col />
+                    <col class="nb-c-tags" />
+                    <col class="nb-c-who" />
+                    <col class="nb-c-when" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col" classList={{ "nb-sorted": state().sort.field === "title" }}>
+                        {t().note}
+                        <Show when={state().sort.field === "title"}>
+                          <i class="ti ti-arrow-up" aria-hidden="true" />
+                        </Show>
+                      </th>
+                      <th scope="col">{t().tags}</th>
+                      <th scope="col">{t().changedBy}</th>
+                      <th scope="col" class="nb-num" classList={{ "nb-sorted": state().sort.field !== "title" }}>
+                        {state().sort.field === "created" ? t().created : t().lastChanged}
+                        <Show when={state().sort.field !== "title"}>
+                          <i class="ti ti-arrow-down" aria-hidden="true" />
+                        </Show>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={groups()}>
+                      {(group) => (
+                        <>
+                          <Show when={group.head}>
+                            {(head) => (
+                              <tr class="nb-grp">
+                                <td colSpan={4}>
+                                  <b>{head()}</b>
+                                  <Show when={props.pages === 1}>{group.notes.length}</Show>
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
+                          <For each={group.notes}>
+                            {(note) => (
+                              <tr class="nb-row">
+                                <td>
+                                  <span class="nb-cellnm">
+                                    <span class="nb-mark" data-locked={note.lockedAt ? "" : undefined} aria-hidden="true">
+                                      <i class={`ti ${note.lockedAt ? "ti-lock" : "ti-file-text"}`} />
+                                    </span>
+                                    <a class="nb-t" href={noteHref(note)}>
+                                      {note.title}
+                                    </a>
+                                    <span class="nb-about">{note.lockedAt ? t().lockedNote : (note.preview ?? "")}</span>
+                                  </span>
+                                </td>
+                                <td>
+                                  <span class="nb-chips">
+                                    <For each={note.tags.slice(0, 2)}>
+                                      {(tag) => (
+                                        <a class="nb-chip" href={tagHref(tag)}>
+                                          {tag}
+                                        </a>
+                                      )}
+                                    </For>
+                                  </span>
+                                </td>
+                                <td>
+                                  <Show when={note.editors[0]}>
+                                    {(editor) => (
+                                      <span class="nb-who">
+                                        <Avatar {...personOf(editor())} decorative />
+                                        <span>{editor().name}</span>
+                                      </span>
+                                    )}
+                                  </Show>
+                                </td>
+                                <td class="nb-num">{timeOf(note)}</td>
+                              </tr>
+                            )}
+                          </For>
+                        </>
                       )}
                     </For>
-                  </Inline>
-                ),
-              },
-              {
-                title: state().sort.field === "created" ? t().created : t().lastChanged,
-                width: { min: 110, default: 120 },
-                align: "end",
-                cell: (note) => timeOf(note),
-              },
-              {
-                title: t().changedBy,
-                drop: true,
-                // who changed the note last, by face and name; last, so it takes the rest of a wide row
-                avatar: (note) => (note.editors[0] ? personOf(note.editors[0]) : undefined),
-                cell: (note) => note.editors[0]?.name ?? "",
-              },
-            ]}
-          />
-          <Show when={props.pages > 1}>
-            <Bar
-              start={<Text type="meta">{t().pageOf({ page: props.page, pages: props.pages })}</Text>}
-              end={
-                <>
-                  <Button icon="chevron-left" href={href(state(), props.page - 1)} disabled={props.page <= 1}>
-                    {t().previous}
-                  </Button>
-                  <Button href={href(state(), props.page + 1)} disabled={props.page >= props.pages} forward>
-                    {t().next}
-                  </Button>
-                </>
-              }
-            />
+                  </tbody>
+                </table>
+                {/* the phone's two lines per note: its title, then a tag, who changed it and when */}
+                <div class="nb-plist">
+                  <For each={groups()}>
+                    {(group) => (
+                      <>
+                        <Show when={group.head}>
+                          {(head) => (
+                            <div class="nb-pgrp">
+                              <b>{head()}</b>
+                              <Show when={props.pages === 1}>{group.notes.length}</Show>
+                            </div>
+                          )}
+                        </Show>
+                        <For each={group.notes}>
+                          {(note) => (
+                            <div class="nb-prow">
+                              <span class="nb-mark" data-locked={note.lockedAt ? "" : undefined} aria-hidden="true">
+                                <i class={`ti ${note.lockedAt ? "ti-lock" : "ti-file-text"}`} />
+                              </span>
+                              <span class="nb-pmain">
+                                <a class="nb-t" href={noteHref(note)}>
+                                  {note.title}
+                                </a>
+                                <span class="nb-about">{phoneMeta(note)}</span>
+                              </span>
+                            </div>
+                          )}
+                        </For>
+                      </>
+                    )}
+                  </For>
+                </div>
+                <Show when={props.pages > 1}>
+                  <div class="nb-pager">
+                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
+                    <Button icon="chevron-left" href={href(state(), props.page - 1)} disabled={props.page <= 1}>
+                      {t().previous}
+                    </Button>
+                    <Button href={href(state(), props.page + 1)} disabled={props.page >= props.pages} forward>
+                      {t().next}
+                    </Button>
+                  </div>
+                </Show>
+              </div>
+            </Canvas>
           </Show>
         </Pane>
       </Workspace>
