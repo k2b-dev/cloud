@@ -416,6 +416,7 @@
   border-radius: var(--k2-r-card);
 }
 .k2-ui .k2-ws-side {
+  position: relative;
   flex: 0 1 auto;
   width: var(--k2-ws-side);
   min-width: var(--k2-ws-side-min);
@@ -4745,6 +4746,25 @@
   min-width: 0;
 }
 /* the main action at the end of the name's row, as an icon button (its label is its name and tooltip) */
+/* The head rule (29.11.): the Workspace's `search` and `primary` stand at the top of the sidebar, two icon buttons at
+   the end of the app's name row (the Nav's 12 px side and the row's 8 px), in its middle; the name gives them their
+   room (`--k2-ws-deeds`, how many there are). On the phone the main action floats and the shell searches. */
+.k2-ui .k2-ws-side-deeds {
+  position: absolute;
+  z-index: 1;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+  right: calc(12px + 8px);
+  display: flex;
+  gap: 4px;
+}
+.k2-ui .k2-ws-side-body .k2-nav-title {
+  padding-inline-end: calc(8px + var(--k2-ws-deeds, 0) * (var(--k2-h-control) + 4px));
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ws-side-deeds {
+    display: none;
+  }
+}
 .k2-ui .k2-nav-primary {
   display: flex;
   flex: none;
