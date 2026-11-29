@@ -10,7 +10,7 @@ const now = "2026-10-03T10:00:00.000Z";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Book the venue",
   description: null,
   location: null,
@@ -19,6 +19,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -226,7 +227,7 @@ describe("Spaces feedback channels", () => {
     await flush();
     const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
     title.value = "Order name labels";
-    title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    title.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
     await flush();
 
@@ -262,7 +263,13 @@ describe("Spaces feedback channels", () => {
     installV2Globals(dom);
     const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
 
-    const saved = openEditItemDialog({ spaceId: item.spaceId, item: { ...item, columnId: "Col001" }, columns, tags: [] });
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: { ...item, columnId: "Col001" },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+    });
     await flush();
     sendDialog(dom);
     await flush();
@@ -334,7 +341,7 @@ describe("Spaces feedback channels", () => {
     );
     const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
     composer.value = "Can we move this to Friday?";
-    composer.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
     Array.from(dom.root.querySelectorAll("button"))
       .find((button) => button.textContent?.trim() === "Post comment")!
       .click();

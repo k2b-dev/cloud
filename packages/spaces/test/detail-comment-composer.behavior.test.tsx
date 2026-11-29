@@ -100,14 +100,14 @@ describe("Spaces comment composer", () => {
   };
   /** Presses a key in the field; true when the composer handled it instead of the browser. */
   const press = (field: HTMLTextAreaElement, key: string, modifiers: KeyboardEventInit = {}) => {
-    const event = new dom.window.KeyboardEvent("keydown", {
+    const event = new KeyboardEvent("keydown", {
       key,
       code: key === "Enter" ? "Enter" : `Key${key.toUpperCase()}`,
       bubbles: true,
       cancelable: true,
       ...modifiers,
     });
-    field.dispatchEvent(event as unknown as Event);
+    field.dispatchEvent(event);
     return event.defaultPrevented;
   };
 

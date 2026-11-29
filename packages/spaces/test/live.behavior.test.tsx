@@ -339,7 +339,7 @@ describe("Spaces live updates in an open page", () => {
       socket().open();
       socket().close(code, "temporarily_unavailable");
       // Focus skips the pending backoff; a terminated connection would ignore it.
-      dom.window.dispatchEvent(new dom.window.Event("focus") as unknown as Event);
+      dom.window.dispatchEvent(new dom.window.Event("focus"));
     }
     expect(FakeWebSocket.instances).toHaveLength(4);
     expect(reload).not.toHaveBeenCalled();

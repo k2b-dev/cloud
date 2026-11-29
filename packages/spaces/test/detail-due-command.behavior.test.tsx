@@ -13,7 +13,7 @@ const userId = "33333333-3333-4333-8333-333333333333";
 const task: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Count stock on shelf B",
   description: null,
   location: null,

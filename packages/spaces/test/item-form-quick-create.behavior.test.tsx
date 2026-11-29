@@ -49,7 +49,7 @@ describe("Spaces item quick create", () => {
 
     const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')!;
     quickTitle.value = "Design review";
-    quickTitle.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
 
     const moreOptions = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "More options",
@@ -92,11 +92,11 @@ describe("Spaces item quick create", () => {
 
     const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
     quickTitle.value = "Prepare launch";
-    quickTitle.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
 
     const quickDescription = dom.document.querySelector<HTMLTextAreaElement>("textarea")!;
     quickDescription.value = "Confirm the release checklist.";
-    quickDescription.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    quickDescription.dispatchEvent(new Event("input", { bubbles: true }));
 
     const moreOptions = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "More options",
@@ -140,10 +140,10 @@ describe("Spaces item quick create", () => {
 
     const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')!;
     title.value = "Design review";
-    title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    title.dispatchEvent(new Event("input", { bubbles: true }));
     const description = dom.document.querySelector<HTMLTextAreaElement>("textarea")!;
     description.value = "Review the launch screens.";
-    description.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    description.dispatchEvent(new Event("input", { bubbles: true }));
 
     choose(dom, "Task");
 
@@ -189,7 +189,7 @@ describe("Spaces item quick create", () => {
       const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
       const type = (value: string) => {
         title.value = value;
-        title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        title.dispatchEvent(new Event("input", { bubbles: true }));
       };
       const submit = async () => {
         sendDialog(dom);
@@ -237,7 +237,7 @@ describe("Spaces item quick create", () => {
 
     const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
     quickTitle.value = "Prepare launch";
-    quickTitle.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
 
     expect(submitted?.title).toBe("Prepare launch");

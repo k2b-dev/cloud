@@ -294,7 +294,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     await settle();
     const back = async (href: string) => {
       dom.window.history.pushState(null, "", href);
-      dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate") as unknown as Event);
+      dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
       await settle();
     };
     const question = () =>

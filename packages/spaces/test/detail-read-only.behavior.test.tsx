@@ -16,7 +16,7 @@ const userId = "33333333-3333-4333-8333-333333333333";
 const task: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Planning review",
   description: ":::warning Before the release\nCheck the **migration**.\n:::",
   location: null,
@@ -175,7 +175,12 @@ describe("Spaces detail for readers and occurrences", () => {
 
   test("an occurrence the series generated has no item-level controls even for a writer, only its own comments", async () => {
     setSystemTime(new Date(now));
-    const event = { startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null, recurrence: "FREQ=WEEKLY" };
+    const event = {
+      startsAt: "2026-08-10T10:00:00.000Z",
+      endsAt: "2026-08-10T11:00:00.000Z",
+      deadline: null,
+      recurrence: { rrule: "FREQ=WEEKLY", exdate: [] },
+    };
     const occurrence = {
       seriesItemId: task.id,
       recurrenceId: "2026-08-10T10:00:00.000Z",
@@ -235,9 +240,7 @@ describe("Spaces detail for readers and occurrences", () => {
 
   test("who has access shows only to people with access of their own; while it loads or fails it keeps its place", async () => {
     const section = (dom: DomTestHarness) =>
-      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
-        entry.textContent?.includes("Who has access"),
-      );
+      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
     // A public link or public access alone reads the item, never who else may.
     const publicReader = fresh();
     const disposePublic = await mount(publicReader, { canWrite: false, access: null });
@@ -269,7 +272,7 @@ describe("Spaces detail for readers and occurrences", () => {
 
     let retried = 0;
     const failed = fresh();
-    const disposeFailed = await mount(failed, { canWrite: false, access: { members: [], state: "error", retry: () => retried++ } });
+    const disposeFailed = await mount(failed, { canWrite: false, access: { members: [], state: "error", retry: () => void retried++ } });
     expect(section(failed)?.textContent).toContain("Could not load who has access");
     [...(section(failed)?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
       .find((button) => button.textContent?.trim() === "Retry")

@@ -42,21 +42,21 @@ describe("Spaces item description", () => {
       expect(editor?.querySelector('button[aria-label^="Bold"]')).not.toBeNull();
 
       const press = (key: string, modifiers: KeyboardEventInit = {}) => {
-        const event = new dom.window.KeyboardEvent("keydown", {
+        const event = new KeyboardEvent("keydown", {
           key,
           code: key === "Enter" ? "Enter" : `Key${key.toUpperCase()}`,
           bubbles: true,
           cancelable: true,
           ...modifiers,
         });
-        field!.dispatchEvent(event as unknown as Event);
+        field!.dispatchEvent(event);
         return event.defaultPrevented;
       };
       const write = (text: string, selection: [number, number] = [text.length, text.length]) => {
         field!.focus();
         field!.value = text;
         field!.setSelectionRange(...selection);
-        field!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        field!.dispatchEvent(new Event("input", { bubbles: true }));
       };
       write("- pallets");
       expect(press("Enter")).toBe(true);

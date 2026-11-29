@@ -23,7 +23,7 @@ export function DetailPaneFixture(props: {
   const route: ReturnType<typeof useItemDetailRoute> = {
     detail: () => props.detail(),
     open: () => true,
-    error: () => undefined,
+    error: () => null,
     retry: () => undefined,
     baseHref: () => base,
     close: () => undefined,

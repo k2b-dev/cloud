@@ -59,6 +59,7 @@ describe("Save as template", () => {
           locale: "de",
           get children() {
             return createComponent(TemplateForm, {
+              title: "Als Vorlage speichern",
               spaceId: "Space1",
               kind: draft.kind,
               draft,
