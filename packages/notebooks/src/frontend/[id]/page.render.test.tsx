@@ -317,7 +317,7 @@ test.each([
 
   expect(others).toEqual([]);
   expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
-  const [links] = await select(html, ".notebook-sidebar-foot a");
+  const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   expect(links?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph${bookMode ? "&amp;from=book" : ""}&amp;back=${encodeURIComponent(path)}`,
   );
@@ -604,7 +604,7 @@ test("version history is a v2 workspace whose address names the open version", a
 
 test("Links from version history returns to version history", async () => {
   const html = await renderEditorPage({ mode: "versions" });
-  const [links] = await select(html, ".notebook-sidebar-foot a");
+  const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   const back = encodeURIComponent("/app/notebooks/book01/notes/note01?mode=versions");
   expect(links?.attributes.href).toBe(`/app/notebooks/book01?mode=graph&amp;note=note01&amp;back=${back}`);
 });
@@ -821,13 +821,12 @@ for (const [locale, label] of [
   });
 }
 
-test("writer graph marks Links current in the workspace footer and phone navigation", async () => {
+test("writer graph marks Links current among the sidebar's views and in the phone navigation", async () => {
   const html = await renderLinkedNotebook("write", "graph");
   expect(html).not.toContain('data-file="BookGraphWorkspace.island.tsx"');
-  const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
-  expect(rows.map((item) => item.text.trim())).toEqual(["Links", "Attachments", "Settings"]);
-  expect(rows[0]?.attributes["aria-current"]).toBe("page");
-  expect(rows[1]?.attributes["aria-current"]).toBeUndefined();
+  const current = await select(html, '.notebook-sidebar-views [aria-current="page"]');
+  expect(current.map((item) => item.text.trim())).toEqual(["Links"]);
+  const rows = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   expect(rows[0]?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph&amp;note=note01&amp;back=${encodeURIComponent("/app/notebooks/book01/notes/note01")}`,
   );
@@ -850,12 +849,12 @@ test("writer graph from Book keeps Write pointed at the selected note", async ()
 test.each(["write", "readonly"] as const)("writer graph preserves %s origin over the Book default", async (mode) => {
   const html = await renderLinkedNotebook("write", `graph&from=${mode}`, "en", "book");
   expect(html).not.toContain('data-file="BookGraphWorkspace.island.tsx"');
-  const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
-  expect(rows[0]?.text.trim()).toBe("Links");
-  expect(rows[0]?.attributes.href).toBe(
+  const rows = await select(html, ".notebook-sidebar-views a");
+  expect(rows.map((row) => row.attributes.href)).toEqual([
+    `/app/notebooks/book01/notes?mode=${mode}`,
     `/app/notebooks/book01?mode=graph&amp;note=note01&amp;from=${mode}&amp;back=${encodeURIComponent(`/app/notebooks/book01/notes/note01?mode=${mode}`)}`,
-  );
-  expect(rows[1]?.attributes.href).toBe(`/app/notebooks/book01/attachments?mode=${mode}`);
+    `/app/notebooks/book01/attachments?mode=${mode}`,
+  ]);
   expect((await select(html, 'a[aria-label="Close graph"]'))[0]?.attributes.href).toBe(`/app/notebooks/book01/notes/note01?mode=${mode}`);
   expect(await select(html, `[role="tree"] a[href="/app/notebooks/book01/notes/note01?mode=${mode}"]`)).toHaveLength(1);
 });
@@ -879,7 +878,8 @@ for (const permission of ["write", "read"] as const) {
     const back = `/app/notebooks/book01/${permission === "read" ? "tags/garden?mode=book&search=x&page=2" : "attachments?search=x&page=2"}`;
     const html = await renderLinkedNotebook(permission, `graph&back=${encodeURIComponent(back)}`);
     expect((await select(html, 'a[aria-label="Close graph"]'))[0]?.attributes.href).toBe(back.replaceAll("&", "&amp;"));
-    const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
+    // Links stands among the views in Write and at the foot of the Book navigation.
+    const rows = await select(html, '.k2b-app-workspace__sidebar-item[href*="mode=graph"]');
     const href = `/app/notebooks/book01?mode=graph&note=note01${permission === "read" ? "&from=book" : ""}&back=${encodeURIComponent(back)}`;
     expect(rows[0]?.attributes.href).toBe(href.replaceAll("&", "&amp;"));
     const navigation: { items: { id: string; href?: string }[] } = JSON.parse(

@@ -8,7 +8,7 @@ import { mayDeleteOrLockNotes } from "../../../../lib/note-delete-permission";
 import { parseSidebarFilter, type SidebarFilter, withSidebarFilter } from "../../../../lib/sidebar-filter";
 import type { SidebarListNote, SidebarNote, SidebarTreeSort } from "../../../../lib/sidebar-tree";
 import { requestSoftNoteNavigation } from "../../../lib/soft-navigation";
-import { buildAttachmentsUrl, buildGraphUrl, buildNoteUrl } from "../../../params";
+import { buildAttachmentsUrl, buildGraphUrl, buildNotesUrl, buildNoteUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import {
   NOTE_SOFT_NAVIGATED_EVENT,
@@ -90,6 +90,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     void tree.refresh(true).catch(() => undefined);
   };
   const attachmentsHref = () => buildAttachmentsUrl(notebook().id, props.ctx.presentationMode);
+  const notesHref = () => buildNotesUrl(notebook().id, props.ctx.presentationMode);
   // The graph starts from the open note and keeps the sidebar filter. It carries the page it opened from, so Close
   // returns there; while it shows, its footer item is the current page instead of that note.
   const graphHref = () => {
@@ -512,6 +513,9 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     canWrite,
     orderable,
     attachmentsHref,
+    notesHref,
+    /** The person's favorites in this notebook, with a change they just made. */
+    favoriteCount: () => favorites.favoriteNoteIds().size,
     graphHref,
     currentNoteId,
     presentationMode: props.ctx.presentationMode,

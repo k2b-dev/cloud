@@ -204,7 +204,7 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the sidebar's switcher, chips and rows start on the v2 gutter, and nothing touches its edge", async () => {
+  test("the sidebar's switcher, views and rows start on the v2 gutter, and nothing touches its edge", async () => {
     const { context, tab, errors } = await open(wide, PATH);
     try {
       const { starts, touching } = await measureSidebarGutter(tab);
@@ -212,22 +212,23 @@ describe("the notes list on v2", () => {
       // one start for the whole sidebar: the top block on the rows' edge
       expect(starts.map(({ name, left }) => [name, left])).toEqual([
         ["switcher", SIDEBAR_GUTTER],
-        ["chips", SIDEBAR_GUTTER],
         ["first row", SIDEBAR_GUTTER],
         ["foot row", SIDEBAR_GUTTER],
       ]);
-      // the quick filters keep one line, and a chip that does not fit shortens its label instead of being cut
-      const chips = await tab.evaluate(() => {
-        const row = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-chips")!;
-        const end = row.getBoundingClientRect().right;
-        const boxes = [...row.querySelectorAll<HTMLElement>(".notebook-sidebar-chip")].map((chip) => chip.getBoundingClientRect());
-        return {
-          overflow: row.scrollWidth - row.clientWidth,
-          lines: new Set(boxes.map((box) => Math.round(box.top))).size,
-          past: boxes.filter((box) => box.right > end + 0.5).length,
-        };
-      });
-      expect(chips).toEqual({ overflow: 0, lines: 1, past: 0 });
+      // the views lead the nav, All notes current on this page, each in one row of the same height
+      const views = await tab.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-views .k2b-app-workspace__sidebar-item")].map((row) => ({
+          label: row.querySelector(".k2b-app-workspace__sidebar-item-label-text")?.textContent,
+          current: row.getAttribute("aria-current"),
+          top: Math.round(row.getBoundingClientRect().top),
+          height: Math.round(row.getBoundingClientRect().height),
+        })),
+      );
+      expect(views.map((row) => row.label)).toEqual(["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"]);
+      expect(views.filter((row) => row.current).map((row) => row.label)).toEqual(["Alle Notizen"]);
+      expect(new Set(views.map((row) => row.height)).size).toBe(1);
+      // one even step from row to row: the tag menu beside its row takes no place among them
+      expect(new Set(views.slice(1).map((row, index) => row.top - views[index]!.top)).size).toBe(1);
       const right = Object.fromEntries(starts.map(({ name, right }) => [name, right]));
       expect([right["first row"], right["foot row"]]).toEqual([SIDEBAR_GUTTER, SIDEBAR_GUTTER]);
       expect(errors).toEqual([]);
@@ -248,32 +249,31 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("choosing a long tag in the sidebar shortens only the tag chip; Favoriten and Zuletzt keep their place and width", async () => {
+  test("choosing a long tag in the sidebar keeps it on its one row; no view row moves or changes its size", async () => {
     const { context, tab, errors } = await open(wide, PATH, { sample: "worst" });
     try {
       const fixed = () =>
         tab.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-chips > .notebook-sidebar-chip")].map((chip) => {
-            const box = chip.getBoundingClientRect();
-            return [Math.round(box.left), Math.round(box.width)];
+          [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-views .k2b-app-workspace__sidebar-item")].map((row) => {
+            const box = row.getBoundingClientRect();
+            return [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
           }),
         );
       const before = await fixed();
-      expect(before).toHaveLength(2);
-      await tab.locator(".k2-ws-side .notebook-sidebar-chip-host .notebook-sidebar-chip").click();
+      expect(before).toHaveLength(6);
+      await tab.locator(".k2-ws-side .notebook-sidebar-views").getByRole("button", { name: "Tags" }).click();
       await tab.getByRole("menuitemradio", { name: /sehr-langer-tag-name-ohne-ende/ }).click();
-      await tab.waitForFunction(
-        () =>
-          document.querySelector(".k2-ws-side .notebook-sidebar-chip-host .k2b-truncate-fade")?.textContent ===
-          "sehr-langer-tag-name-ohne-ende",
-      );
+      await tab
+        .locator(".k2-ws-side .notebook-sidebar-views")
+        .getByRole("button", { name: "Tags: sehr-langer-tag-name-ohne-ende" })
+        .waitFor();
       await settled(tab);
       expect(await fixed()).toEqual(before);
-      const row = await tab.evaluate(() => {
-        const chips = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-chips")!;
-        return chips.scrollWidth - chips.clientWidth;
+      const views = await tab.evaluate(() => {
+        const section = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-views")!;
+        return section.scrollWidth - section.clientWidth;
       });
-      expect(row).toBe(0);
+      expect(views).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

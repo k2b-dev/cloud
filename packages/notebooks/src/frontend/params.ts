@@ -51,6 +51,12 @@ export const buildAttachmentsUrl = (notebookShortId: string, mode?: Presentation
   return mode ? withPresentationMode(href, mode) : href;
 };
 
+/** Build URL for the notebook's notes list. */
+export const buildNotesUrl = (notebookShortId: string, mode?: PresentationMode): string => {
+  const href = `/app/notebooks/${notebookShortId}/notes`;
+  return mode ? withPresentationMode(href, mode) : href;
+};
+
 /** Build URL for the notes with one tag: the notes list with the tag filter (it replaced the tag page). */
 export const buildTagPageUrl = (notebookShortId: string, tag: string, mode?: PresentationMode): string => {
   const href = `/app/notebooks/${notebookShortId}/notes?${new URLSearchParams({ tag: tag.toLowerCase() })}`;

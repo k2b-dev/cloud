@@ -93,13 +93,13 @@
     outline-offset: -2px;
   }
 }
-/* The notebook sidebar starts wider than the Cloud default, for the quick filters and, later, who is in a note. A
+/* The notebook sidebar starts wider than the Cloud default, for the views' counts and, later, who is in a note. A
    width the person chose by resizing is set inline on the workspace and wins. */
 .k2b-ui .notebooks-workspace {
   --k2b-workspace-sidebar-width: 16rem;
 }
 /* The notebook sidebar's own frame. In the v2 workspace's sidebar it keeps the v2 Nav's gutter (12 px beside and
-   below), so the switcher, the search field, the chips and the rows start on one edge and none touches the sidebar's
+   below), so the switcher, the search field, the views and the rows start on one edge and none touches the sidebar's
    edge; the v1 sidebar (`SidebarDesktop`) brings its own padding. It goes, with the v1 bodies, once v2 Nav has a tree
    (k2b-ui gap: Nav tree, #4283). */
 .notebook-sidebar-frame {
@@ -124,73 +124,7 @@
 .notebook-sidebar-head > .k2b-sidebar-switcher {
   flex: 1 1 auto;
 }
-/* The chips are wells on the muted sidebar, so they take the base surface. */
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button {
-  background: var(--k2b-surface);
-}
-
-/* Quick filters stay on one line, so choosing a long tag never moves the tree. Chips that do not fit shorten their
-   labels (the label's own fade; k2b-ui gap: a chip that ends its label with "…", G), each down to its symbol and
-   about three characters (`3ch` plus the chip's padding,
-   symbol and gap; the tag chip also keeps its chevron); none is cut at the sidebar's edge. */
-.notebook-sidebar-chips {
-  display: flex;
-  min-width: 0;
-  flex: none;
-  gap: 0.25rem;
-}
-.k2b-ui .notebook-sidebar-chip.k2b-button {
-  flex: 0 1 auto;
-  min-width: calc(3ch + 2rem);
-}
-/* The tag chip takes the shortage first (its label is the one that grows), so choosing a long tag moves neither
-   Favoriten nor Zuletzt; they shorten only once the tag chip stands at its least. */
-.notebook-sidebar-chip-host {
-  flex: 0 1000 auto;
-  min-width: calc(3ch + 3rem);
-}
-.k2b-ui .notebook-sidebar-chip-host > .notebook-sidebar-chip.k2b-button {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-/* Quick filters read like FilterChip: the field edge at rest, drawn as the button's border at the edge width, so a
-   state never changes the chip's size. Hover darkens the edge a step; focus turns it blue and adds the ring. */
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button {
-  --k2b-edge-color: var(--k2b-edge);
-  --k2b-edge-ring: transparent;
-  border-width: var(--k2b-edge-width);
-  border-color: var(--k2b-edge-color);
-  box-shadow: 0 0 0 var(--k2b-edge-ring-width) var(--k2b-edge-ring);
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:where(:not(:disabled, [aria-pressed="true"], [aria-current="true"]):hover) {
-  --k2b-edge-color: var(--k2b-edge-hover);
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:focus-visible {
-  --k2b-edge-color: var(--k2b-edge-focus);
-  --k2b-edge-ring: color-mix(in srgb, var(--k2b-edge-color) var(--k2b-edge-ring-share), transparent);
-  outline: none;
-}
-.notebook-sidebar-chip > span {
-  min-width: 0;
-  max-width: 8rem;
-  overflow: hidden;
-}
-.notebook-sidebar-chip__chevron {
-  color: var(--k2b-text-muted);
-  font-size: 0.625rem;
-}
-/* A chosen filter and the list header it opened take the selected edge and fill of an active filter chip. */
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]) {
-  --k2b-edge-color: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-share), var(--k2b-surface));
-  color: var(--k2b-app-workspace-active);
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]):not(:disabled):hover {
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-hover-fill), var(--k2b-surface));
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]):focus-visible {
-  --k2b-edge-color: var(--k2b-edge-focus);
-}
+/* The list a chosen filter shows is headed by its name in the selected edge and fill. */
 .notebook-sidebar-filter {
   color: var(--k2b-app-workspace-active);
   background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
@@ -219,26 +153,23 @@
   font-size: 0.6875rem;
   font-weight: 400;
 }
-/* The footer items (links, and in the workspace attachments and settings) stand below the tree as rows of the sidebar's own items. */
 /* The rows that load more notes of a level read as quieter than notes, in the same row height. */
 .k2b-ui .notebook-tree-more {
   color: var(--k2b-text-muted);
 }
 
+/* The views above the tree keep their height while the tree or a list below them scrolls in the same body. */
+.k2b-ui .notebook-sidebar-views {
+  flex: none;
+}
+/* The tag menu opens beside its row and takes no place among the rows, so the rows keep one even gap. */
+.k2b-ui .notebook-sidebar-views .notebook-sidebar-tag-menu {
+  display: contents;
+}
 .notebook-sidebar-foot {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
-}
-@media (forced-colors: active) {
-  .k2b-ui .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]) {
-    outline: 1px solid Highlight;
-  }
-
-  .k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:focus-visible {
-    outline: var(--k2b-focus-width) solid CanvasText;
-    outline-offset: calc(-1 * var(--k2b-focus-width));
-  }
 }
 
 /* The reading column: text in Write, read-only and Book stands at most this

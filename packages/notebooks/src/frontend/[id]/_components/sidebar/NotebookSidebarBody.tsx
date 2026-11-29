@@ -1,4 +1,16 @@
-import { AppWorkspace, Button, Dropdown, IconButton, NoticeCard, Placeholder, SelectChip, Tooltip } from "@k2b/ui";
+import {
+  AppWorkspace,
+  Button,
+  Dropdown,
+  type DropdownAnchor,
+  type DropdownReturnFocus,
+  IconButton,
+  NoticeCard,
+  Placeholder,
+  SelectChip,
+  Tooltip,
+  useLocale,
+} from "@k2b/ui";
 import { For, Show } from "solid-js";
 import { openNoteSearchPrompt } from "../search/openNoteSearchPrompt";
 import NewNoteMenu from "./NewNoteMenu";
@@ -7,10 +19,11 @@ import { NoteRowLabel, NoteRowMenu, NoteRowsContextMenu } from "./note-rows";
 import { type useNotebookSidebar, withoutPagingRows } from "./notebook-sidebar-state";
 
 /**
- * The notebook sidebar's content on a wide screen: switcher, new note, search, quick filters, the note tree or the
- * filtered list, and Links, Attachments and Settings at its foot. The v1 sidebar frames it in `AppWorkspace.Sidebar`; the
- * v2 workspace puts it in its `sidebar` slot until v2 has a tree (k2b-ui gap: Nav tree). Its own frame keeps the v2
- * Nav's gutter there, so nothing touches the sidebar's edge (app.css `.notebook-sidebar-frame`).
+ * The notebook sidebar's content on a wide screen: switcher, search and new note, the views (All notes, Favorites, Recent,
+ * Tags, Links, Attachments), the note tree or the filtered list, and Settings at its foot. The v1 sidebar frames it in
+ * `AppWorkspace.Sidebar`; the v2 workspace puts it in its `sidebar` slot until v2 has a tree (k2b-ui gap: Nav tree).
+ * Its own frame keeps the v2 Nav's gutter there, so nothing touches the sidebar's edge (app.css
+ * `.notebook-sidebar-frame`).
  */
 export default function NotebookSidebarBody(props: {
   sidebar: ReturnType<typeof useNotebookSidebar>;
@@ -34,6 +47,8 @@ export default function NotebookSidebarBody(props: {
     canWrite,
     orderable,
     attachmentsHref,
+    notesHref,
+    favoriteCount,
     graphHref,
     currentNoteId,
     openSettings,
@@ -53,6 +68,10 @@ export default function NotebookSidebarBody(props: {
     isHomepage,
     switcher,
   } = props.sidebar;
+  const locale = useLocale();
+  const count = (value: number) => new Intl.NumberFormat(locale()).format(value);
+  /** Opens the tag menu beside its row; the menu has no trigger of its own, so the row stays a sidebar row. */
+  let openTags: ((anchor: DropdownAnchor, returnFocus?: DropdownReturnFocus) => void) | undefined;
   return (
     <div class="notebook-sidebar-frame">
       <div class="notebook-sidebar-head">
@@ -67,61 +86,6 @@ export default function NotebookSidebarBody(props: {
         </Show>
       </div>
 
-      <div class="notebook-sidebar-chips">
-        <Button
-          size="xs"
-          variant="subtle"
-          class="notebook-sidebar-chip"
-          aria-pressed={filter().view === "favorites"}
-          onClick={() => toggleFilter("favorites")}
-        >
-          <i class="ti ti-star" aria-hidden="true" />
-          <span class="k2b-truncate-fade">{t().favorites}</span>
-        </Button>
-        <Button
-          size="xs"
-          variant="subtle"
-          class="notebook-sidebar-chip"
-          aria-pressed={filter().view === "recents"}
-          onClick={() => toggleFilter("recents")}
-        >
-          <i class="ti ti-clock" aria-hidden="true" />
-          <span class="k2b-truncate-fade">{t().recent}</span>
-        </Button>
-        <Show when={tags().length > 0 || tagFilter()}>
-          <Dropdown.Root
-            class="notebook-sidebar-chip-host"
-            position="bottom-left"
-            label={t().tags}
-            items={[
-              {
-                sectionLabel: t().tags,
-                items: tags().map((tag) => ({
-                  icon: "ti ti-hash",
-                  label: tag.tag,
-                  description: t().noteCount({ count: tag.count }),
-                  choice: "radio" as const,
-                  checked: tagFilter() === tag.tag,
-                  action: () => toggleTag(tag.tag),
-                })),
-              },
-            ]}
-          >
-            <Dropdown.Trigger
-              size="xs"
-              variant="subtle"
-              class="notebook-sidebar-chip"
-              label={tagFilter() ? t().tagFilter({ tag: tagFilter()! }) : t().tags}
-              aria-current={tagFilter() ? "true" : undefined}
-            >
-              <i class="ti ti-hash" aria-hidden="true" />
-              <span class="k2b-truncate-fade">{tagFilter() ?? t().tags}</span>
-              <i class="ti ti-chevron-down notebook-sidebar-chip__chevron" aria-hidden="true" />
-            </Dropdown.Trigger>
-          </Dropdown.Root>
-        </Show>
-      </div>
-
       <Show when={workspaceError()}>
         <NoticeCard role="alert" tone="danger" title={t().updateLoadFailed}>
           <Button variant="secondary" size="xs" loading={workspaceRefreshing()} onClick={() => void refreshWorkspace()}>
@@ -131,6 +95,79 @@ export default function NotebookSidebarBody(props: {
       </Show>
 
       <AppWorkspace.SidebarBody scrollPreserveKey={`notebooks-sidebar-${notebook().id}`}>
+        {/* The notebook's views lead the nav as rows (notebooks-v2-mockup): All notes and the footer's pages are
+            places; Favorites, Recent and Tags show their list in place of the tree. A chosen filter or a long tag
+            moves no row. k2b-ui gap: SidebarItem cannot say a row is a pressed toggle
+            (`aria-pressed`) or opens a menu (`aria-haspopup`); a chosen filter shows as the selected row and names the
+            list below it. */}
+        <AppWorkspace.SidebarSection class="notebook-sidebar-views">
+          <AppWorkspace.SidebarItem
+            icon="ti ti-list"
+            href={notesHref()}
+            active={props.current === "notes"}
+            meta={tree.total() > 0 ? count(tree.total()) : undefined}
+          >
+            {t().allNotes}
+          </AppWorkspace.SidebarItem>
+          <AppWorkspace.SidebarItem
+            icon="ti ti-star"
+            active={filter().view === "favorites"}
+            meta={favoriteCount() > 0 ? count(favoriteCount()) : undefined}
+            onClick={() => toggleFilter("favorites")}
+          >
+            {t().favorites}
+          </AppWorkspace.SidebarItem>
+          <AppWorkspace.SidebarItem icon="ti ti-clock" active={filter().view === "recents"} onClick={() => toggleFilter("recents")}>
+            {t().recent}
+          </AppWorkspace.SidebarItem>
+          <Show when={tags().length > 0 || tagFilter()}>
+            <AppWorkspace.SidebarItem
+              icon="ti ti-hash"
+              active={Boolean(tagFilter())}
+              onClick={(event) => {
+                const row = event.currentTarget as HTMLElement;
+                openTags?.(row, row);
+              }}
+            >
+              {/* A long tag fades out on one line instead of wrapping, so choosing it moves no row. */}
+              <AppWorkspace.SidebarItemLabel marquee={false}>
+                {tagFilter() ? t().tagFilter({ tag: tagFilter()! }) : t().tags}
+              </AppWorkspace.SidebarItemLabel>
+            </AppWorkspace.SidebarItem>
+            <Dropdown.Root
+              class="notebook-sidebar-tag-menu"
+              position="bottom-left"
+              label={t().tags}
+              openAt={(open) => {
+                openTags = open;
+              }}
+              items={[
+                {
+                  sectionLabel: t().tags,
+                  items: tags().map((tag) => ({
+                    icon: "ti ti-hash",
+                    label: tag.tag,
+                    description: t().noteCount({ count: tag.count }),
+                    choice: "radio" as const,
+                    checked: tagFilter() === tag.tag,
+                    action: () => toggleTag(tag.tag),
+                  })),
+                },
+              ]}
+            />
+          </Show>
+          <AppWorkspace.SidebarItem icon="ti ti-affiliate" href={graphHref()} active={props.current === "graph"}>
+            {t().noteLinks}
+          </AppWorkspace.SidebarItem>
+          <AppWorkspace.SidebarItem
+            icon="ti ti-paperclip"
+            href={attachmentsHref()}
+            active={props.current === "attachments"}
+            meta={attachmentCount() > 0 ? count(attachmentCount()) : undefined}
+          >
+            {t().attachments}
+          </AppWorkspace.SidebarItem>
+        </AppWorkspace.SidebarSection>
         <Show
           when={filter().view}
           fallback={
@@ -220,19 +257,7 @@ export default function NotebookSidebarBody(props: {
         </Show>
       </AppWorkspace.SidebarBody>
 
-      {/* Marking a footer item as the current page also names it, so the workspace head shows no way up beside it. */}
       <AppWorkspace.SidebarFooter class="notebook-sidebar-foot">
-        <AppWorkspace.SidebarItem icon="ti ti-affiliate" href={graphHref()} active={props.current === "graph"}>
-          {t().noteLinks}
-        </AppWorkspace.SidebarItem>
-        <AppWorkspace.SidebarItem
-          icon="ti ti-paperclip"
-          href={attachmentsHref()}
-          active={props.current === "attachments"}
-          meta={attachmentCount() > 0 ? attachmentCount() : undefined}
-        >
-          {t().attachments}
-        </AppWorkspace.SidebarItem>
         <AppWorkspace.SidebarItem icon="ti ti-settings" onClick={() => void openSettings()}>
           {t().settings}
         </AppWorkspace.SidebarItem>
