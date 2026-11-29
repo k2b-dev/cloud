@@ -1467,7 +1467,10 @@ them. The workspace root suites under `tests/` and `scripts/` always run.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
 `packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
 `packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
-in the merge queue and in nightly runs. `scripts/affected-workspaces.ts`
+in the merge queue, on `workflow_dispatch` and in nightly runs. Rule files
+under `scripts/checks/` are the exception: the `check` job runs every rule,
+and their tests are in the `scripts` root suite, so a changed rule runs only
+the workspaces whose source imports it. `scripts/affected-workspaces.ts`
 prints the selection and the shard counts the matrices use:
 
 ```bash

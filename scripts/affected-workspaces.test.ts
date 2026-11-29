@@ -1,20 +1,23 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { affectedWorkspaces, fullSetWorkspaces, fullShards, shardsFor, workspaceGraph } from "./affected-workspaces";
 import { parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
 import committedWeights from "./test-weights.json";
 import { workspaceRoot } from "./workspace";
 
-type Node = { name: string; dependsOn: string[]; references: string[] };
+type Node = { name: string; dependsOn: string[]; references: string[]; checks: string[] };
 const graphOf = (nodes: Record<string, Partial<Node>>) =>
   new Map(
     Object.entries(nodes).map(([dir, node]) => [
       dir,
-      { name: node.name ?? dir, dependsOn: node.dependsOn ?? [], references: node.references ?? [] },
+      { name: node.name ?? dir, dependsOn: node.dependsOn ?? [], references: node.references ?? [], checks: node.checks ?? [] },
     ]),
   );
 
-// a <- b <- c through declared dependencies; d's tests read a file of c; e stands alone.
+// a <- b <- c through declared dependencies; d's tests read a file of c; e stands alone; g's tests import a rule.
 const graph = graphOf({
   "packages/a": {},
   "packages/b": { dependsOn: ["packages/a"] },
@@ -22,8 +25,11 @@ const graph = graphOf({
   "packages/d": { references: ["packages/c"] },
   "packages/e": {},
   "packages/f": { dependsOn: ["packages/d"] },
+  "packages/g": { checks: ["scripts/checks/code-rule", "scripts/checks/files"] },
   "packages/ui": {},
 });
+// Scanning every workspace's source takes seconds; read the repository's graph once.
+const real = workspaceGraph();
 
 test("a change selects its workspace and every consumer through declared dependencies", () => {
   expect(affectedWorkspaces(["packages/a/src/index.ts"], graph)).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
@@ -41,18 +47,23 @@ test("a source reference selects the referencing workspace but not its consumers
   expect(affectedWorkspaces(["packages/c/src/x.ts"], graph)).toEqual(["packages/c", "packages/d"]);
 });
 
-test("a shared workspace or a path outside every workspace selects the full set", () => {
+test("a shared workspace or a path outside every workspace except scripts/checks selects the full set", () => {
   for (const file of [
     "packages/ui/src/x.ts",
     "scripts/run-tests.ts",
-    "scripts/checks/x.ts",
+    "scripts/fixtures/test-infra.ts",
+    "scripts/test-weights.json",
     "bun.lock",
+    "package.json",
+    "tsconfig.base.json",
     "styles.css",
     ".github/workflows/ci.yml",
     "tests/a.test.ts",
+    "patches/x.patch",
+    "skills/cloud-cli/SKILL.md",
     "packages/a",
   ])
-    expect(affectedWorkspaces(["packages/e/x.ts", file], graph)).toBe("all");
+    expect({ file, selected: affectedWorkspaces(["packages/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
   expect(fullSetWorkspaces).toEqual([
     "packages/cloud",
     "packages/core",
@@ -62,6 +73,93 @@ test("a shared workspace or a path outside every workspace selects the full set"
     "packages/stdlib",
     "packages/ui",
   ]);
+});
+
+test("a changed rule file runs only the workspaces whose source imports it, directly or through other rule files", () => {
+  // The check job runs every rule; the rules' tests are in the always-run root suite.
+  expect(affectedWorkspaces(["scripts/checks/other-rule.ts", "scripts/checks/other-rule.baseline"], graph)).toEqual([]);
+  expect(affectedWorkspaces(["scripts/checks/code-rule.ts"], graph)).toEqual(["packages/g"]);
+  expect(affectedWorkspaces(["scripts/checks/files.ts", "packages/e/x.ts"], graph)).toEqual(["packages/e", "packages/g"]);
+  // In this repository: Cloud's Code page test imports code-no-source; Core's tests import capability-presentation;
+  // ui's v2 preview script imports v2-app-layout-css, which imports files.ts.
+  expect(affectedWorkspaces(["scripts/checks/code-no-source.ts"], real)).toEqual(["packages/cloud"]);
+  expect(affectedWorkspaces(["scripts/checks/capability-presentation.ts"], real)).toEqual(["packages/core"]);
+  expect(affectedWorkspaces(["scripts/checks/files.ts"], real)).toContain("packages/ui");
+  expect(shardsFor("unit", [], real)).toEqual([1]);
+});
+
+test("the graph finds relative imports, quoted workspace paths, package names and rule imports in each workspace's source", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-affected-graph-"));
+  try {
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b", "packages/c", "packages/d"] } }),
+      "packages/a/package.json": JSON.stringify({ name: "@x/a" }),
+      "packages/b/package.json": JSON.stringify({ name: "@x/b", dependencies: { "@x/a": "workspace:*" } }),
+      "packages/c/package.json": JSON.stringify({ name: "@x/c" }),
+      "packages/d/package.json": JSON.stringify({ name: "@x/d" }),
+      "packages/c/src/read.test.ts": 'import { fixture } from "../../a/src/fixture";\nconst page = "packages/b/README.md";',
+      "packages/d/src/names.test.ts": 'import { b } from "@x/b/helpers";\nimport { rule } from "../../../scripts/checks/rule-a";',
+      "scripts/checks/rule-a.ts": 'import { listFiles } from "./files";\nexport const rule = 1;',
+      "scripts/checks/files.ts": "export const listFiles = 1;",
+      "packages/a/node_modules/x/index.ts": 'import "../../../c/src/read.test";',
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    const scanned = workspaceGraph(root);
+    expect(scanned.get("packages/b")?.dependsOn).toEqual(["packages/a"]);
+    expect(scanned.get("packages/c")?.references.toSorted()).toEqual(["packages/a", "packages/b"]);
+    expect(scanned.get("packages/d")?.references).toEqual(["packages/b"]);
+    expect(scanned.get("packages/d")?.checks.toSorted()).toEqual(["scripts/checks/files", "scripts/checks/rule-a"]);
+    // node_modules are not the workspace's source.
+    expect(scanned.get("packages/a")?.references).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/**
+ * The 28 cross-workspace references without a declared dependency that the scan found on 29.11.2026 (#4672): a change
+ * to the second workspace must run the first one's tests. When code drops a reference, drop its line here.
+ */
+const measuredReferences = [
+  ["packages/assistant", "packages/mail"],
+  ["packages/assistant", "packages/runner"],
+  ["packages/chat", "packages/assistant"],
+  ["packages/cloud", "packages/weather"],
+  ["packages/cloud", "packages/grids"],
+  ["packages/cloud", "packages/mail"],
+  ["packages/cloud", "packages/gateway-ops"],
+  ["packages/cloud", "packages/pulse"],
+  ["packages/cloud", "packages/oauth"],
+  ["packages/cloud", "packages/chat"],
+  ["packages/cloud", "packages/assistant"],
+  ["packages/cloud", "docs-site"],
+  ["packages/contacts", "packages/cloud-cli"],
+  ["packages/core", "packages/cloud-cli"],
+  ["packages/core", "packages/gateway-ops"],
+  ["packages/core", "packages/mail"],
+  ["packages/core", "packages/runner"],
+  ["packages/core", "packages/assistant"],
+  ["packages/editor", "docs-site"],
+  ["packages/filesv2", "packages/oauth"],
+  ["packages/mail", "packages/cloud-cli"],
+  ["packages/mail", "packages/spaces"],
+  ["packages/notebooks", "packages/cloud-cli"],
+  ["packages/runner", "packages/assistant"],
+  ["packages/spaces", "packages/cloud-cli"],
+  ["packages/spaces", "packages/mail"],
+  ["packages/ui", "docs-site"],
+  ["packages/venue", "packages/cloud-cli"],
+] as const;
+
+test("each of the 28 measured references without a declared dependency selects its tests", () => {
+  expect(measuredReferences).toHaveLength(28);
+  for (const [from, to] of measuredReferences) {
+    const selected = affectedWorkspaces([`${to}/src/changed.ts`], real);
+    expect({ from, to, selected: selected === "all" || selected.includes(from) }).toEqual({ from, to, selected: true });
+  }
 });
 
 test("the full set keeps today's shard counts; a selection plans the fewest shards that fit the target", () => {
@@ -80,7 +178,6 @@ test("the full set keeps today's shard counts; a selection plans the fewest shar
 });
 
 test("the real graph plans shards that fit the target for every single workspace", () => {
-  const real = workspaceGraph();
   for (const dir of real.keys()) {
     const selected = affectedWorkspaces([`${dir}/x`], real);
     if (selected === "all") {
@@ -96,18 +193,19 @@ test("the real graph plans shards that fit the target for every single workspace
   }
 });
 
-test("the runner keeps only the selected workspaces and the root suites, and `all` keeps every suite", () => {
+test("the runner keeps only the selected workspaces and the root suites; `all` keeps every suite, an empty list only the root", () => {
   const suite = (dir: string): TestSuite => ({ name: dir, cwd: join(workspaceRoot, dir), command: [] });
   const suites = ["packages/mail", "packages/mailbox", "packages/chat", "tests", "scripts"].map(suite);
   const names = (args: string[]) => selectSuites(suites, parseArgs(args), workspaceRoot).map((item) => item.name);
   expect(names(["--workspaces", "packages/mail"])).toEqual(["packages/mail", "tests", "scripts"]);
   expect(names(["--workspaces", "packages/mail packages/chat"])).toEqual(["packages/mail", "packages/chat", "tests", "scripts"]);
   expect(names(["--workspaces", "all"])).toEqual(suites.map((item) => item.name));
+  // A change only to rule files selects no workspace: the root suites still run.
+  expect(names(["--workspaces", ""])).toEqual(["tests", "scripts"]);
   expect(() => parseArgs(["--workspaces"])).toThrow();
 });
 
 test("a planned selection fits its shards the same way the runner splits it", () => {
-  const real = workspaceGraph();
   const selected = affectedWorkspaces(["packages/mail/src/x.ts"], real);
   if (selected === "all") throw new Error("Mail is not a shared workspace");
   const { unit } = committedWeights;

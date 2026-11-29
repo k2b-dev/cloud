@@ -15,6 +15,11 @@
  * `tests/`, `patches/`, `.github/`, the lockfile, `styles.css`, …) or inside a
  * shared workspace (`fullSetWorkspaces`). The workspace root suites under
  * `tests/` and `scripts/` run in every selection.
+ *
+ * `scripts/checks/` is no fallback path: the `check` job runs every rule over the
+ * whole repository, and the rules' tests are in the always-run `scripts` root
+ * suite. A changed rule file selects only the workspaces whose source imports it,
+ * directly or through other files in `scripts/checks/`.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -47,32 +52,56 @@ const sourceFiles = new Bun.Glob("**/*.{ts,tsx,js,jsx,mjs}");
 const ignoredSource = /(^|\/)(node_modules|dist|build|_ssr)\//;
 /** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. */
 const quoted = /["'`]([^"'`\n]+)["'`]/g;
+/** Rule files: a change to one runs only the workspaces that import it (see the module comment). */
+const checksDir = "scripts/checks/";
+const withoutExtension = (path: string) => path.replace(/\.(?:tsx?|jsx?|mjs)$/, "");
+const relativeImport = /(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g;
+
+/** A rule file and the files in `scripts/checks/` it imports, transitively, without extensions. */
+const checkClosure = (root: string, start: string): Set<string> => {
+  const seen = new Set<string>();
+  const queue = [withoutExtension(start)];
+  while (queue.length > 0) {
+    const path = queue.pop()!;
+    if (seen.has(path) || !path.startsWith(checksDir)) continue;
+    seen.add(path);
+    const file = [".ts", ".tsx", "/index.ts"].map((suffix) => join(root, path + suffix)).find((candidate) => Bun.file(candidate).size > 0);
+    if (!file) continue;
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(relativeImport))
+      queue.push(withoutExtension(relative(root, resolve(dirname(file), spec!))));
+  }
+  return seen;
+};
 
 /**
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
  * workspace directory, or an import of another workspace's package name.
  */
-const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>): string[] => {
+const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
   const byLength = dirs.toSorted((a, b) => b.length - a.length);
   const owner = (path: string) => byLength.find((candidate) => path === candidate || path.startsWith(`${candidate}/`));
   const found = new Set<string>();
+  const checks = new Set<string>();
   for (const file of sourceFiles.scanSync({ cwd: join(root, dir), onlyFiles: true })) {
     if (ignoredSource.test(file)) continue;
     const source = readFileSync(join(root, dir, file), "utf8");
     for (const [, text] of source.matchAll(quoted)) {
-      const target = text!.startsWith("../")
-        ? owner(relative(root, resolve(dirname(join(root, dir, file)), text!)))
+      const resolved = text!.startsWith("../") ? relative(root, resolve(dirname(join(root, dir, file)), text!)) : undefined;
+      if (resolved?.startsWith(checksDir)) for (const path of checkClosure(root, resolved)) checks.add(path);
+      const target = resolved
+        ? owner(resolved)
         : (owner(text!.replace(/^\.?\//, "")) ?? dirByName.get(/^(@[^/]+\/)?[^/]+/.exec(text!)?.[0] ?? ""));
       if (target && target !== dir) found.add(target);
     }
   }
-  return [...found];
+  return { references: [...found], checks: [...checks] };
 };
 
 /**
- * Workspace directory → package name, the workspace directories it declares as dependencies, and
- * those its source reaches without one (`references`).
+ * Workspace directory → package name, the workspace directories it declares as dependencies, those
+ * its source reaches without one (`references`), and the rule files in `scripts/checks/` it imports
+ * (`checks`, without extensions).
  */
 export const workspaceGraph = (root = workspaceRoot) => {
   const dirs = workspacePackages(root);
@@ -90,7 +119,7 @@ export const workspaceGraph = (root = workspaceRoot) => {
             ),
           ),
         ].filter((dependency) => dependency !== dir),
-        references: sourceReferences(root, dir, dirs, dirByName),
+        ...sourceReferences(root, dir, dirs, dirByName),
       },
     ]),
   );
@@ -102,12 +131,18 @@ type Graph = ReturnType<typeof workspaceGraph>;
  * The workspaces a change to these files can break, or `all` when the full set must run: the changed
  * workspaces, their consumers through declared dependencies, transitively, and every workspace whose
  * source references one of those. A reference is mostly a test reading another package's file, so it
- * selects the referencing workspace's tests but not that workspace's consumers.
+ * selects the referencing workspace's tests but not that workspace's consumers. A changed rule file
+ * selects the workspaces that import it the same way.
  */
 export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | "all" => {
   const dirs = [...graph.keys()].sort((a, b) => b.length - a.length);
   const touched = new Set<string>();
+  const changedChecks = new Set<string>();
   for (const file of changed.map((line) => line.trim()).filter(Boolean)) {
+    if (file.startsWith(checksDir)) {
+      changedChecks.add(withoutExtension(file));
+      continue;
+    }
     const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || fullSetWorkspaces.includes(dir)) return "all";
     touched.add(dir);
@@ -125,7 +160,9 @@ export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | 
       }
     }
   }
-  const referencing = [...graph].filter(([, { references }]) => references.some((target) => affected.has(target)));
+  const referencing = [...graph].filter(
+    ([, { references, checks }]) => references.some((target) => affected.has(target)) || checks.some((path) => changedChecks.has(path)),
+  );
   return [...new Set([...affected, ...referencing.map(([dir]) => dir)])].sort();
 };
 
