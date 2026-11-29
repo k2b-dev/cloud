@@ -285,16 +285,21 @@ export default function SpaceScreen(props: SpaceScreenProps) {
       end={
         <>
           <Show when={props.people.length > 0}>
-            {/* The first people and "+n" for the rest; the Space menu names all of them. */}
+            {/* The first people and "+n" for the rest; the Space menu names all of them. On the phone they leave the
+                head, so its four views stand whole in its row (mockup v6, frame "list" at 390; space-head.port.css). */}
             {/* k2b-ui gap: initials take the first two words ("CA" for "Christopher Alexander Montgomery III") and split an emoji. */}
-            <Avatar.Stack
-              people={props.people.map((person) => ({
-                name: person.displayName,
-                image: person.kind === "user" ? cloudAvatarSource(person.id, person.avatarHash) : undefined,
-              }))}
-              max={4}
-              label={t.headPeople}
-            />
+            <Canvas label={t.headPeople}>
+              <span class="sp-people">
+                <Avatar.Stack
+                  people={props.people.map((person) => ({
+                    name: person.displayName,
+                    image: person.kind === "user" ? cloudAvatarSource(person.id, person.avatarHash) : undefined,
+                  }))}
+                  max={4}
+                  label={t.headPeople}
+                />
+              </span>
+            </Canvas>
           </Show>
           <Menu label={t.headSpaceMenu} items={spaceMenu()} />
         </>

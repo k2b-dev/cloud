@@ -628,4 +628,75 @@ describe("a Space on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  // The views of the head at 390 as the eye sees them: each tab that shows, whole, on the bar's line, and whether it lies
+  // over the filters under the head by more than the 1 px the tabs reach over the bar's line (v2.css: the open tab's
+  // mark stands on it).
+  const phoneViews = async (view: string, state: "usual" | "worst") => {
+    const { context, tab, errors } = await open(phone, `/app/spaces/Space1?view=${view}`, state);
+    const head = tab.locator('[data-slot="head"]:has([data-k2-part="Tabs"][aria-label="Views"])').first();
+    await head.waitFor();
+    const people = await head
+      .locator('[data-k2-part="Avatar.Stack"]')
+      .evaluateAll((all) => all.filter((element) => element.getClientRects().length > 0).length);
+    const seen = await head.locator('[data-k2-part="Tabs"]').evaluate((tabs) => {
+      const room = tabs.closest('[data-k2-part="Bar"]')!.getBoundingClientRect();
+      const filters = [...document.querySelectorAll<HTMLElement>(".k2-fbar button, .k2-fbar-results")].map((element) =>
+        element.getBoundingClientRect(),
+      );
+      return [...tabs.querySelectorAll<HTMLElement>(".k2-tab")]
+        .filter((element) => getComputedStyle(element).visibility !== "hidden" && getComputedStyle(element).display !== "none")
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          const over = filters.some(
+            (other) =>
+              Math.min(box.right, other.right) - Math.max(box.left, other.left) > 1 &&
+              Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 1,
+          );
+          return {
+            text: element.textContent?.trim(),
+            onTheLine:
+              box.top >= room.top - 0.5 && box.bottom <= room.bottom + 0.5 && box.left >= room.left - 0.5 && box.right <= room.right + 0.5,
+            whole: element.scrollWidth <= element.clientWidth + 1,
+            over,
+          };
+        });
+    });
+    return { context, errors, people, seen };
+  };
+
+  // The approved mockup v6 (frame "list" at 390, coordinator 29.11.): the phone's head holds the views and the Space
+  // menu, no people (the frame has none there; the Space menu names all of them), and no tab it shows lies over the
+  // filters under it.
+  for (const state of ["usual", "worst"] as const)
+    for (const view of ["list", "table", "kanban", "calendar"] as const)
+      test(`390 ${state} ?view=${view}: the head holds no people, and no view it shows lies over the filters`, async () => {
+        const { context, errors, people, seen } = await phoneViews(view, state);
+        try {
+          expect(people).toBe(0);
+          expect(seen.length).toBeGreaterThan(0);
+          expect(seen.filter((entry) => !entry.onTheLine || !entry.whole || entry.over)).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  // The same frame shows all four views whole in the phone's head row, List, Table, Kanban and Calendar, without "More":
+  // they need 312 px (45 + 56 + 71 + 80 and three gaps of 20) and the start has 306 beside the Space menu. The frame
+  // puts the Space menu "…" in the phone's top bar, where the shell has no place for a page's menu yet (k2b gap:
+  // packages/cloud/src/ssr/V2WorkspaceNavigation.tsx:130 takes a label and the sidebar's entries only). Turns green,
+  // and so fails here, once the menu can leave the row.
+  for (const state of ["usual", "worst"] as const)
+    for (const view of ["list", "table", "kanban", "calendar"] as const)
+      test.failing(`390 ${state} ?view=${view}: the head shows all four views on its line (waits for the phone bar's page menu)`, async () => {
+        const { context, seen } = await phoneViews(view, state);
+        try {
+          expect(seen).toEqual(
+            ["List", "Table", "Kanban", "Calendar"].map((text) => ({ text, onTheLine: true, whole: true, over: false })),
+          );
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
 });
