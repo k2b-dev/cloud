@@ -127,8 +127,9 @@ const measure = (entry: Watched): Found => {
     return control.getBoundingClientRect().width + pulled;
   });
   // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
-  // only) shares the room with the end: it counts whole, as the start does (v2.css measures it at its whole width), so
-  // the end's buttons fold before the toolbar gives way. Below the head's row it takes none of it.
+  // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters
+  // (wide) counts whole, so the end's buttons fold before it gives way; a quiet one (the head's row) counts at its least,
+  // its filter button's symbol, so it gives way first. Below the head's row it takes none of it.
   const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
   const toolbarBox = toolbar?.getBoundingClientRect();
   const endBox = end.getBoundingClientRect();
@@ -170,9 +171,25 @@ const measure = (entry: Watched): Found => {
     // the "…" comes with the first part that is listed in it
     if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
   }
+  // A quiet toolbar in the head's row that still has no room for its symbol beside the end and the whole start gives
+  // way whole, before the start does: its filter button is then the first entry of the "…" (its fields one level
+  // further in), and the open tab stays in sight (W3 #4671). v2.css takes its column away while it is folded.
+  const filter =
+    beside > 0 && toolbar?.matches(".k2-fbar[data-quiet]")
+      ? [...toolbar.querySelectorAll<HTMLElement>(":scope > .k2-btn, .k2-fbar-add .k2-btn")].find(
+          (button) => button.getClientRects().length > 0 && folds(button),
+        )
+      : undefined;
+  if (filter && used > room) {
+    const listed = folded.some(folds);
+    folded.unshift(filter);
+    used -= beside;
+    if (!listed && moreWidth) used += moreWidth + endGap;
+  }
   // a fold that gives no room (one icon button into a "…" as wide) is none: the start gives way instead
   const saved =
     folded.reduce((sum, part) => {
+      if (part === filter) return sum + beside;
       const index = controls.indexOf(part);
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
