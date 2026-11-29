@@ -39,7 +39,12 @@ const endOfDay = (key: string): string | null => {
  * dialog (name, level, expiry), its token shown once to copy. The same props, calls and results as `ResourceApiKeys`.
  * A `Section`, so it stands in a v2 pane or as `extraSections` of the v2 access dialog.
  */
-export function ResourceApiKeysV2(props: ResourceApiKeysProps) {
+export type ResourceApiKeysV2Props = ResourceApiKeysProps & {
+  /** An anchor on the section, such as `api-keys` for `#api-keys`; unique on the page. */
+  id?: string;
+};
+
+export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   const locale = useLocale();
   const t = () => accessMessages.resolve([locale()]).t;
   const toast = useToast();
@@ -125,6 +130,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysProps) {
 
   return (
     <Section
+      id={props.id}
       icon="key"
       title={props.title ?? t().apiKeys}
       count={keys().length > 0 ? keys().length : undefined}

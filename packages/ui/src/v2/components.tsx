@@ -27,6 +27,7 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
+import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
@@ -62,6 +63,8 @@ export type NavItem = NavEntryBase &
     | {
         /** A Tabler icon before the words. */
         icon: string;
+        /** A person's place, such as their mailbox: their face (20 px) in the place of the symbol, from `navFace(person)`. */
+        face?: NavFace;
         /**
          * The data colour of the place, such as a base, a storage or a mailbox: the symbol then stands on a tint of it,
          * as the place's mark (`Mark`), so the same thing looks the same in the sidebar, a list and a tile.
@@ -89,6 +92,7 @@ export type NavItem = NavEntryBase &
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
         icon?: undefined;
+        face?: undefined;
         color?: undefined;
         href?: undefined;
         onNavigate?: undefined;
@@ -235,8 +239,15 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
-    <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
-      {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+    <Show
+      when={props.item.face}
+      fallback={
+        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+        </Show>
+      }
+    >
+      {(face) => face().render()}
     </Show>
     <NavEnd item={props.item} />
   </Dynamic>
@@ -260,7 +271,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         data-k2-part="Nav.Item"
         data-fold=""
         aria-expanded={open() ? "true" : "false"}
-        aria-controls={open() ? id : undefined}
+        aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
         data-level={props.level > 1 ? String(props.level) : undefined}
         onClick={() => setOpen(!open())}
@@ -268,11 +279,10 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         <Icon name={open() ? "chevron-down" : "chevron-right"} />
         <NavEnd item={props.item} />
       </button>
-      <Show when={open()}>
-        <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`}>
-          <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
-        </div>
-      </Show>
+      {/* always there and hidden while closed: `attachWorkspace` folds the server's Nav */}
+      <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
+        <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
+      </div>
     </>
   );
 };
@@ -1264,10 +1274,13 @@ export const RecordHead = (props: RecordHeadProps) => (
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>
-          <Show when={id.label}>{id.label} </Show>
-          <Show when={id.label} fallback={id.value}>
-            <b>{id.value}</b>
-          </Show>
+          {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
+          <span class="k2-record-id-text">
+            <Show when={id.label}>{id.label} </Show>
+            <Show when={id.label} fallback={id.value}>
+              <b>{id.value}</b>
+            </Show>
+          </span>
           <Show when={id.copy}>
             <Icon name="copy" />
           </Show>
