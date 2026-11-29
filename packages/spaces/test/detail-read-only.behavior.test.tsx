@@ -165,6 +165,10 @@ describe("Spaces detail for readers and occurrences", () => {
     const text = reader.root.textContent ?? "";
     for (const value of ["Planning review", "Read only", "Release", "High", "Write the notes", "Freeze the branch", "Release notes"])
       expect(text).toContain(value);
+    // the checklist's head says done of all, with a bar of its progress (the frame's "Checklist 2/4")
+    const checklist = reader.root.querySelector('.it-sec[aria-label="Checklist"]');
+    expect(checklist?.querySelector("h3 em")?.textContent).toBe("0/1");
+    expect(checklist?.querySelector(".it-kmeter")?.getAttribute("aria-hidden")).toBe("true");
     disposeReader();
     reader.cleanup();
   });

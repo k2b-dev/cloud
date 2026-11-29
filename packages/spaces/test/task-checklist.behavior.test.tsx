@@ -74,7 +74,7 @@ describe("Spaces task checklist", () => {
     ];
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
-    const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection");
+    const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection.port");
     const dispose = render(
       () =>
         createComponent(TaskChecklistSection, {
@@ -144,7 +144,7 @@ describe("Spaces task checklist", () => {
   test("preserves an unfinished subtask draft while live entries refresh", async () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
-    const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection");
+    const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection.port");
     const [liveEntries, setLiveEntries] = createSignal(entries);
     const dispose = render(
       () =>
