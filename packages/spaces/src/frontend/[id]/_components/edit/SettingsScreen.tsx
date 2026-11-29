@@ -203,7 +203,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
       // One head row: the four tabs, as a Space's views stand in its head; the sidebar shows the Space and the shell's
-      // phone bar names the page. k2b-ui gap: the page's name cannot stand beside the tabs on both widths. A Path takes
+      // phone bar names the page.
+      // k2b-ui gap (UP): title + tabs in one head row. Today the page's name cannot stand beside the tabs on both widths: a Path takes
       // the start's whole room (v2.css `.k2-bar-start > .k2-path`), so the tabs stand at the head's far end, and the
       // phone hides a start that holds a Path, tabs included (`[data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path)`);
       // a lead title keeps its words on the phone and folds three tabs into "More"; tabs in the end miss the bar's line.

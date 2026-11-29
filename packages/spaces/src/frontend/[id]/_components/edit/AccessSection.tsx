@@ -116,8 +116,9 @@ export function ApiKeysSection(props: { spaceId: string; apiKeys: ResourceApiKey
   const m = useSpaceMessages();
   return (
     // The platform's v2 key list is a Section of its own (create, show once, revoke); the v1 list inside a Section drew
-    // its line 9 px over the Section's end line. k2b gap: the v2 list takes no `id`
-    // (packages/cloud/src/access/ResourceApiKeysV2.tsx:127), so `#api-keys` opens Integrations at its top.
+    // its line 9 px over the Section's end line.
+    // k2b-cloud gap: the v2 list takes no `id` yet (packages/cloud/src/access/ResourceApiKeysV2.tsx:127); an optional `id`
+    // comes in its own packages/cloud PR. Until it lands, `?tab=api-keys` opens Integrations at its top.
     <ResourceApiKeys
       title={m.apiKeys}
       description={m.apiKeysDescription}
