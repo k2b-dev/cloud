@@ -926,8 +926,11 @@ export const StatusRow = (props: StatusRowProps) => {
 type NoticeBase = {
   /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
   tone: "note" | "ai" | "bad" | "warn";
-  /** A symbol other than the one of the tone, such as a pin for a pinned note. */
-  icon?: string;
+  /**
+   * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
+   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   */
+  icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
   title?: string;
   /** Quiet words after the title: who and when. */
@@ -971,9 +974,12 @@ export const Notice = (props: NoticeProps) => (
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
     data-inset={props.inset ? "" : undefined}
+    data-bare={props.icon === false ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
+    <Show when={props.icon !== false}>
+      <Icon name={props.icon || toneIcon[props.tone]} />
+    </Show>
     <Show when={props.title}>
       <span class="k2-notice-title">
         {props.title}

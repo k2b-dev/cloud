@@ -73,6 +73,17 @@ for (const width of [1440, 1024, 390])
         return Math.abs(centre(card.querySelector(".k2-notice-text")!) - centre(card.querySelector(":scope > .k2-icon")!));
       });
       expect(middle).toBeLessThanOrEqual(2);
+      // the internal note has no sign: its title and words start at the card's inner edge (edge and 12 px)
+      const bare = await page.evaluate(() => {
+        const card = document.querySelectorAll<HTMLElement>(".k2-notice")[1]!;
+        const inner = card.getBoundingClientRect().left + 1 + 12;
+        return {
+          sign: card.querySelector(":scope > .k2-icon") !== null,
+          title: Math.round(card.querySelector(".k2-notice-title")!.getBoundingClientRect().left - inner),
+          text: Math.round(card.querySelector(".k2-notice-text")!.getBoundingClientRect().left - inner),
+        };
+      });
+      expect(bare).toEqual({ sign: false, title: 0, text: 0 });
       // its deed stays in it
       expect(await page.getByRole("button", { name: "Erneut versuchen" }).isVisible()).toBe(true);
       expect((await measureV2Layout(page)).problems).toEqual([]);

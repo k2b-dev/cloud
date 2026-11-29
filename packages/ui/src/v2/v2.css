@@ -5273,6 +5273,19 @@
 .k2-ui .k2-notice[data-inset]:not([data-title]) > .k2-notice-text {
   grid-row: 1 / span 2;
 }
+/* a notice without a sign (`icon={false}`): its words start at its inner edge, its deeds stay at the end */
+.k2-ui .k2-notice[data-bare] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.k2-ui .k2-notice[data-bare] > :is(.k2-notice-title, .k2-notice-text) {
+  grid-column: 1;
+}
+.k2-ui .k2-notice[data-bare][data-title] > .k2-notice-text {
+  grid-column: 1 / -1;
+}
+.k2-ui .k2-notice[data-bare] > .k2-notice-end {
+  grid-column: 2;
+}
 /* two cards one under the other share their gap */
 .k2-ui .k2-notice[data-inset] + .k2-notice[data-inset] {
   margin-top: 0;
