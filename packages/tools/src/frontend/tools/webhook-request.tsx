@@ -128,7 +128,8 @@ export const RequestTable = (props: {
   const columns = (): Column<WebhookLog>[] => {
     const time: Column<WebhookLog> = {
       title: props.t.colTime,
-      width: { min: 104, default: 112 },
+      // room for a date and its time ("25.11.2026, 09:30"); today reads "heute, 09:42"
+      width: { min: 104, default: 160 },
       cell: (row) => props.when(row.createdAt),
     };
     const method: Column<WebhookLog> = {
@@ -153,13 +154,24 @@ export const RequestTable = (props: {
             </Inline>
           ),
         },
-        body,
-        { title: props.t.colSize, width: { min: 72, default: 80 }, align: "end", cell: (row) => sizeOf(row, props.locale), drop: true },
+        ...(props.current
+          ? []
+          : [
+              body,
+              {
+                title: props.t.colSize,
+                width: { min: 72, default: 80 },
+                align: "end" as const,
+                cell: (row: WebhookLog) => sizeOf(row, props.locale),
+                drop: true,
+              },
+            ]),
       ];
     return [
       time,
       method,
-      { title: props.t.colTarget, width: { min: 104, default: 120 }, cell: (row) => ({ lines: [hostOf(row), targetOf(row)] }) },
+      // where it went takes what is left: the host and its path are the request's name
+      { title: props.t.colTarget, cell: (row) => ({ lines: [hostOf(row), targetOf(row)] }) },
       { title: props.t.colStatus, width: { min: 136, default: 140 }, cell: (row) => <AnswerState log={row} t={props.t} /> },
       {
         title: props.t.colDuration,
@@ -276,7 +288,6 @@ const Part = (props: { title: string; count?: string; value: unknown; t: Webhook
 /** The open request beside the list: what came or went, its answer, both bodies and both header sets. */
 export const RequestPane = (props: {
   log: WebhookLog | undefined;
-  endpointName: string | undefined;
   t: WebhookMessages;
   when: (value: string) => string;
   listLabel: string;
@@ -292,7 +303,6 @@ export const RequestPane = (props: {
       () => toast(props.t.copied, { status: "ok" }),
       () => toast(props.t.copyFailed, { status: "bad" }),
     );
-  const kind = (log: WebhookLog) => (log.direction === "incoming" ? props.t.incomingRequest : props.t.outgoingRequest);
   // what the request is about names it: the event a service sends, or where a sent request went
   const title = () => (props.log ? (props.log.direction === "incoming" ? summaryOf(props.log) : hostOf(props.log)) : props.t.requests);
   const headerCount = (headers: Record<string, string> | null) => String(Object.keys(headers ?? {}).length);
@@ -313,10 +323,9 @@ export const RequestPane = (props: {
                       ? (props.mark ?? { icon: "webhook" })
                       : { icon: "send", color: methodColors[log().method] }
                   }
-                  ids={[
-                    { icon: log().direction === "incoming" ? "webhook" : "send", value: props.endpointName ?? kind(log()) },
-                    { icon: "clock", value: props.when(log().createdAt) },
-                  ]}
+                  // only the time: the endpoint stands in the marked row, the filter and the address below, and a
+                  // second identifier would be cut beside a long event name (k2b-ui gap: ids are cut without "…")
+                  ids={[{ icon: "clock", value: props.when(log().createdAt) }]}
                 />
               )}
             </Show>

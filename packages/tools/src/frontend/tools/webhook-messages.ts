@@ -101,8 +101,6 @@ export const webhookMessages = i18n.define({
       requestSent: "Request sent",
       requestFailed: "Request failed",
       dataNotice: "Webhook tester data is stored on the server. Endpoint names, requests, headers, and bodies are logged for inspection.",
-      incomingRequest: "Incoming request",
-      outgoingRequest: "Outgoing request",
       copyJson: "Copy JSON",
       copied: "Copied",
       close: "Close",
@@ -221,8 +219,6 @@ export const webhookMessages = i18n.define({
       requestFailed: "Anfrage fehlgeschlagen",
       dataNotice:
         "Daten des Webhook-Testers werden auf dem Server gespeichert. Endpunktnamen, Anfragen, Header und Anfrageinhalte werden zur Auswertung protokolliert.",
-      incomingRequest: "Eingehende Anfrage",
-      outgoingRequest: "Ausgehende Anfrage",
       copyJson: "JSON kopieren",
       copied: "Kopiert",
       close: "Schließen",

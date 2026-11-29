@@ -4,12 +4,14 @@ import { useLocale } from "@k2b/ui";
 import {
   Band,
   Button,
+  Cells,
   Dialog,
   Empty,
   Failed,
   Field,
   FilterBar,
   HeadSearch,
+  Inline,
   Input,
   List,
   Menu,
@@ -308,49 +310,85 @@ function Received(props: { data: WebhookTesterData }) {
             </>
           }
         >
-          <Section title={t().endpoints} count={endpointsFailed() ? undefined : endpoints().length}>
+          {/* with a request open the list is only the requests: the request beside it says where it came from */}
+          <Show when={!request()}>
             <Show
-              when={!endpointsFailed()}
+              when={!endpointsFailed() && endpoints().length >= 2 && endpoints().length <= 4}
               fallback={
-                // when the requests failed too, one statement and one way to try again stand for both
-                <Failed
-                  text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed}
-                  onRetry={() => (failed() ? refreshAll() : void queries.endpoints.refresh().catch(() => undefined))}
-                />
+                <Section title={t().endpoints} count={endpointsFailed() ? undefined : endpoints().length}>
+                  <Show
+                    when={!endpointsFailed()}
+                    fallback={
+                      // when the requests failed too, one statement and one way to try again stand for both
+                      <Failed
+                        text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed}
+                        onRetry={() => (failed() ? refreshAll() : void queries.endpoints.refresh().catch(() => undefined))}
+                      />
+                    }
+                  >
+                    <Show
+                      when={endpoints().length > 0}
+                      fallback={
+                        <Empty
+                          icon="webhook"
+                          text={t().noEndpoints}
+                          action={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
+                        />
+                      }
+                    >
+                      <List label={t().endpoints}>
+                        <For each={endpoints()}>
+                          {(endpoint) => (
+                            <Menu.Context items={deeds(endpoint)}>
+                              <Row
+                                mark={{ icon: "webhook", color: toolColors.endpoint }}
+                                lines={[endpoint.name, shortUrlOf(endpoint)]}
+                                meta={t().requestCount({ count: endpoint.requestCount })}
+                                time={endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet}
+                                current={state().filters.endpoint === endpoint.id}
+                                href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
+                                onNavigate={filterTo(endpoint) ? applyFilter(filterTo(endpoint)!) : undefined}
+                                end={
+                                  <>
+                                    <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
+                                    <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
+                                  </>
+                                }
+                              />
+                            </Menu.Context>
+                          )}
+                        </For>
+                      </List>
+                    </Show>
+                  </Show>
+                </Section>
               }
             >
-              <Show
-                when={endpoints().length > 0}
-                fallback={
-                  <Empty icon="webhook" text={t().noEndpoints} action={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }} />
-                }
-              >
-                <List label={t().endpoints}>
-                  <For each={endpoints()}>
-                    {(endpoint) => (
-                      <Menu.Context items={deeds(endpoint)}>
-                        <Row
-                          mark={{ icon: "webhook", color: toolColors.endpoint }}
-                          lines={[endpoint.name, shortUrlOf(endpoint)]}
-                          meta={t().requestCount({ count: endpoint.requestCount })}
-                          time={endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet}
-                          current={state().filters.endpoint === endpoint.id}
-                          href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
-                          onNavigate={filterTo(endpoint) ? applyFilter(filterTo(endpoint)!) : undefined}
-                          end={
-                            <>
-                              <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
-                              <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
-                            </>
-                          }
-                        />
-                      </Menu.Context>
-                    )}
-                  </For>
-                </List>
-              </Show>
+              {/* k2b-ui gap: Tiles have no copy or menu of their own; the strip is drawn with Cells, at most four */}
+              <Cells>
+                <For each={endpoints()}>
+                  {(endpoint) => (
+                    <Cells.Cell
+                      icon="webhook"
+                      color={toolColors.endpoint}
+                      label={endpoint.name}
+                      href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
+                      // the address is long: its copy stands here, and the open request shows it whole
+                      value={
+                        <Inline>
+                          <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
+                          <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
+                        </Inline>
+                      }
+                      meta={`${t().requestCount({ count: endpoint.requestCount })} · ${
+                        endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
+                      }`}
+                    />
+                  )}
+                </For>
+              </Cells>
             </Show>
-          </Section>
+          </Show>
           <Show
             when={!failed()}
             fallback={
@@ -386,7 +424,6 @@ function Received(props: { data: WebhookTesterData }) {
         <Show when={request()}>
           <RequestPane
             log={openLog()}
-            endpointName={endpoints().find((endpoint) => endpoint.id === openLog()?.endpointId)?.name}
             t={t()}
             locale={locale()}
             mark={endpointMark()}
@@ -647,7 +684,6 @@ function Sent(props: { data: WebhookTesterData }) {
         <Show when={request()}>
           <RequestPane
             log={openLog()}
-            endpointName={undefined}
             t={t()}
             locale={locale()}
             when={when()}
