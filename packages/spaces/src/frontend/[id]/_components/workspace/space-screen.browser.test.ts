@@ -80,7 +80,8 @@ describe("a Space on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&groupBy=none", "huge");
     try {
       expect(performance.now() - started).toBeLessThan(5_000);
-      expect(await tab.locator('[data-k2-part="Row"]').count()).toBe(50);
+      // the list's rows (ported from the mockup, space-list.port.css)
+      expect(await tab.locator(".sl-it").count()).toBe(50);
       expect(await tab.getByText("Page 1 of 20").count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
@@ -288,31 +289,21 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  test("a search in the head writes q into the address and loads the list for it", async () => {
-    const { context, tab, errors, seen } = await open(wide, "/app/spaces/Space1?view=table");
-    try {
-      const search = tab.getByRole("searchbox", { name: "Search items" });
-      await search.fill("shelf");
-      await search.press("Enter");
-      await tab.waitForURL(/q=shelf/);
-      expect(seen.views.some((href) => href.includes("q=shelf") && href.includes("view=table"))).toBe(true);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
   // A failed load for a new address: the rows of the old one must not pass for its result, and the problem stands once.
   for (const address of ["/app/spaces/Space1?view=list", "/app/spaces/Space1?view=table", "/app/spaces/Space1?view=kanban"])
-    test(`${address.split("?")[1]}: a search that fails hides the rows of the old address and names the failure at the top`, async () => {
+    test(`${address.split("?")[1]}: a load that fails hides the rows of the old address and names the failure at the top`, async () => {
       const { context, tab, errors } = await open(wide, address, "usual", { failSearch: true });
       try {
         const pane = tab.locator('[data-k2-workspace] [data-k2-part="Pane"]:not([data-detail])').first();
         const rows = pane.locator('a[href*="item="]');
         expect(await rows.count()).toBeGreaterThan(0);
-        const search = tab.getByRole("searchbox", { name: "Search items" });
-        await search.fill("shelf");
-        await search.press("Enter");
+        // the Space follows Back and forward to an address with words (the head holds no search field since the head rule)
+        await tab.evaluate(() => {
+          const next = new URL(location.href);
+          next.searchParams.set("q", "shelf");
+          history.pushState(history.state, "", next);
+          dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        });
         const problem = pane.locator('[data-k2-part="Notice"][data-tone="bad"]');
         await problem.waitFor();
         await settled(tab);
@@ -330,14 +321,43 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
-  test("New task offers the blank task and opens its form", async () => {
+  // Ported from the approved mockup v6 (frame "task", item.port.css): the open item leads with its identity head on the
+  // Space's tint – its kind's mark, its name, one quiet line (kind · Space · state), and Due, Assigned and Status side by
+  // side; no status row of its own under the pane's head.
+  test("an open task leads with its tinted identity head: mark, name, the quiet line and three facts", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item01");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const head = detail.locator(".it-dhead[data-port]");
+      await head.waitFor();
+      expect(await head.locator("h1").textContent()).toBe("Clear out shelf B");
+      expect(await head.locator(".it-mark .ti-circle-check").count()).toBe(1);
+      expect((await head.locator(".it-ometa").textContent())?.startsWith("Task · ")).toBe(true);
+      expect(await head.locator(".it-dfacts dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);
+      expect(await detail.locator(':scope > [data-slot="status"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
+  // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
+  // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.
+  test("the Space's head holds no search and no New task; the sidebar's New task opens the form", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
     try {
-      await tab.getByRole("button", { name: "New task" }).first().click();
-      await tab
-        .getByRole("menuitem", { name: /New task|Blank task/ })
-        .first()
-        .click();
+      const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
+      await head.locator('[data-k2-part="Tabs"]').waitFor();
+      expect(await head.locator('input[type="search"], [data-k2-part="Input"][data-search]').count()).toBe(0);
+      expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
+      expect(await head.getByText("New task").count()).toBe(0);
+      await head.getByRole("button", { name: "Space menu" }).click();
+      await tab.getByRole("menuitem", { name: /Search in/ }).waitFor();
+      expect(await tab.getByRole("menuitem", { name: /Blank task|New task/ }).count()).toBeGreaterThan(0);
+      await tab.keyboard.press("Escape");
+      // a command link, so it also works before the page is live; a plain click opens the form in place
+      await tab.locator('[data-k2-part="Nav"] [aria-label="New task"]').click();
       await tab.getByRole("dialog").first().waitFor();
       expect(errors).toEqual([]);
     } finally {

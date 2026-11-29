@@ -486,6 +486,10 @@ cleanup error; the probe reports that the page or browser is closed. Do not
 call Playwright between catching an error and reporting it: after the browser
 closed, Playwright rejects every call with one shared error object and
 rewrites its message, so the reported error names the later call.
+The probe also lists what the page itself fetched (its last ten resource
+timing entries) and the scripts the document holds, so a module script whose
+imports the page never asked for shows apart from a network event the test
+missed.
 No commit with an open document request points to the server or network.
 A commit with an open subresource points to that request. A silent main
 thread after a commit points to a blocked page; see
@@ -834,7 +838,11 @@ branch:
   `fonts.css` and reports each served face to `served`. After `setContent`,
   some runs set the page in the fallback font. Without the preloads, a late
   face stays out of the server's page, but WebKit draws text laid out later
-  with it, such as an island's first render. The `core-font-preloads` rule
+  with it, such as an island's first render. A test of a slow first visit
+  puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `scripts/fixtures/cloud-font-head.ts`) and delays
+  the font files in its server: a route held in Playwright stays a failed face
+  in WebKit, so it never shows what a late download does. The `core-font-preloads` rule
   reports a test or fixture that builds `fonts.css` without `plexPreloads`;
   its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
@@ -1190,7 +1198,11 @@ stack's cached settings to the tests and the tests' values to the stack. The dev
 stack therefore runs a second Valkey only for tests on port `6380`; the one on
 `6379` belongs to the applications. A database index is no way out, because
 the fixture refuses one. In CI, the gate's Valkey serves only the tests, so it
-stays on `6379`.
+stays on `6379`. Within the test Valkey, `scripts/fixtures/test-valkey.ts` leases
+each test process a numbered database of its own for as long as it lives and
+empties it only right after the lease; when all are leased, the process shares
+database 0 without emptying it. The platform's clients and `requireInfraUrl("valkey")` use it, and a
+process a test starts inherits it, so test files never share cache keys (#4629).
 
 ```bash
 CLOUD_TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/cloud_{checkout}_test' \
@@ -1430,6 +1442,15 @@ the same PR; merge queue runs each have a unique concurrency group and are
 never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
+
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,

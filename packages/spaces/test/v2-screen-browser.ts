@@ -151,10 +151,11 @@ export const layoutProblems = async (tab: Page): Promise<string[]> => {
   // few letters a line, which the shared rules do not see in rows of one or two lines.
   const squeezed = await tab.evaluate(() =>
     // A row's title is what names it: the element its open link or its box points at, else its first named span.
-    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')]
+    // (a Space's list rows are ported from the mockup: `.sl-it` with its title link)
+    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Row"], .sl-it')]
       .map((row) => {
         const named = row.querySelector("[aria-labelledby]")?.getAttribute("aria-labelledby");
-        return (named ? document.getElementById(named) : null) ?? row.querySelector<HTMLElement>("span[id]");
+        return (named ? document.getElementById(named) : null) ?? row.querySelector<HTMLElement>("span[id], a.sl-t");
       })
       .filter((title): title is HTMLElement => title !== null && title.getClientRects().length > 0)
       .filter((title) => {

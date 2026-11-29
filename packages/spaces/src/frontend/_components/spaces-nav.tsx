@@ -1,8 +1,10 @@
+import { openCommand } from "@k2b/cloud/browser/commands";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { Nav, type NavGroup, type NavItem, type NavSearch, useToast } from "@k2b/ui/v2";
+import { type Action, Nav, type NavGroup, type NavItem, type NavSearch, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, lazy, Show } from "solid-js";
+import { spaceCommandMessages } from "../../commands";
 import { setPinnedSpaceIds } from "../[id]/_components/settings/SpaceSettingsStore";
 import {
   createPinnedSpaces,
@@ -102,20 +104,57 @@ export function useSpacesNav(props: SpacesNavProps) {
   const groups = createMemo(() => groupsFor(query()));
   const menuGroups = createMemo(() => groupsFor(""));
   // "Find a Space" stands from the first Space (mockup v6): it filters the shown Spaces, "+n more" opens the search of all.
-  const search = (): NavSearch => ({ label: t().findSpace, value: query(), onInput: setQuery });
-  return { groups, menuGroups, search, creating, setCreating };
+  // Enter hands its words to the Cloud search scoped to Spaces (head rule, 29.11.: no search field in a head, the
+  // search sits at the top of the sidebar), which finds Spaces, tasks and events; the sidebar then shows all again.
+  const search = (): NavSearch => ({
+    label: t().findSpace,
+    value: query(),
+    onInput: setQuery,
+    onKeyDown: (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      const words = query().trim();
+      openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, ...(words ? { query: words } : {}) });
+      setQuery("");
+    },
+  });
+  /**
+   * The main action at the top of the sidebar (head rule, 29.11.): a new task through the command of Spaces, which asks
+   * for the Space where the page names none; a failure says so and offers to try again. A page with a Space of its own
+   * passes its own.
+   */
+  const composeTask = (): Promise<void> =>
+    openCommand("spaces.task.compose", {})
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        toast(error instanceof Error && error.message ? error.message : spaceCommandMessages.resolve([locale()]).t.failed, {
+          status: "bad",
+          retry: composeTask,
+        });
+      });
+  const newTask = (): Action => ({ label: t().newTask, icon: "plus", onClick: () => void composeTask() });
+  return { groups, menuGroups, search, creating, setCreating, newTask };
 }
 
 /** Loaded only when someone starts a new Space, so the page script stays small. */
 const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"));
 
-/** The sidebar of every Spaces page, the same entries in the shell's phone menu, and the "New space" dialog. */
-export default function SpacesNav(props: { nav: ReturnType<typeof useSpacesNav>; label?: string }) {
+/**
+ * The sidebar of every Spaces page, the same entries in the shell's phone menu, and the "New space" dialog. Its main
+ * action stands beside its name: the page's own (`primary`, such as a Space's New event), else New task; `null` for none.
+ */
+export default function SpacesNav(props: { nav: ReturnType<typeof useSpacesNav>; label?: string; primary?: Action | null }) {
   return (
     <>
       {/* The phone bar names the open place, such as the Space, and opens the same entries as the sidebar. */}
       <V2WorkspaceNavigation label={props.label ?? "Spaces"} groups={props.nav.menuGroups()} />
-      <Nav title="Spaces" icon="layout-kanban" search={props.nav.search()} groups={props.nav.groups()} />
+      <Nav
+        title="Spaces"
+        icon="layout-kanban"
+        primary={props.primary === null ? undefined : (props.primary ?? props.nav.newTask())}
+        search={props.nav.search()}
+        groups={props.nav.groups()}
+      />
       <Show when={props.nav.creating()}>
         <CreateSpaceDialog open onClose={() => props.nav.setCreating(false)} />
       </Show>

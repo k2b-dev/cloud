@@ -740,7 +740,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           <Show when={quiet() && viewSections().length > 0}>
             <span class="k2-fbar-gap" aria-hidden="true" />
             <span class="k2-fbar-more">
-              <Menu icon="adjustments-horizontal" label={t().view} items={viewSections()} />
+              <ActionMenu icon="adjustments-horizontal" label={t().view} items={viewSections()} />
             </span>
           </Show>
         </div>

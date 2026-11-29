@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, HeadSearch, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Avatar, Bar, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
@@ -126,10 +126,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     }),
   );
   const primaryLabel = view === "calendar" ? t.newEvent : t.newTask;
-  /** The search of the head runs through the view below, which owns its address and its loading. */
-  const [search, setSearch] = createSignal<(text: string) => void>();
-  /** The words in the search box: the address's at first, then what the person types, and history sets its entry's. */
-  const [searchText, setSearchText] = createSignal(route.filter.search);
   createEffect(() => {
     if (!state.canWrite) return;
     const commands = spaceCommandMessages.resolve([locale()]).t;
@@ -176,12 +172,27 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
   const cloudId = useCloudIdCopy();
+  /**
+   * The Space's main action, at the top of the sidebar and floating on the phone: a command link (the view's address with
+   * `?command=`), so it also works before the page is live and opens in a new tab; a plain click opens the form in place.
+   */
+  const createAction = (): Action => ({
+    label: primaryLabel,
+    icon: "plus",
+    href: spacePrimaryHref({ space: state.space, query: committedQuery(), currentView: view }),
+    onNavigate: () => {
+      const viaCalendar = calendarChoose();
+      if (viaCalendar) viaCalendar({ type: "blank", kind: "event" });
+      else void create.createItem({ type: view === "calendar" ? "event" : "task" });
+    },
+  });
   const spaceMenu = (): MenuEntry[] => [
     { label: t.spaceSettings, icon: "settings", href: `${spaceHref}/settings` },
-    // One search place: where the head holds the search, the menu does not offer another; ⌘ ⇧ K stays a command.
-    ...(view === "calendar"
-      ? [{ label: t.searchInSpace({ space: state.space.name }), icon: "search", meta: "⌘ ⇧ K", onClick: () => void searchSpace() }]
-      : []),
+    // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and ⌘ ⇧ K.
+    { label: t.searchInSpace({ space: state.space.name }), icon: "search", meta: "⌘ ⇧ K", onClick: () => void searchSpace() },
+    // The ways to create, from a template too, that the head's create menu held before the head rule; New task itself
+    // stands at the top of the sidebar.
+    ...(state.canWrite ? (["separator", ...createEntries(), "separator"] satisfies MenuEntry[]) : []),
     ...(state.space.icalToken
       ? [
           {
@@ -234,8 +245,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     onCleanup(
       listenPopState(({ url }) => {
         follow(url.href);
-        // Back and forward show the words of their entry, also over words typed and not yet searched.
-        if (url.pathname === spaceHref) setSearchText(url.searchParams.get("q") ?? "");
       }),
     );
   });
@@ -248,9 +257,10 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   };
   const viewLabel = (id: View) => ({ list: t.list, table: t.table, kanban: t.kanban, calendar: t.calendar })[id];
 
-  // The head of the Space: its views, its search, its people, its menu and the create action. In the list, the table and
-  // the board it is the head of the work pane, so the pane's toolbar (filters, count, order, grouping) joins it as one
-  // block, in one row where the pane is wide (approved mockup v6, frame "list"); the calendar keeps it over the workspace.
+  // The head of the Space: its views, its people and its menu (head rule, 29.11.: no search field and no main action in a
+  // head; they stand at the top of the sidebar). In the list, the table and the board it is the head of the work pane, so
+  // the pane's toolbar (filters, count, order, grouping) joins it as one block, in one row where the pane is wide
+  // (approved mockup v6, frame "list"); the calendar keeps it over the workspace.
   const head = () => (
     <Bar
       // The Space is named once: by its current entry in the sidebar, and by the shell's bar on the phone (review
@@ -268,23 +278,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
       }
       end={
         <>
-          <Show when={view !== "calendar"}>
-            <HeadSearch
-              label={t.searchItems}
-              value={searchText()}
-              onInput={setSearchText}
-              onKeyDown={(event) => {
-                if (event.isComposing) return;
-                const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Enter") search()?.(input.value.trim());
-                if (event.key === "Escape" && input.value) {
-                  input.value = "";
-                  setSearchText("");
-                  search()?.("");
-                }
-              }}
-            />
-          </Show>
           <Show when={props.people.length > 0}>
             {/* The first people and "+n" for the rest; the Space menu names all of them. */}
             {/* k2b-ui gap: initials take the first two words ("CA" for "Christopher Alexander Montgomery III") and split an emoji. */}
@@ -298,11 +291,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             />
           </Show>
           <Menu label={t.headSpaceMenu} items={spaceMenu()} />
-          <Show when={state.canWrite}>
-            <Menu variant="primary" icon="plus" floats disabled={create.pending()} items={createEntries()}>
-              {primaryLabel}
-            </Menu>
-          </Show>
         </>
       }
     />
@@ -310,27 +298,14 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   return (
     <Workspace
-      sidebar={<SpacesNav nav={nav} label={state.space.name} />}
+      sidebar={<SpacesNav nav={nav} label={state.space.name} primary={state.canWrite ? createAction() : null} />}
       // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
       head={view === "calendar" ? head() : undefined}
       primary={
         // The phone's main action belongs to the page in view (coordinator, 26.11.): an open item is its own page with
         // back, its title and its deeds in its head, so the list's "New task" leaves with the list and comes back with it.
         // Workspace shows `primary` only on the phone; the head's create menu stays on wider screens.
-        state.canWrite && !detail.open()
-          ? {
-              label: primaryLabel,
-              icon: "plus",
-              // A command link (the view's address with `?command=`), so the phone's main action also works before the
-              // page is live and opens in a new tab; a plain click opens the form in place.
-              href: spacePrimaryHref({ space: state.space, query: committedQuery(), currentView: view }),
-              onNavigate: () => {
-                const viaCalendar = calendarChoose();
-                if (viaCalendar) viaCalendar({ type: "blank", kind: "event" });
-                else void create.createItem({ type: view === "calendar" ? "event" : "task" });
-              },
-            }
-          : undefined
+        state.canWrite && !detail.open() ? createAction() : undefined
       }
     >
       <RememberSpace spaceId={state.space.id} />
@@ -345,7 +320,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           <ItemsPane
             head={head()}
             space={state.space}
-            onSearchReady={(run) => setSearch(() => run)}
             currentView={view === "table" ? "table" : "list"}
             filter={route.filter}
             initialItemsResult={state.itemsResult}
@@ -360,7 +334,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           <BoardPane
             head={head()}
             space={state.space}
-            onSearchReady={(run) => setSearch(() => run)}
             filter={route.filter}
             baseUrl={route.itemLinkBaseUrl}
             wormholes={state.wormholes}

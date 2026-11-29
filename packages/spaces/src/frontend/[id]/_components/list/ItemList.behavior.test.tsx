@@ -159,7 +159,10 @@ const box = (title: string) =>
     (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
   ) ?? null;
 const done = (toggle: HTMLInputElement) => toggle.checked;
-const titles = () => [...dom.root.querySelectorAll('[data-k2-part="Row"] .k2-row-title')].map((element) => element.textContent);
+const titles = () => [...dom.root.querySelectorAll(".sl-it .sl-t")].map((element) => element.textContent);
+/** The groups of the ported list (space-list.port.css): a section with its head; the head's first words name it. */
+const sectionsNow = () => [...dom.root.querySelectorAll<HTMLElement>("section.sl-grp")];
+const nameOf = (section: Element) => section.querySelector("h3")?.firstChild?.textContent ?? null;
 /** The Undo of the open toast; a closing toast stays in the document for its animation. */
 const undoButton = () =>
   [...document.querySelectorAll<HTMLButtonElement>(".k2b-toast__action")].find(
@@ -172,7 +175,9 @@ domTest("a task's tick leads its row, named by its title, and there is no tick a
   for (const title of ["Draft agenda", "Book room", "Send invites"]) {
     const tick = box(title);
     expect(tick).not.toBeNull();
-    const row = tick!.closest('[data-k2-part="Row"]')!;
+    const row = tick!.closest(".sl-it")!;
+    // the port's root says it is port markup (data-port, #4731/#4721)
+    expect(row.closest(".sl-port")?.hasAttribute("data-port")).toBe(true);
     // before the title in the row
     const name = document.getElementById(tick!.getAttribute("aria-labelledby") ?? "")!;
     expect(tick!.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -326,9 +331,9 @@ domTest("keeps a ticked task in its group while it leaves, also among the overdu
   await mount("active", { groupBy: "deadline" });
   jest.useFakeTimers();
   const groups = () =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].map((section) => ({
-      group: section.querySelector("h3")?.textContent,
-      titles: [...section.querySelectorAll('[data-k2-part="Row"] .k2-row-title')].map((element) => element.textContent),
+    sectionsNow().map((section) => ({
+      group: nameOf(section),
+      titles: [...section.querySelectorAll(".sl-it .sl-t")].map((element) => element.textContent),
     }));
   expect(groups()).toEqual([{ group: "Overdue", titles: ["Draft agenda", "Book room", "Send invites"] }]);
   const ticked = box("Book room")!;
@@ -365,18 +370,17 @@ domTest(
         groupBy: "deadline",
         groupCounts: { "date:2026-12-02": 1, "date:2026-12-07": 1, "date:2026-12-10": 4 },
       });
-      const sections = [...dom.root.querySelectorAll('section[data-k2-part="Section"]')];
-      expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual(["Wednesday", "Later"]);
-      // a day's head says its date after the count, quietly (#4698 `meta`); Later spans many days and says none
-      expect(
-        sections.map((section) => section.querySelector("h3")?.parentElement?.querySelector("[title]")?.getAttribute("title") ?? null),
-      ).toEqual(["Dec 2", null]);
+      const sections = sectionsNow();
+      expect(sections.map(nameOf)).toEqual(["Wednesday", "Later"]);
+      // a day's head says its date after the count, quietly (mockup "Wednesday 2 2 Dec"); Later spans many days and says none
+      expect(sections.map((section) => section.querySelector("h3 .sl-d")?.textContent ?? null)).toEqual(["Dec 2", null]);
       const later = sections[1]!;
-      expect(later.querySelector("h3")?.nextElementSibling?.textContent).toBe("5");
-      const rows = [...later.querySelectorAll('[data-k2-part="Row"]')].map((row) => row.textContent ?? "");
+      expect(later.querySelector("h3 em")?.textContent).toBe("5");
+      const rows = [...later.querySelectorAll(".sl-it")].map((row) => row.textContent ?? "");
       expect(rows.length).toBe(2);
-      expect(rows[0]).toContain("Dec 7");
-      expect(rows[1]).toContain("Dec 10");
+      // a later row says its day in the row's column, as the mockup's Later ("Mon 7", "Thu 10")
+      expect(rows[0]).toContain("Mon 7");
+      expect(rows[1]).toContain("Thu 10");
       expect(rows.every((row) => row.includes("Nobody"))).toBe(true);
     } finally {
       setSystemTime();
@@ -384,18 +388,18 @@ domTest(
   },
 );
 
-// Mockup v6 (frame "list"): "now" stands between today's rows by their time (#4659 `NowLine`), only in Today.
+// Mockup v6 (frame "list"): "now" stands between today's rows by their time, only in Today.
 domTest("the now line stands in Today between the rows before and after now, and nowhere else", async () => {
   setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
   try {
     const times = { TaskA: "2026-11-30T07:00:00.000Z", TaskB: "2026-11-30T11:30:00.000Z", TaskC: "2026-12-01T09:00:00.000Z" };
     for (const item of server.values()) server.set(item.id, { ...item, deadline: times[item.id as keyof typeof times] });
     await mount("active", { groupBy: "deadline" });
-    const lines = [...dom.root.querySelectorAll('[data-k2-part="NowLine"]')];
+    const lines = [...dom.root.querySelectorAll(".sl-now")];
     expect(lines).toHaveLength(1);
     const line = lines[0]!;
-    expect(line.getAttribute("aria-label")).toMatch(/^Now, /);
-    expect(line.closest('section[data-k2-part="Section"]')?.querySelector("h3")?.textContent).toBe("Today");
+    expect(line.getAttribute("aria-label")).toMatch(/^Now \d{2}:\d{2}$/);
+    expect(nameOf(line.closest("section.sl-grp")!)).toBe("Today");
     // after the row of 07:00, before the row of 11:30
     expect(line.previousElementSibling?.textContent).toContain("Draft agenda");
     expect(line.nextElementSibling?.textContent).toContain("Book room");
@@ -407,10 +411,7 @@ domTest("the now line stands in Today between the rows before and after now, and
 domTest("collapses a group with its last task, header and gap included, then lets it go", async () => {
   await mount("active", { groupBy: "column" });
   jest.useFakeTimers();
-  const section = (name: string) =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].find(
-      (candidate) => candidate.querySelector("h3")?.textContent === name,
-    ) ?? null;
+  const section = (name: string) => sectionsNow().find((candidate) => nameOf(candidate) === name) ?? null;
   box("Draft agenda")!.click();
   await settle();
   expect(section("To Do")).not.toBeNull();
@@ -465,8 +466,7 @@ domTest("still confirms a completion with Undo when the list cannot be read agai
 
 domTest("headers use full filtered counts, including zero, and fall back to visible rows when absent", async () => {
   await mount("active", { groupBy: "column", groupCounts: { Col001: 57, Col002: 0 } });
-  const counts = () =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].map((section) => section.querySelector(".k2-sh-count")?.textContent);
+  const counts = () => sectionsNow().map((section) => section.querySelector("h3 em")?.textContent);
   expect(counts()).toEqual(["57", "0"]);
   dispose!();
   dispose = undefined;

@@ -28,7 +28,10 @@ test.skipIf(isServer)("a New task that fails says why and offers Try again, whic
     dom.root,
   );
   const button = (label: string) =>
-    Array.from(dom.document.querySelectorAll<HTMLElement>("button, a")).find((element) => element.textContent?.trim() === label);
+    // by its words, or by its name where it shows only its symbol (New task beside the sidebar's name, head rule 29.11.)
+    Array.from(dom.document.querySelectorAll<HTMLElement>("button, a")).find(
+      (element) => element.textContent?.trim() === label || element.getAttribute("aria-label") === label,
+    );
   try {
     button("New task")!.click();
     await Bun.sleep(30);

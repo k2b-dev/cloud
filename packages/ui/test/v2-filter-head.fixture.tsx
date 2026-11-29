@@ -73,8 +73,34 @@ const OwnGroupScreen = (props: { search: string }) => {
   );
 };
 
+// `?_bare`: a list whose quiet bar is only "Filter" (no count, no order, no quick filter): on the phone it keeps the
+// filter's symbol in the head's row and adds no line (coordinator 29.11.)
+const bare = defineListQuery({
+  key: "cards-bare",
+  fields: { tag: query.fields.tag },
+  sort: { options: { due: { label: "Fällig" } }, default: { field: "due", direction: "asc" } },
+});
+
+const BareScreen = (props: { search: string }) => {
+  const [state, setState] = createSignal<ListQueryStateOf<typeof bare>>(bare.parse(props.search).state);
+  return (
+    <Workspace>
+      <Pane
+        label="Karten"
+        head={<Bar start={<Path label="Ort" items={[{ label: "Werkstatt" }]} />} end={<Button variant="primary">Karte</Button>} />}
+        status={<FilterBar query={bare} state={state()} onChange={setState} />}
+      >
+        <List label="Karten">
+          <Row lines={["Hof fegen"]} />
+        </List>
+      </Pane>
+    </Workspace>
+  );
+};
+
 export const FilterHeadScreen = (props: { search: string }) => {
   if (new URLSearchParams(props.search).has("_own")) return <OwnGroupScreen search={props.search} />;
+  if (new URLSearchParams(props.search).has("_bare")) return <BareScreen search={props.search} />;
   const [state, setState] = createSignal<State>(query.parse(props.search).state);
   // `?full`: a sidebar (the list pane under 1200 px, a head row of 48) and a head end of a search, two deeds and "+"
   const full = new URLSearchParams(props.search).has("full");
