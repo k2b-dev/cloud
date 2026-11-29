@@ -237,7 +237,13 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 onInput={(name) => f.edit("name", name)}
                                 disabled={f.disabled()}
                               />
-                              <Show when={f.fieldError("name")}>{(error) => <p class="gw-al-err" role="alert">{error()}</p>}</Show>
+                              <Show when={f.fieldError("name")}>
+                                {(error) => (
+                                  <p class="gw-al-err" role="alert">
+                                    {error()}
+                                  </p>
+                                )}
+                              </Show>
                             </div>
                           </div>
                           <div class="gw-al-set">
@@ -253,25 +259,13 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 onInput={(url) => f.edit("url", url)}
                                 disabled={f.disabled()}
                               />
-                              <Show when={f.fieldError("url")}>{(error) => <p class="gw-al-err" role="alert">{error()}</p>}</Show>
-                            </div>
-                          </div>
-                          <div class="gw-al-set">
-                            <div class="gw-al-sl">
-                              <b>{g().method}</b>
-                              <span>{g().methodDescription}</span>
-                            </div>
-                            <div class="gw-al-ctl">
-                              <Select
-                                label={g().method}
-                                options={[
-                                  { value: "GET", label: "GET ping" },
-                                  { value: "POST", label: "POST JSON" },
-                                ]}
-                                value={f.draft().method}
-                                onChange={(method) => f.form.update({ method: method === "POST" ? "POST" : "GET" })}
-                                disabled={f.disabled()}
-                              />
+                              <Show when={f.fieldError("url")}>
+                                {(error) => (
+                                  <p class="gw-al-err" role="alert">
+                                    {error()}
+                                  </p>
+                                )}
+                              </Show>
                             </div>
                           </div>
                           <div class="gw-al-set">
@@ -336,42 +330,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                           </div>
                           <div class="gw-al-set">
                             <div class="gw-al-sl">
-                              <b>{g().sendWhen}</b>
-                              <span>{g().sendWhenDescription}</span>
-                            </div>
-                            <div class="gw-al-ctl">
-                              <div class="gw-al-checks" role="group" aria-label={g().sendWhen}>
-                                <For each={SEND_ON}>
-                                  {(value) => (
-                                    <Check
-                                      label={f.sendLabel(value)}
-                                      checked={f.draft().sendOn.includes(value)}
-                                      onChange={(checked) => f.form.update({ sendOn: f.toggle(f.draft().sendOn, value, checked) })}
-                                      disabled={f.disabled()}
-                                    />
-                                  )}
-                                </For>
-                              </div>
-                            </div>
-                          </div>
-                          <div class="gw-al-set">
-                            <div class="gw-al-sl">
-                              <b>{g().repeatInterval} (min)</b>
-                              <span>{g().repeatIntervalDescription}</span>
-                            </div>
-                            <div class="gw-al-ctl">
-                              <Input
-                                type="number"
-                                min={1}
-                                label={g().repeatInterval}
-                                value={String(Math.round(f.draft().repeatIntervalMs / 60_000))}
-                                onInput={(minutes) => f.form.update({ repeatIntervalMs: Math.max(1, Number(minutes) || 1) * 60_000 })}
-                                disabled={f.disabled()}
-                              />
-                            </div>
-                          </div>
-                          <div class="gw-al-set">
-                            <div class="gw-al-sl">
                               <b>{g().enabled}</b>
                               <span>{t().enabledHint}</span>
                             </div>
@@ -385,6 +343,64 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                               />
                             </div>
                           </div>
+                          {/* the rarer settings stay one press away; closed, they keep their values (they stay in the page) */}
+                          <details class="gw-al-adv">
+                            <summary>{t().advanced}</summary>
+                            <div class="gw-al-set">
+                              <div class="gw-al-sl">
+                                <b>{g().method}</b>
+                                <span>{g().methodDescription}</span>
+                              </div>
+                              <div class="gw-al-ctl">
+                                <Select
+                                  label={g().method}
+                                  options={[
+                                    { value: "GET", label: "GET ping" },
+                                    { value: "POST", label: "POST JSON" },
+                                  ]}
+                                  value={f.draft().method}
+                                  onChange={(method) => f.form.update({ method: method === "POST" ? "POST" : "GET" })}
+                                  disabled={f.disabled()}
+                                />
+                              </div>
+                            </div>
+                            <div class="gw-al-set">
+                              <div class="gw-al-sl">
+                                <b>{g().sendWhen}</b>
+                                <span>{g().sendWhenDescription}</span>
+                              </div>
+                              <div class="gw-al-ctl">
+                                <div class="gw-al-checks" role="group" aria-label={g().sendWhen}>
+                                  <For each={SEND_ON}>
+                                    {(value) => (
+                                      <Check
+                                        label={f.sendLabel(value)}
+                                        checked={f.draft().sendOn.includes(value)}
+                                        onChange={(checked) => f.form.update({ sendOn: f.toggle(f.draft().sendOn, value, checked) })}
+                                        disabled={f.disabled()}
+                                      />
+                                    )}
+                                  </For>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="gw-al-set">
+                              <div class="gw-al-sl">
+                                <b>{g().repeatInterval} (min)</b>
+                                <span>{g().repeatIntervalDescription}</span>
+                              </div>
+                              <div class="gw-al-ctl">
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  label={g().repeatInterval}
+                                  value={String(Math.round(f.draft().repeatIntervalMs / 60_000))}
+                                  onInput={(minutes) => f.form.update({ repeatIntervalMs: Math.max(1, Number(minutes) || 1) * 60_000 })}
+                                  disabled={f.disabled()}
+                                />
+                              </div>
+                            </div>
+                          </details>
                         </section>
                         <Show when={webhook}>
                           {(open) => (
@@ -403,13 +419,11 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 <dt>{g().method}</dt>
                                 <dd class="gw-mono">{open().method === "POST" ? "POST JSON" : "GET ping"}</dd>
                               </dl>
-                              <Bar
-                                end={
-                                  <Button icon="plug" busy={f.testing()} disabled={f.form.saving()} onClick={() => void f.test()}>
-                                    {g().test}
-                                  </Button>
-                                }
-                              />
+                              <div class="gw-al-test">
+                                <Button icon="plug" busy={f.testing()} disabled={f.form.saving()} onClick={() => void f.test()}>
+                                  {g().test}
+                                </Button>
+                              </div>
                             </section>
                           )}
                         </Show>
