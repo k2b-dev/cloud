@@ -144,6 +144,13 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                   }))}
                 />
               </Show>
+              {/* How many notes and links the notebook's graph holds, as the mockup puts it in the head; only where the
+                  displays keep their names beside it (app.css), so nothing moves when it goes. */}
+              <Show when={g.hasLinks && !g.state().list}>
+                <span data-notebook-graph-count="">
+                  <Text type="meta">{t().graphNoteCount({ notes: g.model.notes.length, links: g.model.edges.length })}</Text>
+                </span>
+              </Show>
               {/* The list stands instead of the drawing: the head says how many notes it holds, and As list returns to
                   the display. */}
               <Show when={g.state().list && g.model.notes.length > 0}>

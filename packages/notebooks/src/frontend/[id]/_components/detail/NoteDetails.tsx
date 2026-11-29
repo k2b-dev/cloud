@@ -1064,60 +1064,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
         </Band>
 
-        <Section
-          title={t().hereNow}
-          count={presencePeople().length || undefined}
-          actions={[{ label: t().copyNoteLink, icon: "link", onClick: copyNoteLink }]}
-        >
-          {/* One row whatever happens: people coming and going, or the connection failing, never move what is below. */}
-          <Row
-            icon={presenceState() === "live" ? "users" : presenceState() === "loading" ? "loader-2" : "wifi-off"}
-            // Three lines, each cut with "…": long names never wrap and the row never grows (the marks share the third).
-            lines={[
-              presenceNames(),
-              presenceState() === "live" && presencePeople().length > 1 ? presenceWriting() : presenceText(),
-              // a no-break space keeps the third line as high as when it holds the hint
-              jumpEntries().length > 0 ? t().hereNowHint : "\u00a0",
-            ]}
-            // Marks are always there (also empty), so the row keeps its three-line height when people come and go.
-            marks={
-              <For each={presencePeople().slice(0, 5)}>
-                {(entry) => <Avatar name={entry.name} image={entry.src ?? undefined} color={entry.color ?? undefined} />}
-              </For>
-            }
-            // Always the same "…": the jumps to where people write, or a retry while presence is unavailable; with nothing
-            // to offer it is disabled, so the row keeps its shape.
-            end={
-              <Menu
-                label={t().hereNowHint}
-                icon="map-pin"
-                disabled={presenceMenu().length === 0}
-                items={presenceMenu().length > 0 ? presenceMenu() : [{ label: t().retry, disabled: true }]}
-              />
-            }
-          />
-        </Section>
-
-        <NoteCommentsSection
-          notebookId={props.notebookId}
-          noteId={noteId()}
-          currentUserId={props.currentUserId}
-          canWrite={props.canWrite}
-          initialCommentsPage={props.initialCommentsPage}
-          dateConfig={props.dateConfig}
-          offline={offline()}
-          onTotal={setCommentTotal}
-        />
-
-        <Show when={tasks().total > 0}>
-          <Section title={t().tasks}>
-            {/* in a section the bar is inline: Inline gives it the text edge of the rows around it */}
-            <Inline>
-              <Progress value={tasks().done} of={tasks().total} label={t().tasksDone({ done: tasks().done, total: tasks().total })} />
-            </Inline>
-          </Section>
-        </Show>
-
         <Show when={outline().length >= 2}>
           <Section title={t().contents} count={outline().length}>
             {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
@@ -1139,28 +1085,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Section>
         </Show>
 
-        <Section title={t().tags} count={relations().tags.length || undefined}>
-          <Show
-            when={relations().tags.length > 0}
-            fallback={
-              <Show when={props.canWrite}>
-                <Text type="meta" muted>
-                  {t().tagsHint}
-                </Text>
-              </Show>
-            }
-          >
+        <Show when={tasks().total > 0}>
+          <Section title={t().tasks}>
+            {/* in a section the bar is inline: Inline gives it the text edge of the rows around it */}
             <Inline>
-              <For each={relations().tags}>
-                {(tag) => (
-                  <Chip tag href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                    {`#${tag}`}
-                  </Chip>
-                )}
-              </For>
+              <Progress value={tasks().done} of={tasks().total} label={t().tasksDone({ done: tasks().done, total: tasks().total })} />
             </Inline>
-          </Show>
-        </Section>
+          </Section>
+        </Show>
 
         {/* Each direction names itself once in its head; without any link one section says so. */}
         <Show
@@ -1206,6 +1138,29 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
         </Show>
 
+        <Section title={t().tags} count={relations().tags.length || undefined}>
+          <Show
+            when={relations().tags.length > 0}
+            fallback={
+              <Show when={props.canWrite}>
+                <Text type="meta" muted>
+                  {t().tagsHint}
+                </Text>
+              </Show>
+            }
+          >
+            <Inline>
+              <For each={relations().tags}>
+                {(tag) => (
+                  <Chip tag href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
+                    {`#${tag}`}
+                  </Chip>
+                )}
+              </For>
+            </Inline>
+          </Show>
+        </Section>
+
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
           <Section title={t().attachments} count={visibleAttachments().length || undefined}>
             <Show
@@ -1246,6 +1201,51 @@ export default function NoteDetails(props: NoteDetailsProps) {
             </Index>
           </Section>
         </Show>
+
+        <NoteCommentsSection
+          notebookId={props.notebookId}
+          noteId={noteId()}
+          currentUserId={props.currentUserId}
+          canWrite={props.canWrite}
+          initialCommentsPage={props.initialCommentsPage}
+          dateConfig={props.dateConfig}
+          offline={offline()}
+          onTotal={setCommentTotal}
+        />
+
+        <Section
+          title={t().hereNow}
+          count={presencePeople().length || undefined}
+          actions={[{ label: t().copyNoteLink, icon: "link", onClick: copyNoteLink }]}
+        >
+          {/* One row whatever happens: people coming and going, or the connection failing, never move what is below. */}
+          <Row
+            icon={presenceState() === "live" ? "users" : presenceState() === "loading" ? "loader-2" : "wifi-off"}
+            // Three lines, each cut with "…": long names never wrap and the row never grows (the marks share the third).
+            lines={[
+              presenceNames(),
+              presenceState() === "live" && presencePeople().length > 1 ? presenceWriting() : presenceText(),
+              // a no-break space keeps the third line as high as when it holds the hint
+              jumpEntries().length > 0 ? t().hereNowHint : "\u00a0",
+            ]}
+            // Marks are always there (also empty), so the row keeps its three-line height when people come and go.
+            marks={
+              <For each={presencePeople().slice(0, 5)}>
+                {(entry) => <Avatar name={entry.name} image={entry.src ?? undefined} color={entry.color ?? undefined} />}
+              </For>
+            }
+            // Always the same "…": the jumps to where people write, or a retry while presence is unavailable; with nothing
+            // to offer it is disabled, so the row keeps its shape.
+            end={
+              <Menu
+                label={t().hereNowHint}
+                icon="map-pin"
+                disabled={presenceMenu().length === 0}
+                items={presenceMenu().length > 0 ? presenceMenu() : [{ label: t().retry, disabled: true }]}
+              />
+            }
+          />
+        </Section>
 
         {/* Read-only for everyone with access of their own; public-link readers never get the list. */}
         <Show when={props.accessVisible}>
