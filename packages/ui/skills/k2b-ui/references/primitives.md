@@ -188,6 +188,16 @@ what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
 
+### Attention
+
+What needs a look right now on an overview, such as under its figures:
+`label`, `items: { status, label, detail?, href?, onNavigate? }[]`, the
+most pressing first. Each a link with a dot, its words in the ink of its
+state (600), a quiet detail and "›"; side by side where there is room, on
+the phone one per line, cut with "…"; one line under the band (under
+`Figures` one block with them). Only what asks for something; leave it out
+while nothing does.
+
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,

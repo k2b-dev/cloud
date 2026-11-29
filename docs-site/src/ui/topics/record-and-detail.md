@@ -48,6 +48,12 @@ Two to four key statements side by side, with the area's colour; one under the o
 
 <Props of="Cells Cells.Cell" />
 
+### Attention
+
+What needs a look right now on an overview, the most pressing first: "1 App offline · Pulse seit 10:40 ›". Each thing is a link with a dot, its words in the colour of its state, a quiet detail and a way to where it is dealt with. They stand side by side where there is room and one per line on the phone, cut with "…". The band ends with one line; under the figures it belongs to, both are one block. List only what asks for something, and leave the band out while nothing does.
+
+<Props of="Attention" />
+
 ### Section
 
 A titled part with a count, at most two text buttons, a summary and one link to all of it at the end.

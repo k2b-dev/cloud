@@ -17,6 +17,8 @@ export { type PageAccent, pageAccent } from "./accent";
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
+// what needs a look on an overview: a module of its own, so a page without it loads none of it
+export { Attention, type AttentionItem, type AttentionProps } from "./attention";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
