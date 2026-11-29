@@ -228,9 +228,9 @@ describe("the Spaces home on v2", () => {
     }
   }, 60_000);
 
-  // Head rule: the sidebar's "Find a Space" filters the Spaces as the words come; Enter hands them to the Cloud search,
-  // scoped to Spaces (it finds Spaces, tasks and events).
-  test("Enter in the sidebar's Find a Space opens the search of Spaces with its words", async () => {
+  // Head rule (29.11.): the search of Spaces stands at the top of the sidebar, beside New task; it opens the Cloud search
+  // scoped to Spaces (it finds Spaces by name first, then tasks and events).
+  test("the sidebar's Search Spaces opens the search of Spaces", async () => {
     const { context, tab, errors } = await open(wide);
     try {
       const opened: unknown[] = [];
@@ -239,18 +239,15 @@ describe("the Spaces home on v2", () => {
         window.addEventListener("cloud.search.open", (event) => {
           const request = (event as CustomEvent<{ options: unknown; accepted: boolean }>).detail;
           request.accepted = true;
-          void (window as unknown as { recordSearch: (detail: unknown) => void }).recordSearch(request.options);
+          // the flag stands once the test's side holds the request
+          void (window as unknown as { recordSearch: (detail: unknown) => Promise<void> }).recordSearch(request.options).then(() => {
+            (window as unknown as { searchOpened?: boolean }).searchOpened = true;
+          });
         }),
       );
-      const field = tab.getByRole("searchbox", { name: "Find a Space" });
-      await field.click();
-      await field.fill("inventory");
-      await field.press("Enter");
-      // the words went on to the search; the sidebar shows all its Spaces again
-      await tab.waitForFunction(
-        () => document.querySelector<HTMLInputElement>('input[aria-label="Find a Space"], input[placeholder="Find a Space"]')?.value === "",
-      );
-      expect(opened).toEqual([{ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, query: "inventory" }]);
+      await tab.locator('[data-k2-part="Nav"]').getByText("Search Spaces", { exact: true }).click();
+      await tab.waitForFunction(() => (window as unknown as { searchOpened?: boolean }).searchOpened === true);
+      expect(opened).toEqual([{ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" } }]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
