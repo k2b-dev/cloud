@@ -117,6 +117,7 @@ export const frameMessages = i18n.define({
         count === 1 ? `1 run of “${name}” failed` : `${formatted} runs of “${name}” failed`,
       moreActions: "More",
       searchGrids: "Search Grids",
+      navActions: "Search and new",
       newIn: ({ name }: { name: string }) => `New in ${name}`,
     },
     de: {
@@ -223,6 +224,7 @@ export const frameMessages = i18n.define({
         count === 1 ? `1 Lauf von „${name}“ fehlgeschlagen` : `${formatted} Läufe von „${name}“ fehlgeschlagen`,
       moreActions: "Mehr",
       searchGrids: "In Grids suchen",
+      navActions: "Suchen und Neu",
       newIn: ({ name }) => `Neu in ${name}`,
     },
   },

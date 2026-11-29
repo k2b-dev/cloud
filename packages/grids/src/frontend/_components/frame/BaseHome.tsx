@@ -1,7 +1,7 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Avatar, Button, Canvas, Empty, Icon, Menu, type MenuEntry, Notice, Pane } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { recordCountLabel } from "../../../record-count-cap";
 import { workspaceMessages } from "../workspace/messages";
 import { type NavigationResource, navigationResources, navigationState } from "../workspace/navigation-catalog";
@@ -30,11 +30,12 @@ export type BaseHomeProps = {
 
 /**
  * A base's home (mockup `cloud-dev/w4-grids-home` v3, section `p-home`): one head tinted in the app's colour with the
- * base's sign, name, one line of what it holds, search, "New", "…" and what is stuck as at most two sentences with a
- * way out; the places of the base in its own groups with how many entries they hold, how many came since Monday and
- * who changed them last, then "Auswertung" (queries, documents, workflows); beside them the last changes as sentences.
- * No chart: every number answers a question. The head and the body are the mockup's markup and CSS
- * (`styles/base-home.port.css`) in one `Canvas`; v2 gives the frame, the controls and the tokens.
+ * base's sign, name, one line of what it holds, its "…" and what is stuck as at most two sentences with a way out; the
+ * places of the base in its own groups with how many entries they hold, how many came since Monday and who changed
+ * them last, then "Auswertung" (queries, documents, workflows); beside them the last changes as sentences. No chart:
+ * every number answers a question. The head stays because it carries the base's identity and facts; search and "New"
+ * stand at the top of the sidebar (head rule, 29.11.), and on the phone "New" floats. The head and the body are the
+ * mockup's markup and CSS (`styles/base-home.port.css`) in one `Canvas`; v2 gives the frame, the controls and the tokens.
  */
 export default function BaseHome(props: BaseHomeProps) {
   const locale = useLocale();
@@ -292,6 +293,58 @@ function HomeBody(props: HomeProps) {
   const tableName = (id: string) => catalog.tables.find((table) => table.id === id)?.name ?? "";
   const recordHref = (tableId: string, recordShortId: string) => `${base}/table/${tableId}?record=${recordShortId}`;
 
+  const sign = baseSign(props.state.base);
+  const arrangeHref = (tab: "groups" | "resources") => {
+    const params = query().serialize(props.query);
+    if (tab === "resources") params.set("tab", "resources");
+    if (props.state.adminModeRequested) params.set("edit", "true");
+    return `${base}${params.size ? `?${params}` : ""}`;
+  };
+  // "5 tables · 1 form · 3 queries · 1 template · 1 workflow": what the base holds, in the order of the sidebar
+  const meta = () => {
+    const all = navigationResources(props.state.base.id, props.state.catalog);
+    return RESOURCE_TYPES.flatMap((type) => {
+      const count = all.filter((resource) => resource.type === type).length;
+      return count ? [t().countOf({ type, count, formatted: number(count) })] : [];
+    }).join(" · ");
+  };
+  // the head's "…": how the places stand, then the base's ways (edit mode, settings)
+  const more = (): MenuEntry[] => [
+    {
+      title: t().arrange,
+      choice: props.tab,
+      onChoose: (value) => location.assign(arrangeHref(value === "resources" ? "resources" : "groups")),
+      items: [
+        { label: t().byGroups, icon: "folders", value: "groups" },
+        { label: t().byKind, icon: "category", value: "resources" },
+      ],
+    },
+    ...frame.nav.ways(),
+  ];
+
+  /** What is stuck, errors before what waits: at most two sentences, each with its way out where there is one. */
+  const attention = () => {
+    const lines: { tone: "bad" | "warn"; icon: string; lead: string; rest?: string; link?: { label: string; href: string } }[] = [];
+    const failed = props.activity?.failedRuns24h ?? 0;
+    if (failed) {
+      // one workflow failing is named; its runs are the way out
+      const failing = Object.entries(props.activity?.workflows ?? {}).filter(([, runs]) => runs.failed24h > 0);
+      const only = failing.length === 1 ? props.state.catalog.workflows.find((workflow) => workflow.id === failing[0]?.[0]) : undefined;
+      lines.push({
+        tone: "bad",
+        icon: "alert-circle",
+        lead: only
+          ? t().failedRunsOfLead({ count: failed, formatted: number(failed), name: only.name })
+          : t().failedRunsLead({ count: failed, formatted: number(failed) }),
+        rest: t().failedRunsRest,
+        link: { label: t().seeRuns, href: only ? `${base}/workflows/${only.id}` : `${base}/workflows` },
+      });
+    }
+    const pending = props.activity?.pendingFinalizations ?? 0;
+    if (pending) lines.push({ tone: "warn", icon: "clock", lead: t().pendingLead({ count: pending, formatted: number(pending) }) });
+    return lines;
+  };
+
   return (
     <Pane label={props.state.base.name} scrollKey={`grids-home-${props.state.base.id}`}>
       <LiveNotice />
@@ -304,7 +357,46 @@ function HomeBody(props: HomeProps) {
           p-home; styles in styles/base-home.port.css). @k2b/ui gives the frame, the controls and the tokens. */}
       <Canvas label={props.state.base.name} height="fill">
         <div class="gp-home">
-          <HomeHead {...props} />
+          <div class="gp-ohead">
+            <div class="gp-orow">
+              <span class="gp-mark gp-m40" style={sign.color ? { "--c": sign.color } : undefined}>
+                <Icon name={sign.icon} />
+              </span>
+              <div class="gp-oname">
+                <h1>{props.state.base.name}</h1>
+                <Show when={meta()}>
+                  <p class="gp-ometa">{meta()}</p>
+                </Show>
+              </div>
+              {/* search and "New" stand at the top of the sidebar (head rule, 29.11.): the head keeps the base's own ways */}
+              <div class="gp-acts2">
+                <Menu label={t().moreActions} items={more()} />
+              </div>
+            </div>
+            {/* what is stuck, at most two sentences with a way out: errors before what waits; nothing stuck, no line */}
+            <Show when={!frame.revoked() && attention().length > 0}>
+              <div class="gp-attn">
+                <For each={attention()}>
+                  {(line) => (
+                    <p class="gp-warn" data-tone={line.tone}>
+                      <Icon name={line.icon} />
+                      <span>
+                        <b>{line.lead}</b>
+                        <Show when={line.rest}>{(rest) => <span class="gp-rest"> {rest()}</span>}</Show>
+                        <Show when={line.link}>
+                          {(link) => (
+                            <a class="gp-lnk" href={link().href}>
+                              {link().label}
+                            </a>
+                          )}
+                        </Show>
+                      </span>
+                    </p>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
           <Show when={!frame.revoked()}>
             <div class="gp-body" classList={{ "gp-solo": !props.activity?.recent.length }}>
               <div class="gp-main">
@@ -368,7 +460,97 @@ function HomeBody(props: HomeProps) {
                               {number(group.rows.length)}
                             </th>
                           </tr>
-                          <For each={group.rows}>{(row) => <PlaceRow row={row} relative={relative} number={number} />}</For>
+                          <For each={group.rows}>
+                            {(row) => (
+                              <tr>
+                                <td class="gp-place">
+                                  <span class="gp-mark" style={{ "--c": row.mark.color }}>
+                                    <Icon name={row.mark.icon} />
+                                  </span>
+                                  {/* the name opens the place: its page, or a form to fill out */}
+                                  <Show
+                                    when={row.href}
+                                    fallback={
+                                      <button type="button" class="gp-open" onClick={() => row.onOpen?.()}>
+                                        {row.name}
+                                      </button>
+                                    }
+                                  >
+                                    {(href) => (
+                                      <a class="gp-open" href={href()}>
+                                        {row.name}
+                                      </a>
+                                    )}
+                                  </Show>
+                                  <Show when={row.note || row.bad}>
+                                    <span class="gp-kind">
+                                      {row.note}
+                                      <Show when={row.bad}>
+                                        {(bad) => (
+                                          <>
+                                            {row.note ? " · " : ""}
+                                            <span class="gp-bad">{bad()}</span>
+                                          </>
+                                        )}
+                                      </Show>
+                                    </span>
+                                  </Show>
+                                </td>
+                                <td class="gp-num" classList={{ "gp-none": row.entries === undefined }}>
+                                  {row.entries ?? (row.summary ? "" : "–")}
+                                </td>
+                                <td class="gp-num" classList={{ "gp-none": !row.added }}>
+                                  <Show when={row.added !== undefined} fallback={row.summary ? "" : "–"}>
+                                    <span class="gp-new" classList={{ "gp-zero": row.added === 0 }}>
+                                      <span class="gp-plus" aria-hidden="true">
+                                        +
+                                      </span>
+                                      {number(row.added ?? 0)}
+                                    </span>
+                                  </Show>
+                                </td>
+                                {/* who changed it last, short: a face (or the system's sign) and a time; the sentences stand beside the table */}
+                                <td class="gp-last" classList={{ "gp-none": !row.last }}>
+                                  <Show when={row.last}>
+                                    {(doer) => (
+                                      <span class="gp-lst">
+                                        {/* a person's face; a workflow's sign; neither where who did it is not kept (a query) */}
+                                        <Show
+                                          when={doer().person}
+                                          fallback={
+                                            <Show when={doer().system}>
+                                              {(system) => (
+                                                <span class="gp-sys gp-s18" role="img" aria-label={system().label}>
+                                                  <Icon name={system().icon} />
+                                                </span>
+                                              )}
+                                            </Show>
+                                          }
+                                        >
+                                          {(person) => (
+                                            <>
+                                              <span class="gp-av18">
+                                                <Avatar {...person()} />
+                                              </span>
+                                              <span class="gp-who">{person().name}</span>
+                                            </>
+                                          )}
+                                        </Show>
+                                        <span>
+                                          {[doer().words, doer().at ? relative(doer().at ?? "") : undefined].filter(Boolean).join(" · ")}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </Show>
+                                </td>
+                                <td class="gp-acts">
+                                  <Show when={row.edit}>
+                                    {(onEdit) => <Button variant="ghost" icon="pencil" label={t().editForm} onClick={() => onEdit()()} />}
+                                  </Show>
+                                </td>
+                              </tr>
+                            )}
+                          </For>
                         </tbody>
                       )}
                     </For>
@@ -420,210 +602,5 @@ function HomeBody(props: HomeProps) {
         </div>
       </Canvas>
     </Pane>
-  );
-}
-
-/**
- * The head, tinted in the app's colour (mockup `.ohead`): the base's sign, its name and one line of what it holds,
- * its "…"; under them what is stuck, at most two sentences with a way out, errors before what waits. It stays because
- * it carries the base's identity and facts; search and "New" stand at the top of the sidebar (`GridsFrame`), and on the
- * phone "New" floats.
- */
-function HomeHead(props: HomeProps) {
-  const locale = useLocale();
-  const t = () => frameMessages.resolve([locale()]).t;
-  const frame = useGridsFrame();
-  const query = createMemo(() => resourcesQuery(locale()));
-  const base = `/app/grids/${props.state.base.id}`;
-  const sign = baseSign(props.state.base);
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const arrangeHref = (tab: "groups" | "resources") => {
-    const params = query().serialize(props.query);
-    if (tab === "resources") params.set("tab", "resources");
-    if (props.state.adminModeRequested) params.set("edit", "true");
-    return `${base}${params.size ? `?${params}` : ""}`;
-  };
-  // "5 tables · 1 form · 3 queries · 1 template · 1 workflow": what the base holds, in the order of the sidebar
-  const meta = () => {
-    const all = navigationResources(props.state.base.id, props.state.catalog);
-    return RESOURCE_TYPES.flatMap((type) => {
-      const count = all.filter((resource) => resource.type === type).length;
-      return count ? [t().countOf({ type, count, formatted: number(count) })] : [];
-    }).join(" · ");
-  };
-  // the head's "…": how the places stand, then the base's ways (edit mode, settings)
-  const more = (): MenuEntry[] => [
-    {
-      title: t().arrange,
-      choice: props.tab,
-      onChoose: (value) => location.assign(arrangeHref(value === "resources" ? "resources" : "groups")),
-      items: [
-        { label: t().byGroups, icon: "folders", value: "groups" },
-        { label: t().byKind, icon: "category", value: "resources" },
-      ],
-    },
-    ...frame.nav.ways(),
-  ];
-
-  /** What is stuck, errors before what waits: at most two sentences, each with its way out where there is one. */
-  const attention = () => {
-    const lines: { tone: "bad" | "warn"; icon: string; lead: string; rest?: string; link?: { label: string; href: string } }[] = [];
-    const failed = props.activity?.failedRuns24h ?? 0;
-    if (failed) {
-      // one workflow failing is named; its runs are the way out
-      const failing = Object.entries(props.activity?.workflows ?? {}).filter(([, runs]) => runs.failed24h > 0);
-      const only = failing.length === 1 ? props.state.catalog.workflows.find((workflow) => workflow.id === failing[0]?.[0]) : undefined;
-      lines.push({
-        tone: "bad",
-        icon: "alert-circle",
-        lead: only
-          ? t().failedRunsOfLead({ count: failed, formatted: number(failed), name: only.name })
-          : t().failedRunsLead({ count: failed, formatted: number(failed) }),
-        rest: t().failedRunsRest,
-        link: { label: t().seeRuns, href: only ? `${base}/workflows/${only.id}` : `${base}/workflows` },
-      });
-    }
-    const pending = props.activity?.pendingFinalizations ?? 0;
-    if (pending) lines.push({ tone: "warn", icon: "clock", lead: t().pendingLead({ count: pending, formatted: number(pending) }) });
-    return lines;
-  };
-
-  return (
-    <div class="gp-ohead">
-      <div class="gp-orow">
-        <span class="gp-mark gp-m40" style={sign.color ? { "--c": sign.color } : undefined}>
-          <Icon name={sign.icon} />
-        </span>
-        <div class="gp-oname">
-          <h1>{props.state.base.name}</h1>
-          <Show when={meta()}>
-            <p class="gp-ometa">{meta()}</p>
-          </Show>
-        </div>
-        {/* search and "New" stand at the top of the sidebar (head rule, 29.11.): the head keeps the base's own ways */}
-        <div class="gp-acts2">
-          <Menu label={t().moreActions} items={more()} />
-        </div>
-      </div>
-      {/* what is stuck, at most two sentences with a way out: errors before what waits; nothing stuck, no line */}
-      <Show when={!frame.revoked() && attention().length > 0}>
-        <div class="gp-attn">
-          <For each={attention()}>
-            {(line) => (
-              <p class="gp-warn" data-tone={line.tone}>
-                <Icon name={line.icon} />
-                <span>
-                  <b>{line.lead}</b>
-                  <Show when={line.rest}>{(rest) => <span class="gp-rest"> {rest()}</span>}</Show>
-                  <Show when={line.link}>
-                    {(link) => (
-                      <a class="gp-lnk" href={link().href}>
-                        {link().label}
-                      </a>
-                    )}
-                  </Show>
-                </span>
-              </p>
-            )}
-          </For>
-        </div>
-      </Show>
-    </div>
-  );
-}
-
-/** One row of the places: its sign and name (which opens it), its entries, what is new since Monday, who changed it last. */
-function PlaceRow(props: { row: Row; relative: (value: string) => string; number: (value: number) => string }) {
-  const locale = useLocale();
-  const t = () => frameMessages.resolve([locale()]).t;
-  const row = () => props.row;
-  // a place without such a value says "–"; a row of "Auswertung" leaves the cell empty
-  const none = (): JSX.Element => (row().summary ? "" : "–");
-  return (
-    <tr>
-      <td class="gp-place">
-        <span class="gp-mark" style={{ "--c": row().mark.color }}>
-          <Icon name={row().mark.icon} />
-        </span>
-        {/* the name opens the place: its page, or a form to fill out */}
-        <Show
-          when={row().href}
-          fallback={
-            <button type="button" class="gp-open" onClick={() => row().onOpen?.()}>
-              {row().name}
-            </button>
-          }
-        >
-          {(href) => (
-            <a class="gp-open" href={href()}>
-              {row().name}
-            </a>
-          )}
-        </Show>
-        <Show when={row().note || row().bad}>
-          <span class="gp-kind">
-            {row().note}
-            <Show when={row().bad}>
-              {(bad) => (
-                <>
-                  {row().note ? " · " : ""}
-                  <span class="gp-bad">{bad()}</span>
-                </>
-              )}
-            </Show>
-          </span>
-        </Show>
-      </td>
-      <td class="gp-num" classList={{ "gp-none": row().entries === undefined }}>
-        {row().entries ?? none()}
-      </td>
-      <td class="gp-num" classList={{ "gp-none": !row().added }}>
-        <Show when={row().added !== undefined} fallback={none()}>
-          <span class="gp-new" classList={{ "gp-zero": row().added === 0 }}>
-            <span class="gp-plus" aria-hidden="true">
-              +
-            </span>
-            {props.number(row().added ?? 0)}
-          </span>
-        </Show>
-      </td>
-      {/* who changed it last, short: a face (or the system's sign) and a time; the sentences stand beside the table */}
-      <td class="gp-last" classList={{ "gp-none": !row().last }}>
-        <Show when={row().last}>
-          {(doer) => (
-            <span class="gp-lst">
-              {/* a person's face; a workflow's sign; neither where who did it is not kept (a query) */}
-              <Show
-                when={doer().person}
-                fallback={
-                  <Show when={doer().system}>
-                    {(system) => (
-                      <span class="gp-sys gp-s18" role="img" aria-label={system().label}>
-                        <Icon name={system().icon} />
-                      </span>
-                    )}
-                  </Show>
-                }
-              >
-                {(person) => (
-                  <>
-                    <span class="gp-av18">
-                      <Avatar {...person()} />
-                    </span>
-                    <span class="gp-who">{person().name}</span>
-                  </>
-                )}
-              </Show>
-              <span>{[doer().words, doer().at ? props.relative(doer().at ?? "") : undefined].filter(Boolean).join(" · ")}</span>
-            </span>
-          )}
-        </Show>
-      </td>
-      <td class="gp-acts">
-        <Show when={row().edit}>
-          {(onEdit) => <Button variant="ghost" icon="pencil" label={t().editForm} onClick={() => onEdit()()} />}
-        </Show>
-      </td>
-    </tr>
   );
 }

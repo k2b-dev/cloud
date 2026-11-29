@@ -467,7 +467,7 @@ describe("a base home on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1");
     try {
       const group = tab.locator("[data-k2-canvas] tbody[data-group=analysis]");
-      expect(await group.locator("tr.gp-grp").textContent()).toBe("Auswertung3");
+      expect(await group.locator("tr.gp-grp").textContent()).toBe("Auswertung4");
       const row = (name: string) => group.locator("tr", { has: tab.locator(".gp-open", { hasText: name }) });
       const cells = (name: string) => row(name).locator("td").allTextContents();
       // the queries: how many are saved and when the newest changed (who is not kept)

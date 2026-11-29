@@ -1,7 +1,7 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { dialogCore, useLocale } from "@k2b/ui";
-import { type Action, Button, Dialog, Menu, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Button, Canvas, Dialog, Menu, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createContext, createSignal, type JSX, onCleanup, onMount, Show, useContext } from "solid-js";
 import type { WorkspaceRevision } from "../../../service/workspace-revision";
 import type { NavigationState } from "../workspace/navigation-catalog";
@@ -92,41 +92,43 @@ export default function GridsFrame(props: GridsFrameProps) {
       <V2WorkspaceNavigation label={props.state.base.name} groups={nav.groups()} />
       <Workspace
         sidebar={
-          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name; first in the
-          // markup, so the keyboard reaches them before the places (styles/grids-frame.css)
-          <div class="gp-navside">
-            <div class="gp-navtop">
-              <Button variant="ghost" icon="search" label={t().searchGrids} onClick={search} />
-              <Show when={primary()}>
-                {(action) => (
-                  <Show
-                    when={action().items}
-                    fallback={
-                      <Button
-                        variant="ghost"
-                        icon={action().icon ?? "plus"}
-                        label={action().name ?? action().label}
-                        href={action().href}
-                        onClick={() => action().onClick?.()}
-                        disabled={action().disabled}
-                      />
-                    }
-                  >
-                    {(items) => (
-                      <Menu
-                        variant="ghost"
-                        icon={action().icon ?? "plus"}
-                        label={action().name ?? action().label}
-                        items={items()}
-                        disabled={action().disabled}
-                      />
-                    )}
-                  </Show>
-                )}
-              </Show>
-            </div>
+          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name: a drawing of
+          // its own with no height (styles/grids-frame.css), first in the markup, so the keyboard reaches them first
+          <>
+            <Canvas label={t().navActions}>
+              <div class="gp-navtop">
+                <Button variant="ghost" icon="search" label={t().searchGrids} onClick={search} />
+                <Show when={primary()}>
+                  {(action) => (
+                    <Show
+                      when={action().items}
+                      fallback={
+                        <Button
+                          variant="ghost"
+                          icon={action().icon ?? "plus"}
+                          label={action().name ?? action().label}
+                          href={action().href}
+                          onClick={() => action().onClick?.()}
+                          disabled={action().disabled}
+                        />
+                      }
+                    >
+                      {(items) => (
+                        <Menu
+                          variant="ghost"
+                          icon={action().icon ?? "plus"}
+                          label={action().name ?? action().label}
+                          items={items()}
+                          disabled={action().disabled}
+                        />
+                      )}
+                    </Show>
+                  )}
+                </Show>
+              </div>
+            </Canvas>
             <Nav title={t().sidebar} icon="table" groups={nav.groups()} />
-          </div>
+          </>
         }
         sidebarLabel={t().sidebarWidth}
         head={props.head}
