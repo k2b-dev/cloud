@@ -16,11 +16,6 @@ import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { dashboardSettingsService } from "../service";
 
-const [layoutSettings, help] = await Promise.all([
-  import("../../../cloud/src/server/middleware/settings"),
-  import("../../../cloud/src/ssr/help"),
-]);
-
 import type { DashboardBoardEntry, DashboardShortcut } from "../shared";
 
 // The real start page in the Cloud shell, from invented apps and widgets: its first HTML (the widgets the server render
@@ -276,8 +271,6 @@ const page = async (entries: DashboardBoardEntry[]) => {
   app.get("/app/dashboard", ...handler);
   const spies = [
     stubRailSnapshot(),
-    spyOn(layoutSettings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(dashboardSettingsService, "get").mockResolvedValue({ exists: true, settings: { shortcuts, board: entries }, legacy: null }),
     spyOn(cloud, "listWidgets").mockResolvedValue(widgets as never),
     spyOn(cloud, "listLegalLinks").mockResolvedValue([

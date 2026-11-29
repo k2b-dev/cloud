@@ -1,6 +1,21 @@
 import type { WidgetAnswer } from "@k2b/cloud/browser/widgets";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
-import { announce, Band, Bar, Board, type BoardSize, Button, Inline, Pane, Text, useLocale, useToast, Workspace } from "@k2b/ui/v2";
+import {
+  Avatar,
+  announce,
+  Band,
+  Bar,
+  Board,
+  type BoardSize,
+  Button,
+  Canvas,
+  Inline,
+  Pane,
+  Text,
+  useLocale,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import {
@@ -22,11 +37,12 @@ import {
   widgetRequestSettings,
 } from "../shared";
 import { DashboardGallery, type DashboardGalleryChoice } from "./dashboard-gallery";
-import { DashboardShortcuts, ShortcutDialog } from "./dashboard-shortcuts";
+import { resolveShortcuts, ShortcutDialog } from "./dashboard-shortcuts";
 import { WidgetSettingsDialog } from "./dashboard-widget-settings";
 import { dashboardMessages } from "./messages";
+import { AgendaRows, ShiftRows, ShortcutLine } from "./start-port";
 import { type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
-import { iconName, WidgetBody } from "./widget-body";
+import { iconName, WidgetBody, type WidgetDrawings } from "./widget-body";
 
 export type DashboardHomeProps = {
   /** "Guten Morgen, Ada": the greeting for the time of day in the person's time zone, written by the server. */
@@ -365,14 +381,27 @@ export default function DashboardHome(props: DashboardHomeProps) {
           {/* the date and what matters today; it stays while the board is arranged (how arranging works is announced and the
               tools say it), so nothing below moves */}
           <Text type="meta">{[props.today, headlines()].filter(Boolean).join(" · ")}</Text>
-          <DashboardShortcuts
-            shortcuts={shortcuts()}
-            apps={props.apps}
-            editing={editing()}
-            disabled={saving()}
-            onRemove={(id) => editable() && setShortcuts(shortcuts().filter((shortcut) => shortcut.id !== id))}
-            onAdd={addShortcut}
-          />
+          <Canvas label={t().dashboardShortcuts}>
+            <ShortcutLine
+              label={t().dashboardShortcuts}
+              places={resolveShortcuts(shortcuts(), props.apps)}
+              editing={editing()}
+              remove={(place) => (
+                <Button
+                  variant="ghost"
+                  icon="x"
+                  label={t().removeNamed({ name: place.title })}
+                  disabled={saving()}
+                  onClick={() => editable() && setShortcuts(shortcuts().filter((shortcut) => shortcut.id !== place.id))}
+                />
+              )}
+              add={
+                <Button variant="text" icon="plus" disabled={saving()} onClick={addShortcut}>
+                  {t().addShortcutShort}
+                </Button>
+              }
+            />
+          </Canvas>
         </Band>
         <Board
           label={t().widgetsLabel}
@@ -399,14 +428,30 @@ export default function DashboardHome(props: DashboardHomeProps) {
             </Show>
           }
         >
-          {(tile) => (
-            <WidgetBody
-              widget={tile.widget}
-              size={tile.size}
-              state={tiles()[tile.id] ?? { status: "loading" }}
-              onRetry={() => retry(tile.id)}
-            />
-          )}
+          {(tile) => {
+            // the ported drawings stand in a Canvas here, in the Board, where the screen places them
+            const drawings: WidgetDrawings = {
+              agenda: (items, title) => (
+                <Canvas label={title}>
+                  <AgendaRows items={items} people={(item) => (item.people?.length ? <Avatar.Stack people={item.people} /> : undefined)} />
+                </Canvas>
+              ),
+              shifts: (items, title, accent) => (
+                <Canvas label={title}>
+                  <ShiftRows items={items} accent={accent} said={(filled, total) => t().unitsFilled({ filled, total })} />
+                </Canvas>
+              ),
+            };
+            return (
+              <WidgetBody
+                drawings={drawings}
+                widget={tile.widget}
+                size={tile.size}
+                state={tiles()[tile.id] ?? { status: "loading" }}
+                onRetry={() => retry(tile.id)}
+              />
+            );
+          }}
         </Board>
       </Pane>
       <DashboardGallery

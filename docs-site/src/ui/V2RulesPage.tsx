@@ -215,6 +215,7 @@ const roleExamples: Record<keyof typeof typeRoles, string> = {
   body: "a title in a head, reading text",
   row: "rows and controls",
   meta: "labels, times, counters",
+  figure: "the one figure of a screen or tile, such as the temperature now",
 };
 
 export function V2RulesPage(props: { title: string; description: string }) {

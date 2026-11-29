@@ -1,21 +1,5 @@
 import type { WidgetBlock, WidgetListItem } from "@k2b/cloud/contracts";
-import {
-  Avatar,
-  Canvas,
-  Chip,
-  DayBar,
-  Empty,
-  Facts,
-  Failed,
-  Inline,
-  List,
-  Loading,
-  RangeBar,
-  Row,
-  Text,
-  Ticks,
-  useLocale,
-} from "@k2b/ui/v2";
+import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, RangeBar, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { DashboardCatalogWidget } from "../shared";
@@ -78,84 +62,15 @@ const ListRow = (props: { item: WidgetListItem; accent?: string }) => {
   );
 };
 
-/** A data colour for the ported parts' `--k` (only `#rrggbb`, as the contract allows). */
-const dataColor = (color: string | undefined) => (color && /^#[0-9a-fA-F]{6}$/.test(color) ? { "--k": color } : undefined);
-
-/**
- * Heute, ported from cloud-dev/w8-rest v4: one row per appointment, its time in front, a stroke in its colour, its
- * people at the end; an appointment that is over is quieter, the one running now tinted.
- */
-const AgendaRows = (props: { items: readonly WidgetListItem[]; label: string }) => (
-  <Canvas label={props.label}>
-    <div class="db-port" role="list">
-      <For each={props.items}>
-        {(item) => (
-          <div class="db-ev" role="listitem" data-state={item.state} style={dataColor(item.color)}>
-            <span class="t">{item.time ?? ""}</span>
-            <span class="bar" aria-hidden="true" />
-            <span>
-              <Show when={item.href} fallback={<span class="nm">{item.label}</span>}>
-                {(href) => (
-                  <a class="nm" href={href()}>
-                    {item.label}
-                  </a>
-                )}
-              </Show>
-              <Show when={item.sub ?? item.meta}>{(sub) => <span class="sub">{sub()}</span>}</Show>
-            </span>
-            <Show when={item.people?.length} fallback={<span />}>
-              <Avatar.Stack people={item.people ?? []} />
-            </Show>
-          </div>
-        )}
-      </For>
-    </div>
-  </Canvas>
-);
-
-/**
- * Schichten, ported from cloud-dev/w8-rest v4: one row per shift with its time after the name, its staff as ticks
- * (open places outlined) and the count beside them, amber where someone is missing.
- */
-const ShiftRows = (props: { items: readonly WidgetListItem[]; label: string; accent?: string }) => {
-  const locale = useLocale();
-  const t = () => dashboardMessages.resolve([locale()]).t;
-  return (
-    <Canvas label={props.label}>
-      <div class="db-port" role="list" style={dataColor(props.accent)}>
-        <For each={props.items}>
-          {(item) => {
-            const units = item.units ?? { filled: 0, total: 0 };
-            return (
-              <div class="db-shift" role="listitem">
-                <span class="nm">
-                  <Show when={item.href} fallback={item.label}>
-                    {(href) => <a href={href()}>{item.label}</a>}
-                  </Show>
-                  <Show when={item.meta}>
-                    <span class="t">{item.meta}</span>
-                  </Show>
-                </span>
-                <span class="db-ticks" role="img" aria-label={t().unitsFilled({ filled: units.filled, total: units.total })}>
-                  <For each={Array.from({ length: units.total }, (_, index) => index < units.filled)}>
-                    {(filled) => <i data-open={filled ? undefined : ""} />}
-                  </For>
-                </span>
-                <span class="n" data-short={units.filled < units.total ? "" : undefined} aria-hidden="true">
-                  {units.filled}/{units.total}
-                </span>
-              </div>
-            );
-          }}
-        </For>
-      </div>
-    </Canvas>
-  );
-};
-
 const statusOf = { ok: "ok", warn: "warn", error: "bad" } as const;
 
-const Block = (props: { block: WidgetBlock; accent?: string; title?: string }) => {
+/** The ported drawings of a list, placed by the screen in a Canvas of its own (see start-port.tsx). */
+export type WidgetDrawings = {
+  agenda: (items: readonly WidgetListItem[], title: string) => JSX.Element;
+  shifts: (items: readonly WidgetListItem[], title: string, accent?: string) => JSX.Element;
+};
+
+const Block = (props: { block: WidgetBlock; accent?: string; title?: string; drawings: WidgetDrawings }) => {
   const locale = useLocale();
   const t = () => dashboardMessages.resolve([locale()]).t;
   const block = props.block;
@@ -173,11 +88,9 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string }) =
             }
           >
             <Match when={block.items.every((item) => item.units)}>
-              <ShiftRows items={block.items} label={props.title ?? ""} accent={props.accent} />
+              {props.drawings.shifts(block.items, props.title ?? "", props.accent)}
             </Match>
-            <Match when={block.items.some((item) => item.time)}>
-              <AgendaRows items={block.items} label={props.title ?? ""} />
-            </Match>
+            <Match when={block.items.some((item) => item.time)}>{props.drawings.agenda(block.items, props.title ?? "")}</Match>
           </Switch>
         </Show>
       );
@@ -278,6 +191,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string }) =
  * widget and the answer all stand in the tile its size reserves, so nothing around it moves.
  */
 export function WidgetBody(props: {
+  drawings: WidgetDrawings;
   widget: DashboardCatalogWidget;
   size: keyof typeof loadingRows;
   state: DashboardTileState;
@@ -308,7 +222,9 @@ export function WidgetBody(props: {
               <Text type="meta">{widget().meta}</Text>
             </Show>
             <For each={widget().blocks}>
-              {(block): JSX.Element => <Block block={block} accent={props.widget.appAccent} title={widget().title} />}
+              {(block): JSX.Element => (
+                <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
+              )}
             </For>
           </>
         )}
