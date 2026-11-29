@@ -253,11 +253,12 @@ jobs:
   # locally. Refreshed on 29 November 2026 from the twelve runs 46296097855 to
   # 46302543765 (PR and merge-group runs, failed ones included), the maximum of
   # each file; the table covers all 654 files. Their 312 shards took 10.4 min at
-  # the median, 12.6 at p95 and 14.2 at most, none cut by the budget. Twenty-nine
-  # shards need 635.5 s (10.59 min), 24.5 s below the 11-min target, room for about
-  # sixty more files at the median weight; twenty-eight need 658.2 s and are full
-  # with the five files of the pull requests queued then (660.0 s), twenty-six
-  # (before) need 709.0 s on the refreshed table.
+  # the median, 12.6 at p95 and 14.2 at most, none cut by the budget. Thirty
+  # shards need 614.6 s (10.24 min), 45.4 s below the 11-min target, room for about
+  # 120 more files at the median weight (11.5 s): 77 files arrived in the two days
+  # before. Twenty-nine need 635.5 s (about 60 files of room), twenty-eight 658.2 s,
+  # full with the five files of the pull requests queued then (660.0 s), and
+  # twenty-six (before) 709.0 s on the refreshed table.
   # The 11-min target reserves the full 2-min warm-up plus the measured p95
   # 1.61x slowdown:
   # 11 * 1.61 + 2 < 20. The runner tests enforce this 55%-of-budget guard.
@@ -271,7 +272,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
     env:
       TEST_BROWSER: webkit
       TEST_BROWSER_ENDPOINT: ws://127.0.0.1:3333/
