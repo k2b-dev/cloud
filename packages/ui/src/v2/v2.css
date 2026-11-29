@@ -2830,14 +2830,23 @@
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
 }
-/* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
-   dense table or list; the height stays, so a chip and a quiet state stand on one line */
+/* a quiet state: its dot and its word, without the tinted round, for a column of states in a dense table or list; the
+   height stays, so a chip and a quiet state stand on one line. A good state's word is in the ink of the text; a state
+   that needs a look (an urgency, a delay) says it in its word too, medium, as the approved lists draw "● Urgent" */
 .k2-ui .k2-chip[data-quiet] {
   gap: 6px;
   padding: 0;
   background: none;
   color: var(--k2-text);
   font-weight: 400;
+}
+.k2-ui .k2-chip[data-quiet][data-status="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.k2-ui .k2-chip[data-quiet][data-status="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
 }
 .k2-ui .k2-chip[data-kind="ai"] {
   background: var(--k2-ai-tint);
