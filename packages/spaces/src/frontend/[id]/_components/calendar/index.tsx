@@ -332,8 +332,9 @@ export default function Calendar(props: CalendarProps) {
         event={event}
         context={context}
         task={isCalendarTask(item)}
-        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high } : null}
+        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high, high: item.priority === "high" } : null}
         extra={calendarItemColors(item, props.filter.colorBy, props.columns).extra}
+        month={props.view === "month" && !context.timeline}
       />
     );
   };
@@ -809,7 +810,7 @@ export default function Calendar(props: CalendarProps) {
   });
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="sp-cal-main flex min-h-0 flex-1 flex-col">
       <CoreCalendar
         class="flex-1"
         view={props.view}
