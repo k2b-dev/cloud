@@ -352,6 +352,9 @@ are allowed because DATEV's own samples contain them. Compiled schemas are cache
 per module and survive other libxml2 consumers resetting their input providers.
 Bundling follows the [finance notes](./finance.md#offline-validation-and-runtime-requirements).
 
-The repository's tests and CI download DATEV's archives from the pinned URLs into
-the git-ignored `.cache/datev-xml/` (`bun run datev:fixtures`) and fail if a URL
-or hash no longer matches.
+`bun run datev:fixtures` downloads DATEV's archives from the pinned URLs into
+the git-ignored `.cache/datev-xml/` and fails if a URL or hash no longer
+matches. The tests never download: while that cache is empty, the tests that
+need DATEV's schemas or samples are skipped, and the run prints the command.
+The `stdlib` CI job downloads first and then runs them with
+`STDLIB_DATEV_XML_FIXTURES=required`, so there an empty cache fails the run.
