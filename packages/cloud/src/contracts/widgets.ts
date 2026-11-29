@@ -177,6 +177,11 @@ export const WidgetStatBlockSchema = z
   .strip();
 export type WidgetStatBlock = z.infer<typeof WidgetStatBlockSchema>;
 
+/** A data colour as `#rrggbb`, such as the colour of an appointment's calendar. */
+const WidgetColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+/** A short word or figure, such as "08:30", "3/4" or "8,4°". */
+const WidgetShortSchema = z.string().max(24);
+
 export const WidgetListItemSchema = z
   .object({
     icon: WidgetIconSchema.optional(),
@@ -185,6 +190,27 @@ export const WidgetListItemSchema = z
     sub: WidgetTextSchema.optional(),
     meta: WidgetLabelSchema.optional(),
     href: WidgetHrefSchema.optional(),
+    /** The time the entry starts, such as "08:30"; the row leads with it. */
+    time: WidgetShortSchema.optional(),
+    /** The entry's own data colour, such as its calendar's; its mark takes it. */
+    color: WidgetColorSchema.optional(),
+    /** `past` is quieter, `current` (running now) is tinted. */
+    state: z.enum(["past", "current"]).optional(),
+    /** The person the entry is about, such as who asks for an account: the row leads with their face. */
+    person: z.object({ name: WidgetLabelSchema }).strip().optional(),
+    /** The people of the entry, at most 8; the row shows them as a stack. */
+    people: z
+      .array(z.object({ name: WidgetLabelSchema }).strip())
+      .max(8)
+      .optional(),
+    /** Whole units of something filled out of a total, such as the staff of a shift: ticks and "3/4". */
+    units: z
+      .object({ filled: z.number().int().min(0).max(24), total: z.number().int().min(1).max(24) })
+      .strip()
+      .refine((units) => units.filled <= units.total, "filled exceeds total")
+      .optional(),
+    /** The one deed of the entry, such as "Prüfen": a framed button at its end. */
+    action: z.object({ label: WidgetShortSchema, href: WidgetHrefSchema }).strip().optional(),
   })
   .strip();
 export type WidgetListItem = z.infer<typeof WidgetListItemSchema>;
@@ -259,6 +285,79 @@ export const WidgetHeroBlockSchema = z
   .strip();
 export type WidgetHeroBlock = z.infer<typeof WidgetHeroBlockSchema>;
 
+/**
+ * A day as a bar over an hour axis (`from` to `to`, whole hours): each span is an appointment in its colour, `now`
+ * (hours with a fraction, from the widget's server, so the first picture and the browser agree) a line.
+ */
+export const WidgetTimelineBlockSchema = z
+  .object({
+    kind: z.literal("timeline"),
+    label: WidgetLabelSchema,
+    from: z.number().int().min(0).max(23),
+    to: z.number().int().min(1).max(24),
+    now: z.number().min(0).max(24).optional(),
+    spans: z
+      .array(
+        z
+          .object({
+            start: z.number().min(0).max(24),
+            end: z.number().min(0).max(24),
+            label: WidgetLabelSchema,
+            color: WidgetColorSchema.optional(),
+          })
+          .strip(),
+      )
+      .max(48),
+  })
+  .strip()
+  .refine((block) => block.from < block.to, "from must be before to");
+export type WidgetTimelineBlock = z.infer<typeof WidgetTimelineBlockSchema>;
+
+/**
+ * One figure that answers the widget's question, such as the temperature now: big, with a symbol, a line of words
+ * under it, a range on a scale (today's low and high) and a quiet foot.
+ */
+export const WidgetFigureBlockSchema = z
+  .object({
+    kind: z.literal("figure"),
+    value: WidgetShortSchema,
+    icon: WidgetIconSchema.optional(),
+    text: WidgetLabelSchema.optional(),
+    range: z
+      .object({
+        min: z.number(),
+        max: z.number(),
+        low: z.number(),
+        high: z.number(),
+        label: WidgetLabelSchema,
+        /** Colours along the scale, such as blue when cold and green when mild; without them the app's colour. */
+        stops: z
+          .array(z.object({ at: z.number(), color: WidgetColorSchema }).strip())
+          .max(8)
+          .optional(),
+      })
+      .strip()
+      .refine((range) => range.min < range.max, "min must be below max")
+      .optional(),
+    foot: WidgetLabelSchema.optional(),
+  })
+  .strip();
+export type WidgetFigureBlock = z.infer<typeof WidgetFigureBlockSchema>;
+
+/** A history in equal slots, such as the last 24 hours of a service: one tick per slot by its state. */
+export const WidgetSlotsBlockSchema = z
+  .object({
+    kind: z.literal("slots"),
+    label: WidgetLabelSchema,
+    slots: z
+      .array(z.enum(["ok", "warn", "bad", "none"]))
+      .min(1)
+      .max(96),
+    foot: WidgetLabelSchema.optional(),
+  })
+  .strip();
+export type WidgetSlotsBlock = z.infer<typeof WidgetSlotsBlockSchema>;
+
 /** Discriminated union of every block type the dashboard can render. */
 export const WidgetBlockSchema = z.discriminatedUnion("kind", [
   WidgetStatBlockSchema,
@@ -267,6 +366,9 @@ export const WidgetBlockSchema = z.discriminatedUnion("kind", [
   WidgetPillsBlockSchema,
   WidgetPlaceholderBlockSchema,
   WidgetHeroBlockSchema,
+  WidgetTimelineBlockSchema,
+  WidgetFigureBlockSchema,
+  WidgetSlotsBlockSchema,
 ]);
 export type WidgetBlock = z.infer<typeof WidgetBlockSchema>;
 
@@ -281,6 +383,11 @@ export const WidgetResponseSchema = z
     icon: WidgetIconSchema.optional(),
     href: WidgetHrefSchema.optional(),
     meta: WidgetLabelSchema.optional(),
+    /**
+     * What matters today in a few words, such as "4 Termine heute": the start page joins the headlines of its widgets
+     * into the line under its greeting.
+     */
+    headline: z.string().max(80).optional(),
     blocks: z.array(WidgetBlockSchema).max(24),
   })
   .strip();

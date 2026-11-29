@@ -1,5 +1,5 @@
 import type { WidgetBlock, WidgetListItem } from "@k2b/cloud/contracts";
-import { Chip, Empty, Facts, Failed, Inline, List, Loading, Notice, Row, Text, useLocale } from "@k2b/ui/v2";
+import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, RangeBar, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { DashboardCatalogWidget } from "../shared";
@@ -15,11 +15,55 @@ export const iconName = (icon: string | undefined): string | undefined => icon?.
 /** How many placeholder rows hold a loading widget's place, by size: as many as its rows usually are. */
 const loadingRows = { small: 2, medium: 3, large: 6 } as const;
 
-const listRow = (item: WidgetListItem) => (
-  <Row lines={item.sub ? [item.label, item.sub] : [item.label]} icon={iconName(item.icon)} time={item.meta} href={item.href} />
-);
+/** The words of a row: quieter for an entry that is over. */
+const words = (item: WidgetListItem, text: string) => (item.state === "past" ? <Text muted>{text}</Text> : text);
 
-const Block = (props: { block: WidgetBlock }) => {
+const ListRow = (props: { item: WidgetListItem; accent?: string }) => {
+  const locale = useLocale();
+  const t = () => dashboardMessages.resolve([locale()]).t;
+  const item = props.item;
+  const units = item.units;
+  // whole units (the staff of a shift) as ticks at the row's end, their count where a row has its time
+  const end =
+    units || item.people?.length ? (
+      <>
+        <Show when={units}>
+          {(units) => (
+            <Ticks
+              slots={Array.from({ length: units().total }, (_, index) => (index < units().filled ? "ok" : "open"))}
+              label={t().unitsFilled({ filled: units().filled, total: units().total })}
+              color={props.accent}
+            />
+          )}
+        </Show>
+        <Show when={item.people?.length}>
+          <Avatar.Stack people={item.people ?? []} />
+        </Show>
+      </>
+    ) : undefined;
+  return (
+    <Row
+      lines={item.sub ? [words(item, item.label), words(item, item.sub)] : [words(item, item.label)]}
+      // k2b-ui gap: Row stroke/past (lane UP part 17) and the time column (#4655): an agenda row leads with its time and
+      // a stroke in its colour; until then its mark takes the colour and the time stands at the row's end
+      {...(item.person
+        ? { avatar: { name: item.person.name } }
+        : item.color || item.time
+          ? { mark: { icon: iconName(item.icon) ?? "calendar-event", color: item.color } }
+          : { icon: iconName(item.icon) })}
+      time={units ? `${units.filled}/${units.total}` : (item.time ?? item.meta)}
+      meta={units || item.time ? item.meta : undefined}
+      current={item.state === "current" ? true : undefined}
+      href={item.href}
+      action={item.action ? { label: item.action.label, href: item.action.href } : undefined}
+      end={end}
+    />
+  );
+};
+
+const statusOf = { ok: "ok", warn: "warn", error: "bad" } as const;
+
+const Block = (props: { block: WidgetBlock; accent?: string }) => {
   const locale = useLocale();
   const t = () => dashboardMessages.resolve([locale()]).t;
   const block = props.block;
@@ -30,19 +74,65 @@ const Block = (props: { block: WidgetBlock }) => {
       return (
         <Show when={block.items.length > 0} fallback={<Text type="meta">{block.emptyMessage ?? t().widgetEmpty}</Text>}>
           <List>
-            <For each={block.items}>{listRow}</For>
+            <For each={block.items}>{(item) => <ListRow item={item} accent={props.accent} />}</For>
           </List>
         </Show>
       );
     case "status":
-      return block.tone === "warn" || block.tone === "error" ? (
-        <Notice tone={block.tone === "error" ? "bad" : "warn"} title={block.title} icon={iconName(block.icon)}>
-          {block.message ?? ""}
-        </Notice>
-      ) : (
-        <List>
-          <Row lines={block.message ? [block.title, block.message] : [block.title]} icon={iconName(block.icon) ?? "circle-check"} />
-        </List>
+      // a state as its dot and its words, one line; what it means follows quietly
+      return (
+        <Inline>
+          <Show when={block.tone !== "info"} fallback={<Text>{block.title}</Text>}>
+            <Chip status={statusOf[block.tone as keyof typeof statusOf]} quiet>
+              {block.title}
+            </Chip>
+          </Show>
+          <Show when={block.message}>
+            <Text type="meta">{block.message}</Text>
+          </Show>
+        </Inline>
+      );
+    case "timeline":
+      return (
+        <DayBar
+          label={block.label}
+          from={block.from}
+          to={block.to}
+          now={block.now}
+          spans={block.spans.map((span) => ({ start: span.start, end: span.end, label: span.label, color: span.color }))}
+        />
+      );
+    case "figure":
+      return (
+        <>
+          <Text type="figure">{block.value}</Text>
+          <Show when={block.text}>
+            <Text>{block.text}</Text>
+          </Show>
+          <Show when={block.range}>
+            {(range) => (
+              <RangeBar
+                domain={[range().min, range().max]}
+                from={range().low}
+                to={range().high}
+                label={range().label}
+                stops={range().stops}
+              />
+            )}
+          </Show>
+          <Show when={block.foot}>
+            <Text type="meta">{block.foot}</Text>
+          </Show>
+        </>
+      );
+    case "slots":
+      return (
+        <>
+          <Ticks stretch color={props.accent} slots={block.slots.map((slot) => (slot === "none" ? "none" : slot))} label={block.label} />
+          <Show when={block.foot}>
+            <Text type="meta">{block.foot}</Text>
+          </Show>
+        </>
       );
     case "pills":
       return (
@@ -114,7 +204,7 @@ export function WidgetBody(props: {
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
-            <For each={widget().blocks}>{(block): JSX.Element => <Block block={block} />}</For>
+            <For each={widget().blocks}>{(block): JSX.Element => <Block block={block} accent={props.widget.appAccent} />}</For>
           </>
         )}
       </Match>

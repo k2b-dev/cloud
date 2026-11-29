@@ -293,6 +293,18 @@ export default function DashboardHome(props: DashboardHomeProps) {
     setShortcutOpen(true);
   };
 
+  /**
+   * What matters today, from the widgets that answered, in board order: "4 Termine heute, im Spätdienst fehlt eine
+   * Person". The server render has the answers it read, so its line is the first client render's.
+   */
+  const headlines = () =>
+    board()
+      .flatMap((entry) => {
+        const state = tiles()[entry.id];
+        return state?.status === "ok" && state.widget.headline ? [state.widget.headline] : [];
+      })
+      .join(", ");
+
   // ── View ──────────────────────────────────────────────────────────────
   const tilesOf = () =>
     board().flatMap((entry) => {
@@ -350,8 +362,9 @@ export default function DashboardHome(props: DashboardHomeProps) {
         }
       >
         <Band label={t().dashboardShortcuts}>
-          {/* the date, or how arranging works, in place of each other, so nothing below moves when arranging starts */}
-          <Text type="meta">{editing() ? t().editHint : props.today}</Text>
+          {/* the date and what matters today; it stays while the board is arranged (how arranging works is announced and the
+              tools say it), so nothing below moves */}
+          <Text type="meta">{[props.today, headlines()].filter(Boolean).join(" · ")}</Text>
           <DashboardShortcuts
             shortcuts={shortcuts()}
             apps={props.apps}

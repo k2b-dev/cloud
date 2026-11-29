@@ -10,6 +10,7 @@ export const dashboardMessages = i18n.define({
       greetingEvening: ({ name }: { name: string }) => `Good evening, ${name}`,
       emptyBoardText: "Put widgets from your apps here: your appointments, your shifts, the weather.",
       allWidgets: "All widgets",
+      unitsFilled: ({ filled, total }: { filled: number; total: number }) => `${filled} of ${total} filled`,
       close: "Close",
 
       greetingPrefix: "Hi,",
@@ -41,8 +42,6 @@ export const dashboardMessages = i18n.define({
       resetToDefaultLabel: "Reset to the default board",
       addWidgetShort: "Widget",
       addWidget: "Add widget",
-      editHint: "Drag or move with ← → · Size at the bottom of the widget · × removes",
-      editHintTouch: "Hold and drag or tap ← → to move · × removes · Size at the bottom of the widget",
       dashboardShortcuts: "Shortcuts",
       addShortcutShort: "Shortcut",
       addShortcut: "Add shortcut",
@@ -102,6 +101,7 @@ export const dashboardMessages = i18n.define({
       greetingEvening: ({ name }) => `Guten Abend, ${name}`,
       emptyBoardText: "Leg dir Widgets aus deinen Apps hierher: deine Termine, deine Schichten, das Wetter.",
       allWidgets: "Alle Widgets",
+      unitsFilled: ({ filled, total }) => `${filled} von ${total} besetzt`,
       close: "Schließen",
 
       greetingPrefix: "Hallo,",
@@ -133,8 +133,6 @@ export const dashboardMessages = i18n.define({
       resetToDefaultLabel: "Auf Standard zurücksetzen",
       addWidgetShort: "Widget",
       addWidget: "Widget hinzufügen",
-      editHint: "Ziehen oder mit ← → verschieben · Größe unten im Widget · × entfernt",
-      editHintTouch: "Halten und ziehen oder ← → tippen verschiebt · × entfernt · Größe unten im Widget",
       dashboardShortcuts: "Verknüpfungen",
       addShortcutShort: "Verknüpfung",
       addShortcut: "Verknüpfung hinzufügen",

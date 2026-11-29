@@ -128,6 +128,7 @@
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
   --k2-t-lead: 600 18px/24px var(--k2-font);
+  --k2-t-figure: 600 30px/34px var(--k2-font);
 
   font: var(--k2-t-row);
   color: var(--k2-text);
@@ -214,6 +215,11 @@
 .k2-ui .k2-t-lead {
   font: var(--k2-t-lead);
 }
+.k2-ui .k2-t-figure {
+  font: var(--k2-t-figure);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
 .k2-ui .k2-strong {
   font-weight: 600;
 }
@@ -297,6 +303,8 @@
   --k2-steps: initial;
   --k2-sticky-left: initial;
   --k2-fade: initial;
+  --k2-from: initial;
+  --k2-span: initial;
 }
 /* Only v2's own elements: everything a primitive draws carries a k2- class. */
 .k2-ui :where([class^="k2-"], [class*=" k2-"]),
@@ -397,6 +405,14 @@
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
   text-underline-offset: 3px;
+}
+/* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
+   says it is a link, so no line runs under it; the line comes with the pointer and the focus */
+.k2-ui .k2-link:has(> .k2-mk:first-child) {
+  text-decoration: none;
+}
+.k2-ui .k2-link:has(> .k2-mk:first-child):is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 
 /* ── Workspace: columns side by side, one hairline between two columns, a grip on a line that moves ─────────── */
@@ -2951,6 +2967,16 @@
   height: 18px;
   background: var(--k2-bad);
 }
+/* waiting or slow, not failed: amber at full height, between ok and a failure */
+.k2-ui .k2-ticks > i[data-s="warn"] {
+  height: 14px;
+  background: var(--k2-warn-dot);
+}
+/* a place not filled (a shift short of a person): its outline in amber, so the gap reads as missing, not as nothing */
+.k2-ui .k2-ticks > i[data-s="open"] {
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 1.5px var(--k2-warn-dot);
+}
 /* forced colours replace backgrounds: the ticks draw in system colours, a failure in the text colour */
 @media (forced-colors: active) {
   .k2-ui .k2-ticks > i {
@@ -2959,7 +2985,58 @@
   .k2-ui .k2-ticks > i:is([data-s="ok"], [data-s="none"]) {
     background: GrayText;
   }
-  .k2-ui .k2-ticks > i[data-s="bad"] {
+  .k2-ui .k2-ticks > i:is([data-s="bad"], [data-s="warn"]) {
+    background: CanvasText;
+  }
+  .k2-ui .k2-ticks > i[data-s="open"] {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+}
+
+/* DayBar: a day as a bar over its hours; each span is an appointment in its colour, a line marks now. The hours under it
+   stand at the start, every third hour and the end. Drawn by layout alone: spans and the line sit at shares of the
+   width the server computed, so the first picture is the final one. */
+.k2-ui .k2-daybar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline: var(--k2-edge);
+  padding-block: 2px 4px;
+}
+.k2-ui .k2-daybar-track {
+  position: relative;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+}
+.k2-ui .k2-daybar-track > i {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: var(--k2-from);
+  width: var(--k2-span);
+  min-width: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--k2-c, var(--k2-app, var(--k2-blue))) 42%, var(--k2-surface));
+}
+.k2-ui .k2-daybar-track > b {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: var(--k2-from);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--k2-bad-dot);
+}
+.k2-ui .k2-daybar-hours {
+  display: flex;
+  justify-content: space-between;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-daybar-track > :is(i, b) {
+    forced-color-adjust: none;
     background: CanvasText;
   }
 }
@@ -3157,6 +3234,10 @@
   height: 6px;
   border-radius: var(--k2-r-round);
   background: var(--k2-n100);
+}
+/* standing in the flow of a tile, under a figure: at the text edge, with a little air around */
+.k2-ui .k2-board-body > .k2-range {
+  margin: 8px var(--k2-edge) 4px;
 }
 .k2-ui .k2-range > i {
   position: absolute;

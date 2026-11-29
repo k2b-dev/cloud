@@ -103,6 +103,7 @@ export {
 } from "./controls";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
+export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
 export { type DescribeV2Options, describeV2 } from "./describe";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";

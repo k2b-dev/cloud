@@ -573,7 +573,6 @@ describe("the dashboard on v2 in a browser", () => {
     try {
       await allLoaded(page);
       await page.getByRole("button", { name: "Anpassen" }).first().click();
-      await page.getByText("Ziehen oder mit ← → verschieben").first().waitFor();
       await tile(page, "weather/current").getByRole("radio", { name: "Mittel" }).waitFor();
       await tile(page, "weather/current").getByRole("button", { name: "Einstellen: Weather" }).waitFor();
       // on the phone Fertig floats as the main action; the head keeps the quieter deeds

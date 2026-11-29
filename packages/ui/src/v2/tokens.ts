@@ -14,6 +14,8 @@ export const typeRoles = {
   body: { size: 14, lineHeight: 20, weight: 400 },
   /** The one main statement or name. */
   lead: { size: 18, lineHeight: 24, weight: 600 },
+  /** The one figure of a place that answers its question, such as the temperature now: once per screen or tile. */
+  figure: { size: 30, lineHeight: 34, weight: 600 },
 } as const;
 
 export type TypeRole = keyof typeof typeRoles;

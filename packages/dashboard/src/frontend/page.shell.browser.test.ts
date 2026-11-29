@@ -113,36 +113,104 @@ const shortcuts: DashboardShortcut[] = [
 const answers: Record<string, WidgetResponse> = {
   "spaces/today": {
     title: "Heute",
+    headline: "4 Termine heute",
     blocks: [
+      {
+        kind: "timeline",
+        label: "Heute, 07 bis 20 Uhr: 5 Termine",
+        from: 7,
+        to: 20,
+        now: 10.6,
+        spans: [
+          { start: 8.5, end: 9.5, label: "Teamrunde Werkstatt", color: "#2563eb" },
+          { start: 10, end: 11.5, label: "Kundentermin Bäckerei Roth", color: "#c2410c" },
+          { start: 14, end: 15, label: "Lieferung Ersatzteile", color: "#16a34a" },
+          { start: 16.5, end: 17.25, label: "Rückblick Q4", color: "#7c3aed" },
+          { start: 18.5, end: 20, label: "Elternabend", color: "#db2777" },
+        ],
+      },
       {
         kind: "list",
         items: [
-          { label: "Teamrunde Werkstatt", sub: "Besprechungsraum 2", meta: "08:30", icon: "ti ti-calendar-event" },
-          { label: "Kundentermin Bäckerei Roth", sub: "läuft · bis 11:30 · Hauptstraße 14", meta: "10:00", icon: "ti ti-calendar-event" },
-          { label: "Lieferung Ersatzteile", sub: "Lager · 3 Paletten", meta: "14:00", icon: "ti ti-truck" },
-          { label: "Rückblick Q4", sub: "Video · 45 min", meta: "16:30", icon: "ti ti-video" },
-          { label: "Elternabend", sub: "privat · Grundschule am Park", meta: "18:30", icon: "ti ti-calendar-event" },
+          {
+            label: "Teamrunde Werkstatt",
+            sub: "Besprechungsraum 2",
+            time: "08:30",
+            color: "#2563eb",
+            state: "past",
+            people: [{ name: "Jonas Keller" }, { name: "Mira Sander" }, { name: "Tom Rieger" }, { name: "Ute Lang" }],
+          },
+          {
+            label: "Kundentermin Bäckerei Roth",
+            sub: "läuft · bis 11:30 · Hauptstraße 14",
+            time: "10:00",
+            color: "#c2410c",
+            state: "current",
+            people: [{ name: "Tilo Roth" }],
+          },
+          { label: "Lieferung Ersatzteile", sub: "Lager · 3 Paletten", time: "14:00", color: "#16a34a", people: [{ name: "Fabian Vogt" }] },
+          {
+            label: "Rückblick Q4",
+            sub: "Video · 45 min",
+            time: "16:30",
+            color: "#7c3aed",
+            people: [{ name: "Mira Sander" }, { name: "Jonas Keller" }, { name: "Ada Lenz" }],
+          },
+          { label: "Elternabend", sub: "privat · Grundschule am Park", time: "18:30", color: "#db2777" },
         ],
       },
     ],
   },
   "venue/today": {
     title: "Schichten heute",
+    headline: "im Spätdienst fehlt eine Person",
     blocks: [
       {
         kind: "list",
         items: [
-          { label: "Frühdienst 07–15", meta: "4/4", icon: "ti ti-sun" },
-          { label: "Spätdienst 15–23", meta: "3/4", icon: "ti ti-alert-triangle", iconTone: "amber" },
-          { label: "Nacht 23–07", meta: "2/2", icon: "ti ti-moon" },
+          { label: "Frühdienst", meta: "07–15", units: { filled: 4, total: 4 } },
+          { label: "Spätdienst", meta: "15–23", units: { filled: 3, total: 4 } },
+          { label: "Nacht", meta: "23–07", units: { filled: 2, total: 2 } },
         ],
       },
     ],
   },
-  "weather/current": { title: "Wetter", blocks: [{ kind: "hero", title: "8,4°", subtitle: "bewölkt · Regen ab 17:00 · Ulm" }] },
+  "weather/current": {
+    title: "Wetter",
+    blocks: [
+      {
+        kind: "figure",
+        value: "8,4°",
+        icon: "ti ti-cloud",
+        text: "bewölkt · Regen ab 17:00",
+        range: {
+          min: -5,
+          max: 25,
+          low: 2.9,
+          high: 9.1,
+          label: "heute 2,9° bis 9,1°",
+          stops: [
+            { at: -5, color: "#0369a1" },
+            { at: 8, color: "#0f766e" },
+            { at: 25, color: "#15803d" },
+          ],
+        },
+        foot: "Ulm · 2,9° bis 9,1°",
+      },
+    ],
+  },
   "gateway-ops/health": {
     title: "Plattform-Zustand",
-    blocks: [{ kind: "status", tone: "warn", title: "Mail langsam · 1,8 s", message: "14 Dienste antworten" }],
+    blocks: [
+      { kind: "status", tone: "ok", title: "14 Dienste antworten" },
+      { kind: "status", tone: "warn", title: "Mail langsam · 1,8 s" },
+      {
+        kind: "slots",
+        label: "letzte 24 Stunden: 22 Stunden in Ordnung, 2 langsam",
+        slots: Array.from({ length: 24 }, (_, hour) => (hour === 19 || hour === 20 ? "warn" : "ok")),
+        foot: "letzte 24 Stunden",
+      },
+    ],
   },
   "notebooks/recent": {
     title: "Zuletzt bearbeitet",
@@ -150,9 +218,19 @@ const answers: Record<string, WidgetResponse> = {
       {
         kind: "list",
         items: [
-          { label: "Angebot Bäckerei Roth", meta: "vor 12 min", icon: "ti ti-file-text" },
-          { label: "Wochenplan KW 48", meta: "heute 08:41", icon: "ti ti-file-text" },
-          { label: "Protokoll Teamrunde", meta: "gestern", icon: "ti ti-file-text" },
+          {
+            label: "Angebot Bäckerei Roth",
+            meta: "vor 12 min",
+            icon: "ti ti-file-text",
+            people: [{ name: "Ada Lenz" }, { name: "Tilo Roth" }],
+          },
+          {
+            label: "Wochenplan KW 48",
+            meta: "heute 08:41",
+            icon: "ti ti-file-text",
+            people: [{ name: "Jonas Keller" }, { name: "Mira Sander" }, { name: "Ute Lang" }],
+          },
+          { label: "Protokoll Teamrunde", meta: "gestern", icon: "ti ti-file-text", people: [{ name: "Mira Sander" }] },
         ],
       },
     ],
@@ -163,9 +241,24 @@ const answers: Record<string, WidgetResponse> = {
       {
         kind: "list",
         items: [
-          { label: "Lena Brandt möchte ein Konto", meta: "vor 1 h", icon: "ti ti-user-plus", href: "/app/accounts" },
-          { label: "Paul Ostermann möchte ein Konto", meta: "gestern", icon: "ti ti-user-plus", href: "/app/accounts" },
-          { label: "Gruppe Werkstatt wartet auf Freigabe", meta: "heute", icon: "ti ti-users-group", href: "/app/accounts" },
+          {
+            label: "Lena Brandt",
+            meta: "möchte ein Konto · vor 1 h",
+            person: { name: "Lena Brandt" },
+            action: { label: "Prüfen", href: "/app/accounts/requests/1" },
+          },
+          {
+            label: "Paul Ostermann",
+            meta: "möchte ein Konto · gestern",
+            person: { name: "Paul Ostermann" },
+            action: { label: "Prüfen", href: "/app/accounts/requests/2" },
+          },
+          {
+            label: "Werkstatt",
+            meta: "Gruppe wartet auf Freigabe",
+            icon: "ti ti-users-group",
+            action: { label: "Prüfen", href: "/app/accounts/requests/3" },
+          },
         ],
       },
     ],
