@@ -99,6 +99,25 @@
 }
 /* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
    display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
+/* the colour choice keeps the width of its widest word: the menu and hidden copies of every word share one cell; the
+   copies carry the button's symbol, chevron and padding as room (64 px, more than the button takes) */
+.sp-cal-color {
+  display: inline-grid;
+  justify-items: start;
+  align-items: center;
+}
+.sp-cal-color > * {
+  grid-area: 1 / 1;
+}
+.sp-cal-color-size {
+  height: 0;
+  padding-inline-end: 64px;
+  overflow: hidden;
+  visibility: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .sp-cal-exc {
   display: inline-flex;
   align-items: center;

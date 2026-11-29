@@ -2,12 +2,12 @@ import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Failed, FilterBar, Menu, Pane, pageAccent } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import Calendar, { buildCalendarHref, countOfRoute } from "../calendar";
+import Calendar, { buildCalendarHref, calendarCheckable, countOfRoute } from "../calendar";
 import { type CalendarColorBy, type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "../calendar/query";
@@ -29,6 +29,7 @@ import { requestSpacesDetailNavigation } from "./workspace-events";
 import type { CalendarOverdue, CalendarTray } from "./workspace-types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const COLOR_CHOICES = ["tag", "status", "priority", "person"] as const;
 
 type CalendarState = {
   view: CalendarView;
@@ -347,27 +348,35 @@ export default function SpacesCalendarRoute(props: Props) {
                     },
                   ]}
                   end={
-                    // The colour choice is its symbol with its whole name, so another colour never moves the row.
-                    // Approved mockup v7 names it "Tags ▾" in words; a word of the choice's width would shift the row.
-                    <Menu
-                      variant="ghost"
-                      icon="palette"
-                      label={`${t.colorBy}: ${colorLabel(state().filter.colorBy)}`}
-                      items={[
-                        {
-                          title: t.colorBy,
-                          choice: state().filter.colorBy,
-                          onChoose: (value) => {
-                            const colorBy = (["tag", "status", "priority", "person"] as const).find((entry) => entry === value);
-                            if (colorBy) controls()?.setColorBy(colorBy);
+                    // The colour choice in words, as the mockup v7 draws it ("Tags ▾"). Its place keeps the width of the
+                    // widest choice (hidden copies of every word under it), so another colour never moves the row.
+                    <span class="sp-cal-color">
+                      <Menu
+                        variant="ghost"
+                        icon="palette"
+                        label={`${t.colorBy}: ${colorLabel(state().filter.colorBy)}`}
+                        items={[
+                          {
+                            title: t.colorBy,
+                            choice: state().filter.colorBy,
+                            onChoose: (value) => {
+                              const colorBy = COLOR_CHOICES.find((entry) => entry === value);
+                              if (colorBy) controls()?.setColorBy(colorBy);
+                            },
+                            items: COLOR_CHOICES.map((colorBy) => ({ label: colorLabel(colorBy), value: colorBy })),
                           },
-                          items: (["tag", "status", "priority", "person"] as const).map((colorBy) => ({
-                            label: colorLabel(colorBy),
-                            value: colorBy,
-                          })),
-                        },
-                      ]}
-                    />
+                        ]}
+                      >
+                        {colorLabel(state().filter.colorBy)}
+                      </Menu>
+                      <For each={COLOR_CHOICES}>
+                        {(colorBy) => (
+                          <span class="sp-cal-color-size" aria-hidden="true">
+                            {colorLabel(colorBy)}
+                          </span>
+                        )}
+                      </For>
+                    </span>
                   }
                 />
               </div>
@@ -386,6 +395,8 @@ export default function SpacesCalendarRoute(props: Props) {
                 overdueHref={overdueHref()}
                 dayHref={(day) => href(view(), calendar.parseCalendarDate(day, props.dateConfig))}
                 itemHref={(item) => href(view(), new Date(state().date), item)}
+                canTick={(item) => props.canWrite && calendarCheckable(item)}
+                onTick={props.canWrite ? (item, done) => controls()?.complete(item.id, done) ?? Promise.reject() : undefined}
                 onOpen={(target, kind) =>
                   kind === "item" ? requestSpacesDetailNavigation(target, { scroll: "preserve" }) : void navigation.open(target)
                 }

@@ -325,8 +325,8 @@ const day = (key: string) => `[data-calendar-day-key="${key}"]`;
 const chooseView = async (page: Page, name: string) => {
   await page
     .locator('[data-k2-part="FilterBar"]')
-    .getByRole("button", { name: /^(Day|Week|Month|Year|Tag|Woche|Monat|Jahr)$/ })
-    .first()
+    // English only: the colour choice beside it is named "Tag" (by tag), which is also German for Day
+    .getByRole("button", { name: /^(Day|Week|Month|Year)$/ })
     .click();
   await page.locator('[data-k2-part="Menu"]').getByText(name, { exact: true }).click();
 };

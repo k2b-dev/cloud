@@ -145,7 +145,7 @@ const toCalendarEvent = (
  * The calendar lists open items only, so a box is always unchecked: a task with a deadline, or one planned into a time
  * slot that keeps its deadline. A recurring or blocked task has none; it completes in its detail.
  */
-const calendarCheckable = (item: CalendarItem) =>
+export const calendarCheckable = (item: CalendarItem) =>
   Boolean(item.deadline) && !item.recurrence && !item.recurringEventId && !item.isRecurringInstance && item.activeBlockerCount === 0;
 
 type RecurringEditScope = "occurrence" | "future" | "series";
@@ -404,7 +404,13 @@ export default function Calendar(props: CalendarProps) {
     void navigateRoute(
       buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
     );
-  props.onControls?.({ setFilter, setColorBy, setView, choose: (choice) => chooseFromToolbar(choice) });
+  props.onControls?.({
+    setFilter,
+    setColorBy,
+    setView,
+    choose: (choice) => chooseFromToolbar(choice),
+    complete: (itemId, completed) => completeItem(itemId, completed),
+  });
   createEffect(() => props.onShownCount?.(shownCount()));
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
   const selectEvent = (event: CalendarEvent) => {
@@ -722,8 +728,9 @@ export default function Calendar(props: CalendarProps) {
    * Checks off a task from the calendar; the reader's own claim goes with it, and someone else's is taken over only
    * after a confirmation, as in the task row. A refused or declined change rejects, so the calendar puts the box back.
    */
-  const checkItem = async (event: CalendarEvent, completed: boolean) => {
-    const itemId = event.data?.spaceItemId ?? event.id;
+  const checkItem = (event: CalendarEvent, completed: boolean) => completeItem(event.data?.spaceItemId ?? event.id, completed);
+  /** The grid's box and the phone agenda's tick complete and reopen through this one path. */
+  const completeItem = async (itemId: string, completed: boolean) => {
     const failed = (error: unknown) => {
       toast.error(error instanceof Error ? error.message : t.updateFailed);
       reconcileAfterWrite();

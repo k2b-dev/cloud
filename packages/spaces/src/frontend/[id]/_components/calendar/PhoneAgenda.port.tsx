@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { CalendarItem, SpaceColumn } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { useSpaceMessages } from "../../messages";
@@ -47,6 +47,10 @@ export default function PhoneAgenda(props: {
   overdueHref?: string;
   dayHref: (day: string) => string;
   itemHref: (item: CalendarItem) => string;
+  /** Whether the reader may tick this task off here (write access, a deadline, not recurring or blocked). */
+  canTick: (item: CalendarItem) => boolean;
+  /** Completes or reopens it through the calendar's own path (claim, Undo); rejects when refused or declined. */
+  onTick?: (item: CalendarItem, done: boolean) => Promise<void>;
   /** Opens a day or an item in place on a plain click; the links still work before the page is live. */
   onOpen?: (href: string, kind: "day" | "item") => void;
 }): JSX.Element {
@@ -141,6 +145,28 @@ export default function PhoneAgenda(props: {
     return index === -1 ? list.length : index;
   };
 
+  // Ticked here: the row stays, struck through, until the calendar reads its days again (as in My work).
+  const [done, setDone] = createSignal<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
+  const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  };
+  const tick = async (item: CalendarItem) => {
+    if (!props.onTick || busy().has(item.id)) return;
+    const next = !done().has(item.id);
+    setBusy((set) => toggle(set, item.id, true));
+    try {
+      await props.onTick(item, next);
+      setDone((set) => toggle(set, item.id, next));
+    } catch {
+      // refused or declined: the calendar said why; the tick stays as it was
+    } finally {
+      setBusy((set) => toggle(set, item.id, false));
+    }
+  };
   const open = (event: MouseEvent) => {
     if (!props.onOpen || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
@@ -226,7 +252,13 @@ export default function PhoneAgenda(props: {
                             <b>{time(new Date(nowAt()).toISOString())}</b>
                           </li>
                         </Show>
-                        <li class="xp-it" classList={{ "xp-past": !entry.task && entry.time !== null && entry.time < nowAt() }}>
+                        <li
+                          class="xp-it"
+                          classList={{
+                            "xp-past": !entry.task && entry.time !== null && entry.time < nowAt(),
+                            "xp-done": done().has(entry.item.id),
+                          }}
+                        >
                           <Show
                             when={entry.task}
                             fallback={
@@ -235,7 +267,18 @@ export default function PhoneAgenda(props: {
                               </span>
                             }
                           >
-                            <span class="xp-tick" aria-hidden="true" />
+                            <button
+                              type="button"
+                              class="xp-tick"
+                              aria-pressed={done().has(entry.item.id)}
+                              aria-label={t.calendarTick({ title: entry.item.title })}
+                              // a reader, a recurring or a blocked task shows its state, closed; a change on its way waits
+                              disabled={!props.onTick || !props.canTick(entry.item)}
+                              aria-busy={busy().has(entry.item.id) ? "true" : undefined}
+                              onClick={() => void tick(entry.item)}
+                            >
+                              <i class="ti ti-check" aria-hidden="true" />
+                            </button>
                           </Show>
                           <div class="xp-tm">
                             <a class="xp-t" href={props.itemHref(entry.item)}>
