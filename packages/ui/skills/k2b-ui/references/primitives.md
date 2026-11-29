@@ -446,7 +446,9 @@ safe links only) or children. A Markdown table reads like a small table
 (cells 12 px apart, the head as a Table head); align a column of numbers
 right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
-text's size.
+text's size. Opening a pane under its head (a page of Markdown), it keeps
+the edge's air above its first words; in a dialog or a sheet it stands on
+the title's edge. Put it there directly, no wrapper and no `Section`.
 
 ### Inline
 
