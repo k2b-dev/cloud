@@ -32,9 +32,9 @@ describe("Image Converter", () => {
     const html = renderConverter();
 
     expect(html).toContain("Add images");
-    expect(html).toContain("conversion stays in this browser");
+    expect(html).toContain("stay in this browser");
     expect(html).not.toContain("Convert and export");
-    expect(html).not.toContain("Export all (");
+    expect(html).not.toMatch(/Export \d+ image/);
   });
 
   test("renders image metadata, its deeds and the settings beside the list", () => {
@@ -42,11 +42,13 @@ describe("Image Converter", () => {
 
     expect(html).toContain("team-photo.png");
     // Solid may mark each inserted value with an empty `<!--!$-->` comment.
-    expect(html).toMatch(/800(?:<!--!\$-->)? × (?:<!--!\$-->)?1200(?:<!--!\$-->)? px/);
+    expect(html).toMatch(/800(?:<!--!\$-->)? × (?:<!--!\$-->)?1200/);
+    // what it becomes with the settings: WebP, no limit
+    expect(html).toContain("→ WebP · 800 × 1200");
     expect(html).toContain('aria-label="Actions for team-photo.png"');
     expect(html).toContain("Convert and export");
     expect(html).toContain("Target image format");
-    expect(html).toMatch(/Export all \([^)]*1[^)]*\)/);
+    expect(html).toContain("Export 1 image");
     expect(html).toContain("Copy as Base64");
     expect(html).not.toContain("Export selected");
   });
@@ -55,7 +57,7 @@ describe("Image Converter", () => {
     const html = renderConverter([image(true)]);
 
     expect(html).toContain("1 selected");
-    expect(html).toContain("Export selected (1)");
+    expect(html).toContain("Export 1 selected");
     expect(html).toContain("Copy selected (1) as Base64 HTML");
     expect(html).toContain("Clear selection");
     // the copy of the settings pane copies the selection too, and says so
@@ -74,7 +76,7 @@ describe("image intake states in the main workspace", () => {
 
     expect(html).toContain("IMG_0001.HEIC");
     expect(html).toContain("Loading the HEIC decoder");
-    expect(html).not.toContain("Remove IMG_0001.HEIC");
+    expect(html).not.toContain(">Remove<");
   });
 
   test("a file that failed keeps its reason, recovery and remove action, with the settings closed", () => {
@@ -86,8 +88,8 @@ describe("image intake states in the main workspace", () => {
     expect(row).toContain("IMG_0001.HEIC");
     expect(row).toContain("This image could not be read.");
     expect(row).toContain("Export it again from the source app, or choose another file.");
-    expect(html).toContain("Remove IMG_0001.HEIC");
+    expect(html).toContain(">Remove<");
     expect(html).not.toContain("Convert and export");
-    expect(html).not.toContain("Export all (");
+    expect(html).not.toMatch(/Export \d+ image/);
   });
 });

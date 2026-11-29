@@ -2,10 +2,10 @@ import { clipboard as browserClipboard, files as fileTools, type ImgData, images
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
-  Band,
   Bar,
   Button,
   Choice,
+  ColorInput,
   Dialog,
   Empty,
   Field,
@@ -18,6 +18,7 @@ import {
   Progress,
   Row,
   Section,
+  Slider,
   StatusRow,
   Text,
   useToast,
@@ -107,6 +108,8 @@ const rotateImage = (data: ImgData, rotation: ImageConverterRotation): Promise<I
 };
 
 /** @internal Render seam for focused SSR tests; the route-facing island remains zero-prop. */
+const FORMAT_LABELS: Record<ImageConverterFormat, string> = { jpeg: "JPEG", png: "PNG", webp: "WebP" };
+
 export function ImageConverterView(props: ImageConverterViewProps = {}) {
   const locale = useLocale();
   const t = () => imageConverterMessages.resolve([locale()]).t;
@@ -135,11 +138,9 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
   const jpegBackground = () => hexColor(backgroundText()) ?? "#ffffff";
   const maxWidth = () => pixels(widthText()) ?? null;
   const maxHeight = () => pixels(heightText()) ?? null;
-  const qualityError = () => (format() !== "png" && percent(qualityText()) === undefined ? t().qualityInvalid : undefined);
-  const backgroundError = () => (format() === "jpeg" && hexColor(backgroundText()) === undefined ? t().colorInvalid : undefined);
   const widthError = () => (pixels(widthText()) === undefined ? t().pixelsInvalid : undefined);
   const heightError = () => (pixels(heightText()) === undefined ? t().pixelsInvalid : undefined);
-  const settingsInvalid = () => Boolean(qualityError() || backgroundError() || widthError() || heightError());
+  const settingsInvalid = () => Boolean(widthError() || heightError());
   const [progress, setProgress] = createSignal<number | null>(null);
   const [error, setError] = createSignal("");
   const [exportLocked, setExportLocked] = createSignal(false);
@@ -407,24 +408,33 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
   const exportWord = () => (hasSelection() ? t().exportSelected({ count: selectedCount() }) : t().exportAll({ count: images().length }));
   const copyWord = () =>
     hasSelection() ? t().copySelectedBase64({ count: selectedCount() }) : t().copyAllBase64({ count: images().length });
+  const totalBytes = createMemo(() => images().reduce((sum, image) => sum + image.file.size, 0));
   const lead = () =>
     dragging()
       ? t().dropToAdd
       : items().length === 0
         ? t().emptySubtitle
-        : [
-            t().imageCount({ count: images().length }),
-            ...(loadingCount() > 0 ? [t().preparing({ count: loadingCount() })] : []),
-            ...(failedCount() > 0 ? [t().notAdded({ count: failedCount() })] : []),
-          ].join(" · ");
+        : `${t().imageCount({ count: images().length })} · ${formatBytes(totalBytes())}`;
+  /** What else the status line says: pictures still being prepared, files not added, and where the pictures stay. */
+  const facts = () => [
+    ...(loadingCount() > 0 ? [{ after: t().preparing({ count: loadingCount() }) }] : []),
+    ...(failedCount() > 0 ? [{ after: t().notAdded({ count: failedCount() }) }] : []),
+    { after: t().staysLocal },
+  ];
   const lineOf = (item: ImageConverterItem) => {
     if (item.status === "loading") return intakeT()[item.stage];
     if (item.status === "failed") return intakeT()[`${item.reason}Hint`];
     const size = rotatedDimensions(item.width, item.height, item.rotation);
-    return `${sourceFormat(item.file)} · ${size.width} × ${size.height} px · ${formatBytes(item.file.size)}${
+    return `${sourceFormat(item.file)} · ${size.width} × ${size.height} · ${formatBytes(item.file.size)}${
       item.rotation ? ` · ${item.rotation}°` : ""
     }`;
   };
+  const targetOf = (item: ImageConverterEntry) => {
+    const size = rotatedDimensions(item.width, item.height, item.rotation);
+    const target = fitWithin(size.width, size.height, maxWidth(), maxHeight());
+    return `→ ${FORMAT_LABELS[format()]} · ${target.width} × ${target.height}`;
+  };
+  const readyOf = (item: ImageConverterItem) => (item.status === "ready" ? item : undefined);
   const previewOf = (item: ImageConverterItem) => (item.status === "ready" ? item.previewUrl : undefined);
   const selectedOf = (item: ImageConverterItem) => item.status === "ready" && item.selected;
   const deedsOf = (item: ImageConverterItem): MenuEntry[] => [
@@ -447,19 +457,43 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
   return (
     <ToolsScreen
       tool="image-converter"
-      primary={{ label: t().addImages, icon: "photo-plus", onClick: () => void selectFiles(), disabled: exportMutation.loading() }}
+      primary={
+        images().length > 0
+          ? {
+              label: exportWord(),
+              icon: "download",
+              onClick: () => startExport(scope(), "download"),
+              disabled: loading() || settingsInvalid() || exportMutation.loading(),
+            }
+          : { label: t().addImages, icon: "photo-plus", onClick: () => void selectFiles(), disabled: exportMutation.loading() }
+      }
       end={
-        <>
+        <Show
+          when={images().length > 0}
+          fallback={
+            <Button variant="primary" floats icon="photo-plus" onClick={() => void selectFiles()} disabled={exportMutation.loading()}>
+              {t().addImages}
+            </Button>
+          }
+        >
+          <Menu
+            label={t().moreExportAll}
+            items={[{ label: t().clearAll, icon: "trash", danger: true, disabled: busy(), onClick: () => void clearImages() }]}
+          />
           <Button icon="photo-plus" onClick={() => void selectFiles()} disabled={exportMutation.loading()}>
             {t().addImages}
           </Button>
-          <Show when={items().length > 0}>
-            <Menu
-              label={t().moreExportAll}
-              items={[{ label: t().clearAll, icon: "trash", danger: true, disabled: busy(), onClick: () => void clearImages() }]}
-            />
-          </Show>
-        </>
+          <Button
+            variant="primary"
+            floats
+            icon="download"
+            busy={exportMutation.loading()}
+            disabled={loading() || settingsInvalid()}
+            onClick={() => startExport(scope(), "download")}
+          >
+            {exportWord()}
+          </Button>
+        </Show>
       }
     >
       <Pane.Split>
@@ -469,6 +503,7 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
           status={
             <StatusRow
               lead={lead()}
+              facts={facts()}
               loading={loading()}
               select={
                 images().length > 0
@@ -534,16 +569,13 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
                       fallback={
                         <Row
                           mark={{ icon: "photo-off", color: "var(--k2-bad)" }}
-                          lines={[current().file.name, failure() ? intakeT()[`${failure()!.reason}Title`] : "", lineOf(current())]}
-                          end={
-                            <Button
-                              variant="ghost"
-                              icon="x"
-                              label={t().removeNamed({ name: current().file.name })}
-                              disabled={exportMutation.loading()}
-                              onClick={() => removeImage(item.id)}
-                            />
-                          }
+                          lines={[
+                            current().file.name,
+                            <Text tone="bad">
+                              {failure() ? `${intakeT()[`${failure()!.reason}Title`]} ${lineOf(current())}` : lineOf(current())}
+                            </Text>,
+                          ]}
+                          action={{ label: t().remove, onClick: () => removeImage(item.id), disabled: exportMutation.loading() }}
                         />
                       }
                     >
@@ -556,11 +588,27 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
                           }}
                           lines={[current().file.name, lineOf(current())]}
                           select={
-                            current().status === "ready" && hasSelection()
-                              ? { selected: selectedOf(current()), onChange: (selected) => toggleImage(item.id, selected) }
+                            current().status === "ready"
+                              ? {
+                                  selected: selectedOf(current()),
+                                  onChange: (selected) => toggleImage(item.id, selected),
+                                  active: hasSelection(),
+                                }
                               : undefined
                           }
-                          end={<Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />}
+                          end={
+                            <>
+                              {/* what it becomes with the settings, beside its deeds */}
+                              <Show when={readyOf(current())}>
+                                {(ready) => (
+                                  <Text type="meta" muted>
+                                    {targetOf(ready())}
+                                  </Text>
+                                )}
+                              </Show>
+                              <Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />
+                            </>
+                          }
                         />
                       </Menu.Context>
                     </Show>
@@ -569,11 +617,6 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
               </For>
             </List>
           </Show>
-          <Band>
-            <Text type="meta" muted>
-              {t().dropzoneSubtitle}
-            </Text>
-          </Band>
         </Pane>
         <Show when={items().some((item) => item.status !== "failed")}>
           <Pane label={t().panelTitle} width={{ min: 288, default: 340 }} scrollKey="tools-image-converter-settings">
@@ -587,7 +630,7 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
                 </Notice>
               )}
             </Show>
-            <Section icon="file-export" title={t().sectionFormat}>
+            <Section title={t().sectionFormat}>
               <Field label={t().targetFormat}>
                 <Choice
                   name="image-converter-format"
@@ -602,26 +645,24 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
                 />
               </Field>
               <Show when={format() !== "png"}>
-                {/* k2b-ui gap: no v2 slider (lane Y, #4191); the quality is a number in percent. */}
-                <Field label={t().quality} optional="%" error={qualityError()}>
-                  <Input
-                    type="number"
+                <Field label={t().quality}>
+                  <Slider
                     min={10}
                     max={100}
-                    value={qualityText()}
+                    unit="%"
+                    value={percent(qualityText()) === undefined ? 85 : Number(qualityText())}
                     disabled={exportMutation.loading()}
-                    onInput={setQualityText}
+                    onChange={(value) => setQualityText(String(value))}
                   />
                 </Field>
               </Show>
               <Show when={format() === "jpeg"}>
-                {/* k2b-ui gap: no v2 colour picker (lane Y, #4191); the background is a hex colour. */}
-                <Field label={t().transparencyBackground} hint={t().transparencyDescription} error={backgroundError()}>
-                  <Input value={backgroundText()} spellcheck={false} disabled={exportMutation.loading()} onInput={setBackgroundText} />
+                <Field label={t().transparencyBackground} hint={t().transparencyDescription}>
+                  <ColorInput value={jpegBackground()} disabled={exportMutation.loading()} onChange={setBackgroundText} />
                 </Field>
               </Show>
             </Section>
-            <Section icon="dimensions" title={t().maxDimensions} summary={t().maxDimensionsDescription}>
+            <Section title={t().groupSize} summary={t().maxDimensionsDescription}>
               <Field.Row>
                 <Field label={t().maxWidth} optional="px" error={widthError()}>
                   <Input
@@ -648,20 +689,9 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
             <Show when={images().length > 0}>
               <Bar
                 end={
-                  <>
-                    <Button icon="copy" disabled={loading() || settingsInvalid()} onClick={() => startExport(scope(), "clipboard")}>
-                      {hasSelection() ? copyWord() : t().copyShort}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      icon="download"
-                      busy={exportMutation.loading()}
-                      disabled={loading() || settingsInvalid()}
-                      onClick={() => startExport(scope(), "download")}
-                    >
-                      {exportWord()}
-                    </Button>
-                  </>
+                  <Button icon="copy" disabled={loading() || settingsInvalid()} onClick={() => startExport(scope(), "clipboard")}>
+                    {hasSelection() ? copyWord() : t().copyShort}
+                  </Button>
                 }
               />
             </Show>
