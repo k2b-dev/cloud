@@ -1025,10 +1025,10 @@ describe("the documents of a base on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("document") === "D00010");
       // the document is the page: the list and the line under the head give way
       await tab.locator("[data-k2-part=Pane][data-detail] h1").waitFor();
-      expect(await tab.locator(DOCUMENT_ROWS).first().isVisible()).toBe(false);
-      expect(await tab.locator(".gd-tool").isVisible()).toBe(false);
+      await tab.locator(DOCUMENT_ROWS).first().waitFor({ state: "hidden" });
+      await tab.locator(".gd-tool").waitFor({ state: "hidden" });
       // its download stands in its head; the floating button stays the place's main action
-      expect(await tab.locator("[data-k2-part=Pane][data-detail]").getByRole("button", { name: "Herunterladen" }).isVisible()).toBe(true);
+      await tab.locator("[data-k2-part=Pane][data-detail]").getByRole("button", { name: "Herunterladen" }).waitFor({ state: "visible" });
       await shoot(tab, "grids-documents-all-opened-plain-light-390");
       await tab.locator("[data-k2-part=Back]").getByRole("link", { name: "Alle" }).click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("document"));
