@@ -6,7 +6,7 @@ import { setLastSpaceId, writeSpaceSettings } from "../[id]/_components/settings
 import { createSpaceRequest, type SpaceStarter, spaceStarters, starterView } from "../create-space-dialog";
 import { overviewMessages } from "../overview-messages";
 import { SPACE_SWATCHES } from "./space-colors";
-import { SPACE_MARK_ICON } from "./spaces-nav";
+import { SPACE_MARK_ICON } from "./space-mark";
 
 /**
  * "New space" on v2: a starter, the name, a description and the colour. It stays open until the server answers; a

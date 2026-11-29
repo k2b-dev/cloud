@@ -9,7 +9,7 @@ import type { AccessEntry } from "@/contracts";
 import { useSpaceMessages } from "../[id]/messages";
 import { adminMessages } from "../admin-messages";
 import { readResponseError } from "../lib/response";
-import { SPACE_MARK_ICON } from "./spaces-nav";
+import { SPACE_MARK_ICON } from "./space-mark";
 
 export type AdminSpaceRow = { id: string; name: string; description: string | null; color: string; permissionCount: number };
 

@@ -14,11 +14,12 @@ import {
   sidebarSpaceList,
 } from "../[id]/_components/sidebar/spaces-navigation";
 import { overviewMessages } from "../overview-messages";
+import { SPACE_MARK_ICON } from "./space-mark";
 
 export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean };
 
-/** The symbol of a Space wherever it stands: in the sidebar, in its head, beside its work. */
-export const SPACE_MARK_ICON = "layout-kanban";
+// The symbol of a Space lives in its own module, so the "New space" dialog this sidebar loads needs nothing from here.
+export { SPACE_MARK_ICON };
 
 /**
  * The places of Spaces on v2: "My work", the calendar of all Spaces, and the Spaces with their open counts: pinned
