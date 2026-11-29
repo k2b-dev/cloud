@@ -182,9 +182,10 @@ export function createGridsNav(state: NavigationState): GridsNav {
 
   const groups = createMemo((): NavGroup[] => {
     if (workspaceLiveStatus().revoked) return [];
-    // the base at the top, with its overview; the switcher stands over its name (GridsFrame) and holds its other ways
+    // the base at the top, with its overview. The switcher (GridsFrame) names the base and holds its other ways; it
+    // stands over this group's heading, an empty line that keeps its room whatever the base is called
     const head: NavGroup = {
-      label: state.base.name,
+      label: " ",
       items: [{ label: t().overview, icon: "layout-dashboard", href: href(), current: state.route.kind === "overview" }],
     };
     // the places in the base's own groups (or by kind), each once; queries, documents and workflows under "Auswertung"
@@ -227,10 +228,11 @@ export function createGridsNav(state: NavigationState): GridsNav {
     return [head, ...places, ...(evaluation.length ? [{ label: t().analysis, items: evaluation }] : [])];
   });
 
-  // the phone's menu lists a group's deeds after its entries (a submenu stays out; New floats there)
+  // the phone's menu names the base's section and lists its deeds after its entries (a submenu stays out; New floats
+  // there)
   const menuGroups = createMemo((): NavGroup[] => {
     const [head, ...rest] = groups();
-    return head ? [{ ...head, action: { label: t().switchBasePurpose, items: baseWays() } }, ...rest] : [];
+    return head ? [{ ...head, label: state.base.name, action: { label: t().switchBasePurpose, items: baseWays() } }, ...rest] : [];
   });
 
   const editableForm = (id: string) => edit && state.catalog.tableLevels[formOf(id)?.table.id ?? ""] === "admin";

@@ -517,7 +517,8 @@ describe("a base home on v2", () => {
       const nav = tab.locator("[data-k2-part=Nav]");
       expect(await nav.getByRole("link", { name: "Übersicht" }).getAttribute("aria-current")).toBe("page");
       // the base, its groups with their places, and Auswertung; no foot, no "All resources", no views
-      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+      // the base's group keeps an empty heading: the switcher stands over it and names the base
+      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
       expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
       for (const gone of ["Alle Ressourcen", "Bearbeiten", "Einstellungen", "Offene Aufträge"])
         expect(await nav.getByRole("link", { name: gone, exact: true }).count()).toBe(0);
@@ -569,7 +570,8 @@ describe("a base home on v2", () => {
         // the short sidebar of every screen (mockups p-home, p-query, p-table, p-docs): the groups, then Auswertung
         // with the saved queries and the documents counted; no views, no foot
         const nav = tab.locator("[data-k2-part=Nav]");
-        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+        // the base's group keeps an empty heading: the switcher stands over it and names the base
+        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
         expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
         expect(await nav.getByRole("link", { name: "Offene Aufträge" }).count()).toBe(0);
         const queries = nav.getByRole("link", { name: /^Abfragen/ });
@@ -619,6 +621,8 @@ type ShellNavigation = {
     };
   };
 };
+
+type ShellWindow = { __cloudWorkspaceNavigation?: ShellNavigation };
 
 /** The read of the bases the switcher asks for, to await as it happens. */
 const basesRead = (tab: Page) =>
@@ -811,6 +815,13 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       const read = basesRead(tab);
       await menu.getByRole("menuitem", { name: "Erneut versuchen" }).click();
       await read;
+      // a deed of a v2 Menu closes it once its Promise settles: the bases then stand there on the next opening
+      await tab.waitForFunction(
+        () =>
+          !document.querySelector("[role=menu]") ||
+          [...document.querySelectorAll("[role=menuitemradio]")].some((item) => item.textContent?.trim() === "Lager Nord"),
+      );
+      if ((await menu.count()) === 0) await switcher(tab).click();
       await menu.getByRole("menuitemradio", { name: "Lager Nord" }).waitFor();
       expect(await menu.getByRole("menuitem", { name: "Die Bases konnten nicht geladen werden." }).count()).toBe(0);
       expect(seen.bases.length).toBe(2);
@@ -828,7 +839,7 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       expect(await tab.locator(".gp-switch").isVisible()).toBe(false);
       const head = () =>
         tab.evaluate(() => {
-          const found = (window as unknown as { __cloudWorkspaceNavigation?: ShellNavigation }).__cloudWorkspaceNavigation;
+          const found = (window as unknown as ShellWindow).__cloudWorkspaceNavigation;
           const own = found?.navigation.switcher?.();
           return own
             ? {
@@ -857,14 +868,10 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       expect(seen.bases).toEqual([]);
       // reaching it in the menu reads the bases once
       const read = basesRead(tab);
-      await tab.evaluate(() =>
-        (window as unknown as { __cloudWorkspaceNavigation?: ShellNavigation }).__cloudWorkspaceNavigation?.navigation.switcher?.().onLoad?.(),
-      );
+      await tab.evaluate(() => (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.switcher?.().onLoad?.());
       await read;
       await tab.waitForFunction(
-        () =>
-          (window as unknown as { __cloudWorkspaceNavigation?: ShellNavigation }).__cloudWorkspaceNavigation?.navigation.switcher?.().options
-            ?.length === 9,
+        () => (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.switcher?.().options?.length === 9,
       );
       expect((await head())?.options?.find((option) => option.id === "Bas002")).toEqual({
         id: "Bas002",
@@ -874,12 +881,11 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
         href: "/app/grids/Bas002",
       });
       // the base's section: its overview, then every place by kind, edit mode and the settings (New floats here)
-      const section = await tab.evaluate(() =>
-        (window as unknown as { __cloudWorkspaceNavigation?: ShellNavigation }).__cloudWorkspaceNavigation?.navigation
-          .items()[0]
-          ?.children?.map((entry) => entry.label),
-      );
-      expect(section).toEqual(["Übersicht", "Alle Ressourcen", "Bearbeiten beenden", "Einstellungen"]);
+      const section = await tab.evaluate(() => {
+        const items = (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.items() ?? [];
+        return { label: items[0]?.label, entries: items[0]?.children?.map((entry) => entry.label) };
+      });
+      expect(section).toEqual({ label: "Werkstatt", entries: ["Übersicht", "Alle Ressourcen", "Bearbeiten beenden", "Einstellungen"] });
       expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").isVisible()).toBe(true);
       await shoot(tab, "grids-switch-plain-light-390");
       expect(errors).toEqual([]);

@@ -95,7 +95,13 @@ export function createBaseSwitch(base: BaseChoice): BaseSwitch {
       switchLabel: t().switchBasePurpose,
       options: list()?.items.map((each) => {
         const own = baseSign(each);
-        return { id: each.id, label: each.name, icon: `ti ti-${own.icon}`, ...(own.color ? { color: own.color } : {}), href: home(each.id) };
+        return {
+          id: each.id,
+          label: each.name,
+          icon: `ti ti-${own.icon}`,
+          ...(own.color ? { color: own.color } : {}),
+          href: home(each.id),
+        };
       }),
       ...(failed() ? { error: t().basesFailed } : {}),
       onLoad: () => void load(),
