@@ -501,7 +501,10 @@ right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
 text's size. As a part of a column it carries the column's edge; inside an
 entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
-own and starts on the entry's text edge.
+own and starts on the entry's text edge. Opening a pane under its head (a
+page of Markdown), it keeps the edge's air above its first words; in a
+dialog or a sheet it stands on the title's edge. Put it there directly, no
+wrapper and no `Section`.
 
 ### Inline
 
@@ -521,8 +524,12 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `Chip`: exactly one kind: `status` (dot + word), `yours` (+ `dot` for
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
-  active filter. Never a colour without a word. There is no neutral status:
-  "Pausiert" is `warn` or a plain chip.
+  active filter. Never a colour without a word. `status` is `ok`, `warn`
+  or `bad` where the state asks for something, else one of three that ask
+  for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
+  `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
+  `running` (a blue ring that turns, still for less motion: "Läuft").
+  Colour stays for state only; "Pausiert" is `warn` or `open`.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and the word in the ink of the text ("● Aktiv"), on the chip's
   height. Use it for a column of states in a dense table or list, where a

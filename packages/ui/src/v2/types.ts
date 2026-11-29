@@ -57,6 +57,13 @@ export type TwoActions = readonly [Action] | readonly [Action, Action];
 /** The colours of meaning. A tone is never decoration: it says ok, wait, wrong, AI or "yours". */
 export type Status = "ok" | "warn" | "bad";
 
+/**
+ * The state a chip or a dot shows: one of the colours of meaning, or one of three that ask for nothing: `neutral` (it
+ * is so, such as "Online" or "Entwurf"), `open` (not yet, or closed now: "Öffnet Sa. um 10:00"), `running`
+ * (under way: "Läuft"). Each carries its word; the colour or the ring never stands alone.
+ */
+export type State = Status | "neutral" | "open" | "running";
+
 /** A person or an organisation shown as a picture, or as initials on a colour. */
 export type Person = {
   name: string;
