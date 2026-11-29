@@ -65,6 +65,8 @@ const buildCss = async (entry: string): Promise<string> => {
 let browser: Browser;
 // the real Cloud shell (icon rail, page title, phone bar) around the screens, as a person sees the page
 let shell: Awaited<ReturnType<typeof renderCloudShell>>;
+// Grids' own colour (`appearance` in `src/config.ts`), so the pictures show the page in Grids green as a person sees it
+const gridsAppearance = { accent: "#008f4c" } as const;
 let css: string;
 let harness: Awaited<ReturnType<typeof buildHarness>>;
 let icons: { css: string; font: string };
@@ -87,7 +89,10 @@ beforeAll(async () => {
     v2Css,
   ].join("\n");
   if (shots) mkdirSync(shots, { recursive: true });
-  [shell, browser] = await Promise.all([renderCloudShell({ id: "grids", name: "Grids", icon: "table" }), launchBrowser()]);
+  [shell, browser] = await Promise.all([
+    renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: gridsAppearance }),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   shell?.restore();
