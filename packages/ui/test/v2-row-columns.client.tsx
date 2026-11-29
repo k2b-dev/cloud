@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Avatar, Chip, List, type ListColumn, Mark, Menu, Pane, Row, Section, Workspace } from "../src/v2";
+import { Avatar, Chip, List, type ListColumn, Mark, Menu, Pane, Row, Section, Text, Workspace } from "../src/v2";
 
 // Rows of one list with columns (List columns, Row cells), as a list of the day: a time before the lead, the place of
 // each entry (its mark and name), who works on it, and an urgency. On the phone the time and the place fold into the
@@ -51,7 +51,11 @@ render(
               meta="In Arbeit · Halle · 2/4 · zuletzt geändert von Ottilie Brandner"
               href="#halle"
               cells={{
-                time: "12:00",
+                time: (
+                  <Text tone="bad" weight="medium">
+                    12:00
+                  </Text>
+                ),
                 place: place("Messe 2026", "#e8590c"),
                 people: people("Kim Beispiel"),
                 urgency: (

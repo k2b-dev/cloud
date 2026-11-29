@@ -58,7 +58,7 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 ### Row
 
-One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. In a list with `columns` a row fills them with `cells` by key and keeps one line; give every row of that list the same end, so the columns stay one under the other. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
+One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. In a list with `columns` a row fills them with `cells` by key and keeps one line; give every row of that list the same end, so the columns stay one under the other. A cell that warns, such as an overdue date, holds `Text tone="bad"`. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
 
 <Props of="Row" />
 

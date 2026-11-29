@@ -2,7 +2,7 @@
 // row form for tasks and dates; the rows align their columns (a time before the lead, the place with its mark, who
 // works on it, an urgency only where it is high). On the phone the time and the place fold into the quiet second line,
 // the urgency stays at the end of the title, the people stay out.
-import { Avatar, Bar, Button, Chip, List, type ListColumn, Mark, Menu, Nav, Pane, Row, Section, Tabs, Workspace } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Chip, List, type ListColumn, Mark, Menu, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import type { JSX } from "solid-js";
 
 // Each place has its colour, so it reads the same in the sidebar and in a row.
@@ -134,7 +134,8 @@ const more = () => (
   />
 );
 
-const row = (entry: Entry): JSX.Element => {
+// `overdue`: the date of a late entry is the warning of its row, in the colour of wrong (Text tone, no CSS of the app)
+const row = (entry: Entry, overdue?: boolean): JSX.Element => {
   const place = places[entry.place];
   return (
     <Row
@@ -143,7 +144,13 @@ const row = (entry: Entry): JSX.Element => {
       meta={entry.note}
       href={`#${entry.id}`}
       cells={{
-        when: entry.when,
+        when: overdue ? (
+          <Text tone="bad" weight="medium">
+            {entry.when}
+          </Text>
+        ) : (
+          entry.when
+        ),
         place: (
           <>
             <Mark icon="layout-kanban" color={place.color} />
@@ -216,18 +223,18 @@ export default function MyDay(props: Props) {
         {props.free ? null : (
           <Section title="Überfällig" count={late.length}>
             <List label="Überfällig" columns={columns}>
-              {late.map(row)}
+              {late.map((entry) => row(entry, true))}
             </List>
           </Section>
         )}
         <Section title="Heute" count={today.length}>
           <List label="Heute" columns={columns}>
-            {today.map(row)}
+            {today.map((entry) => row(entry))}
           </List>
         </Section>
         <Section title="Diese Woche" count={week.length}>
           <List label="Diese Woche" columns={columns}>
-            {week.map(row)}
+            {week.map((entry) => row(entry))}
           </List>
         </Section>
       </Pane>

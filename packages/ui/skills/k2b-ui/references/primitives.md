@@ -305,7 +305,10 @@ content, a list and its detail, one section and the next. A `Row`:
   stays whole before its `meta` is cut. On the phone the cells fold into a
   quiet second line with the `meta` ("09:30 · Planung · bis 10:00"); a
   column with `phone: "end"` stays at the end of the title's line (an
-  urgency), `phone: "drop"` stays out (people). Give every row the same
+  urgency), `phone: "drop"` stays out (people). A cell's colour of
+  meaning is `Text tone` inside it (an overdue date:
+  `<Text tone="bad" weight="medium">Do 26.</Text>`); it keeps the cell's
+  type, and the app writes no CSS. Give every row the same
   `end` (or none, or `endOnHover`), so the columns keep their places. A
   list whose rows need column heads, sorting or more than about four
   columns is a `Table`.

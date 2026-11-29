@@ -151,6 +151,20 @@ test("390 px: time and place fold into the second line with the note, the urgenc
   });
 });
 
+test("a cell takes a colour of meaning from Text tone and keeps the cell's type", async () => {
+  await withPage(1440, async (page) => {
+    const late = await page.locator(".k2-row-cell .k2-text[data-tone='bad']").evaluate((text) => {
+      const style = getComputedStyle(text);
+      const cell = getComputedStyle(text.closest(".k2-row-cell")!);
+      return { colour: style.color, size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, cellSize: cell.fontSize };
+    });
+    const bad = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--k2-bad").trim());
+    expect(late).toEqual({ colour: late.colour, size: "12px", line: "16px", weight: "500", cellSize: "12px" });
+    expect(bad).toBe("#b91c1c");
+    expect(late.colour).toBe("rgb(185, 28, 28)");
+  });
+});
+
 test("the list and its rows keep their roles, and each row opens by its title alone", async () => {
   await withPage(1440, async (page) => {
     expect(await page.getByRole("list", { name: "Heute" }).getByRole("listitem").count()).toBe(4);
