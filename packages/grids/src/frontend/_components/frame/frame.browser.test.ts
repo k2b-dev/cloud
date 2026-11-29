@@ -1163,7 +1163,16 @@ describe("the documents of a base on v2", () => {
       const facts = tab.locator("[data-k2-part=Pane][data-detail] .gd-facts dt");
       await facts.first().waitFor();
       expect(await facts.allTextContents()).toEqual(["Zustand", "Betrag", "Datensatz", "Fällig"]);
-      expect(await tab.locator("[data-k2-part=Pane][data-detail] .gd-ometa").textContent()).toContain("PDF · ");
+      const meta = tab.locator("[data-k2-part=Pane][data-detail] .gd-ometa");
+      expect(await meta.textContent()).toContain("PDF · ");
+      // at most two lines in the narrow detail column, the full line in its title (QA round 20)
+      expect(await meta.getAttribute("title")).toContain("PDF · ");
+      const line = await meta.evaluate((element) => ({
+        height: element.getBoundingClientRect().height,
+        fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+      }));
+      expect(line.height).toBeGreaterThan(0);
+      expect(line.height).toBeLessThanOrEqual(line.fontSize * 3);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -124,7 +124,9 @@ export default function DocumentDetail(props: DocumentDetailProps) {
                   <span class="gd-mono">{document().number}</span>
                 </h1>
                 <Show when={meta()}>
-                  <p class="gd-ometa">{meta()}</p>
+                  <p class="gd-ometa" title={meta()}>
+                    {meta()}
+                  </p>
                 </Show>
               </div>
               <div class="gd-acts">
