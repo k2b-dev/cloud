@@ -1212,6 +1212,11 @@ export type ColorInputProps = {
    * the arrows move and Enter or Space picks; no code and no picker of an own colour.
    */
   custom?: boolean;
+  /**
+   * What the colour marks, shown in the chosen colour before the swatches, such as the space's `Mark` with
+   * `color={value}`: the caller tints it, so it follows each pick. With `custom={false}`.
+   */
+  preview?: JSX.Element;
   /** The name the colour is sent under in a form; the field's name by default. */
   name?: string;
   /** A name when the picker stands without a Field. */
@@ -1270,6 +1275,9 @@ export const ColorInput = (props: ColorInputProps) => {
             />
           </color.Slider>
         </picker.Popup>
+      </Show>
+      <Show when={props.preview}>
+        <span class="k2-color-preview">{props.preview}</span>
       </Show>
       <Show when={props.swatches?.length}>
         <color.Swatches
