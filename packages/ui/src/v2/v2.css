@@ -1112,6 +1112,9 @@
   position: relative;
   z-index: 1;
   flex: 1 0 calc(var(--k2-h-control) + 4px);
+  /* its width too, not only its basis: WebKit sizes the end from its parts' widths with their margins, and a piece
+     of no width there would take the room of the menu from the parts before it */
+  width: calc(var(--k2-h-control) + 4px);
   margin-right: calc(-1 * (var(--k2-h-control) + 4px));
   background: var(--k2-surface);
 }
