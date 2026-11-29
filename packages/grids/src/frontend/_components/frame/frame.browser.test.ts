@@ -470,7 +470,7 @@ describe("a base home on v2", () => {
         // no search field and no "New" in the head (they stand at the top of the sidebar; on the phone New floats)
         expect(await head.getByRole("searchbox").count()).toBe(0);
         expect(await head.getByRole("button", { name: /^Neu/ }).count()).toBe(0);
-        if (view === phone) expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").isVisible()).toBe(true);
+        if (view === phone) await tab.locator("[data-k2-part=Workspace] .k2-fab").waitFor({ state: "visible" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -858,7 +858,7 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
     const { context, tab, errors, seen } = await open(phone, "/app/grids/Bas001?groups=1&edit=true");
     try {
       // the sidebar is away on the phone: the switcher reaches the shell's phone menu through the page's navigation
-      expect(await tab.locator(".gp-switch").isVisible()).toBe(false);
+      await tab.locator(".gp-switch").waitFor({ state: "hidden" });
       const head = () =>
         tab.evaluate(() => {
           const found = (window as unknown as ShellWindow).__cloudWorkspaceNavigation;
@@ -908,7 +908,7 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
         return { label: items[0]?.label, entries: items[0]?.children?.map((entry) => entry.label) };
       });
       expect(section).toEqual({ label: "Werkstatt", entries: ["Übersicht", "Alle Ressourcen", "Bearbeiten beenden", "Einstellungen"] });
-      expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").isVisible()).toBe(true);
+      await tab.locator("[data-k2-part=Workspace] .k2-fab").waitFor({ state: "visible" });
       await shoot(tab, "grids-switch-plain-light-390");
       expect(errors).toEqual([]);
     } finally {
