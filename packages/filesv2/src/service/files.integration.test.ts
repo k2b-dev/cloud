@@ -865,6 +865,7 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/alice");
     directory("freeipa", "users/alice/vase.jpg", 1001, 2001, "0640", false);
     directory("freeipa", "users/alice/notes.txt", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
     directory("freeipa", "users/alice/Photos", 1001, 2001, "0750");
     const bob = await user("bob", "ipa");
     directory("freeipa", "users/bob");
@@ -895,14 +896,19 @@ suite("Files service and durable bindings", () => {
       expect(read.mock.calls[0]?.[0]).toMatchObject({ key: `${baseId}:vase.jpg`, locator: JSON.stringify({ baseId, path: "vase.jpg" }) });
       expect(read.mock.calls[0]?.[1]).toBe("large");
       expect((await service.entryImage(testCall(actor), { id, rev: "stale" }, signal)).immutable).toBe(false);
+      // A PDF shows its first page: the same large preview, read under the same check.
+      expect(await service.entryImage(testCall(actor), { id: entryRefId(baseId, "offer.pdf")!, rev: "r" }, signal)).toMatchObject({
+        result: { state: "ready" },
+      });
+      expect(read.mock.calls[2]?.[1]).toBe("large");
       const missing = await refusal(entryRefId(baseId, "absent.jpg")!);
       expect(missing).toEqual({ name: "FilesError", code: "not_found", status: 404, message: "not_found" });
-      // Another person's storage, a document, a folder, and an unknown ref read exactly like a missing picture.
+      // Another person's storage, a text file, a folder, and an unknown ref read exactly like a missing picture.
       expect(await refusal(entryRefId(bobBase, "vase.jpg")!)).toEqual(missing);
       expect(await refusal(entryRefId(baseId, "notes.txt")!)).toEqual(missing);
       expect(await refusal(entryRefId(baseId, "Photos")!)).toEqual(missing);
       expect(await refusal(`p:${"0".repeat(64)}`)).toEqual(missing);
-      expect(read).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenCalledTimes(3);
       // Access ends on the next request: the ordinary preview says forbidden, the picture says only that there is none.
       directory("freeipa", "users/alice/vase.jpg", 999, 999, "0600", false);
       await expect(
@@ -912,7 +918,7 @@ suite("Files service and durable bindings", () => {
       directory("freeipa", "users/alice/vase.jpg", 1001, 2001, "0640", false);
       directory("freeipa", "users/alice", 999, 999, "0700");
       expect(await refusal(id)).toEqual(missing);
-      expect(read).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenCalledTimes(3);
     } finally {
       read.mockRestore();
     }

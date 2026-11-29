@@ -16,7 +16,7 @@ import {
   previews,
   serviceAccounts,
 } from "@k2b/cloud/services";
-import { previewSourceKind, publicCloudOrigin } from "@k2b/cloud/shared";
+import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type RootInfo } from "@k2b/filegate";
 import { z } from "zod";
 import type { ActivityInput, ActivityPage } from "../activity-contracts";
@@ -71,6 +71,7 @@ import { shares } from "../data/shares";
 import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
 import { isMarkdown, MARKDOWN_LIMIT, markdownRevision, TEMPLATE_LIMIT } from "../document-assets";
 import { type DocumentKind, documentExtension, editableExtension } from "../documents";
+import { entryPictureKind } from "../entry-picture";
 import type { MachineOwner } from "../machine-contracts";
 import { isPdfName, pdfBody } from "../pdf-body";
 import { FOLDER_TYPE, parseStableEntryRefId } from "../resource-ref";
@@ -2935,14 +2936,15 @@ export function createFilesService(
       return { result: await previews.read(source, input.size, { signal }), immutable: input.rev === source.revision };
     },
     /**
-     * The picture of an image entry for capability views, by its entry ref: the download checks on every request, then
-     * the large preview Files' details panel shows. Refused, foreign, missing, and non-image entries answer alike.
+     * The picture of an entry for capability views, by its entry ref: the download checks on every request, then the
+     * large preview Files' details panel shows, for a document its first page. Refused, foreign, missing, and entries
+     * without a picture answer alike.
      */
     async entryImage(call: UserFilesCall, input: { id: string; rev: string }, signal: AbortSignal) {
       try {
         const current = await located(call.actor, input.id, false, signal);
         const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
-        if (previewSourceKind(source.name) !== "image") throw new FilesError("not_found", 404);
+        if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
         return { result: await previews.read(source, "large", { signal }), immutable: input.rev === source.revision };
       } catch (error) {
         if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
