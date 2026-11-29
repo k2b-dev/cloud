@@ -47,10 +47,15 @@ const geometry = (page: Page) =>
     const menu = buttons.find((button) => button.hasAttribute("data-menu"))!;
     const today = buttons.find((button) => button.textContent?.trim() === "Heute")!;
     const box = menu.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(menu.querySelector<HTMLElement>(".k2-btn-label > :not([aria-hidden])")!);
+    const words = range.getBoundingClientRect();
     return {
       width: Math.round(box.width * 10) / 10,
       left: Math.round(box.left * 10) / 10,
       today: Math.round(today.getBoundingClientRect().left * 10) / 10,
+      // the chosen words start where the button's words start, as in a field of choices
+      words: Math.round((words.left - box.left) * 10) / 10,
     };
   });
 
@@ -66,6 +71,7 @@ for (const width of [1440, 1024])
       expect(new Set(seen.map((one) => one.width)).size).toBe(1);
       expect(new Set(seen.map((one) => one.left)).size).toBe(1);
       expect(new Set(seen.map((one) => one.today)).size).toBe(1);
+      expect(new Set(seen.map((one) => one.words)).size).toBe(1);
       // the button's name is the chosen value alone, and the menu still opens and chooses
       await page.evaluate(() => window.__k2ChooseView!("month"));
       await settled(page);

@@ -3699,6 +3699,8 @@
    button is as wide as the longest and a new choice moves nothing beside it */
 .k2-ui .k2-btn-label[data-reserve] {
   display: inline-grid;
+  justify-items: start;
+  text-align: start;
 }
 .k2-ui .k2-btn-label[data-reserve] > * {
   grid-area: 1 / 1;
