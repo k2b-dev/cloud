@@ -9,6 +9,7 @@ import {
   For,
   type JSX,
   Match,
+  on,
   onCleanup,
   onMount,
   children as resolveChildren,
@@ -22,7 +23,6 @@ import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, watchFold } from "./bar-fold";
-import { useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
@@ -32,77 +32,36 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { ConfirmDialog } from "./overlays";
 import { Empty, PlaceholderValue } from "./states";
 import { StatusToolbarContext } from "./status-toolbar";
-import { Toasts } from "./toast";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Keeps every grip in the vertical middle of the part of its line that is in sight (mockup resize.js): a line taller
- * than its scroller, such as the one beside a record's info column, would otherwise hold its grip below the window.
- * Until the page is live the grip stands in the middle of the line, at most half a window down (CSS). One frame
- * measures every grip first and then moves them, so several grips cost one layout.
+ * What brings a frame to life (attach.tsx) comes as a chunk of its own once an island's Workspace or grip is mounted,
+ * so an island's first chunk does not carry it (7 KB). `use` runs once it is there, unless the owner went first, and
+ * what it returns ends with the owner; `failed` hears a chunk that did not load.
  */
-const grips = new Map<HTMLElement, HTMLElement[]>();
-let frame = 0;
-let sizes: ResizeObserver | undefined;
-
-/** The middle of the part of the grip's line in sight, from the line's top; nothing when the line is out of sight. */
-const middleOf = (grip: HTMLElement, clips: readonly HTMLElement[]) => {
-  const seam = grip.parentElement;
-  if (!seam) return undefined;
-  const line = seam.getBoundingClientRect();
-  let top = Math.max(line.top, 0);
-  let bottom = Math.min(line.bottom, window.innerHeight);
-  for (const clip of clips) {
-    const box = clip.getBoundingClientRect();
-    top = Math.max(top, box.top);
-    bottom = Math.min(bottom, box.bottom);
-  }
-  const half = grip.offsetHeight / 2;
-  // a line out of sight keeps its grip where it was
-  return bottom - top < grip.offsetHeight ? undefined : Math.round((top + bottom) / 2 - line.top - half);
-};
-const placeAll = () => {
-  frame = 0;
-  const places = [...grips].map(([grip, clips]) => [grip, middleOf(grip, clips)] as const);
-  for (const [grip, top] of places) if (top !== undefined) grip.style.setProperty("--k2-grip-top", `${top}px`);
-};
-const schedule = () => {
-  frame ||= requestAnimationFrame(placeAll);
-};
-
-const centerGrip = (grip: HTMLElement) => {
-  onMount(() => {
-    const seam = grip.parentElement;
-    // the boxes that clip the line: every scroller above it (they stay while the grip lives)
-    const clips: HTMLElement[] = [];
-    for (let up = seam?.parentElement; up; up = up.parentElement)
-      if (/^(auto|scroll|hidden|clip)$/.test(getComputedStyle(up).overflowY)) clips.push(up);
-    if (!grips.size) {
-      sizes = new ResizeObserver(schedule);
-      // a scroll anywhere above moves the part in sight; capture hears the scrollers, which do not bubble it
-      document.addEventListener("scroll", schedule, { capture: true, passive: true });
-      window.addEventListener("resize", schedule, { passive: true });
-    }
-    grips.set(grip, clips);
-    if (seam) sizes?.observe(seam);
-    schedule();
-    onCleanup(() => {
-      grips.delete(grip);
-      if (seam) sizes?.unobserve(seam);
-      if (grips.size) return;
-      cancelAnimationFrame(frame);
-      frame = 0;
-      sizes?.disconnect();
-      sizes = undefined;
-      document.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
-    });
+const withAttach = (use: (attach: typeof import("./attach")) => () => void, failed?: () => void) => {
+  let stop: (() => void) | undefined;
+  let gone = false;
+  import("./attach").then(
+    (attach) => {
+      if (!gone) stop = use(attach);
+    },
+    () => failed?.(),
+  );
+  onCleanup(() => {
+    gone = true;
+    stop?.();
   });
+};
+
+/** A grip an island renders stays in the middle of its line in sight; the server's come from `attachWorkspace`. */
+const centerGrip = (grip: HTMLElement) => {
+  onMount(() => withAttach(({ trackGrip }) => trackGrip(grip)));
 };
 
 /** A grip on a seam: its name and the one column it moves. */
@@ -160,9 +119,20 @@ export type WorkspaceProps = {
   sidebarWidth?: Width;
   /** The name of the sidebar's grip, such as "Width of the sidebar". */
   sidebarLabel?: string;
+  /**
+   * The sidebar can be hidden on a wide screen: a button at the start of the head and Mod+Alt+S hide and show it.
+   * `attachWorkspace` reports each change (`onSidebarCollapsedChange`) for the page to keep. A command of the page
+   * ("Hide navigation") does the same with `toggleWorkspaceSidebar()`.
+   */
+  collapsible?: boolean;
+  /**
+   * The sidebar starts hidden, as the person left it; read it on the server (a cookie), so the page comes with the
+   * right width. Inside `WorkspaceLayout` it comes from there when not set.
+   */
+  sidebarCollapsed?: boolean;
   /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
   head?: JSX.Element;
-  /** The main action; on the phone it floats at the bottom right. */
+  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
   primary?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
@@ -200,6 +170,23 @@ export type WorkspaceProps = {
   children: JSX.Element;
 };
 
+/** What the page knows about its workspaces before they render, such as the sidebar a person hid (a cookie). */
+export type WorkspaceLayoutProps = { sidebarCollapsed?: boolean; children: JSX.Element };
+const LayoutContext = createContext<{ sidebarCollapsed?: boolean }>({});
+
+/** Hands every `Workspace` inside it the page's layout, such as whether its sidebar starts hidden. */
+export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
+  <LayoutContext.Provider
+    value={{
+      get sidebarCollapsed() {
+        return props.sidebarCollapsed;
+      },
+    }}
+  >
+    {props.children}
+  </LayoutContext.Provider>
+);
+
 const sidebarDefault: Width = { min: 200, default: 248 };
 /** What a column without a width keeps at least: the concept's main column, 400 px (as in v2.css). */
 const flexibleMin = 400;
@@ -225,16 +212,22 @@ const HeadBlockContext = createContext<HeadBlock>();
  * The working surface of an app: a sidebar, a head and the columns below it, with one hairline between columns and
  * a grip on every line that moves. On the phone the sidebar leaves and columns become pages.
  *
+ * It renders on the server: the frame, its columns, heads and bars are markup, and only what needs the browser loads
+ * script, through `attachWorkspace` (the page's frame entry calls `attachWorkspaces`; a Workspace inside an island
+ * attaches itself). Keep the islands small: a control, a row's actions, a list that updates.
+ *
  * The sidebar stands beside the columns while the workspace holds it at its default width and every column at its
  * minimum, with the lines between them; a detail it declares (`detail`) counts also while it is closed. Where it does
  * not (a tablet, a narrow window), the sidebar is a drawer from the start of the window, opened by a button at the
  * start of the head; picking an entry in it closes it. The stylesheet decides this from the workspace's own width, on
- * the server's page too, so nothing moves when the page comes alive. The drawer holds a second instance of the
- * sidebar, made while it is open: its scroll position and open folds start fresh. The rule is a `<style>` of the
- * workspace; a page whose content security policy allows no inline style keeps the sidebar as a column.
+ * the server's page too, so nothing moves when the page comes alive. The drawer holds the sidebar's own nodes while it
+ * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
+ * security policy allows no inline style keeps the sidebar as a column.
  */
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
+  const words = useWorkspaceMessages();
+  const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
@@ -256,6 +249,9 @@ export const Workspace = (props: WorkspaceProps) => {
     declared() === undefined || columns().some((column) => column.detail)
       ? undefined
       : { icon: detailEmpty()?.icon ?? "click", text: detailEmpty()?.text ?? t().nothingSelected, hero: emptyHero() };
+  // The columns are made here, before the workspace's own element: they register their widths as they are made, and the
+  // server writes the element's attributes (its room) before it renders what stands inside it.
+  const body = resolveChildren(() => <ColumnsContext.Provider value={{ register, empty }}>{props.children}</ColumnsContext.Provider>);
   // The room the sidebar needs beside the columns: its default, every column's minimum and the lines between them, in
   // the workspace's content box (inside its edge), which the container query measures. A declared detail counts at
   // its declared minimum, open or closed, so the room stays the same when it opens.
@@ -268,6 +264,8 @@ export const Workspace = (props: WorkspaceProps) => {
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
   const id = createUniqueId();
+  const collapsible = () => props.collapsible === true && !!sidebar();
+  const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -276,13 +274,8 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`;
-  const [drawerOpen, setDrawerOpen] = createSignal(false);
-  const drawer = useDrawer(() => ({ open: drawerOpen(), onOpenChange: setDrawerOpen, side: "start" }));
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
   let element: HTMLDivElement | undefined;
-  let toggle: HTMLElement | undefined;
-  let aside: HTMLElement | undefined;
-  let panel: HTMLElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
   const [side, setSide] = createSignal<number>();
@@ -294,45 +287,29 @@ export const Workspace = (props: WorkspaceProps) => {
     onChange: setSide,
     direction: () => 1,
     measure: () => {
-      const now = aside?.getBoundingClientRect().width;
+      const now = element?.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
       if (!now || !element) return undefined;
       return { now, max: element.clientWidth - room() + width().default };
     },
   });
-  // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
-  // gone then, so a focus inside the drawer goes to the column's current entry instead.
-  createEffect(() => {
-    if (!drawerOpen() || !element) return;
-    const sizes = new ResizeObserver(() => {
-      if (!toggle || toggle.getClientRects().length > 0) return;
-      const inside = panel?.contains(document.activeElement) ?? false;
-      setDrawerOpen(false);
-      if (inside)
-        requestAnimationFrame(() => aside?.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus());
-    });
-    sizes.observe(element);
-    onCleanup(() => sizes.disconnect());
+  // In an island the Workspace is alive itself; on the server's page the frame entry attaches it. A sidebar or a collapse
+  // button that comes or goes renders its elements anew, so the workspace attaches again to the new ones.
+  const bound = createMemo(() => `${Boolean(sidebar())}:${collapsible()}`);
+  // A chunk that did not load leaves the page's controls dead: the notice says so and offers to reload the page, the
+  // likely cause being a page from an older release.
+  const [attachFailed, setAttachFailed] = createSignal(false);
+  onMount(() => {
+    createEffect(
+      on(bound, () => {
+        const target = element;
+        if (target)
+          withAttach(
+            ({ attachRenderedWorkspace }) => attachRenderedWorkspace(target),
+            () => setAttachFailed(true),
+          );
+      }),
+    );
   });
-  // Picking an entry (a link, a button that opens no disclosure, menu or dialog) closes the drawer; the page it opens is
-  // what matters.
-  const pick = (event: MouseEvent) => {
-    if (event.target instanceof Element && event.target.closest("a[href], button:not([aria-expanded]):not([aria-haspopup])"))
-      setDrawerOpen(false);
-  };
-  const toggleButton = () => (
-    <drawer.Trigger
-      ref={(button: HTMLElement) => {
-        toggle = button;
-      }}
-      class="k2-btn k2-ws-toggle"
-      data-variant="ghost"
-      data-icon-only=""
-      aria-label={t().showSidebar}
-      title={t().showSidebar}
-    >
-      <Icon name="layout-sidebar" />
-    </drawer.Trigger>
-  );
   return (
     <div
       ref={element}
@@ -340,6 +317,10 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-workspace=""
       data-k2-part="Workspace"
       data-k2-ws={id}
+      data-collapsible={collapsible() ? "" : undefined}
+      data-collapsed={collapsed() ? "" : undefined}
+      // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
+      data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
       style={custom({
         ...accent(),
@@ -349,36 +330,50 @@ export const Workspace = (props: WorkspaceProps) => {
       })}
     >
       <Show when={sidebar()}>
-        <aside ref={aside} class="k2-ws-side" data-k2-column="">
-          {sidebar()}
+        <aside id={`${id}-side`} class="k2-ws-side" data-k2-column="">
+          {/* one stable box (no box of its own) around the sidebar: the drawer holds it, with what Solid renders in it */}
+          <div class="k2-ws-side-body">{sidebar()}</div>
         </aside>
         <Seam grip={sideGrip()} />
       </Show>
       <div class="k2-ws-main" data-k2-column="">
         <Show when={head() || sidebar()}>
           <div class="k2-slot" data-slot="head" data-toggle-only={head() ? undefined : ""}>
-            <Show when={sidebar()}>{toggleButton()}</Show>
+            <Show when={sidebar()}>
+              {/* the drawer's button: it shows while the sidebar is a drawer, and `attachWorkspace` binds it */}
+              <button
+                type="button"
+                class="k2-btn k2-ws-toggle"
+                data-variant="ghost"
+                data-icon-only=""
+                aria-label={t().showSidebar}
+                title={t().showSidebar}
+              >
+                <Icon name="layout-sidebar" />
+              </button>
+              <Show when={collapsible()}>
+                <button
+                  type="button"
+                  class="k2-btn k2-ws-collapse"
+                  data-variant="ghost"
+                  data-icon-only=""
+                  aria-controls={`${id}-side`}
+                  aria-expanded={collapsed() ? "false" : "true"}
+                  aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+                  aria-label={collapsed() ? t().showSidebar : words().hideSidebar}
+                  title={collapsed() ? t().showSidebar : words().hideSidebar}
+                >
+                  <Icon name="layout-sidebar" />
+                </button>
+              </Show>
+            </Show>
             {head()}
           </div>
         </Show>
-        <ColumnsContext.Provider value={{ register, empty }}>{props.children}</ColumnsContext.Provider>
+        {body()}
       </div>
       <Show when={sidebar()}>
         <style>{drawerRule()}</style>
-        {/* the sidebar once more, made only while the drawer is open (in the browser, after a press) */}
-        <drawer.Popup
-          ref={(element: HTMLElement) => {
-            panel = element;
-          }}
-          class="k2-drawer"
-          data-k2-part="Drawer"
-          aria-label={t().sidebar}
-          style={custom({ "--k2-drawer-w": `${width().default}px` })}
-          backdrop={{ class: "k2-backdrop" }}
-          onClick={pick}
-        >
-          {props.sidebar}
-        </drawer.Popup>
       </Show>
       <Show when={props.primary}>
         {(action) => (
@@ -401,12 +396,28 @@ export const Workspace = (props: WorkspaceProps) => {
           </Dynamic>
         )}
       </Show>
-      {/* the alert dialog that answers `Dialog.confirm`, so every v2 page can ask; it renders only while it asks */}
-      <ConfirmDialog host={() => element} />
-      {/* the one toaster of the page: every `useToast` shows here, also one called above the Workspace */}
-      <Toasts />
       {/* the page's one live region: `announce` says its news here, also from another island */}
       <Announcer />
+      <Show when={attachFailed()}>
+        <div class="k2-ui" data-k2-ws-failed="" style={{ display: "contents" }}>
+          <section
+            class="k2-toasts"
+            data-k2-part="Toast"
+            role="alert"
+            popover="manual"
+            ref={(region) => queueMicrotask(() => region.showPopover?.())}
+          >
+            <ol>
+              <li class="k2-toast" data-type="error">
+                <span class="k2-toast-text">{words().controlsFailed}</span>
+                <button type="button" class="k2-btn" data-variant="text" onClick={() => window.location.reload()}>
+                  <span class="k2-btn-label">{words().reloadPage}</span>
+                </button>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </Show>
     </div>
   );
 };
