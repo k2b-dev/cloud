@@ -91,14 +91,15 @@ export function withoutForeignReferenceTitles(blocks: readonly Block[], appId: s
 }
 
 /**
- * The same for a capability result as an app sends it, before Cloud stores it: rows stand in the view or in `data`
- * at a binding, so both are walked. Returns the result unchanged when nothing names another app's object.
+ * The same for a capability result or an Action's review as an app sends it, before Cloud stores or shows it: rows
+ * stand in the view or at a binding, so both are walked. A result binds into its `data`, a review into itself
+ * (`bindTo: "envelope"`). Returns the envelope unchanged when nothing names another app's object.
  */
-export function withoutForeignResultReferenceTitles<T>(result: T, appId: string): T {
+export function withoutForeignResultReferenceTitles<T>(result: T, appId: string, bindTo: "data" | "envelope" = "data"): T {
   if (!isRecord(result) || !isRecord(result.view)) return result;
   const copy = structuredClone(result);
   if (!isRecord(copy) || !isRecord(copy.view)) return result;
-  const data = copy.data;
+  const data = bindTo === "envelope" ? copy : copy.data;
   let changed = false;
   const strip = (row: unknown, path: readonly string[]) => {
     if (!path.length) return;

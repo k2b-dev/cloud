@@ -136,6 +136,25 @@ describe("the block set Gustav's views need", () => {
     expect(withoutForeignResultReferenceTitles(stripped, "finance")).toBe(stripped);
   });
 
+  test("the foreign titles go from every place a reference stands: a table's sum row and an explorer's rows", () => {
+    const foreign = (name: string) => ({ type: "mail.message", id: name, title: `Kündigung ${name}` });
+    const own = { type: "finance.customer", id: "k1", title: "Bäckerei Roth" };
+    const footed = { ...invoices, rows: [], footer: { number: "Summe", customer: foreign("footer") } };
+    const explored = {
+      ...explorer,
+      rows: [
+        { ...explorer.rows[0], owner: foreign("explorer") },
+        { ...explorer.rows[1], owner: own },
+      ],
+    };
+    const raw = withoutForeignResultReferenceTitles({ data: {}, view: { version: 1, blocks: [footed, explored] } }, "finance");
+    const checked = validateBlocks([footed, explored], "result", ctx);
+    for (const tree of [raw, checked]) {
+      expect(JSON.stringify(tree)).not.toContain("Kündigung");
+      expect(JSON.stringify(tree)).toContain("Bäckerei Roth");
+    }
+  });
+
   test("references are named for the reader when the view is read, never by their id", () => {
     const blocks = validateBlocks([{ kind: "Section", title: "S", children: [invoices] }, explorer], "result", ctx);
     expect(untitledBlockReferences(blocks)).toEqual([

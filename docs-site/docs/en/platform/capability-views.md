@@ -126,9 +126,10 @@ without its id and without a link: it is one this person may not read, or one
 that is gone. The title is a name, never access.
 
 An app names only its own objects, whose type starts with its app ID
-(`finance.customer` for the app `finance`). When a result arrives, Cloud drops
-every title the app wrote for another app's object, before the result is
-stored or shown. Those objects get their names from their own apps, for the
+(`finance.customer` for the app `finance`). When a result or an Action's
+review arrives, Cloud drops every title the app wrote for another app's
+object, before it is stored or shown, and drops them again when it reads a
+stored result. Those objects get their names from their own apps, for the
 person who reads the view:
 
 - The search preview asks the owning apps' readers for the names this person

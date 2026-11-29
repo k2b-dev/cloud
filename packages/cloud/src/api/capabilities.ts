@@ -1129,8 +1129,9 @@ const runCapabilityDispatch = async (
   }
 
   // An app names only its own objects for the caller: Cloud drops the titles it wrote for other apps' objects before the
-  // result is stored or shown, and readers name those for each person who reads them (blocks/references.ts).
-  const body = (params.review ? upstreamBody.data : withoutForeignResultReferenceTitles(upstreamBody.data, params.appId)) as Record<
+  // result or the approval is stored or shown, and readers name those for each person who reads them
+  // (blocks/references.ts). A review binds its view into itself.
+  const body = withoutForeignResultReferenceTitles(upstreamBody.data, params.appId, params.review ? "envelope" : "data") as Record<
     string,
     unknown
   >;
