@@ -1738,6 +1738,17 @@
 .k2-ui .k2-row-lead > .k2-icon {
   color: var(--k2-c, var(--k2-subtle));
 }
+/* a symbol in a data colour (Row iconColor): the colour's soft tone, at least 3:1 to the surface (dark below) */
+.k2-ui .k2-row-lead[data-color] > .k2-icon {
+  color: var(--k2-c-soft, var(--k2-c, var(--k2-subtle)));
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-row-lead[data-color] > .k2-icon,
+  .k2-ui.dark .k2-row-lead[data-color] > .k2-icon,
+  .k2-ui[data-theme="dark"] .k2-row-lead[data-color] > .k2-icon {
+    color: var(--k2-c-soft-dark, var(--k2-c, var(--k2-subtle)));
+  }
+}
 /* Title and note share the line in equal parts, and each takes no more than it needs: a short note (a count, a
    number) and a short title always stay whole; only what is longer than its part is cut or breaks. */
 .k2-ui .k2-row-l1 {
