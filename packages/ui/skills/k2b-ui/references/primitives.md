@@ -594,7 +594,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   `text` (quiet, in heads and at row ends); `icon`, `avatar` (a `Person`,
   such as the one a thread is assigned to), `href` (+ `onNavigate`, or
   `download`: `true` or a file name, the browser saves the file),
-  `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
+  `onClick`, `menu` (chevron), `forward`, `size="small"` (28 px by name,
+  as a bar or a row sizes it, where no v2 place does: markup ported from a
+  mockup; 44 px hit area on a touch screen; `Menu` takes it too), `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `disabled` (dimmed), `busy` (a
   turning sign over the label while its deed runs, such as a save: the

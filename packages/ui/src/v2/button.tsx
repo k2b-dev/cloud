@@ -29,6 +29,11 @@ type ButtonBase = {
   onClick?: JSX.EventHandler<HTMLElement, MouseEvent>;
   /** The button opens a menu: a chevron after the label. */
   menu?: boolean;
+  /**
+   * `small`: 28 px, as in a bar or a row, by name, for a button where no v2 place sizes it, such as markup ported from a
+   * mockup. On a touch screen a finger still gets 44 px around it; nothing beside it moves.
+   */
+  size?: "small";
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it. */
@@ -133,6 +138,7 @@ export const Button = (props: ButtonProps) => {
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
+      data-size={props.size}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
       data-closes={props.closes ? "" : undefined}

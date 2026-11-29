@@ -106,6 +106,8 @@ export type TriggerProps = {
   icon?: string;
   /** The button cannot open now: dimmed, and pressed no time. */
   disabled?: boolean;
+  /** `small`: the button at 28 px by name, as `Button size`. */
+  size?: "small";
   /**
    * The head's twin of `Workspace`'s `primary` (a main action that opens a menu, such as "Neu"): on the phone the
    * floating button stands for it, so the head lets it go there. As `Button floats`.
@@ -476,6 +478,7 @@ const MenuRoot = (props: MenuRootProps) => {
         data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
+        data-size={props.size}
         data-floats={props.floats ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
