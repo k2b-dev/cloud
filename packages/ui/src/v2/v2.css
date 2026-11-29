@@ -505,6 +505,12 @@
     --k2-ws-drawer: 0;
   }
 }
+/* a person's place leads with their face, 20 px like a mark in the sidebar */
+.k2-ui .k2-ni > .k2-av {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
   position: fixed;
@@ -2652,6 +2658,19 @@
   display: block;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+/* one label column for every Facts of a record (Facts fixedLabels), so the values of several sections stand on one
+   edge; 104 px on the phone (below) */
+.k2-ui .k2-facts[data-fixed] {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
+  max-width: none;
+}
+/* a person's own words (Fact quote): a quiet line at their start */
+.k2-ui .k2-fact-value[data-quote] {
+  border-left: 2px solid var(--k2-n200);
+  padding-left: 10px;
 }
 /* the copy button stands 2 px below the top of its row and adds no height to it */
 .k2-ui .k2-fact-pair > dd > .k2-btn {
@@ -7929,5 +7948,11 @@
   }
   .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:has(> [data-name="dots"]) {
     display: inline-flex;
+  }
+}
+/* one label column of a record's Facts on the phone */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-facts[data-fixed] {
+    grid-template-columns: 104px minmax(0, 1fr);
   }
 }
