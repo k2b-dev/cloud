@@ -282,6 +282,7 @@
   --k2-ws-side: initial;
   --k2-ws-side-min: initial;
   --k2-ws-toggle: initial;
+  --k2-ws-collapse: initial;
   --k2-ws-drawer: initial;
   --k2-drawer-w: initial;
   --k2-p: initial;
@@ -423,7 +424,14 @@
   flex-direction: column;
   overflow: clip;
 }
+/* the sidebar's one stable box, which the drawer holds while it is open; it draws nothing of its own */
+.k2-ui .k2-ws-side-body {
+  display: contents;
+}
+/* The main column is the reference box of the buttons at the start of its head (the drawer's, the collapse's): its
+   head slot draws no box of its own, so without it they would stand at the start of the workspace, over the sidebar. */
 .k2-ui .k2-ws-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -449,7 +457,7 @@
 .k2-ui .k2-ws {
   container-type: inline-size;
 }
-/* the button stands in the workspace (its reference box), where the head starts while the sidebar is a drawer */
+/* the button stands in the main column (its reference box), where the head starts while the sidebar is a drawer */
 .k2-ui .k2-btn.k2-ws-toggle {
   display: var(--k2-ws-toggle, none);
   position: absolute;
@@ -465,6 +473,37 @@
   position: static;
   margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
     calc(var(--k2-edge) - 10px);
+}
+/* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
+   column; while it is hidden, the column and its line are gone and the head's content stays past the button. The
+   server renders the state, so nothing moves when the page comes alive. */
+.k2-ui .k2-btn.k2-ws-collapse {
+  display: var(--k2-ws-collapse, none);
+  position: absolute;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+  left: calc(var(--k2-edge) - 10px);
+  z-index: 1;
+}
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-collapse {
+  position: static;
+  margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
+    calc(var(--k2-edge) - 10px);
+}
+/* weaker than the workspace's drawer rule, which hides the button again while the sidebar is a drawer */
+.k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main > [data-slot="head"] {
+  --k2-ws-collapse: inline-flex;
+  --k2-ws-drawer: 1;
+}
+/* one primitive: the Workspace puts the sidebar's seam after the sidebar */
+.k2-ui .k2-ws[data-collapsed] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) {
+  display: none;
+}
+/* the phone has no sidebar column to hide */
+@media not all and (min-width: 768px) {
+  .k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main > [data-slot="head"] {
+    --k2-ws-collapse: none;
+    --k2-ws-drawer: 0;
+  }
 }
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
@@ -4626,6 +4665,9 @@
 .k2-ui .k2-nav-fold {
   display: contents;
 }
+.k2-ui .k2-nav-fold[hidden] {
+  display: none;
+}
 .k2-ui .k2-ni:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
@@ -6354,7 +6396,7 @@
      its list; the title, the groups and the foot are in the platform's menu, and the main action floats. Any pane in
      the main column, an open detail or a page of its own, is the page in its place. */
   .k2-ui
-    .k2-ws:has(> .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-side {
     display: flex;
     order: 1;
@@ -6363,24 +6405,25 @@
     min-width: 0;
   }
   .k2-ui
-    .k2-ws:has(> .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
+    .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(:has(> .k2-ws-main .k2-pane:not([data-detail-empty])))
     > .k2-ws-main {
     flex: none;
   }
-  .k2-ui .k2-ws-side > .k2-nav:has(> .k2-nav-list[data-phone="page"]) {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav:has(> .k2-nav-list[data-phone="page"]) {
     padding: 0;
     gap: 0;
   }
   .k2-ui
     .k2-ws-side
+    > .k2-ws-side-body
     > .k2-nav:has(> .k2-nav-list[data-phone="page"])
     > :is(.k2-nav-title, .k2-nav-groups, .k2-nav-foot) {
     display: none;
   }
-  .k2-ui .k2-ws-side > .k2-nav:has(> .k2-nav-list[data-phone="page"]) > .k2-nav-search {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav:has(> .k2-nav-list[data-phone="page"]) > .k2-nav-search {
     padding: 8px var(--k2-edge);
   }
-  .k2-ui .k2-ws-side > .k2-nav > .k2-nav-list[data-phone="page"] {
+  .k2-ui .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"] {
     flex: 1;
     margin: 0;
   }
