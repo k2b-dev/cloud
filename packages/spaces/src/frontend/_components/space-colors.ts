@@ -14,7 +14,10 @@ export const SPACE_COLORS = [
   ["gray", "#6b7280"],
 ] as const;
 
-/** The palette as swatches of a colour picker: a Space shows its colour, and any other colour stays possible. */
+/**
+ * The palette as the swatches a Space picks its colour from (`custom={false}`); an own colour from before stays until
+ * another is picked.
+ */
 export const SPACE_SWATCHES: readonly string[] = SPACE_COLORS.map(([, hex]) => hex);
 
 const colorMessages = i18n.define({

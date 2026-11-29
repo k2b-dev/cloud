@@ -100,7 +100,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
         <Input multiline value={description()} placeholder={starter().description} disabled={busy()} onInput={setDescription} />
       </Field>
       <Field label={t().color} name="color" hint={t().colorDescription}>
-        <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
+        <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} custom={false} />
       </Field>
       <Show when={error()}>
         {(message) => (

@@ -111,7 +111,7 @@ export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirt
               : undefined
           }
         >
-          <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
+          <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} custom={false} />
         </Setting>
       </Section>
       {/* A failed save follows the section as the buttons do: inside it, the notice's line would stand on its end line. */}

@@ -92,6 +92,15 @@ if (isServer) {
     dom.document.cookie = "settings-app-spaces=; Max-Age=0; Path=/";
   });
 
+  // A Space's colour is one of the Space colours (#4678 `custom={false}`), as in its settings: no code, no own colour.
+  test("the colour is the row of Space colours alone, without a code field or a picker of an own colour", async () => {
+    await start("en");
+    const picker = dom.document.querySelector('[data-k2-part="ColorInput"]');
+    expect(picker?.hasAttribute("data-swatches-only")).toBe(true);
+    expect(picker?.querySelectorAll(".k2-color-preset").length).toBe(10);
+    expect(picker?.querySelector(".k2-color-head, input:not([type=hidden])")).toBeNull();
+  });
+
   describe("Space creation starter", () => {
     test.each(["en", "de"] as const)(
       "starts with the blank starter and empty fields, and saves its list view only after creation (%s)",

@@ -42,6 +42,35 @@ describe("a Space's settings on v2", () => {
         }
       }, 60_000);
 
+  // The Space's colour is one of the Space colours (#4678 `custom={false}`): the row of swatches alone, named by its
+  // field, whole on the screen; no code field and no picker of an own colour. The harness Space keeps an own colour from
+  // before (#22c55e, none of the swatches): no swatch is chosen, nothing is a draft, and a key press picks one as a draft.
+  for (const view of [wide, phone])
+    test(`${view.name}: the Space's colour is the row of its swatches alone, picked by keys as a draft`, async () => {
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
+      try {
+        const list = tab.getByRole("listbox", { name: "Color" });
+        expect(await list.getByRole("option").count()).toBe(10);
+        expect(await tab.getByRole("textbox", { name: "Colour code" }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);
+        for (const box of await list.getByRole("option").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON())))
+          expect(box.left >= 0 && box.right <= view.width).toBe(true);
+        const chosen = list.locator('[role="option"][aria-selected="true"]');
+        expect(await chosen.count()).toBe(0);
+        const save = tab.getByRole("button", { name: "Save" });
+        expect(await save.isDisabled()).toBe(true);
+        await list.getByRole("option").first().focus();
+        await tab.keyboard.press("ArrowRight");
+        await tab.keyboard.press("Enter");
+        await tab.getByText("1 change not saved yet").waitFor();
+        expect(await save.isEnabled()).toBe(true);
+        expect(await chosen.getAttribute("aria-label")).toBe("Colour #6366f1");
+        expect(await layoutProblems(tab)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // Every tab, with a draft where a tab has a form, so its save bar shows: the v2 rules hold, and no two lines stand
   // close together at one edge (the line under Save stood 8 px under the section's own end line in v5). Until #4642
   // lets the layout measurement find lines close together, this test finds them itself.
