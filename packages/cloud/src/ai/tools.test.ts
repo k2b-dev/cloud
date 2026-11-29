@@ -309,11 +309,11 @@ describe("AI tools", () => {
     expect(prepared.tools[0]?.def.outputSchema).toBe(tool.def.outputSchema);
   });
 
-  test("ships default interaction tools and the chart without offering Card to the Assistant", () => {
+  test("ships default interaction tools, the chart and show without offering Card to the Assistant", () => {
     const prepared = prepareAiTools({ tools: createDefaultCloudAiTools(), actor });
 
-    expect(prepared.tools.map((tool) => tool.def.name)).toEqual(["todo_write", "survey", "text_editor", "chart"]);
-    expect(prepared.tools.map((tool) => tool.kind)).toEqual(["server", "client", "client", "client"]);
+    expect(prepared.tools.map((tool) => tool.def.name)).toEqual(["todo_write", "survey", "text_editor", "chart", "show"]);
+    expect(prepared.tools.map((tool) => tool.kind)).toEqual(["server", "client", "client", "client", "server"]);
     expect(prepared.frontendModes.get("survey")).toBe("client_interaction");
     expect(prepared.frontendModes.get("text_editor")).toBe("client_interaction");
     // Display only: the server answers the call itself, so a chart never waits for a browser.
@@ -323,6 +323,9 @@ describe("AI tools", () => {
     expect(prepared.approvalPolicies.get("chart")).toBe("never");
     expect(CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES.has("card")).toBe(false);
     expect(CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES.has("chart")).toBe(true);
+    // Gustav's view in the shared blocks, checked on the server; loaded on demand like the chart.
+    expect(prepared.approvalPolicies.get("show")).toBe("never");
+    expect(CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES.has("show")).toBe(true);
   });
 
   test("managed execution is deferred and only user-facing code tools need a browser", () => {
@@ -367,6 +370,7 @@ describe("AI tools", () => {
       "survey",
       "text_editor",
       "chart",
+      "show",
       "map",
       "list_files",
       "read_file",

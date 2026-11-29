@@ -4,8 +4,13 @@ import { z } from "zod";
 import type { RuntimeContext } from "./cloud";
 import { CloudError } from "./errors";
 
+const viewPath = () => z.string().startsWith("/views/").endsWith(".view.json");
+/** A saved block view names its title and what it shows; an explorer keeps its own summary until it is a block. */
 const viewRefSchema = () =>
-  z.intersection(CloudAiViewSummarySchema, z.object({ path: z.string().startsWith("/views/").endsWith(".view.json") }));
+  z.union([
+    z.strictObject({ path: viewPath(), title: z.string().optional(), summary: z.string() }),
+    z.intersection(CloudAiViewSummarySchema, z.object({ path: viewPath() })),
+  ]);
 export const ViewRefSchema = /* @__PURE__ */ viewRefSchema();
 export type ViewRef = z.output<typeof ViewRefSchema>;
 
@@ -223,7 +228,7 @@ export function createViews(
 ) {
   const save = async (view: unknown): Promise<ViewRef> => ViewRefSchema.parse(await rpc("view.save", [view]));
   const available = () => {
-    if (!script) throw new CloudError("unavailable", "cloud.view.* works in code_run scripts; an app draws charts with cloud.chart().");
+    if (!script) throw new CloudError("unavailable", "cloud.view works in code_run scripts; an app draws charts with cloud.chart().");
   };
   const convertRows = (raw: unknown, prefix = ""): Row => {
     const spec = object(raw, prefix ? prefix.slice(0, -1) : "chart");
@@ -316,16 +321,15 @@ export function createViews(
     const { view: _view, ...chart } = normalizeChartDates(convertRows(raw, prefix), context.timeZone, prefix);
     return chart;
   };
-  const convertDataset = (raw: unknown, kind: "table" | "explorer") => {
-    const spec = object(raw, kind);
+  const convertExplorer = (raw: unknown) => {
+    const spec = object(raw, "explorer");
     const rows = rowsOf(spec.rows);
-    const footer = kind !== "table" || spec.footer === undefined ? undefined : object(spec.footer, "footer");
     const inputColumns = spec.columns ?? [...new Set(rows.flatMap((row) => Object.keys(row)))];
     if (!Array.isArray(inputColumns)) return invalid("columns", "Expected column names or objects.");
     const columns = inputColumns.map((raw, index) => {
       const column = typeof raw === "string" ? { id: raw } : object(raw, `columns[${index}]`);
       const id = columnId(column.id, `columns[${index}].id`);
-      const cells = [...rows.map((row) => cellOf(row, id)), ...(footer ? [cellOf(footer, id)] : [])].filter((cell) => cell != null);
+      const cells = rows.map((row) => cellOf(row, id)).filter((cell) => cell != null);
       const type =
         column.type ??
         (!cells.length
@@ -357,61 +361,44 @@ export function createViews(
       );
     return {
       ...spec,
-      view: kind,
+      view: "explorer",
       columns,
       rows: rows.map((row, index) => normalize(row, `rows[${index}]`)),
-      ...(footer ? { footer: normalize(footer, "footer") } : {}),
     };
   };
-  return {
-    async chart(raw: unknown): Promise<ViewRef> {
-      available();
-      return save({ ...convertChart(raw), view: "chart" });
-    },
-    async group(raw: unknown): Promise<ViewRef> {
-      available();
-      const spec = object(raw, "group");
-      if (!Array.isArray(spec.charts)) return invalid("charts", "Expected an array of charts.");
-      return save({ ...spec, view: "group", charts: spec.charts.map((chart, index) => convertChart(chart, `charts[${index}].`)) });
-    },
-    async stats(raw: unknown): Promise<ViewRef> {
-      available();
-      const spec = object(raw, "stats");
-      const items = rowsOf(spec.items, "items");
-      items.forEach((item, index) => {
-        if (item.value instanceof Date)
-          invalid(`items[${index}].value`, "A stats value cannot be a Date; format it as text or use cloud.view.details.");
-      });
-      return save({ ...spec, view: "stats", items });
-    },
-    async details(raw: unknown): Promise<ViewRef> {
-      available();
-      const spec = object(raw, "details");
-      const items = rowsOf(spec.items, "items").map((item, index) => {
-        const path = `items[${index}].value`;
-        const value = item.value;
-        const ref = reference(value, path);
-        const type =
-          item.type ??
-          (typeof value === "number" && Number.isFinite(value) ? "number" : value instanceof Date ? "datetime" : ref ? "ref" : "text");
-        if (value == null) return { ...item, type, value: null };
-        if (value instanceof Date) {
-          const time = wallClock(value, context.timeZone, path);
-          return { ...item, type, value: type === "date" ? time.slice(0, 10) : time };
-        }
-        if (ref) return { ...item, type, value: ref };
-        if (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) return { ...item, type, value };
-        return invalid(path, "Unsupported cell; convert it to text or a number, or use a Cloud reference {type, id, title?}.");
-      });
-      return save({ ...spec, view: "details", items });
-    },
-    async explorer(raw: unknown): Promise<ViewRef> {
-      available();
-      return save(convertDataset(raw, "explorer"));
-    },
-    async table(raw: unknown): Promise<ViewRef> {
-      available();
-      return save(convertDataset(raw, "table"));
-    },
+  /** Dates in a block become the run's wall clock, a midnight a calendar day; the server checks every block. */
+  const plain = (value: unknown, path: string, depth = 0): unknown => {
+    if (depth > 48) return invalid(path, "The blocks nest too deep.");
+    if (value instanceof Date) {
+      const time = wallClock(value, context.timeZone, path);
+      return MIDNIGHT.test(time) ? time.slice(0, 10) : time;
+    }
+    if (Array.isArray(value)) return value.map((item, index) => plain(item, `${path}[${index}]`, depth + 1));
+    if (value && typeof value === "object")
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plain(item, `${path}.${key}`, depth + 1)]));
+    return value;
   };
+  const blocks = (raw: unknown): unknown[] => {
+    const list = Array.isArray(raw) ? raw : [raw];
+    if (!list.length) return invalid("blocks", "Expected at least one block.");
+    return list.map((block, index) => plain(object(block, `blocks[${index}]`), `blocks[${index}]`));
+  };
+  return Object.assign(
+    /** Saves blocks, the same an app's result shows, as one view file for present({path}). */
+    async (raw: unknown): Promise<ViewRef> => {
+      available();
+      return save({ version: 1, blocks: blocks(raw) });
+    },
+    {
+      /** One chart from a description or from rows (x/y columns, histogram values), saved as a Chart block. */
+      async chart(raw: unknown): Promise<ViewRef> {
+        available();
+        return save({ version: 1, blocks: [{ kind: "Chart", description: convertChart(raw) }] });
+      },
+      async explorer(raw: unknown): Promise<ViewRef> {
+        available();
+        return save(convertExplorer(raw));
+      },
+    },
+  );
 }
