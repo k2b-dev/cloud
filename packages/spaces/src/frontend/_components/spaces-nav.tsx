@@ -18,7 +18,6 @@ import { SPACE_MARK_ICON } from "./space-mark";
 
 export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean };
 
-
 /**
  * The places of Spaces on v2: "My work", the calendar of all Spaces, and the Spaces with their open counts: pinned
  * first, then the ones opened last, at most 20 before a search and "+n more" for the rest; the sidebar holds a

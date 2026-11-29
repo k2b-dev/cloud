@@ -1142,9 +1142,7 @@ export default function KanbanBoard(props: Props) {
       setBuckets((current) =>
         current.map((bucket) => ({
           ...bucket,
-          items: bucket.items.map((candidate) =>
-            candidate.id === item.id ? item : candidate,
-          ),
+          items: bucket.items.map((candidate) => (candidate.id === item.id ? item : candidate)),
         })),
       );
       const refocus = () => focusCard(kanbanCards().find((card) => card.dataset.itemId === item.id));
