@@ -5,7 +5,7 @@ import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts"
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { keepHeld, type LeavingItems } from "../shared/leaving";
-import ItemRow from "./ItemRow";
+import ItemRow from "./ItemRow.port";
 import { getEffectiveSchedule, groupCount, groupItems } from "./item-list-groups";
 
 type ItemListProps = {

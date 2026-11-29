@@ -12,7 +12,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: ItemRow } = await import("./ItemRow");
+const { default: ItemRow } = await import("./ItemRow.port");
 const { createLeavingItems } = await import("../shared/leaving");
 const { LocaleProvider } = await import("@k2b/ui");
 

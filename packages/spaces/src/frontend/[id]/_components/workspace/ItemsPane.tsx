@@ -7,7 +7,7 @@ import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
 import { listStateOf, type SpaceListState, type SpaceTableState, spaceListQuery, spaceTableQuery, tableStateOf } from "../filter/query";
 import { type FilterState, hasActiveFilters, QueryParams } from "../filter/types";
-import ItemList from "../list/ItemList";
+import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";

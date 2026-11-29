@@ -124,7 +124,7 @@ const mount = async (
       }),
     );
   window.addEventListener(SPACES_DATA_INVALIDATED_EVENT, refresh);
-  const { default: ItemList } = await import("./ItemList");
+  const { default: ItemList } = await import("./ItemList.port");
   const disposeRender = render(() => {
     leaving = createLeavingItems<SpaceItem>();
     return (

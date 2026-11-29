@@ -13,6 +13,7 @@ import { setItemCompleted, showCompletion } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import { formatEstimate, itemPeople } from "./ItemRow";
 import { isLaterItem } from "./item-list-groups";
 
 type ItemRowProps = {
@@ -36,25 +37,6 @@ type ItemRowProps = {
   /** Owned by the list, so a Retry toast stays open when a refresh renders the rows again. */
   retryToast: RetryToast;
 };
-
-export const formatEstimate = (minutes: number) => {
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return remainder === 0 ? `${hours} h` : `${hours} h ${remainder} min`;
-};
-
-/** A status's colour; a done status without its own is green, as on the board, an open one stays untinted. */
-export const statusColor = (column: Pick<SpaceColumn, "color" | "isDone">) => column.color ?? (column.isDone ? "#10b981" : undefined);
-
-/**
- * The people of an item as the row names them: whoever works on it first (as "… is on it" with `onIt`), then the other
- * assignees.
- */
-export const itemPeople = (item: SpaceItem, onIt?: (values: { name: string }) => string) => [
-  ...(item.claim ? [onIt ? onIt({ name: item.claim.displayName }) : item.claim.displayName] : []),
-  ...(item.assignees ?? []).filter((assignee) => assignee.id !== item.claim?.actor.id).map((assignee) => assignee.displayName),
-];
 
 /**
  * One task or event of the list, ported from the approved mockup v6 (frame "list", styles in space-list.port.css): when,

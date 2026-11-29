@@ -106,7 +106,7 @@ describe("Spaces feedback channels", () => {
       };
       return { dismiss, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
@@ -161,7 +161,7 @@ describe("Spaces feedback channels", () => {
       successes.push({ message, options });
       return { dismiss: () => {}, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
