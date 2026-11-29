@@ -1,5 +1,10 @@
 import { defineCapabilities } from "@k2b/cloud";
-import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import {
+  type CapabilityExecutionContext,
+  UniversalSearchDataSchema,
+  type UniversalSearchInput,
+  UniversalSearchInputSchema,
+} from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { z } from "zod";
 import { chatEvents } from "./app-events";
@@ -32,6 +37,7 @@ import { authorizeDiscussion, checkDiscussionCredentialScope } from "./service/d
 import { changeDiscussionMessage, listDiscussion, postDiscussion, resolveDiscussionMessage, reviewQuotes } from "./service/discussions";
 import { messages } from "./service/messages";
 import { notificationPreferences } from "./service/notification-preferences";
+import { searchConversations } from "./service/search";
 import { threadFollows } from "./service/thread-follows";
 
 const messageTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "chat.message" ? context.target.id : "");
@@ -75,6 +81,20 @@ const contextFor = (context: CapabilityExecutionContext): ChatContext => ({
   caller: { authority: context.authority, signal: context.signal, locale: context.locale, requestId: context.requestId },
 });
 const envelope = <T>(result: Result<T>) => (result.ok ? ok({ data: result.data }) : result);
+
+/** Cloud's search finds a chat by its title, and a direct message by the other person's name. */
+const searchChats = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+  const result = await searchConversations({ ...contextFor(context), q: input.query, limit: input.limit });
+  if (!result.ok) return result;
+  return ok({
+    data: result.data.map((conversation) => ({
+      ref: { type: "chat.conversation", id: conversation.id },
+      title: conversation.title.slice(0, 500),
+      icon: "ti ti-messages",
+      links: [{ rel: "open" as const, href: threadHref(conversation.id, "general") }],
+    })),
+  });
+};
 const NotificationReadInput = z.strictObject({
   conversation: ConversationParamSchema.shape.conversation.describe(
     "Six-character Chat conversation ID from a Chat link or conversation response.",
@@ -125,6 +145,18 @@ export const chatCapabilities = defineCapabilities({
       data: ConversationReadDataSchema,
       openWorld: false,
       run: readConversation,
+    },
+    "conversation.search": {
+      title: "Search chats",
+      description:
+        "Find Chat conversations, channels and direct messages the caller may read by their title, or a direct message by the other person's name. Returns chat.conversation refs for conversation.read; excludes threads and item discussions.",
+      input: UniversalSearchInputSchema,
+      data: UniversalSearchDataSchema,
+      openWorld: false,
+      universalSearch: {
+        tags: [{ tag: "chat", title: "Chats", description: "Show chats, channels and direct messages.", aliases: ["dm", "channel"] }],
+      },
+      run: searchChats,
     },
     "discussion.list": {
       title: "List item discussion",
@@ -380,6 +412,22 @@ export const chatCapabilities = defineCapabilities({
             title: "Chat-Unterhaltung lesen",
             description:
               "Titel und aktuelles Recht einer gewöhnlichen Chat-Unterhaltung oder eines Kanals lesen. System-Chats sind ausgeschlossen.",
+          },
+          "conversation.search": {
+            title: "Chats suchen",
+            description:
+              "Chats, Kanäle und Direktnachrichten mit Leserecht nach ihrem Titel finden, eine Direktnachricht auch nach dem Namen der anderen Person. Liefert chat.conversation-Refs für conversation.read; ohne Threads und Element-Diskussionen.",
+            input: {
+              scope: "Optionaler Ressourcenkontext, der die Suche einschränkt.",
+              "scope.type": "Qualifizierter Ressourcentyp des Suchkontexts.",
+              "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
+              query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
+              tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+              limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
+            },
+            searchTags: {
+              chat: { title: "Chats", description: "Chats, Kanäle und Direktnachrichten anzeigen." },
+            },
           },
           "discussion.list": {
             title: "Element-Diskussion lesen",

@@ -164,6 +164,14 @@ or `admin`), plus an `open` link. It supports ordinary conversations and
 channels. System conversations remain outside this Type because their item
 threads can have separate permissions.
 
+`chat.conversation.search` brings Chat into Cloud's search (tag `chat`). It
+finds the ordinary conversations, channels and direct messages the caller may
+read by their title. A direct message's title is the other person's name. The
+best match comes first, and the most recent follows. Each result is a
+`chat.conversation` ref for `chat.conversation.read` with an `open` link. One
+search is one statement of at most `limit` rows. Threads and item discussions
+are not search results; they have no Type of their own.
+
 `chat.message.read` also accepts a message ID from an ordinary conversation,
 channel or manually created thread. It returns the full body, attachments,
 shared refs, author, timestamps, content revision, provenance and reply target,

@@ -207,6 +207,39 @@ const system = async (context: ChatContext, q: string, bound: string | null) => 
   };
 };
 
+/**
+ * Chats and direct messages the reader may read whose title contains `q`, best match first, for Cloud's Universal
+ * Search: a direct message's title is the other person's name. The same access and order as the sidebar's search,
+ * without its threads and item discussions (they have no Type of their own), in one statement of at most `limit` rows.
+ */
+export const searchConversations = async (
+  input: ChatContext & { q: string; limit: number },
+): Promise<Result<{ id: string; title: string }[]>> => {
+  const bound = boundConversation(input.actor, input.locale);
+  if (!bound.ok) return bound;
+  const q = input.q.trim();
+  if (!q || capPermission("read", input.actor) === "none") return ok([]);
+  const self = subjectPrincipal(input.accessSubject);
+  const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+  const rows = await run(
+    sql<{ id: string; title: string }[]>`WITH member_conversations AS MATERIALIZED (
+      SELECT c.short_id, ${conversationSearchTitle(input, sql)} AS title, c.last_activity_at,
+        (p.archived_at IS NOT NULL) AS archived
+      FROM chat.conversations c
+      LEFT JOIN chat.participants p ON p.conversation_id = c.id
+        AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
+      WHERE c.kind = 'chat' AND EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound.data)})
+    ) SELECT short_id AS id, title FROM member_conversations WHERE strpos(lower(title), lower(${q})) > 0
+    ORDER BY archived,
+      CASE WHEN lower(title) = lower(${q}) THEN 0 WHEN starts_with(lower(title), lower(${q})) THEN 1
+        WHEN lower(title) ~ ${wordPattern} THEN 2 ELSE 3 END,
+      last_activity_at DESC, short_id LIMIT ${input.limit}`,
+    input.caller?.signal,
+  );
+  return ok(rows);
+};
+
 export const search = async (input: ChatContext & { query: unknown }): Promise<Result<SearchResult>> => {
   const parsed = SearchQuerySchema.safeParse(input.query);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
