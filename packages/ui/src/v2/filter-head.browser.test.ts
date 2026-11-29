@@ -176,6 +176,25 @@ for (const width of [1440, 1024, 390])
     });
   });
 
+// W3 (#4671): a menu in the quiet bar's end (the order, an app's own grouping) opens with its entries, and they can
+// be chosen: what the end's line marks out of sight is its parts, never the panel a menu opens
+for (const width of [1440, 1024])
+  test(`at ${width} px a menu in the quiet bar's end opens with its entries`, async () => {
+    await withPage("?full", width, async (page) => {
+      const sort = page.locator('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn').first();
+      if (await sort.evaluate((button) => button.closest("[data-k2-wrapped]") !== null)) {
+        // where the order has no room, "Ansicht" holds it
+        await page.locator(".k2-fbar-more .k2-btn").click();
+      } else await sort.click();
+      const entries = page.getByRole("menuitemradio");
+      await entries.first().waitFor({ state: "visible" });
+      expect(await entries.count()).toBeGreaterThan(1);
+      expect(await page.evaluate(() => document.querySelector('[role="menu"]')?.closest("[inert], [data-k2-wrapped]") ?? null)).toBe(null);
+      await page.getByRole("menuitemradio", { name: /Titel/ }).first().click();
+      await page.waitForURL(/sort=title/);
+    });
+  });
+
 // W3: with an item open the list pane is 400 px, its head full. The quiet bar gives way first: "+ Filter" to its
 // symbol, its end out of sight; where even the symbol has no room it is the first entry of the head's "…". The primary
 // stays, and no control is cut or squeezed to nothing.

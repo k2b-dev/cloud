@@ -98,8 +98,21 @@ const entryOf = (control: HTMLElement): MenuItem => {
 
 type Found = { folded: HTMLElement[]; host: HTMLElement | undefined };
 
+/**
+ * The least a bar's start gives way to: its open tab with "Mehr" beside it (a start of tabs; "Mehr" as wide as it
+ * stood, else about as wide as the open tab and never narrower than two controls), else all of it.
+ */
+const least = (start: HTMLElement | null, more: number, control: number) => {
+  if (!start) return 0;
+  const nav = start.querySelector<HTMLElement>(":scope > .k2-tabs-nav");
+  const open = nav?.querySelector<HTMLElement>(':scope > .k2-tabs > .k2-tab[aria-current="page"]');
+  if (!nav || !open) return start.getBoundingClientRect().width;
+  const width = open.getBoundingClientRect().width;
+  return width + (Number.parseFloat(getComputedStyle(nav).columnGap) || 0) + (more || Math.max(width, 2 * control));
+};
+
 /** What one bar folds, read while it is measured: the buttons from the end, until the end fits beside the whole start. */
-const measure = (entry: Watched): Found => {
+const measure = (entry: Watched, tabsMore: number): Found => {
   const { bar } = entry;
   const start = bar.querySelector<HTMLElement>(":scope > .k2-bar-start");
   const end = bar.querySelector<HTMLElement>(":scope > .k2-bar-end");
@@ -171,16 +184,18 @@ const measure = (entry: Watched): Found => {
     // the "…" comes with the first part that is listed in it
     if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
   }
-  // A quiet toolbar in the head's row that still has no room for its symbol beside the end and the whole start gives
-  // way whole, before the start does: its filter button is then the first entry of the "…" (its fields one level
-  // further in), and the open tab stays in sight (W3 #4671). v2.css takes its column away while it is folded.
+  // A quiet toolbar in the head's row keeps its filter button, a frequent deed, while the start can still give way: its
+  // other tabs go into "Mehr" first. Only where even the start's least (its open tab and "Mehr") leaves its symbol no
+  // room does the toolbar give way whole: its filter button is then the first entry of the "…" (its fields one level
+  // further in), so the open tab and the primary stay (W3 #4671). v2.css takes its column away while it is folded.
   const filter =
     beside > 0 && toolbar?.matches(".k2-fbar[data-quiet]")
       ? [...toolbar.querySelectorAll<HTMLElement>(":scope > .k2-btn, .k2-fbar-add .k2-btn")].find(
           (button) => button.getClientRects().length > 0 && folds(button),
         )
       : undefined;
-  if (filter && used > room) {
+  const whole = start ? start.getBoundingClientRect().width : 0;
+  if (filter && used - whole + least(start, tabsMore, control) > room) {
     const listed = folded.some(folds);
     folded.unshift(filter);
     used -= beside;
@@ -201,8 +216,12 @@ const measure = (entry: Watched): Found => {
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
 const fold = (bars: Iterable<Watched>) => {
   const list = [...bars].filter((entry) => entry.bar.isConnected);
+  // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
+  const mores = list.map(
+    (entry) => entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-start .k2-tab[data-k2-more]")?.getBoundingClientRect().width ?? 0,
+  );
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
-  const found = list.map(measure);
+  const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
     const { folded: next, host } = found[index]!;

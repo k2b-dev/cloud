@@ -80,6 +80,9 @@ const look = (page: Page, which: string) =>
     const controls = [...bar.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn, .k2-input, .k2-avs, .k2-fbar-results")].filter(inSight);
     return {
       pane: Math.round(pane.getBoundingClientRect().width),
+      // the head's block: its toolbar in the head's row (`line`) or in a row of its own
+      block: pane.querySelector(':scope > [data-slot="head"]')?.getAttribute("data-block") ?? null,
+      height: Math.round(box.height),
       tabs: [...bar.querySelectorAll<HTMLElement>(".k2-tab")].filter(inSight).map(name),
       current: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"], .k2-tab[aria-selected="true"]')].some(inSight),
       shown: controls.map(name),
@@ -138,9 +141,18 @@ for (const { width, which, extra, pane } of cases)
           if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
         }
         expect(live.current).toBe(true);
-        // the quiet bar gave way first: a head that folds leaves the bar its least, the filter button's symbol
-        // (bar-fold counts it so); where nothing folds, the server's head is the live one. Where the head folds, the
-        // server still shows it unfolded until the page is alive: that is bar-fold's, on main too (DP2 → coordinator)
+        // The order of giving way: "+ Filter" to its symbol, the end of the bar, the head's buttons and people, the
+        // other tabs into "Mehr"; the filter goes into "…" only where the open tab or the primary would fall otherwise
+        // (coordinator 29.11.). Beside an open item at 1440 (594 px) the filter stays beside "Liste, Tabelle, Mehr+2";
+        // in a list of 400 px it is the first entry of "…".
+        // (Chromium shows "Liste, Tabelle, Mehr+2"; WebKit's narrower words leave all four tabs room)
+        if (width === 1440 && which === "item")
+          expect([live.tabs.slice(0, 2), live.shown.includes("Filter")]).toEqual([["Liste", "Tabelle"], true]);
+        if (pane === 400) expect([live.tabs, live.shown.includes("Filter")]).toEqual([["Tabelle", "Mehr+3"], false]);
+        // Where nothing folds, the server's head is the live one. Where the head folds, the server still shows it
+        // unfolded until the page is alive: that is bar-fold's, on main too, and #4697 folds it before the first paint.
+        // the head's block and height are the server's on every width: the toolbar stands where it will stand
+        expect([sent!.block, sent!.height]).toEqual([live.block, live.height]);
         if (!(await folded(page, which))) expect(sent).toEqual(live);
       },
       extra,

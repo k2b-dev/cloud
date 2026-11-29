@@ -846,9 +846,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   first and has only what the head's start and end leave: "+ Filter"
   becomes its symbol, then the end's parts leave from the last one on (once
   the order, the grouping or `display` has left, one menu holds all three),
-  and where not even the symbol has room "Filter" is the first entry of
-  the head's "…", before the tabs give way. The open tab and the primary
-  never give way. On the phone it keeps "Filter" and `results`. The first filter brings the bar
+  then the head's buttons and people go into "…" and the other tabs into
+  "Mehr"; only where the open tab or the primary would give way otherwise
+  is "Filter" the first entry of the head's "…". The open tab and the
+  primary never give way. On the phone it keeps "Filter" and `results`. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
   head. `quick` is a quick way into a filter that matters now, a pressable
   `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus
