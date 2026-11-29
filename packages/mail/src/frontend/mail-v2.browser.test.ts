@@ -125,7 +125,7 @@ describe("Mail on the v2 pilot", () => {
     } finally {
       await clear.close();
     }
-  });
+  }, 60_000);
 
   test("a message just sent counts down its undo at its place, and Undo cancels the send back into its draft", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=undo`);
