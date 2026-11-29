@@ -2917,27 +2917,12 @@
   opacity: 0.35;
 }
 
-/* The running event fills up with the time that passed. */
+/* The running event keeps its one tint and draws its edge stronger; the now line and "x min left" say how far along
+   it is. */
 .k2b-ui .k2b-calendar-band[data-running="true"] {
   box-shadow:
     var(--k2b-calendar-band-edge),
     0 0 0 1px var(--k2b-calendar-edge);
-}
-
-.k2b-ui .k2b-calendar-band__fill {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: var(--k2b-calendar-progress, 0%);
-  border-radius: 0.5rem 0.5rem 0 0;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--k2b-calendar-accent) 16%, transparent),
-    color-mix(in srgb, var(--k2b-calendar-accent) 26%, transparent)
-  );
-  pointer-events: none;
-  transition: height 1s ease;
 }
 
 /* Handles to change the length appear when the pointer is over a band. */

@@ -26,6 +26,8 @@ render(
         event("sync", "Weekly sync", "2026-10-06T09:00", "2026-10-06T10:00", "#0ea5e9"),
         event("plan", "Planning", "2026-10-06T09:30", "2026-10-06T11:00", "#8b5cf6"),
         event("review", "Design review", "2026-10-06T14:00", "2026-10-06T15:30", "#ec4899"),
+        // running at the pinned clock, Monday 08:00
+        event("call", "Supplier call", "2026-10-05T07:30", "2026-10-05T09:00", "#8b5cf6"),
       ],
       range: { from: "2026-10-05", to: "2026-10-12" },
       timeZone: "Europe/Berlin",
@@ -70,7 +72,7 @@ const pinPageClock = (at: number) => {
 describe(`calendar entries in ${browserName}`, () => {
   for (const view of ["week", "day"] as const)
     for (const width of [1440, 390])
-      test(`${view}, ${width} px: entries draw no stripe at their start, and free time is a tinted pill with text only`, async () => {
+      test(`${view}, ${width} px: entries draw no stripe at their start, a running one no fill, and free time is a tinted pill with text only`, async () => {
         const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
         try {
           // setContent writes into this same window, so the pin holds for the fixture.
@@ -115,8 +117,16 @@ describe(`calendar entries in ${browserName}`, () => {
                 };
               },
             );
-            return { bands, pills };
+            // The running entry keeps one even tint: nothing paints the time that passed over it.
+            const running = [...document.querySelectorAll<HTMLElement>(".k2b-calendar-band[data-running='true']")].map((band) => ({
+              fill: band.querySelector(".k2b-calendar-band__fill") !== null,
+              progress: band.style.getPropertyValue("--k2b-calendar-progress"),
+            }));
+            return { bands, pills, running };
           });
+          // Monday's running entry shows only in the week on a desktop; the phone and the day view open on Tuesday.
+          if (view === "week" && width === 1440) expect(look.running.length).toBe(1);
+          expect(look.running.filter((band) => band.fill || band.progress)).toEqual([]);
           expect(look.bands.length).toBeGreaterThan(0);
           expect(look.bands.filter((band) => band.stripe || band.borders[0] !== band.borders[1])).toEqual([]);
           expect(look.bands.every((band) => band.ring)).toBe(true);
