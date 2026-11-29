@@ -68,3 +68,20 @@ test("a table row that leads outside Cloud shows the host instead of a plain Ope
   expect(inside).not.toContain("aria-label");
   expect(inside).not.toContain("ti-arrow-up-right");
 });
+
+test("a port other than the default stays in the host a link names", () => {
+  const link = anchor(drawn({ kind: "Link", label: "Bericht", href: "https://reports.example.com:8443/q3" }));
+  expect(link).toContain('aria-label="Bericht (reports.example.com:8443)"');
+});
+
+test("Markdown in a Text block links only to https: addresses and Cloud paths, as a Link block does", () => {
+  const html = drawn({
+    kind: "Text",
+    format: "markdown",
+    text: "[Rechnung öffnen](http://evil.example.com/login), [Bericht](https://reports.example.com/q3) und [Aufgabe](/open/spaces.task/~t1)",
+  });
+  expect(html).toContain("Rechnung öffnen");
+  expect(html).not.toContain("http://evil.example.com");
+  expect(html).toContain('href="https://reports.example.com/q3"');
+  expect(html).toContain('href="/open/spaces.task/~t1"');
+});

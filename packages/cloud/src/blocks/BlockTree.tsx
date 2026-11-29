@@ -105,6 +105,8 @@ const imageSource = (value: unknown): string | undefined => {
 };
 
 const external = (href: string) => externalHost(href) !== undefined;
+/** A Cloud path resolves to https: in MarkdownView's check, so this admits Cloud paths and https: addresses only. */
+const MARKDOWN_LINK_PROTOCOLS = ["https:"] as const;
 
 /** Every block of a tree, sections included, to find what a choice's options are drawn as. */
 const flatten = (blocks: readonly Block[]): Block[] =>
@@ -288,7 +290,7 @@ function CardsBlock(props: { block: Leaf<"Cards">; locale: string }) {
                           target={external(link()) ? "_blank" : undefined}
                           rel="noopener noreferrer"
                         >
-                          {external(link()) ? new URL(link()).hostname : title()}
+                          {externalHost(link()) ?? title()}
                           <i class="ti ti-arrow-up-right" aria-hidden="true" />
                         </a>
                       )}
@@ -790,7 +792,14 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       );
     case "Text":
       return block.format === "markdown" ? (
-        <MarkdownView class="cloud-blocks__markdown" markdown={block.text} allowImages={false} headingScale="compact" />
+        // Markdown links follow the Link block's rule: https: addresses and Cloud paths only, never http: or other schemes.
+        <MarkdownView
+          class="cloud-blocks__markdown"
+          markdown={block.text}
+          allowImages={false}
+          linkProtocols={MARKDOWN_LINK_PROTOCOLS}
+          headingScale="compact"
+        />
       ) : (
         <p class="cloud-blocks__text">{block.text}</p>
       );
@@ -799,7 +808,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
     case "Notice":
       return <NoticeCard tone={block.tone} title={block.title} detail={block.text} />;
     case "Link": {
-      // A link that leaves Cloud names its host, on screen and to a screen reader, as Markdown links and cards do.
+      // A link that leaves Cloud names its host, on screen and to a screen reader, as a card's link does.
       const host = externalHost(block.href);
       return (
         <a
