@@ -336,7 +336,11 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
         </Pane>
         <Show when={props.detail}>
           {(detail) => (
-            <Pane detail label={detail().name} back={{ label: t().notebooks, href: listHref() }}>
+            <Pane
+              detail
+              label={detail().name}
+              // one way back: the head's × closes the notebook and returns to the list, also on the phone (no back row)
+            >
               <Canvas label={detail().name} height="fill">
                 <div class="nb-admin nb-ad-detail" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
                   {/* the open notebook's tinted head: its sign, its name, one line about it, its deeds */}

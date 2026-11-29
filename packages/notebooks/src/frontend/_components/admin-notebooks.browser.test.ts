@@ -378,10 +378,12 @@ test("an open notebook the reader holds no grant on shows its figures and no not
   }
 }, 60_000);
 
-test("390: an open notebook is a page of its own with a way back, and its deeds stay reachable", async () => {
+test("390: an open notebook is a page of its own with one way back, its ×, and its deeds stay reachable", async () => {
   const page = await open("/admin/notebooks?open=nb0004", 390);
   try {
-    expect(await page.getByRole("link", { name: "Notizbücher" }).filter({ visible: true }).getAttribute("href")).toBe("/admin/notebooks");
+    // close returns: the head's × leads back to the list, and no second back row stands above it
+    expect(await page.getByRole("link", { name: "Schließen" }).filter({ visible: true }).getAttribute("href")).toBe("/admin/notebooks");
+    expect(await page.getByRole("link", { name: "Notizbücher" }).filter({ visible: true }).count()).toBe(0);
     expect(await page.locator('[data-k2-part="Table"]').filter({ visible: true }).count()).toBe(0);
     await page.getByRole("button", { name: "Aktionen für Altes Wiki" }).filter({ visible: true }).click();
     // on the phone the menu is a sheet that slides up; a press while it moves would scroll the page and close it
