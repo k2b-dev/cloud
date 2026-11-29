@@ -94,6 +94,8 @@ type Props = Shared & {
   spaceName: string;
   /** List, Table and Kanban step with J and K; the Calendar does not. */
   steppable: boolean;
+  /** Where the item open on the server stands among the view's rows, for the head's first picture; none if unknown. */
+  initialPosition?: { itemId: string; position: number; count: number } | null;
 };
 
 /** "today", "tomorrow", "in 3 days" for a date-only deadline, counted in whole days from today in the app timezone. */
@@ -963,12 +965,18 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
     editable?.focus();
   };
-  const [position, setPosition] = createSignal<SpacesDetailPosition | null>(null);
+  // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
+  // from the next frame on.
+  const [position, setPosition] = createSignal<SpacesDetailPosition | null>(
+    props.initialPosition && props.initialPosition.itemId === props.detail.item.id
+      ? { position: props.initialPosition.position, count: props.initialPosition.count }
+      : null,
+  );
   createEffect(() => {
     if (!props.steppable) return;
     // the item shown and its refreshed snapshot: the view marks the new row in the same turn, so ask after it drew
     props.detail;
-    const frame = requestAnimationFrame(() => setPosition(props.route.position()));
+    const frame = requestAnimationFrame(() => setPosition(props.route.position() ?? position()));
     onCleanup(() => cancelAnimationFrame(frame));
   });
   onMount(() => {

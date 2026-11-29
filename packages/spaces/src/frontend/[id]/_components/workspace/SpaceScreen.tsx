@@ -14,6 +14,7 @@ import { useSpaceMessages } from "../../messages";
 import ItemDetailPane from "../detail/ItemDetailPane";
 import { useItemDetailRoute } from "../detail/item-detail-route";
 import { boardFilter, defaultFilter, parseFilterFromUrl } from "../filter/types";
+import { listRowOrder } from "../list/item-list-groups";
 import { createSpaceSearch } from "../search/SearchButton";
 import { type CreateMenuChoice, createMenuEntries } from "../shared/create-menu";
 import { createIcalCopy } from "../sidebar/CopyICalButton";
@@ -90,6 +91,20 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const view = state.currentView;
   const route = routeOf(state, props.dateConfig);
   const spaceHref = `/app/spaces/${state.space.id}`;
+  // Where the item open on the server stands among the rows its view draws ("4 of 12"), so the server's picture and the
+  // browser's first one say the same; the browser counts the drawn rows from then on. None where the server does not
+  // know it: the board (folded columns, the overdue twice), an occurrence of a series, or an item beyond the loaded rows.
+  const initialPosition = (() => {
+    const open = state.selectedItemDetail;
+    if (!open || open.recurringContext || (view !== "list" && view !== "table")) return null;
+    const items = state.itemsResult.items;
+    const order =
+      view === "table"
+        ? items.map((item) => item.id)
+        : listRowOrder(items, route.filter.groupBy, state.space.columns, state.space.tags, props.dateConfig);
+    const index = order.indexOf(open.item.id);
+    return index === -1 ? null : { itemId: open.item.id, position: index + 1, count: order.length };
+  })();
   const nav = useSpacesNav({ ...props.sidebar, current: { kind: "space", id: state.space.id }, canCreate: true });
   const detail = useItemDetailRoute(
     {
@@ -387,6 +402,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             space={state.space}
             spaceName={state.space.name}
             steppable={view !== "calendar"}
+            initialPosition={initialPosition}
             currentUserId={state.currentUserId}
             dateConfig={props.dateConfig}
             canWrite={state.canWrite}

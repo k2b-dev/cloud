@@ -29,7 +29,10 @@
   gap: 6px;
   min-width: 0;
 }
+/* the place of "4 of 12" is kept while no one knows it yet (a board, a series' occurrence, an item beyond the loaded
+   rows), so the bar keeps its width when the browser's count arrives: up to "999 of 999" in even figures */
 .it-pos {
+  min-inline-size: 10ch;
   margin-left: 4px;
   font-size: 12px;
   line-height: 16px;

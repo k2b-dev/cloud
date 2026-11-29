@@ -148,3 +148,20 @@ export function groupItems(
       return { groups: [], itemsByGroup: {} };
   }
 }
+
+/**
+ * The item IDs in the order the list draws its rows (ItemList.port.tsx): one list without groups, else the groups with
+ * rows in their order, each group's rows in theirs. An item in two groups (two tags) stands twice, as its rows do. The
+ * server reads from it where an open item stands among the rows ("4 of 12") before the browser counts the drawn ones.
+ */
+export function listRowOrder(
+  items: SpaceItem[],
+  groupBy: ItemGroupBy,
+  columns: SpaceColumn[],
+  tags: SpaceTag[],
+  dateConfig?: DateContext,
+): string[] {
+  if (groupBy === "none") return items.map((item) => item.id);
+  const { groups, itemsByGroup } = groupItems(items, groupBy, columns, tags, dateConfig);
+  return groups.flatMap((group) => (itemsByGroup[group.key] ?? []).map((item) => item.id));
+}

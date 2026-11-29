@@ -52,13 +52,12 @@ export default function ItemHead(props: {
                     disabled={step().position !== null && step().position?.position === step().position?.count}
                     onClick={() => step().go(1)}
                   />
-                  <Show when={step().position}>
-                    {(position) => (
-                      <span class="it-pos">
-                        {t.stepPosition({ position: number(position().position), count: number(position().count) })}
-                      </span>
-                    )}
-                  </Show>
+                  {/* always in place, empty while no one knows it yet, so it keeps its width and nothing moves */}
+                  <span class="it-pos">
+                    <Show when={step().position}>
+                      {(position) => t.stepPosition({ position: number(position().position), count: number(position().count) })}
+                    </Show>
+                  </span>
                 </span>
               )}
             </Show>
