@@ -1,22 +1,7 @@
-import { Link, type LinkNavigateEvent, refreshCurrentPath } from "@k2b/ssr/nav";
+import { type LinkNavigateEvent, refreshCurrentPath } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
-import {
-  Bar,
-  Button,
-  Canvas,
-  Empty,
-  Failed,
-  FilterBar,
-  HeadSearch,
-  ListOrder,
-  Menu,
-  type MenuEntry,
-  Notice,
-  Pane,
-  Tabs,
-  useLocale,
-} from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, ListOrder, Menu, type MenuEntry, Notice, Pane, Tabs, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { PUBLIC_DOCUMENT_PAGE_LIMIT, type PublicDocumentCatalogFacets } from "../../../api/document-public-contracts";
@@ -30,8 +15,8 @@ import DocumentDetail from "./DocumentDetail";
 import { openDocumentGenerateDialog } from "./DocumentGenerateDialog";
 import { DEFAULT_DOCUMENT_CATALOG_STATE, type DocumentCatalogState } from "./document-catalog-url-state";
 import { downloadPdfResponse } from "./document-download";
+import { DocumentCount, DocumentRow, SearchStatement, TemplateLine, ToolLine } from "./document-drawing";
 import { documentStateOf, documentTypeColor, documentWhen } from "./document-row";
-import DocumentState from "./document-state";
 import { requestDocumentDownload } from "./document-transfer-client";
 import { documentFileIcon } from "./document-workspace-utils";
 import { catalogOf, type DocumentsListState, documentsQuery, listStateOf } from "./documents-query";
@@ -176,7 +161,10 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
     history.replaceState(history.state, "", href(open()?.id ?? null, { template: state }));
     setTemplateState(state);
   };
-  const search = (q: string) => {
+  /** A search the address names (from the global search or an old link) is removed as its own step: Back brings it back. */
+  const clearSearch = () => {
+    history.pushState(history.state, "", location.href);
+    const q = "";
     if (tpl)
       changeTemplate(
         tplQuery().set(templateListStateOf(tplQuery(), templateState()), "q", q) ?? templateListStateOf(tplQuery(), templateState()),
@@ -332,7 +320,13 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
     history.pushState(history.state, "", href(open()?.id ?? null, { catalog: state }));
     setCatalog(state);
   };
-  const FILTER_ICONS: Record<string, string> = { workflow: "route", template: "template", table: "table", type: "file", path: "calendar-month" };
+  const FILTER_ICONS: Record<string, string> = {
+    workflow: "route",
+    template: "template",
+    table: "table",
+    type: "file",
+    path: "calendar-month",
+  };
   const filterEntries = (): MenuEntry[] => {
     const fields: [string, { label: string; options?: readonly { value: string; label: string }[] }][] = Object.entries(
       tpl ? tplQuery().fields : allQuery().fields,
@@ -353,25 +347,14 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
       }));
   };
 
+  // The head carries the list's tabs with their counts, "+ Filter" and "…": no search and no main action (head rule,
+  // 29.11.): searching is the global search with the Grids scope, the main action is the frame's `primary` (the top
+  // of the sidebar; on the phone the floating button).
   const head = () => (
     <Bar
       start={<Tabs label={t().documentTabs} items={tabs()} />}
       end={
         <>
-          <HeadSearch
-            label={t().searchDocuments}
-            placeholder={t().searchDocuments}
-            value={tpl ? templateState().q : catalog().q}
-            onKeyDown={(event) => {
-              if (event.isComposing) return;
-              const input = event.currentTarget as HTMLInputElement;
-              if (event.key === "Enter") search(input.value.trim());
-              if (event.key === "Escape" && input.value) {
-                input.value = "";
-                search("");
-              }
-            }}
-          />
           <Show when={!activeFilters() && filterEntries().length > 0}>
             <Menu icon="plus" items={filterEntries()}>
               {t().filter}
@@ -388,11 +371,6 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
               { label: t().refresh, icon: "refresh", onClick: () => void pages.refresh() },
             ]}
           />
-          <Show when={writable()}>
-            <Button variant="primary" icon="plus" onClick={() => generate()} floats>
-              {deedName()}
-            </Button>
-          </Show>
         </>
       }
     />
@@ -401,110 +379,6 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
   // ── the line under the head: where the template comes from, the filter's statements, the count, the order ──
   const total = () => (tpl ? (props.counts.templates[tpl.template.id] ?? 0) : props.counts.total);
   const narrowed = () => activeFilters() || searched() || pages.hasMore();
-  const line = () => (
-    <div class="gd-docs gd-tool">
-      <Show when={tpl}>
-        {(scope) => (
-          <span
-            class="gd-tpl"
-            title={[
-              t().fromTable({ table: scope().table.name }),
-              ...(scope().numberPreview ? [t().nextNumber({ number: scope().numberPreview! })] : []),
-              ...(scope().updatedByName ? [t().changedBy({ name: scope().updatedByName! })] : []),
-            ].join(" · ")}
-          >
-            <span>
-              {t().from} <b>{scope().table.name}</b>
-              <Show when={scope().numberPreview}>
-                {(number) => (
-                  <>
-                    {" · "}
-                    {t().nextNumberShort} <span class="gd-mono">{number()}</span>
-                  </>
-                )}
-              </Show>
-              <Show when={scope().updatedByName}>{(name) => ` · ${t().changedBy({ name: name() })}`}</Show>
-            </span>
-          </span>
-        )}
-      </Show>
-      <span class="gd-sp" />
-      <Show when={activeFilters()}>
-        <div class="gd-fbar">
-          <Show
-            when={tpl}
-            fallback={
-              <FilterBar
-                query={allQuery()}
-                state={listStateOf(allQuery(), catalog())}
-                onChange={changeAll}
-                icons={{ workflow: "route", template: "template", table: "table", type: "file" }}
-                results={t().countDocuments({ count: documents().length, formatted: count(documents().length), more: pages.hasMore() })}
-              />
-            }
-          >
-            <FilterBar
-              query={tplQuery()}
-              state={templateListStateOf(tplQuery(), templateState())}
-              onChange={changeTemplate}
-              icons={{ path: "calendar-month" }}
-              results={t().countDocuments({ count: documents().length, formatted: count(documents().length), more: pages.hasMore() })}
-            />
-          </Show>
-        </div>
-      </Show>
-      <span class="gd-count" aria-live="polite">
-        <Show
-          when={narrowed()}
-          fallback={t().countDocuments({ count: documents().length, formatted: count(documents().length), more: false })}
-        >
-          <b>
-            {count(documents().length)}
-            {pages.hasMore() ? "+" : ""}
-          </b>{" "}
-          {t().ofTotal({ total: count(total()) })}
-        </Show>
-      </span>
-      <span class="gd-order" data-fixed={tpl ? "" : undefined}>
-        <Show
-          when={tpl}
-          fallback={<ListOrder query={allQuery()} state={listStateOf(allQuery(), catalog())} onChange={changeAll} />}
-        >
-          <ListOrder query={tplQuery()} state={templateListStateOf(tplQuery(), templateState())} onChange={changeTemplate} />
-        </Show>
-      </span>
-    </div>
-  );
-
-  // ── the rows: [the type's sign] · number and name · where from, who, when · state ──
-  const row = (document: PublicDocument) => {
-    const when = documentWhen(document.createdAt, dateConfig());
-    const meta = [...(tpl ? [] : [originName(document)]), personOf(document), when].filter(Boolean).join(" · ");
-    return (
-      <li class="gd-r" aria-current={open()?.id === document.id ? "true" : undefined}>
-        <span class="gd-mark" style={{ "--c": documentTypeColor(document) }} aria-hidden="true">
-          <i class={documentFileIcon(document)} />
-        </span>
-        <div class="gd-main">
-          <Link class="gd-nm" href={href(document.id)} onNavigate={(event) => openDocument(document, event)}>
-            <span class="gd-nm-w">
-              <span class="gd-mono">{document.number}</span> · {titleOf(document)}
-            </span>
-            <span class="gd-nm-p">{titleOf(document)}</span>
-          </Link>
-          <span class="gd-meta">
-            <span class="gd-meta-w">{meta}</span>
-            <span class="gd-meta-p">
-              <span class="gd-mono">{document.number}</span> · {when}
-            </span>
-          </span>
-        </div>
-        <div class="gd-end">
-          <DocumentState {...documentStateOf(document, locale())} />
-        </div>
-      </li>
-    );
-  };
   const emptyText = () => {
     if (searched()) return t().noMatchingDocuments;
     if (activeFilters()) return t().noMatchingFilteredDocuments;
@@ -535,12 +409,86 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
         label={listLabel()}
         status={
           <Canvas label={t().documentsLine}>
-            {line()}
+            <ToolLine
+              open={Boolean(open())}
+              filtered={activeFilters()}
+              fixedOrder={Boolean(tpl)}
+              template={
+                tpl ? (
+                  <TemplateLine
+                    title={[
+                      t().fromTable({ table: tpl.table.name }),
+                      ...(tpl.numberPreview ? [t().nextNumber({ number: tpl.numberPreview })] : []),
+                      ...(tpl.updatedByName ? [t().changedBy({ name: tpl.updatedByName })] : []),
+                    ].join(" · ")}
+                    from={t().from}
+                    table={tpl.table.name}
+                    next={t().nextNumberShort}
+                    number={tpl.numberPreview}
+                    changed={tpl.updatedByName ? t().changedBy({ name: tpl.updatedByName }) : undefined}
+                  />
+                ) : undefined
+              }
+              search={
+                searched() ? (
+                  <SearchStatement
+                    label={t().searchStatement}
+                    q={tpl ? templateState().q : catalog().q}
+                    remove={t().removeSearch}
+                    onRemove={clearSearch}
+                  />
+                ) : undefined
+              }
+              filters={
+                activeFilters() ? (
+                  tpl ? (
+                    <FilterBar
+                      query={tplQuery()}
+                      state={templateListStateOf(tplQuery(), templateState())}
+                      onChange={changeTemplate}
+                      icons={{ path: "calendar-month" }}
+                      results={t().countDocuments({
+                        count: documents().length,
+                        formatted: count(documents().length),
+                        more: pages.hasMore(),
+                      })}
+                    />
+                  ) : (
+                    <FilterBar
+                      query={allQuery()}
+                      state={listStateOf(allQuery(), catalog())}
+                      onChange={changeAll}
+                      icons={{ workflow: "route", template: "template", table: "table", type: "file" }}
+                      results={t().countDocuments({
+                        count: documents().length,
+                        formatted: count(documents().length),
+                        more: pages.hasMore(),
+                      })}
+                    />
+                  )
+                ) : undefined
+              }
+              count={
+                <DocumentCount
+                  narrowed={narrowed()}
+                  plain={t().countDocuments({ count: documents().length, formatted: count(documents().length), more: false })}
+                  shown={`${count(documents().length)}${pages.hasMore() ? "+" : ""}`}
+                  of={t().ofTotal({ total: count(total()) })}
+                />
+              }
+              order={
+                tpl ? (
+                  <ListOrder query={tplQuery()} state={templateListStateOf(tplQuery(), templateState())} onChange={changeTemplate} />
+                ) : (
+                  <ListOrder query={allQuery()} state={listStateOf(allQuery(), catalog())} onChange={changeAll} />
+                )
+              }
+            />
           </Canvas>
         }
       >
         <Pane.Split>
-          <Pane label={listLabel()} width={{ min: 320, default: 480 }} scrollKey={`grids-documents-${tpl?.template.id ?? "all"}`}>
+          <Pane label={listLabel()} width={{ min: 320, default: 560 }} scrollKey={`grids-documents-${tpl?.template.id ?? "all"}`}>
             <Canvas label={t().documentList}>
               <div class="gd-docs gd-list">
                 <LiveNotice />
@@ -577,7 +525,29 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                     }
                   >
                     <ol class="gd-rows" aria-label={listLabel()}>
-                      <For each={documents()}>{row}</For>
+                      <For each={documents()}>
+                        {(document) => (
+                          <DocumentRow
+                            number={document.number}
+                            title={titleOf(document)}
+                            // "Alle" says where each came from; a template's tab already does
+                            meta={[
+                              ...(tpl ? [] : [originName(document)]),
+                              personOf(document),
+                              documentWhen(document.createdAt, dateConfig()),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            when={documentWhen(document.createdAt, dateConfig())}
+                            icon={documentFileIcon(document)}
+                            color={documentTypeColor(document)}
+                            current={open()?.id === document.id}
+                            href={href(document.id)}
+                            onNavigate={(event) => openDocument(document, event)}
+                            state={documentStateOf(document, locale())}
+                          />
+                        )}
+                      </For>
                     </ol>
                   </Show>
                   <Show when={pages.hasMore()}>

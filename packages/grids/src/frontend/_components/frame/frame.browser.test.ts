@@ -531,6 +531,7 @@ describe("the documents of a base on v2", () => {
       // the document is the page: the list and the line under the head give way
       await tab.locator("[data-k2-part=Pane][data-detail] h1").waitFor();
       expect(await tab.locator(DOCUMENT_ROWS).first().isVisible()).toBe(false);
+      expect(await tab.locator(".gd-tool").isVisible()).toBe(false);
       await shoot(tab, "grids-documents-all-opened-plain-light-390");
       await tab.locator("[data-k2-part=Back]").getByRole("link", { name: "Alle" }).click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("document"));
@@ -592,14 +593,24 @@ describe("the documents of a base on v2", () => {
     }
   }, 60_000);
 
-  test("a search stands in the address and lists what matches", async () => {
-    const { context, tab, errors } = await open(wide, template);
+  test("the head carries tabs, '+ Filter' and '…' only; a search from the address stands as a statement and its × removes it", async () => {
+    const { context, tab, errors } = await open(wide, `${template}?q=Lindqvist`);
     try {
-      await tab.keyboard.press("/");
-      const search = tab.getByRole("searchbox", { name: "Dokumente durchsuchen" });
-      await search.fill("Lindqvist");
-      await search.press("Enter");
+      // head rule (29.11.): no search field and no main action in the head; those live at the top of the sidebar
+      const head = tab.locator("[data-slot=head]").first();
+      expect(await head.getByRole("searchbox").count()).toBe(0);
+      expect(await head.getByRole("button", { name: "Rechnung" }).count()).toBe(0);
+      const statement = tab.locator(".gd-stmt");
+      expect(await statement.textContent()).toContain("„Lindqvist“");
+      // the three invoices to Küche Lindqvist
+      expect(await tab.locator(DOCUMENT_ROWS).count()).toBe(3);
+      await statement.getByRole("button", { name: "Suche entfernen" }).click();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+      expect(await tab.locator(".gd-stmt").count()).toBe(0);
+      // removing it was a step of its own: Back brings the search back
+      await tab.goBack();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Lindqvist");
+      await statement.waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

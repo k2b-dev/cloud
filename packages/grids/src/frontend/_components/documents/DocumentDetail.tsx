@@ -7,8 +7,8 @@ import { documentAllowsPublicLinks } from "../../../document-sharing";
 import { recordDisplayTitle } from "../records/record-display";
 import { openDocumentDetailsDialog } from "./DocumentDetailsDialog";
 import { openDocumentLinkDialog } from "./DocumentLinkDialog";
+import { DocumentState, DrawnPage } from "./document-drawing";
 import { documentStateOf, documentTypeColor, documentWhen } from "./document-row";
-import DocumentState from "./document-state";
 import { documentFileIcon, documentFormatLabel } from "./document-workspace-utils";
 import { documentMessages } from "./messages";
 import type { PublicDocument } from "./public-document-types";
@@ -178,16 +178,20 @@ export default function DocumentDetail(props: DocumentDetailProps) {
           {/* the first page on a quiet stage; while its picture is made, and where a format has none, the drawn page
               of the mockup holds its place, so nothing moves when the picture comes */}
           <div class="gd-prev">
-            <div
-              class="gd-a4"
-              data-picture={page.image() ? "" : undefined}
-              role={page.image() ? undefined : "img"}
-              aria-label={page.image() ? undefined : t().firstPage({ name: document().filename })}
+            <Show
+              when={page.image()}
+              fallback={
+                <div class="gd-a4" role="img" aria-label={t().firstPage({ name: document().filename })}>
+                  <DrawnPage />
+                </div>
+              }
             >
-              <Show when={page.image()} fallback={<DrawnPage />}>
-                {(src) => <img src={src()} alt={t().firstPage({ name: document().filename })} />}
-              </Show>
-            </div>
+              {(src) => (
+                <div class="gd-a4" data-picture="">
+                  <img src={src()} alt={t().firstPage({ name: document().filename })} />
+                </div>
+              )}
+            </Show>
             <span class="gd-pg">{page.gone() && !page.image() ? t().noPicture : t().pageOne}</span>
           </div>
         </div>
@@ -195,37 +199,6 @@ export default function DocumentDetail(props: DocumentDetailProps) {
     </Pane>
   );
 }
-
-/** The mockup's page of lines: a title, the addresses, a paragraph, three positions and the sum. */
-const DrawnPage = () => (
-  <>
-    <div class="gd-l" data-k="t" />
-    <div class="gd-l" data-k="s" />
-    <div class="gd-l" data-k="s" style={{ width: "38%" }} />
-    <div class="gd-gap" />
-    <div class="gd-l" />
-    <div class="gd-l" />
-    <div class="gd-l" style={{ width: "72%" }} />
-    <div class="gd-gap" />
-    <div class="gd-lrow">
-      <span />
-      <span />
-      <span />
-    </div>
-    <div class="gd-lrow">
-      <span />
-      <span />
-      <span />
-    </div>
-    <div class="gd-lrow">
-      <span />
-      <span />
-      <span />
-    </div>
-    <div class="gd-gap" />
-    <div class="gd-l" data-k="r" />
-  </>
-);
 
 const PICTURED = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 const pictured = (mimeType: string | undefined) => PICTURED.includes(mimeType ?? "");

@@ -33,7 +33,7 @@ export const templateDocumentsQuery = (locale: string, months: readonly Document
     },
     search: { label: t.searchDocuments },
     // newest first, the one order a template's documents have
-    sort: { options: { created: { label: t.sortCreated, directions: ["desc"] } }, default: { field: "created", direction: "desc" } },
+    sort: { fixed: { field: "created", direction: "desc", label: t.newestFirst } },
     pageParams: ["document"],
   });
 };

@@ -38,12 +38,13 @@
   gap: 8px;
   min-height: 46px;
   padding: 6px var(--k2-edge) 12px;
+  border-bottom: 1px solid var(--k2-line);
 }
 .gd-tool > * {
   flex: none;
 }
 .gd-tpl {
-  display: flex;
+  display: block;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -61,8 +62,50 @@
 .gd-sp {
   flex: 1 1 0;
 }
+/* a search from the address, as the mockup's statement: a tinted pill with its × */
+.gd-stmt {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-ink);
+  font-size: 13px;
+  padding: 0 3px 0 10px;
+  white-space: nowrap;
+  gap: 4px;
+  max-width: 240px;
+  min-width: 0;
+}
+.gd-stmt > span {
+  opacity: 0.72;
+}
+.gd-stmt b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-x {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: inherit;
+  opacity: 0.65;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.gd-x:hover {
+  opacity: 1;
+}
+/* the statements keep their row; the template's line gives way first, cut with "…" (its whole words are its title) */
 .gd-fbar {
-  flex: 0 1 auto;
+  flex: none;
   min-width: 0;
 }
 .gd-count {
@@ -237,7 +280,7 @@
   overflow-wrap: anywhere;
 }
 .gd-dhead h1 .gd-mono {
-  font-size: inherit;
+  /* the mockup sets the number in the 12 px of its mono, at the heading's weight */
   font-weight: 600;
 }
 .gd-ometa {
@@ -361,6 +404,20 @@
 }
 
 /* ── 1024: the document's head keeps its deeds; its facts wrap between whole facts ── */
+@container gd-docs (max-width: 600px) {
+  /* the deeds stand under the number, on its edge, so a narrow document keeps the number on one line */
+  .gd-top {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+  .gd-title {
+    flex: 1 1 0;
+  }
+  .gd-acts {
+    margin-left: 54px;
+    flex-basis: 100%;
+  }
+}
 @container gd-docs (max-width: 560px) {
   .gd-facts {
     flex-wrap: wrap;
@@ -376,6 +433,12 @@
     gap: 8px;
     min-height: 0;
     padding: 8px 16px 10px;
+    /* the phone's column draws the line under the line itself */
+    border-bottom: 0;
+  }
+  /* an open document is the page: its Back is the one thing above it */
+  .gd-tool[data-open] {
+    display: none;
   }
   .gd-tpl {
     display: none;
@@ -392,6 +455,9 @@
   }
   .gd-order[data-fixed] {
     display: inline-flex;
+  }
+  .gd-order[data-filtered]:not([data-fixed]) {
+    display: none;
   }
   .gd-r {
     padding: 9px 16px;
