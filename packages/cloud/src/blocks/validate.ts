@@ -6,7 +6,7 @@ import {
 import { codeOwnPath } from "../contracts/code-routes";
 import { blockDataAtPath } from "./bind";
 import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
-import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockSchema, blockDataColor, blockIcon } from "./schema";
+import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockSchema, blockDataColor, blockIcon, blockLabel, blockShort } from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview";
 export type BlockContext = {
@@ -77,7 +77,9 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
   const optional = (value: unknown, ok: (value: unknown) => boolean) => {
     if (value !== undefined && value !== null && !ok(value)) throw new Error("blocks_mapping");
   };
-  const text = (value: unknown) => typeof value === "string";
+  // Each line of a row is as long as a label (200) and its time as short as a figure (24): a row has one line to hold it.
+  const text = (value: unknown) => blockLabel.safeParse(value).success;
+  const short = (value: unknown) => blockShort.safeParse(value).success;
   const link = (value: unknown) => {
     if (typeof value !== "string") return false;
     validateBlockLink(value, host, ctx);
@@ -86,8 +88,9 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
   const row = node.row;
   for (const item of node.items) {
     mapped(item, row.id, true);
-    mapped(item, row.title, true);
-    for (const path of [row.subtitle, row.meta, row.time, row.person]) if (path) optional(mapped(item, path), text);
+    if (!blockLabel.safeParse(mapped(item, row.title, true)).success) throw new Error("blocks_mapping");
+    for (const path of [row.subtitle, row.meta, row.person]) if (path) optional(mapped(item, path), text);
+    if (row.time) optional(mapped(item, row.time), short);
     if (row.icon) optional(mapped(item, row.icon), (value) => blockIcon.safeParse(value).success);
     if (row.color) optional(mapped(item, row.color), (value) => blockDataColor.safeParse(value).success);
     if (row.state) optional(mapped(item, row.state), (value) => typeof value === "string" && LIST_STATES.has(value));
@@ -95,7 +98,9 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
       optional(
         mapped(item, row.people),
         (value) =>
-          Array.isArray(value) && value.length <= LIST_PEOPLE && value.every((name) => typeof name === "string" && name.trim() !== ""),
+          Array.isArray(value) &&
+          value.length <= LIST_PEOPLE &&
+          value.every((name) => typeof name === "string" && blockLabel.safeParse(name).success && name.trim() !== ""),
       );
     if (row.units)
       optional(mapped(item, row.units), (value) => {
@@ -145,6 +150,8 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const check = (node: Block, depth: number): void => {
     if (++nodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
+    // The widget kinds belong to results, approvals and search previews; a Code page draws its own panels.
+    if (host === "page" && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind)) throw new Error("blocks_host");
     if (node.kind === "Links") node.items.forEach((item) => validateBlockLink(item.href, host, ctx));
     if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Form" || node.kind === "Button") {

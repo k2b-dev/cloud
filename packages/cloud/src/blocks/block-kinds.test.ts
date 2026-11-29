@@ -83,6 +83,8 @@ describe("the shared block kinds for widgets", () => {
   test("bind and pass on every host that shows results, approvals and search previews", () => {
     const blocks = bindView(view(all), { events }).blocks;
     for (const host of ["result", "review", "preview"] as const) expect(validateBlocks(blocks, host, ctx)).toEqual(blocks);
+    // a Code page draws its own panels: none of these kinds stands on one
+    for (const block of blocks) expect(() => validateBlocks([block], "page", { appId: "spaces", appPrefixes: [] })).toThrow("blocks_host");
     expect(blocks[1]).toMatchObject({ kind: "List", items: events });
   });
 
@@ -101,6 +103,15 @@ describe("the shared block kinds for widgets", () => {
     expect(bad({ u: { filled: 5, total: 4 } }, { units: ["u"] })).toThrow("blocks_mapping");
     expect(bad({ i: "<b>" }, { icon: ["i"] })).toThrow("blocks_mapping");
     expect(bad({ title: "" })).toThrow("blocks_mapping");
+    // each line holds one row: a label at most 200 characters, a time at most 24
+    const long = "x".repeat(201);
+    expect(bad({ title: long })).toThrow("blocks_mapping");
+    expect(bad({ s: long }, { subtitle: ["s"] })).toThrow("blocks_mapping");
+    expect(bad({ m: long }, { meta: ["m"] })).toThrow("blocks_mapping");
+    expect(bad({ p: long }, { person: ["p"] })).toThrow("blocks_mapping");
+    expect(bad({ p: ["Ada", long] }, { people: ["p"] })).toThrow("blocks_mapping");
+    expect(bad({ t: "x".repeat(25) }, { time: ["t"] })).toThrow("blocks_mapping");
+    expect(bad({ s: "x".repeat(200), t: "x".repeat(24) }, { subtitle: ["s"], time: ["t"] })).not.toThrow();
     // links keep the host's rules: an app path or resource link in a result, never another app's path
     expect(bad({ h: "/app/mail/1" }, { href: ["h"] })).toThrow("blocks_foreign_path");
     expect(bad({ h: "javascript:alert(1)" }, { action: { label: "Prüfen", href: ["h"] } })).toThrow("blocks_foreign_path");
@@ -110,6 +121,8 @@ describe("the shared block kinds for widgets", () => {
   test("the drawn values stay within their contract", () => {
     const fails = (block: unknown) => () => validateBlocks([block], "result", ctx);
     expect(fails({ ...timeline, from: 12, to: 8 })).toThrow();
+    expect(fails({ ...timeline, spans: [{ start: 9, end: 9, label: "A" }] })).toThrow();
+    expect(fails({ ...timeline, spans: [{ start: 10, end: 9, label: "A" }] })).toThrow();
     expect(fails({ ...timeline, spans: [{ start: 8, end: 9, label: "A", color: "red" }] })).toThrow();
     expect(fails({ ...figure, range: { ...figure.range, min: 5, max: 5 } })).toThrow();
     expect(fails({ ...ticks, slots: [] })).toThrow();

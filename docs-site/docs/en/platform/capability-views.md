@@ -109,7 +109,7 @@ New and changed blocks:
 | `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref` |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
-| `Timeline` | `label` (one sentence for a person who cannot see the bar), `from` and `to` (whole hours), `now?` (hours with a fraction, from the server), `spans` (at most 48: `start`, `end`, `label`, `color?`) |
+| `Timeline` | `label` (one sentence for a person who cannot see the bar), `from` and `to` (whole hours), `now?` (hours with a fraction, from the server), `spans` (at most 48: `start` before `end`, `label`, `color?`) |
 | `List` | `title?`, `items`, `empty?`, and `row: { id, title, subtitle?, meta?, time?, icon?, color?, state?, person?, people?, units?, href?, action? }`; see [Lists](#lists) |
 | `Figure` | `value` (at most 24 characters, such as `8,4°`), `icon?`, `text?`, `range?: { min, max, low, high, label, stops? }` (at most 8 stops of `{ at, color }`), `foot?` |
 | `Ticks` | `label` (one sentence: what, over which time, what happened), `slots` (1 to 96 of `ok`, `warn`, `bad`, `none`, oldest first), `foot?` |
@@ -140,14 +140,14 @@ relative to the item, and `items` may point into `data`:
 
 | Field | Value at the path |
 | --- | --- |
-| `id`, `title` | Required text |
-| `subtitle`, `meta` | Text: a second line, or a quiet note after the title such as `vor 12 min` |
-| `time` | Text such as `08:30` |
+| `id`, `title` | Required text; a title at most 200 characters |
+| `subtitle`, `meta` | Text of at most 200 characters: a second line, or a quiet note after the title such as `vor 12 min` |
+| `time` | Text of at most 24 characters, such as `08:30` |
 | `icon` | A Tabler class such as `ti ti-notebook` |
 | `color` | `#rrggbb` |
 | `state` | `past` (quieter) or `current` (running now, tinted) |
-| `person` | The name of the person the row is about; the row leads with their face |
-| `people` | At most 8 names, shown as a stack of faces |
+| `person` | The name of the person the row is about, at most 200 characters; the row leads with their face |
+| `people` | At most 8 names of at most 200 characters each, shown as a stack of faces |
 | `units` | `{ filled, total }` whole places, `total` 1 to 24 |
 | `href` | A link, with the same rules as `Link` |
 | `action` | `{ label, href }`: `label` is literal (at most 24 characters), `href` a path. One framed link at the row's end, such as **Prüfen** |

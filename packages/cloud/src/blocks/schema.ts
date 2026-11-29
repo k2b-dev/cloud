@@ -19,6 +19,8 @@ export const BLOCK_LIMITS = Object.freeze({
 const text = z.string().max(BLOCK_LIMITS.bytes);
 const contentText = z.string().max(CAPABILITY_MAX_REVIEW_CONTENT_BYTES);
 const label = z.string().min(1).max(200);
+/** A name or a line of words in a block, such as a row's subtitle or a person's name. */
+export const blockLabel = label;
 const ownPath = z.string().min(1).max(CODE_REQUEST_LIMITS.urlBytes);
 const scalar = z.union([text, z.number().finite(), z.boolean(), z.null()]);
 const fieldName = z
@@ -305,7 +307,7 @@ const draft = z.strictObject({
 /** A data colour as `#rrggbb`, such as the colour of a calendar; meaning stays with `blockColor` and states. */
 export const blockDataColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 /** A short word or figure, such as "08:30", "3/4" or "8,4°". */
-const blockShort = z.string().min(1).max(24).regex(/\S/);
+export const blockShort = z.string().min(1).max(24).regex(/\S/);
 /** A day as a bar over whole hours: each span at its time and in its colour, `now` as a line. */
 const timeline = z
   .strictObject({
@@ -318,12 +320,14 @@ const timeline = z
     now: z.number().min(0).max(24).optional(),
     spans: z
       .array(
-        z.strictObject({
-          start: z.number().min(0).max(24),
-          end: z.number().min(0).max(24),
-          label,
-          color: blockDataColor.optional(),
-        }),
+        z
+          .strictObject({
+            start: z.number().min(0).max(24),
+            end: z.number().min(0).max(24),
+            label,
+            color: blockDataColor.optional(),
+          })
+          .refine((span) => span.start < span.end, "A span starts before it ends"),
       )
       .max(48),
   })
