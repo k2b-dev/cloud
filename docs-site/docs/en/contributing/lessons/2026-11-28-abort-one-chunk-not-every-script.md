@@ -1,0 +1,6 @@
+### A test that cut every script also cut the chat's info, and its toast covered the head
+
+- **What happened:** The Chat v2 dialog test at 390 px failed in WebKit on unrelated pull requests (#4622, #4611; #4635). It waited 8 s to press the "…" in the head of the chat's info, and a toast with "Reload" took the press.
+- **Root cause:** To show the toast of a dialog whose code does not load, the test aborted every script of the page (`**/*.js`). The info loads its own code when it opens, and that code asks for further chunks. In WebKit one of them was still on its way when the test cut the scripts. Its load failed, and `importOnDemand` showed its lasting toast "Part of this page could not load" with "Reload". On the phone that toast stands over the info's head. It was not the sheet: the button was visible and still, and the toast intercepted the press.
+- **Error class:** A test that fails one load by cutting every load. It also fails the parts that the page loads on demand at the same time, and on a slower engine the test reads their failure.
+- **Guard:** The test aborts only the dialogs' chunk (`**/ChatDialogsV2-*.js`) and checks that no other part of the page reported a failed load. The rule `script-aborts` (`scripts/checks/script-aborts.ts`) reports a browser test that aborts every script (`**/*.js`, `**/*`).

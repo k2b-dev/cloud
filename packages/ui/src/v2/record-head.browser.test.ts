@@ -30,7 +30,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Fixture = { kinds: boolean; width: number; name?: string; mark?: boolean; wrap?: boolean; dark?: boolean };
+type Fixture = { kinds: boolean; width: number; name?: string; mark?: boolean; wrap?: boolean; dark?: boolean; meta?: string };
 
 const withPage = async (fixture: Fixture, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width: fixture.width, height: 800 } });
@@ -41,7 +41,7 @@ const withPage = async (fixture: Fixture, run: (page: Page) => Promise<void>) =>
       `<!doctype html><html lang="de"${fixture.dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({
-      content: `window.__k2Kinds = ${fixture.kinds}; window.__k2Mark = ${fixture.mark === true}; window.__k2Wrap = ${fixture.wrap === true}; window.__k2Name = ${JSON.stringify(fixture.name ?? long)};`,
+      content: `window.__k2Kinds = ${fixture.kinds}; window.__k2Mark = ${fixture.mark === true}; window.__k2Wrap = ${fixture.wrap === true}; window.__k2Name = ${JSON.stringify(fixture.name ?? long)}; window.__k2Meta = ${JSON.stringify(fixture.meta ?? null)} ?? undefined;`,
     });
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -184,3 +184,43 @@ for (const dark of [false, true])
       expect(layout.problems).toEqual([]);
     });
   });
+
+// A thing's record with a quiet line under its name (`RecordHead meta`, a run in gateway-ops as the mockup v7 shows it):
+// on the desktop the name stands on the first line and its line under it, never beside it, both beside the mark, in
+// the head's 56 px; on the phone the line gives way and the head keeps its one row of 57 px.
+test("1440 px: a name with its line under it beside the mark, in the head's 56 px", async () => {
+  await withPage(
+    { kinds: true, width: 1440, name: "Suchindex nachziehen", mark: true, meta: "Job · Notizbücher · notebooks:reindex" },
+    async (page) => {
+      const found = await shape(page);
+      const parts = await page.evaluate(() => {
+        const box = (selector: string) => {
+          const element = document.querySelector(`.k2-ws-main > [data-slot="head"] > .k2-bar ${selector}`)!.getBoundingClientRect();
+          return { top: element.top, bottom: element.bottom, left: element.left, right: element.right, width: element.width };
+        };
+        return { mark: box(".k2-mk"), title: box(".k2-record-title"), meta: box(".k2-record-meta") };
+      });
+      expect(found.height).toBe(56);
+      expect(parts.meta.top).toBeGreaterThanOrEqual(parts.title.bottom - 0.5);
+      expect(Math.abs(parts.meta.left - parts.title.left)).toBeLessThan(0.5);
+      expect(parts.title.left).toBeGreaterThan(parts.mark.right);
+      expect(parts.meta.width).toBeGreaterThan(0);
+      // the line says what the kinds would: they stand beside the block, on its middle
+      expect(found.inside).toBe(true);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    },
+  );
+});
+
+test("390 px: the line gives way to the name, and the head keeps its one row of 57 px", async () => {
+  await withPage(
+    { kinds: false, width: 390, name: "Suchindex nachziehen", mark: true, meta: "Job · Notizbücher · notebooks:reindex" },
+    async (page) => {
+      const found = await shape(page);
+      expect(found.height).toBe(57);
+      const meta = await page.evaluate(() => document.querySelector(".k2-record-meta")!.getBoundingClientRect().width);
+      expect(meta).toBe(0);
+      expect(found.inside).toBe(true);
+    },
+  );
+});

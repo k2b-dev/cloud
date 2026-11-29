@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { resolve } from "node:path";
-import { testFor } from "./test-infra";
+import { testFor } from "../../scripts/fixtures/test-infra";
 
 testFor("database")("a mismatched platform handle is rejected even when the Bun handle is still unbound", async () => {
   const root = resolve(import.meta.dir, "../..");
