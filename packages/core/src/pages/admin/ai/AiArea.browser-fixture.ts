@@ -8,6 +8,7 @@ import tailwind from "bun-plugin-tailwind";
 import { type Context, Hono } from "hono";
 import { type Component, createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { plexPreloads } from "../../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { AiFixtureApi, AiFixtureInput, AiFixtureRequest } from "./fixture-types";
@@ -182,11 +183,20 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
         },
       }),
     );
+    // each page preloads the Plex faces as a Cloud page does, and its fonts.css waits for them (see the server below)
+    plex = plexPreloads("/public/fonts/");
     return c.html(
-      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui">${body}<script type="application/json" id="screen-props" data-screen="${chosen.screen}">${JSON.stringify(chosen.props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
+      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui">${body}<script type="application/json" id="screen-props" data-screen="${chosen.screen}">${JSON.stringify(chosen.props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
     );
   });
 
+  /**
+   * The faces of the page served last. Core's fonts.css shows a face only if it is there for the first frame
+   * (`font-display: optional`), so fonts.css comes once the page's preloaded faces are served; else the page's timing
+   * decides between Plex and the fallback (#4612, #4230). Fonts and fonts.css are not cached, so every page asks for
+   * its faces and none waits for a face its context already holds.
+   */
+  let plex = plexPreloads("/public/fonts/");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: options.port ?? 0,
@@ -197,7 +207,13 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);
-        return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
+        if (!path.startsWith(`${publicDir}/`)) return new Response(null, { status: 404 });
+        const fonts = url.pathname === "/public/fonts.css" || url.pathname.startsWith("/public/fonts/");
+        const waiting = plex;
+        if (url.pathname === "/public/fonts.css") await waiting.ready;
+        const response = new Response(Bun.file(path), fonts ? { headers: { "Cache-Control": "no-store" } } : undefined);
+        waiting.served(url.pathname);
+        return response;
       }
       if (url.pathname.startsWith("/api/")) {
         const state = new URL(request.headers.get("referer") ?? "http://x/").searchParams.get("state") ?? "normal";
