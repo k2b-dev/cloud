@@ -834,7 +834,11 @@ branch:
   `fonts.css` and reports each served face to `served`. After `setContent`,
   some runs set the page in the fallback font. Without the preloads, a late
   face stays out of the server's page, but WebKit draws text laid out later
-  with it, such as an island's first render. The `core-font-preloads` rule
+  with it, such as an island's first render. A test of a slow first visit
+  puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `scripts/fixtures/cloud-font-head.ts`) and delays
+  the font files in its server: a route held in Playwright stays a failed face
+  in WebKit, so it never shows what a late download does. The `core-font-preloads` rule
   reports a test or fixture that builds `fonts.css` without `plexPreloads`;
   its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
@@ -1190,7 +1194,11 @@ stack's cached settings to the tests and the tests' values to the stack. The dev
 stack therefore runs a second Valkey only for tests on port `6380`; the one on
 `6379` belongs to the applications. A database index is no way out, because
 the fixture refuses one. In CI, the gate's Valkey serves only the tests, so it
-stays on `6379`.
+stays on `6379`. Within the test Valkey, `scripts/fixtures/test-valkey.ts` leases
+each test process a numbered database of its own for as long as it lives and
+empties it only right after the lease; when all are leased, the process shares
+database 0 without emptying it. The platform's clients and `requireInfraUrl("valkey")` use it, and a
+process a test starts inherits it, so test files never share cache keys (#4629).
 
 ```bash
 CLOUD_TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/cloud_{checkout}_test' \

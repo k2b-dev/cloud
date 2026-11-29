@@ -312,7 +312,10 @@ content, a list and its detail, one section and the next. A `Row`:
   table; 24 px, 32 in a list that shows pictures of its things (a mark
   with `image` or `kind`, and the folders beside them); a row with a mark
   is 44 px, on the phone 56 with a mark of 40), or `avatar`, or a
-  quiet `icon` for a plain place or deed, or a dot when `unread`.
+  quiet `icon` for a plain place or deed (`iconColor` gives it the data
+  colour of what it belongs to, such as a date in its place's green: the
+  symbol alone, no tile, 3:1 to the surface in light and dark), or a dot
+  when `unread`.
   `badge: { icon, label }` sets a small symbol on the lead's bottom right,
   such as a pin on a pinned chat's face, in place of a mark by the name.
 - `meta` (quiet note after the title, a count), `time` (top right). Title
@@ -384,7 +387,11 @@ lines), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
-page itself if it needs one. The last column takes the rest. Chips,
+page itself if it needs one. The last column takes the rest, unless one
+column has `rest` (the name, so a quiet "Geändert" after it keeps its
+width at the end); then every other column keeps its width, the rest
+column's own `width` is its least, and a place narrower than all widths
+together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
 onOpen }` makes each row open its entry. A column's `mark(row)` leads its
 cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
@@ -468,7 +475,9 @@ safe links only) or children. A Markdown table reads like a small table
 (cells 12 px apart, the head as a Table head); align a column of numbers
 right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
-text's size.
+text's size. As a part of a column it carries the column's edge; inside an
+entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
+own and starts on the entry's text edge.
 
 ### Inline
 
