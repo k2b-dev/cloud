@@ -322,10 +322,8 @@ for (const [language, shown] of [
     };
     await withGroup({ total: 1, entities: () => [parent] }, async (app) => {
       const html = await (await open(app, "?tab=member-of", language)).text();
-      // the row opens the group by its ID and is named by its title, which shows the display name
-      const label = html.match(/aria-labelledby="([^"]+)" href="\/app\/accounts\/groups\/33333333-3333-4333-8333-0000000000aa"/)?.[1];
-      expect(label).toBeDefined();
-      expect(html).toContain(`id="${label}">${shown}<`);
+      // the row opens the group by its ID and shows its display name
+      expect(html).toContain(`href="/app/accounts/groups/33333333-3333-4333-8333-0000000000aa">${shown}</a>`);
     });
   });
 
@@ -340,7 +338,7 @@ test("a personal Linux group names its user, explains why it stays, and links ad
     await withGroup({ group: personal, total: 0 }, async (app) => {
       const html = await (await open(app, "", language)).text();
       // the head says the group is personal; the facts say whose it is
-      expect(html).toMatch(language === "en" ? />Personal</ : />Persönlich</);
+      expect(html).toContain(language === "en" ? ">Personal · " : ">Persönlich · ");
       expect(html).toMatch(language === "en" ? />Belongs to</ : />Gehört zu</);
       expect(html).toContain(
         language === "en"
@@ -353,7 +351,7 @@ test("a personal Linux group names its user, explains why it stays, and links ad
   // Someone who cannot open user details reads the owner's name only, and no explanation of a deed they cannot take.
   await withGroup({ viewer: person, group: personal, total: 0 }, async (app) => {
     const html = await (await open(app, "")).text();
-    expect(html).toMatch(/>Personal</);
+    expect(html).toContain(">Personal · ");
     expect(html).toContain(">Quinn Doe<");
     expect(html).not.toContain(`href="/app/accounts/users/${person.id}"`);
     expect(html).not.toContain("be deleted while");
@@ -433,7 +431,7 @@ test("the first row counts the direct members by kind, the managers with their f
   for (const tab of ["", "?tab=managers", "?tab=member-of"]) {
     await withGroup({ total: 3, entities: () => [memberGroup(7)] }, async (app, calls) => {
       const html = await (await open(app, tab)).text();
-      expect(html).toContain('data-k2-part="Cells"');
+      expect(html).toContain('class="gr-facts"');
       // one count each of people, agents and sub-groups (and of the parents where the tab does not list them)
       expect(html).toContain("11 people · 1 agent");
       expect(html).toContain(">Sub-groups<");
@@ -460,7 +458,7 @@ test("administrators read the group's last changes as sentences; others never re
     expect(html).toContain(">Activity<");
     expect(html).toContain("changed the description");
     // the actor in bold, the verb, and whom it concerned
-    expect(html.replace(/<!--[^>]*-->/g, "")).toMatch(/>Ada Renz<\/span> added <span[^>]*>Ada Renz</);
+    expect(html.replace(/<!--[^>]*-->/g, "")).toMatch(/<b>Ada Renz<\/b> added <b>Ada Renz</);
     // the event of another group with a similar name stays out
     expect(html.match(/changed the description|added /g)?.length).toBe(3);
     expect(calls.audit).toBe(1);
