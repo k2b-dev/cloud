@@ -6,7 +6,15 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
-import { FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant } from "./frame.browser-fixture";
+import {
+  FIXTURE_NOW,
+  FIXTURE_REVISION,
+  type FixtureVariant,
+  recordDetailFixture,
+  recordFinalizationFixture,
+  recordNotesFixture,
+  recordsFixture,
+} from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
 // rules of v2 hold at 1920, 1440, 1024 and 390 px, the worst-case data breaks nothing, and 1,000 bases or tables stay
@@ -419,4 +427,353 @@ describe("a base home on v2", () => {
   // change grows the row past 52 px; a three-line Row already cuts each line with an ellipsis.
   // A Spark (from #4208) scales to its own highest bar, so a table with 2 new records a day
   // looks as busy as one with 11; the rows of one list need one shared top to be told apart at a glance.
+});
+
+// ── A table's records and an open record, ported from cloud-dev/w4-grids-rest v3 (p-table, p-detail) ──────────────
+
+/**
+ * The page of the orders table, as `open` serves pages, and the addresses its records ask for: the next page of 100,
+ * an open order's notes, its finalization, its photos, a change of a value, and the base's members.
+ */
+const openRecords = async (view: View, address: string, variant: FixtureVariant = "plain") => {
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: view.width, height: view.height },
+    deviceScaleFactor: 1,
+    isMobile: view.touch,
+    hasTouch: view.touch,
+    reducedMotion: "reduce",
+    colorScheme: "light",
+  });
+  await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10_000);
+  const errors = pageErrors(tab);
+  const seen = { pages: [] as Array<string | null>, changes: [] as unknown[] };
+  // an open order as it stands after a change, so reading it again shows the change
+  const changed = new Map<string, unknown>();
+  await tab.routeWebSocket(/\/api\/grids\/live/, () => {});
+  await tab.route(`${origin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    if (url.pathname.startsWith("/app/grids/Bas001"))
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: await page(`${url.pathname}${url.search}`, variant) });
+    if (url.pathname === "/api/grids/workspace/revision")
+      return route.fulfill({ json: { ...FIXTURE_REVISION, canWrite: true, canAdmin: true } });
+    const script = harness.scripts.get(url.pathname);
+    if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
+    // the table's next page: the orders again from the cursor on, without a further page
+    if (url.pathname === "/api/grids/tables/T1/query") {
+      const body = route.request().postDataJSON() as { cursor?: string } | null;
+      seen.pages.push(body?.cursor ?? null);
+      const items = recordsFixture(variant, new URLSearchParams()).initialData.items ?? [];
+      const next = body?.cursor
+        ? items.map((item, index) => ({ ...item, id: `${item.id}-next-${index}`, data: { ...item.data, nr: `B-${index}` } }))
+        : items.map((item) => changed.get(item.id) ?? item);
+      return route.fulfill({ json: { items: next, nextCursor: null, relationLabels: {} } });
+    }
+    const record = /^\/api\/grids\/records\/T1\/([^/]+)(\/[a-z-]+)?(\/.*)?$/.exec(url.pathname);
+    if (record?.[2] === "/comments" && !record[3]) {
+      if (method === "POST") {
+        const { body } = route.request().postDataJSON() as { body: string };
+        return route.fulfill({
+          json: { ...recordNotesFixture(variant).items[0], id: "C9", body, createdAt: FIXTURE_NOW, updatedAt: FIXTURE_NOW },
+        });
+      }
+      return route.fulfill({ json: recordNotesFixture(variant) });
+    }
+    if (record?.[2] === "/finalization" && !record[3]) return route.fulfill({ json: recordFinalizationFixture(variant) });
+    if (record?.[2] === "/files")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#8a9bb0"/></svg>',
+      });
+    if (record && !record[2] && method === "PATCH") {
+      const open = recordDetailFixture(variant, new URLSearchParams({ record: record[1]! })).initialSelectedRecord!;
+      const { values } = route.request().postDataJSON() as { values: Record<string, unknown> };
+      seen.changes.push(values);
+      changed.set(record[1]!, { ...open, version: open.version + 1, data: { ...open.data, ...values } });
+      return route.fulfill({ json: changed.get(record[1]!) });
+    }
+    if (record && !record[2] && changed.has(record[1]!)) return route.fulfill({ json: changed.get(record[1]!) });
+    if (url.pathname === "/api/grids/workspace/record-detail")
+      return route.fulfill({
+        json: recordDetailFixture(variant, new URLSearchParams({ record: url.searchParams.get("recordId") ?? "" }))
+          .initialSelectedRecordDetail,
+      });
+    if (url.pathname === "/api/grids/access/by-base/Bas001/members") return route.fulfill({ json: { items: [] } });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex.css });
+    if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
+    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    return route.fulfill({ status: 404, json: { message: "Not found" } });
+  });
+  const started = performance.now();
+  await tab.goto(`${origin}${address}`);
+  await tab.evaluate(() => document.fonts.ready);
+  await settled(tab);
+  return { context, tab, errors, seen, readyMs: Math.round(performance.now() - started) };
+};
+
+/** The element that has the focus, inside the ported body: its tag and its words. */
+const focusedInCanvas = (tab: Page) =>
+  tab.evaluate(() => {
+    const element = document.activeElement;
+    return element?.closest("[data-k2-canvas]")
+      ? `${element.tagName.toLowerCase()} ${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim()}`
+      : null;
+  });
+
+describe("a table's records, ported from the mockup", () => {
+  const table = "/app/grids/Bas001/table/T1";
+  const rows = ".gr-tbl tbody tr[data-record]";
+  const DUE_FIRST = encodeURIComponent(JSON.stringify([{ fieldId: "due", direction: "asc" }]));
+
+  test("keeps the v2 rules and passes axe at 1440, 1024 and 390 px, also with the worst data", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const view of [wide, narrow, phone]) {
+        // as the mockup stands: grouped by the state, the earliest due day first
+        const { context, tab, errors } = await openRecords(view, `${table}?rows=status&sort=${DUE_FIRST}`, variant);
+        try {
+          await shoot(tab, `grids-records-port-${variant}-light-${view.name}`);
+          await expectClean(tab);
+          expect(await axeViolations(tab)).toEqual([]);
+          // the server's first picture is the page: no loader on the first view
+          expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 180_000);
+
+  test("a row reads at a glance: number in mono, faces, state as dot and word, overdue in red, parts and amount", async () => {
+    const { context, tab, errors } = await openRecords(wide, table);
+    try {
+      const first = tab.locator(rows).first();
+      const cells = await first.locator("td").allTextContents();
+      // Nr., Auftrag, Kunde, Monteur, Status, Fällig, Teile, Betrag
+      expect(cells.slice(0, 8).map((cell) => cell.trim())).toEqual([
+        "A-0412",
+        "Bremsen hinten, Zug",
+        "KLKüche Lindqvist",
+        "JKJonas",
+        "Wartet auf Teile",
+        "seit 2 Tagen",
+        "Bremsbelag B01S",
+        "96,40 €",
+      ]);
+      expect(await first.locator(".gr-overdue").textContent()).toBe("seit 2 Tagen");
+      expect(await first.locator(".gr-state").getAttribute("data-tone")).toBe("warn");
+      // the count line says how many of the table's orders show, the order and grouping stand at its end
+      expect(await tab.locator(".gr-count .gr-wide").textContent()).toBe("10+ von 128 Datensätzen");
+      // the order of three parts names two and counts the third
+      expect(await tab.locator(rows).nth(5).locator(".gr-badge").textContent()).toBe("+2");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the keyboard reaches the filters, the column heads and each record; Enter opens it and Back returns to its row", async () => {
+    const { context, tab, errors } = await openRecords(wide, table);
+    try {
+      // past the sidebar and the head's tabs, Tab enters the body: "+ Filter" first, then the order, the sort heads and
+      // the rows (the head has no search and no main action: they stand at the top of the sidebar)
+      let seen = await focusedInCanvas(tab);
+      for (let step = 0; step < 40 && !seen; step++) {
+        await tab.keyboard.press("Tab");
+        seen = await focusedInCanvas(tab);
+      }
+      expect(seen).toContain("Filter");
+      const order: (string | null)[] = [];
+      for (let step = 0; step < 16; step++) {
+        await tab.keyboard.press("Tab");
+        order.push(await focusedInCanvas(tab));
+        if (order.at(-1)?.startsWith("a ")) break;
+      }
+      expect(order).toContain("button Fällig");
+      expect(order.at(-1)).toBe("a Bremsen hinten, Zug");
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("record") === "record-0");
+      await tab.locator(".gd-head h1").waitFor();
+      await tab.goBack();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("record"));
+      await tab.locator(rows).first().waitFor();
+      expect(await tab.locator(".gd-head").count()).toBe(0);
+      // a column head sorts by its field, in the address
+      await tab.locator(".gr-tbl thead").getByRole("button", { name: "Betrag", exact: true }).click();
+      await tab.waitForFunction(() => (new URL(location.href).searchParams.get("sort") ?? "").includes("amount"));
+      expect(await tab.locator(".gr-tbl thead th[aria-sort=ascending]").textContent()).toContain("Betrag");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("rows grouped by the state stand under its choices in their order, with count and sum, and a reload keeps them", async () => {
+    const { context, tab, errors } = await openRecords(wide, `${table}?rows=status`);
+    try {
+      const heads = tab.locator(".gr-tbl tr.gr-grp");
+      const groups = await heads.evaluateAll((each) =>
+        each.map((row) => ({ name: row.querySelector("b")?.textContent, meta: row.querySelector(".gr-gmeta")?.textContent })),
+      );
+      expect(groups.map((group) => group.name)).toEqual(["Offen", "In Arbeit", "Wartet auf Teile", "Abholbereit", "Abgeholt"]);
+      expect(groups[2]?.meta).toBe("3 · 412,80 €");
+      await tab.reload();
+      await heads.first().waitFor();
+      expect(await heads.count()).toBe(5);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    // the phone: two lines a record, its group heads as quiet rows, the mechanic's face and the amount at the end
+    const small = await openRecords(phone, `${table}?rows=status`);
+    try {
+      expect(await small.tab.locator(".gr-plist .gr-pgrp").count()).toBe(5);
+      const row = small.tab.locator(".gr-plist .gr-r").first();
+      expect(await row.locator(".gr-nm").textContent()).toBe("Kinderrad, neue Reifen");
+      expect(await row.locator(".gr-meta").textContent()).toBe("A-0422 · Eva Vogt · Do., 03.12.");
+      expect(await small.tab.locator(".gr-tbl").isVisible()).toBe(false);
+      expect(small.errors).toEqual([]);
+    } finally {
+      await small.context.close();
+    }
+  }, 60_000);
+
+  test("the row at the end loads the next page of 100 from the cursor", async () => {
+    const { context, tab, errors, seen } = await openRecords(wide, table);
+    try {
+      expect(await tab.locator(rows).count()).toBe(10);
+      await tab.getByRole("button", { name: "Weitere laden" }).first().click();
+      await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 20, rows);
+      expect(seen.pages).toContain("cursor-10");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,000 orders stay bounded: a first page of 100, ready in time", async () => {
+    const { context, tab, errors, readyMs } = await openRecords(wide, table, "huge");
+    try {
+      expect(await tab.locator(rows).count()).toBe(100);
+      const count = await elements(tab);
+      console.info(`grids records huge: ${count} elements, ready ${readyMs} ms`);
+      expect(count).toBeLessThan(8000);
+      expect(readyMs).toBeLessThan(1500);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});
+
+describe("an open record, ported from the mockup", () => {
+  const order = "/app/grids/Bas001/table/T1?record=record-detail";
+  const historyReady = (tab: Page) => tab.locator(".gd-tli").first().waitFor();
+  const facts = (tab: Page) =>
+    tab.locator(".gd-facts > div").evaluateAll((each) =>
+      each.map((fact) => ({
+        label: fact.querySelector("dt")?.textContent?.trim(),
+        value: fact.querySelector("dd")?.textContent?.trim(),
+      })),
+    );
+
+  test("keeps the v2 rules and passes axe at 1440, 1024 and 390 px, also with the worst data", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const view of [wide, narrow, phone]) {
+        const { context, tab, errors } = await openRecords(view, order, variant);
+        try {
+          await historyReady(tab);
+          await shoot(tab, `grids-record-port-${variant}-light-${view.name}`);
+          await expectClean(tab);
+          expect(await axeViolations(tab)).toEqual([]);
+          // four facts in the order of the rule: state, due day, amount, who works on it
+          expect((await facts(tab)).map((fact) => fact.label)).toEqual(["Status", "Fällig", "Betrag", "Monteur"]);
+          // the one problem, red in the worst (overdue) order
+          expect(await tab.locator(".gd-warn").getAttribute("data-tone")).toBe(variant === "worst" ? "bad" : "warn");
+          // nothing runs out of the head
+          const overflow = await tab.evaluate(() => {
+            const head = document.querySelector(".gd-head")?.getBoundingClientRect();
+            return [...document.querySelectorAll(".gd-head .gd-top, .gd-facts > div, .gd-acts")].filter(
+              (each) => head && each.getBoundingClientRect().right > head.right + 1,
+            ).length;
+          });
+          expect(overflow).toBe(0);
+          // the one filled follow-up: in the head on a wide screen, at the foot in thumb reach on the phone
+          const next = tab.getByRole("button", { name: "Status auf „Abholbereit“ setzen" });
+          expect(await next.count()).toBe(2);
+          expect(await next.first().isVisible()).toBe(view !== phone);
+          expect(await next.last().isVisible()).toBe(view === phone);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 180_000);
+
+  test("the head says what the order is; the details, the parts with their sum and the history read as the mockup", async () => {
+    const { context, tab, errors } = await openRecords(wide, order);
+    try {
+      await historyReady(tab);
+      expect(await tab.locator(".gd-head h1").textContent()).toBe("Inspektion, Licht hinten");
+      expect(await tab.locator(".gd-ometa").textContent()).toContain("A-0418 · Aufträge in Werkstatt");
+      expect(await facts(tab)).toEqual([
+        { label: "Status", value: "Wartet auf Teile" },
+        { label: "Fällig", value: "Mo., 30.11.in 5 Tagen" },
+        { label: "Betrag", value: "186,40 €" },
+        { label: "Monteur", value: "JKJonas Kern" },
+      ]);
+      expect(await tab.locator(".gd-warn").textContent()).toContain("1 Angabe fehlt für den Abschluss:");
+      const details = await tab.locator(".gd-fl").first().textContent();
+      expect(details).toContain("Mia Lindqvist");
+      expect(details).toContain("GZ21-48317-C");
+      expect(details).toContain("„Bremsen hinten quietschen");
+      expect(await tab.locator(".gd-sum").textContent()).toContain("102,20");
+      // the history in sentences, newest first: the note on its yellow first
+      expect(await tab.locator(".gd-tli").first().textContent()).toContain("Jonas Kern hat eine Notiz geschrieben");
+      await tab.getByRole("button", { name: "Status auf „Abholbereit“ setzen" }).first().click();
+      await tab.getByRole("button", { name: "Status auf „Abgeholt“ setzen" }).first().waitFor();
+      expect((await facts(tab))[0]).toEqual({ label: "Status", value: "Abholbereit" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Notiz in the head leads to the note field, a note joins the history, and next and previous open in the address", async () => {
+    const { context, tab, errors } = await openRecords(wide, order);
+    try {
+      await historyReady(tab);
+      await tab.locator(".gd-head").getByRole("button", { name: "Notiz", exact: true }).click();
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("placeholder"))).toBe("Notiz schreiben …");
+      await tab.keyboard.type("Kunde informiert, holt Montag ab.");
+      await tab.keyboard.press("Enter");
+      await tab.locator(".gd-tli", { hasText: "Kunde informiert" }).waitFor();
+      await tab.getByRole("link", { name: "Nächster Datensatz" }).click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("record") === "record-2");
+      expect(await tab.locator(".gd-head h1").textContent()).toBe("E-Bike Akku prüfen");
+      await tab.goBack();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("record") === "record-detail");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone the record is a page: Back leads to the list at the same place", async () => {
+    const { context, tab, errors } = await openRecords(phone, "/app/grids/Bas001/table/T1");
+    try {
+      await tab.locator(".gr-plist .gr-r", { hasText: "Inspektion, Licht hinten" }).click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("record") === "record-detail");
+      await tab.locator(".gd-head h1").waitFor();
+      expect(await tab.locator(".gd-pfoot").isVisible()).toBe(true);
+      await tab.locator("[data-k2-part=Back]").getByRole("link", { name: "Aufträge" }).click();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("record"));
+      await tab.locator(".gr-plist .gr-r").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });

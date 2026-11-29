@@ -10,8 +10,9 @@ describe("record finalization UI contract", () => {
     expect(source).toContain(".finalization.approve.$post");
     expect(source).toContain(".finalization.reject.$post");
     expect(source).toContain("json: { requestId, comment }");
-    expect(source).toContain("title={t().finalizationUnavailable}");
-    expect(source).toContain("finalizationQueryEnabled() && finalizationQuery.error()");
+    // the one problem under the record's head names a finalization that could not be checked, with its way out
+    expect(source).toContain("title: page().finalizationUnavailable");
+    expect(source).toContain("finalizationQueryEnabled() ? (finalizationQuery.error()?.message ?? null) : null");
     expect(source).toContain("t().refreshFinalization");
     expect(source).toContain("enabled: finalizationQueryEnabled");
     expect(source).toContain("finalizationQuery.stale()");
@@ -19,11 +20,13 @@ describe("record finalization UI contract", () => {
     expect(source).toContain("onChanged={refreshAfterFinalizationMutation}");
     expect(source.match(/props\.onUpdated\(context\.rec\)/g)).toHaveLength(2);
     expect(source).toContain("disabled={resolutionLoading()}");
-    expect(source).toContain("t().requestSuperseded");
+    expect(source).toContain('case "reviewRejected":');
     expect(source).toContain("title: t().finalizeRecordTitle");
     expect(source).toContain("t().finalizationLockDetail");
     expect(source).toContain("!rec.finalizedAt");
-    expect(source).toContain("showFinalizationStatus={Boolean(rec.finalizedAt || finalization()?.enabled)}");
+    // the head names the state: finalized, or a draft while finalization is on
+    expect(source).toContain("? t().finalized");
+    expect(source).toContain(": finalization()?.enabled");
     expect(source).toContain("record()?.id === result.originalRecordId");
     expect(source).toContain("createCorrectionMut.abort()");
     expect(source).toContain('intent === "cancellation" ? t().createCancellationDraft : t().createCorrectionDraft');

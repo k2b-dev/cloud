@@ -8,6 +8,7 @@ import { getBaseActivity } from "../../service/base-activity";
 import BaseHome from "../_components/frame/BaseHome.island";
 import { toHomeActivity } from "../_components/frame/base-activity-model";
 import { homeTab, resourcesQuery } from "../_components/frame/resources-query";
+import RecordsScreen from "../_components/records-view/RecordsScreen.island";
 import { parseDocumentViewMode, parseNavigationExpansion } from "../_components/sidebar/GridsSettingsStore";
 import RememberGridsPath from "../_components/sidebar/RememberGridsPath.island";
 import GridsWorkspace from "../_components/workspace/GridsWorkspace";
@@ -113,6 +114,18 @@ export default ssr<AuthContext>(async (c) => {
           activity={activity}
           now={now.toISOString()}
         />
+      </Layout>
+    );
+  }
+
+  // a table's or view's records with the open record, on v2 (records-view/RecordsScreen)
+  if (state.route.kind === "records") {
+    // one "now" for the server's page and the first render, so "today" and "in 3 days" read the same on both
+    const now = new Date().toISOString();
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
+        <RememberGridsPath />
+        <RecordsScreen state={state} userId={user.id} now={now} />
       </Layout>
     );
   }

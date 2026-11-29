@@ -1,0 +1,438 @@
+/* cloud-dev/w4-grids-rest v3, section p-table: a table's records, the mockup's markup and CSS (taste.css and the page's
+   own style, the parts p-table uses: .wtool, .fbar, .count, .order, .tsep, .tbl, .tbl.tight, tr.grp, .state, .dot,
+   .cust/.inl, .overdue, .badge, .acts, .more-row, the phone's .pbar/.pstat/.plist) ported nearly 1:1 into the
+   screen's Canvas. Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only
+   reads tokens and never names a v2 class. Scope: `.gr-records`, inside the records column's Canvas
+   (records-view/RecordsList.tsx). */
+
+.gr-records {
+  container: gr-records / inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gr-records :where(ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gr-records :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gr-records :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+.gr-records :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the toolbar: the filter statements, the count, the list's order and grouping (.wtool) ── */
+.gr-wtool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px var(--k2-edge) 12px;
+  border-bottom: 1px solid var(--k2-line);
+  min-width: 0;
+}
+.gr-fbar {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gr-pstat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.gr-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gr-count b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.gr-narrow {
+  display: none;
+}
+.gr-tsep {
+  width: 1px;
+  height: 16px;
+  background: var(--k2-line);
+}
+.gr-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ── the rows scroll under the toolbar; the head sticks ── */
+.gr-scroll {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+/* ── the table (.tbl, .tbl.tight) ── */
+.gr-tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gr-tbl thead :is(th, td) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gr-tbl thead th.gr-sorted {
+  color: var(--k2-text);
+}
+.gr-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  font-weight: 500;
+}
+.gr-tbl thead th.gr-num .gr-sort {
+  flex-direction: row;
+}
+.gr-sort > i {
+  font-size: 13px;
+}
+.gr-tbl td {
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  color: var(--k2-text-2);
+}
+.gr-tbl td + td,
+.gr-tbl thead :is(th, td) + :is(th, td) {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gr-tbl :is(td, th):first-child {
+  padding-left: var(--k2-edge);
+}
+.gr-tbl :is(td, th):last-child {
+  padding-right: var(--k2-edge);
+}
+.gr-tbl tbody:last-child tr:last-child td {
+  border-bottom: 0;
+}
+.gr-tbl .gr-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gr-tbl tbody tr:not(.gr-grp, .gr-more) {
+  cursor: pointer;
+}
+.gr-tbl tbody tr:not(.gr-grp, .gr-more):hover td {
+  background: var(--k2-n50);
+}
+/* the open record and a selection: a tint of the primary and the box ticked, no coloured edge */
+.gr-tbl tr.is-sel td,
+.gr-tbl tr.is-sel:hover td {
+  background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+}
+/* the title takes the room the figures leave and cuts its words with "…" */
+.gr-tbl td.gr-tcell {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gr-title {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.gr-records a.gr-title:hover {
+  text-decoration: underline;
+}
+.gr-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gr-muted {
+  color: var(--k2-subtle);
+}
+.gr-overdue {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gr-inl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.gr-av22,
+.gr-av18,
+.gr-av32 {
+  display: contents;
+}
+.gr-records .gr-av22 > * {
+  width: 22px;
+  height: 22px;
+  font-size: 8.5px;
+}
+.gr-records .gr-av18 > * {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.gr-records .gr-av32 > * {
+  width: 32px;
+  height: 32px;
+  font-size: 11.5px;
+}
+.gr-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* a state: dot and word; waiting and wrong in their ink */
+.gr-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gr-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gr-state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gr-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gr-dot[data-tone="ok"] {
+  background: var(--k2-ok-dot);
+}
+.gr-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gr-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gr-dot[data-tone="info"] {
+  background: var(--k2-blue);
+}
+
+/* a group's head: text with its state's dot, count and sum, no grey band (tr.grp) */
+.gr-tbl tr.gr-grp th {
+  height: 34px;
+  padding: 0 10px 0 var(--k2-edge);
+  background: var(--k2-surface);
+  text-align: left;
+  font-size: 12px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gr-grp b,
+.gr-pgrp b {
+  color: var(--k2-text);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+.gr-gmeta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* the deeds at the end of a row show while it is pointed at or open (.acts) */
+.gr-tbl .gr-acts {
+  width: 1%;
+  min-width: 44px;
+  text-align: right;
+}
+.gr-go {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--k2-r-control);
+  display: inline-grid;
+  place-items: center;
+  color: var(--k2-subtle);
+  font-size: 15px;
+  visibility: hidden;
+}
+.gr-tbl tr:hover .gr-go,
+.gr-tbl tr.is-sel .gr-go {
+  visibility: visible;
+}
+.gr-records .gr-go:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+
+/* the row that loads the next page (.more-row) */
+.gr-tbl tr.gr-more td {
+  height: 36px;
+}
+.gr-morebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+  font-size: 12.5px;
+  height: 36px;
+}
+.gr-records .gr-morebtn:hover {
+  text-decoration: underline;
+}
+.gr-morebtn[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.gr-morebtn > i {
+  font-size: 14px;
+}
+.gr-empty {
+  padding: 34px var(--k2-edge);
+}
+
+/* ── the phone: two lines a record (.plist), the group heads as quiet rows ── */
+.gr-plist {
+  display: none;
+}
+.gr-plist .gr-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gr-plist > li:first-child > .gr-r {
+  border-top: 0;
+}
+.gr-plist li.is-sel > .gr-r {
+  background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+}
+.gr-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.gr-nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gr-meta {
+  color: var(--k2-subtle);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gr-end {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: none;
+}
+.gr-amt {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--k2-muted);
+}
+.gr-pgrp {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 16px;
+  background: var(--k2-n50);
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.gr-pmore {
+  padding: 0 16px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+
+@container gr-records (max-width: 600px) {
+  /* the filters one line (the bar scrolls and opens its sheet), under it the count and the order (.pbar, .pstat) */
+  .gr-wtool {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 2px 0 0;
+  }
+  .gr-fbar {
+    flex: none;
+    padding: 6px 16px 10px;
+  }
+  .gr-pstat {
+    padding: 0 16px 10px;
+  }
+  .gr-count {
+    flex: 1;
+  }
+  .gr-wide,
+  .gr-tsep {
+    display: none;
+  }
+  .gr-narrow {
+    display: inline;
+  }
+  .gr-tbl {
+    display: none;
+  }
+  .gr-plist {
+    display: block;
+    /* room for the floating main action at the end of the list */
+    padding-bottom: 72px;
+  }
+}

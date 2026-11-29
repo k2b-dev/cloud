@@ -1,0 +1,490 @@
+/* cloud-dev/w4-grids-rest v3, section p-detail: an open record, the mockup's markup and CSS (taste.css and the page's
+   own style, the parts p-detail uses: .dhead, .dfacts, .dwarn, .dbody, .dmain, .dside, .dsec, .fl, .quote, .tbl, .sum,
+   .tl/.tli, .note, .compose, the phone's foot) ported nearly 1:1 into the record's Canvas. Every value maps to an
+   @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens and never names a v2
+   class. Scope: `.gd-record`, inside the open record's Canvas (records/RecordDetailPanel.tsx). */
+
+.gd-record {
+  container: gd-record / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gd-record :where(h1, h3, p, dl, dd, ol) {
+  margin: 0;
+  padding: 0;
+}
+.gd-record :where(ol) {
+  list-style: none;
+}
+.gd-record :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gd-record :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.gd-record :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the head: the app's tint, sign 40, name 18/600 on one line, one line of meta, the deeds (.dhead) ── */
+.gd-head {
+  background: var(--k2-app-tint);
+  padding: 20px 32px 18px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gd-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.gd-mark {
+  --c: var(--k2-app, var(--k2-blue));
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
+  flex: none;
+}
+.gd-name {
+  min-width: 0;
+  flex: 1;
+}
+.gd-head h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-ometa {
+  font-size: 12px;
+  color: var(--k2-n600);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+.gd-wide {
+  display: contents;
+}
+
+/* four facts on the name's edge: 12 label, 13/500 value, 36 px apart (.dfacts) */
+.gd-facts {
+  display: flex;
+  gap: 36px;
+  margin: 16px 0 0 54px;
+}
+.gd-facts dt {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gd-facts dd {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.gd-hint {
+  color: var(--k2-subtle);
+  font-weight: 400;
+}
+
+/* the one problem: amber while it waits, red while it is wrong, with its way out (.dwarn) */
+.gd-warn {
+  margin: 14px 0 0 54px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--k2-warn-ink);
+}
+.gd-warn[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.gd-warn b {
+  font-weight: 600;
+}
+.gd-warn > i {
+  font-size: 16px;
+  flex: none;
+}
+.gd-wact {
+  margin-left: 6px;
+  flex: none;
+}
+
+/* ── what it is beside who did what: the main column and the 340 px side column (.dbody) ── */
+.gd-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  flex: 1;
+}
+.gd-main {
+  padding: 4px 32px 24px;
+  min-width: 0;
+}
+.gd-side {
+  border-left: 1px solid var(--k2-line);
+  padding: 4px 24px 24px;
+  min-width: 0;
+}
+.gd-sec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.gd-sec:first-child {
+  border-top: 0;
+}
+.gd-sec h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-text);
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+.gd-sec h3 em {
+  font-style: normal;
+  color: var(--k2-subtle);
+  font-weight: 400;
+  font-size: 13px;
+}
+.gd-h3end,
+.gd-lnk {
+  margin-left: auto;
+}
+.gd-lnk {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.gd-record .gd-lnk:hover {
+  text-decoration: underline;
+}
+
+/* details label left: 116 px n500 label, 13 n900 value (.fl) */
+.gd-fl {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.gd-fl dt {
+  color: var(--k2-subtle);
+  padding: 7px 0;
+  font-size: 13px;
+}
+.gd-fl dd {
+  padding: 7px 0;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gd-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gd-tab {
+  font-variant-numeric: tabular-nums;
+}
+.gd-muted {
+  color: var(--k2-subtle);
+}
+.gd-copy {
+  color: var(--k2-n400);
+  font-size: 15px;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--k2-r-mark);
+}
+.gd-record .gd-copy:hover {
+  color: var(--k2-text);
+  background: var(--k2-n100);
+}
+.gd-quote {
+  color: var(--k2-text-2);
+  border-left: 2px solid var(--k2-n200);
+  padding-left: 10px;
+}
+.gd-link {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+.gd-record a.gd-link:hover {
+  text-decoration: underline;
+}
+.gd-av18,
+.gd-av22 {
+  display: contents;
+}
+.gd-record .gd-av18 > * {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.gd-record .gd-av22 > * {
+  width: 22px;
+  height: 22px;
+  font-size: 8.5px;
+}
+.gd-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gd-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gd-state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n400);
+  flex: none;
+}
+.gd-dot[data-tone="ok"] {
+  background: var(--k2-ok-dot);
+}
+.gd-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gd-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gd-dot[data-tone="info"] {
+  background: var(--k2-blue);
+}
+.gd-prose {
+  max-width: var(--k2-measure);
+}
+
+/* the rows of a list with their sum (.tbl, .sum) */
+.gd-tbl {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gd-tbl th {
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gd-tbl td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  color: var(--k2-text-2);
+}
+.gd-tbl td + td,
+.gd-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gd-tbl tr:last-child td {
+  border-bottom: 0;
+}
+.gd-tbl .gd-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 1%;
+}
+.gd-sum {
+  display: flex;
+  justify-content: flex-end;
+  gap: 28px;
+  padding: 10px 12px 0 0;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.gd-sum b {
+  color: var(--k2-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ── the history: a note field, then sentences with a face, notes on their yellow (.compose, .tl, .tli, .note) ── */
+.gd-compose {
+  margin-bottom: 8px;
+}
+.gd-tl {
+  display: flex;
+  flex-direction: column;
+}
+.gd-tli {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 8px 0;
+  position: relative;
+}
+.gd-tli:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.gd-record .gd-tli > :first-child {
+  width: 28px;
+  height: 28px;
+  font-size: 10.5px;
+}
+.gd-tlb {
+  min-width: 0;
+}
+.gd-tlb p {
+  line-height: 1.45;
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.gd-tlb p b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gd-tlb small {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  margin-top: 1px;
+}
+.gd-note {
+  background: var(--k2-note-tint);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 6px;
+  color: var(--k2-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.gd-sys {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--k2-r-round);
+  display: grid;
+  place-items: center;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+  font-size: 15px;
+}
+.gd-tlm {
+  align-self: start;
+}
+
+/* the phone's foot: the note and the next step in thumb reach */
+.gd-pfoot {
+  display: none;
+}
+
+@container gd-record (max-width: 600px) {
+  .gd-head {
+    padding: 14px 16px;
+  }
+  .gd-mark {
+    width: 36px;
+    height: 36px;
+    font-size: 19px;
+  }
+  .gd-head h1 {
+    font-size: 17px;
+  }
+  .gd-wide {
+    display: none;
+  }
+  /* the facts wrap two by two; the problem stands under them on the head's edge */
+  .gd-facts {
+    margin: 14px 0 0;
+    gap: 14px 22px;
+    flex-wrap: wrap;
+  }
+  .gd-facts > div {
+    min-width: calc(50% - 11px);
+  }
+  .gd-warn {
+    margin: 12px 0 0;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .gd-body {
+    display: block;
+  }
+  .gd-main {
+    padding: 0 16px;
+  }
+  .gd-side {
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding: 0 16px 8px;
+  }
+  .gd-fl {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .gd-pfoot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    display: flex;
+    gap: 10px;
+    padding: 10px 16px 18px;
+    border-top: 1px solid var(--k2-line);
+    background: var(--k2-surface);
+  }
+  .gd-pnote {
+    flex: 1;
+    display: grid;
+  }
+  .gd-pnext {
+    flex: 2;
+    display: grid;
+  }
+}

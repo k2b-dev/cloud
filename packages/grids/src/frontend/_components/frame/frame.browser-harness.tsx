@@ -2,8 +2,16 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import BasesOverview from "../overview/BasesOverview";
 import { basesQuery, parseBasesAddress } from "../overview/bases-query";
+import RecordsView from "../records-view/RecordsView";
 import BaseHome from "./BaseHome";
-import { baseHomeFixture, basesFixture, type FixtureVariant, homeActivityFixture } from "./frame.browser-fixture";
+import {
+  baseHomeFixture,
+  basesFixture,
+  type FixtureVariant,
+  homeActivityFixture,
+  recordDetailFixture,
+  recordsFixture,
+} from "./frame.browser-fixture";
 import { homeTab, resourcesQuery } from "./resources-query";
 
 /**
@@ -18,7 +26,10 @@ const params = new URLSearchParams(location.search);
 render(
   () => (
     <LocaleProvider locale="de">
-      {location.pathname === "/app/grids" ? (
+      {location.pathname.includes("/table/") ? (
+        // a table's records, and with `record` the order opened as a page, its detail rendered with it as the server does
+        <RecordsView {...(params.has("record") ? recordDetailFixture : recordsFixture)(variant, params)} />
+      ) : location.pathname === "/app/grids" ? (
         <BasesOverview state={parseBasesAddress(basesQuery("de"), params).state} {...basesFixture(variant, params)} />
       ) : (
         (() => {

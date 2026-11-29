@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { panelDialogWideOptions as QUERY_PANEL_DIALOG_OPTIONS } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { PublicField as Field, PublicTable as Table } from "../../../api/public-dto";
 import { formatIdentifierRef } from "../../../ref-syntax";
-import { QUERY_PANEL_DIALOG_OPTIONS } from "../records-view/RecordsView";
 import SearchBar from "../toolbar/SearchBar";
 import QueryWorkspace from "./QueryWorkspace";
 
