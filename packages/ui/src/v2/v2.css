@@ -508,6 +508,12 @@
     --k2-ws-drawer: 0;
   }
 }
+/* a person's place leads with their face, 20 px like a mark in the sidebar */
+.k2-ui .k2-ni > .k2-av {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
   position: fixed;
@@ -2829,6 +2835,19 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* one label column for every Facts of a record (Facts fixedLabels), so the values of several sections stand on one
+   edge; 104 px on the phone (below) */
+.k2-ui .k2-facts[data-fixed] {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
+  max-width: none;
+}
+/* a person's own words (Fact quote): a quiet line at their start */
+.k2-ui .k2-fact-value[data-quote] {
+  border-left: 2px solid var(--k2-n200);
+  padding-left: 10px;
+}
 /* the copy button stands 2 px below the top of its row and adds no height to it */
 .k2-ui .k2-fact-pair > dd > .k2-btn {
   margin: -4px -6px -4px 0;
@@ -2876,6 +2895,11 @@
   max-width: calc(var(--k2-measure) + 2 * var(--k2-edge));
   overflow-wrap: anywhere;
 }
+/* reading text that opens a column (a page of Markdown under its head) keeps the air of the edge above it, so its first
+   words never stick to the head's line */
+.k2-ui .k2-scroll > .k2-prose:first-child {
+  padding-top: var(--k2-edge);
+}
 /* the gap of 8 px is the only space between blocks of reading text */
 .k2-ui .k2-prose :where(p, h1, h2, h3, h4, ul, ol, blockquote, pre) {
   margin: 0;
@@ -2920,6 +2944,13 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
+}
+/* The renderer, shared with v1, wraps a table in a box that v1's stylesheet draws 8 px wider on both sides (its cells
+   pad their words). Here the cells stand flush with the text edge, so the box stays on it: on a page that carries v1's
+   stylesheet too, the table's words would start 8 px before the sentences around it. */
+.k2-ui .k2-prose > div:has(> table) {
+  max-width: 100%;
+  margin: 0;
 }
 .k2-ui .k2-prose :where(th, td) {
   padding: 8px 12px;
@@ -3038,6 +3069,10 @@
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
 }
+.k2-ui .k2-chip[data-status="running"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
 /* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
    dense table or list; the height stays, so a chip and a quiet state stand on one line */
 .k2-ui .k2-chip[data-quiet] {
@@ -3118,6 +3153,26 @@
 }
 .k2-ui .k2-dot[data-status="app"] {
   background: var(--k2-app, var(--k2-blue));
+}
+/* The states that ask for nothing, in the same 8 px, so a state that changes moves nothing: neutral a grey dot, open a
+   hollow ring, running the blue ring of a step under way that turns (and stands still for less motion). */
+.k2-ui .k2-dot[data-status="neutral"] {
+  background: var(--k2-n500);
+}
+.k2-ui .k2-dot:is([data-status="open"], [data-status="running"]) {
+  background: none;
+  border: 1.5px solid var(--k2-n500);
+}
+.k2-ui .k2-dot[data-status="running"] {
+  border-color: var(--k2-blue);
+  border-top-color: transparent;
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-dot[data-status="running"] {
+    border-top-color: var(--k2-blue);
+    animation: none;
+  }
 }
 .k2-ui .k2-av {
   width: 24px;
@@ -8486,5 +8541,11 @@
   }
   .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:has(> [data-name="dots"]) {
     display: inline-flex;
+  }
+}
+/* one label column of a record's Facts on the phone */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-facts[data-fixed] {
+    grid-template-columns: 104px minmax(0, 1fr);
   }
 }
