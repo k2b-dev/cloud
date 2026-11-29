@@ -641,7 +641,7 @@ export default function WorkflowScreen(props: WorkflowScreenProps) {
       >
         {(workflow) => (
           <Pane.Split>
-            <Pane label={t().workflowRuns} width={{ min: 320, default: 540 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
+            <Pane label={t().workflowRuns} width={{ min: 320, default: 600 }} scrollKey={`grids-workflow-runs-${workflow().id}`}>
               <LiveNotice />
               <Show when={loadError()}>
                 {(message) => (
