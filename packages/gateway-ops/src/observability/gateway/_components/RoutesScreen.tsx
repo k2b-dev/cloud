@@ -1,6 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Failed, FilterBar, Icon, Input, type NavProps, Notice, Pane, StatusRow } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, FilterBar, Icon, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type RoutesState, routesHref, routesQuery } from "../query";
@@ -76,35 +76,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
         label={t().gatewayRoutesTitle}
         scrollKey="gateway-ops-routes"
         status={
-          <>
-            <FilterBar query={query()} state={props.state} onChange={go} base={query().reset()} icons={{ range: "clock", app: "apps" }} />
-            {/* the count, the search and a new read stand beside the table they belong to; no head only names the place */}
-            <StatusRow
-              lead={
-                filtered()
-                  ? t().filteredRoutesCount({ count: number(props.rows.length), total: number(props.total) })
-                  : t().routesCount({ count: props.total })
-              }
-              filters={
-                <>
-                  <Input
-                    type="search"
-                    icon="search"
-                    label={t().filterRoutesLabel}
-                    placeholder={t().filterRoutes}
-                    value={props.state.search ?? ""}
-                    onKeyDown={(event) => {
-                      if (event.isComposing) return;
-                      const input = event.currentTarget as HTMLInputElement;
-                      if (event.key === "Enter") go({ ...props.state, search: input.value.trim() || undefined });
-                      if (event.key === "Escape" && input.value) go({ ...props.state, search: undefined });
-                    }}
-                  />
-                  <Button variant="secondary" icon="refresh" label={t().refresh} href={routesHref(query(), props.state)} />
-                </>
-              }
-            />
-          </>
+          <FilterBar query={query()} state={props.state} onChange={go} base={query().reset()} icons={{ range: "clock", app: "apps" }} />
         }
       >
         <Show when={props.trafficError}>
@@ -117,6 +89,10 @@ export default function RoutesScreen(props: RoutesScreenProps) {
         <Canvas label={t().gatewayRoutesTitle}>
           <div class="gw-ro">
             <div class="gw-ro-band">
+              {/* a new read stands at the end of the first content line; no head only names the place */}
+              <span class="gw-ro-refresh">
+                <Button variant="secondary" icon="refresh" label={t().refresh} href={routesHref(query(), props.state)} />
+              </span>
               <div class="gw-ro-hrow">
                 <div class="gw-ro-hfig">
                   <span class="gw-ro-hero">{props.hero.value}</span>
@@ -200,6 +176,29 @@ export default function RoutesScreen(props: RoutesScreenProps) {
 
             <div class="gw-ro-cols">
               <div class="gw-ro-main">
+                {/* the list's own filter: its count and a search over prefix and app, quiet above the table */}
+                <div class="gw-ro-listhead">
+                  <span>
+                    {filtered()
+                      ? t().filteredRoutesCount({ count: number(props.rows.length), total: number(props.total) })
+                      : t().routesCount({ count: props.total })}
+                  </span>
+                  <span class="gw-ro-search">
+                    <Input
+                      type="search"
+                      icon="search"
+                      label={t().filterRoutesLabel}
+                      placeholder={t().filterRoutes}
+                      value={props.state.search ?? ""}
+                      onKeyDown={(event) => {
+                        if (event.isComposing) return;
+                        const input = event.currentTarget as HTMLInputElement;
+                        if (event.key === "Enter") go({ ...props.state, search: input.value.trim() || undefined });
+                        if (event.key === "Escape" && input.value) go({ ...props.state, search: undefined });
+                      }}
+                    />
+                  </span>
+                </div>
                 <Show
                   when={props.rows.length > 0}
                   fallback={

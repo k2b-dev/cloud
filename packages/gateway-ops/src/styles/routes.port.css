@@ -67,8 +67,18 @@
 
 /* ── hero band (look rule 1) ── */
 .gw-ro-band {
+  position: relative;
   padding: 18px 24px 14px;
   border-bottom: 1px solid var(--k2-line);
+}
+/* the new read at the end of the first content line */
+.gw-ro-refresh {
+  position: absolute;
+  top: 12px;
+  right: 24px;
+}
+.gw-ro-band .gw-ro-kfig {
+  margin-right: 48px;
 }
 .gw-ro-hrow {
   display: flex;
@@ -227,6 +237,21 @@
   flex: none;
   border-left: 1px solid var(--k2-line);
   padding: 16px 20px 12px;
+}
+/* the list's own filter above the table: its count, and a search over prefix and app */
+.gw-ro-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 24px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-ro-search {
+  width: 280px;
+  max-width: 60%;
 }
 .gw-ro-tbl {
   width: 100%;
@@ -396,7 +421,7 @@
   font-size: 12.5px;
 }
 .gw-ro-nm2 {
-  width: 96px;
+  width: 132px;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -424,7 +449,7 @@
   fill: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 45%, var(--k2-surface));
 }
 .gw-ro-n {
-  width: 64px;
+  width: 56px;
   text-align: right;
   color: var(--k2-n600);
   font-variant-numeric: tabular-nums;
@@ -492,5 +517,18 @@
   }
   .gw-ro-source {
     padding: 12px 16px 16px;
+  }
+  .gw-ro-refresh {
+    top: 8px;
+    right: 16px;
+  }
+  .gw-ro-band .gw-ro-kfig {
+    margin-right: 0;
+  }
+  .gw-ro-listhead {
+    padding: 8px 16px;
+  }
+  .gw-ro-search {
+    max-width: 70%;
   }
 }

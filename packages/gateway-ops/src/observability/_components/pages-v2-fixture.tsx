@@ -56,14 +56,48 @@ const APPS = [
 ];
 const LONG = "/api/werkstatt/kunden/:kundeId/auftraege/:auftragId/positionen/:positionId/anhaenge/:anhangId/vorschau";
 
+/** The apps behind the router's prefixes, as a Cloud with its built-in apps registers them. */
+const ROUTE_APPS = [
+  { id: "mail", label: "Mail", icon: "mail", color: "#2563eb" },
+  { id: "files", label: "Dateien", icon: "folder", color: "#d97706" },
+  { id: "grids", label: "Grids", icon: "table", color: "#16a34a" },
+  { id: "notebooks", label: "Notizbücher", icon: "notebook", color: "#7c3aed" },
+  { id: "spaces", label: "Spaces", icon: "layout-kanban", color: "#0891b2" },
+  { id: "chat", label: "Chat", icon: "message-circle", color: "#0d9488" },
+  { id: "contacts", label: "Kontakte", icon: "address-book", color: "#ea580c" },
+  { id: "venue", label: "Venue", icon: "coffee", color: "#c2410c" },
+  { id: "assistant", label: "Assistent", icon: "sparkles", color: "#9333ea" },
+  { id: "core", label: "Cloud", icon: "cloud", color: "#57534e" },
+  { id: "tools", label: "Werkzeuge", icon: "tool", color: "#475569" },
+  { id: "pulse", label: "Pulse", icon: "activity", color: "#db2777" },
+];
+/** One prefix per app with the window's traffic, most requests first (invented, shaped like the mockup's table). */
+const ROUTES: [prefix: string, app: string, requests: number, errors: number][] = [
+  ["/mail", "mail", 14_210, 9],
+  ["/api/files", "files", 9_822, 22],
+  ["/grids", "grids", 6_104, 6],
+  ["/notebooks", "notebooks", 5_390, 0],
+  ["/spaces", "spaces", 4_127, 0],
+  ["/api/chat", "chat", 3_018, 61],
+  ["/contacts", "contacts", 1_840, 0],
+  ["/venue", "venue", 1_206, 0],
+  ["/assistant", "assistant", 1_094, 0],
+  ["/core", "core", 767, 0],
+  ["/tools", "tools", 612, 0],
+  ["/api/pulse", "pulse", 214, 214],
+];
+/** Every app the routes fixture names, so each of them is a filter option. */
+const ROUTE_FILTER_APPS = [...ROUTE_APPS, ...APPS.filter((app) => !ROUTE_APPS.some((known) => known.id === app.id))];
+const routeApp = (id: string) => ROUTE_APPS.find((app) => app.id === id) ?? ROUTE_APPS[0]!;
+
 const routes = (worst: boolean): RouteRow[] => [
   ...(worst ? [{ prefix: LONG, app: { ...APPS[3]! }, requests: "12.345.678.901", errors: "123.456", failing: true }] : []),
-  ...["/api/mail", "/api/mail/send", "/api/files", "/api/files/upload", "/api/notebooks", "/api/notebooks/search"].map((prefix, index) => ({
+  ...ROUTES.map(([prefix, app, requests, errors]) => ({
     prefix,
-    app: { ...APPS[index >> 1]! },
-    requests: (48_213 - index * 7_001).toLocaleString("de"),
-    errors: String(index === 1 ? 41 : 0),
-    failing: index === 1,
+    app: { ...routeApp(app) },
+    requests: requests.toLocaleString("de"),
+    errors: errors.toLocaleString("de"),
+    failing: errors > 0,
   })),
 ];
 
@@ -136,11 +170,11 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
   const params = new URLSearchParams(props.search);
   const screen = () => {
     if (props.screen === "routes") {
-      const query = routesQuery("de", APPS);
+      const query = routesQuery("de", ROUTE_FILTER_APPS);
       return (
         <RoutesScreen
           nav={routesNav}
-          apps={APPS.map((app) => ({ id: app.id, label: app.label }))}
+          apps={ROUTE_FILTER_APPS.map((app) => ({ id: app.id, label: app.label }))}
           state={query.parse(params).state}
           hero={{
             value: worst ? "12.345.678.901" : "45.530",
@@ -158,14 +192,18 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
             caption: ["15:00", "jetzt"],
           }}
           figures={[
-            { label: "Präfixe", value: worst ? "12.345" : "86", note: "Tabelle v412" },
+            { label: "Präfixe", value: String(routes(worst).length), note: "Tabelle v412" },
             { label: "Router", value: "6 Tg.", note: "seit 09:12" },
           ]}
           warnings={worst ? [`${LONG} · werkstatt: shadowed (a longer prefix of another app answers first)`] : []}
           rows={routes(worst)}
           total={routes(worst).length}
           trafficError={null}
-          byApp={APPS.map((app, index) => ({ ...app, requests: worst ? 12_345_678_901 / (index + 1) : 14_210 - index * 3_100 }))}
+          byApp={
+            worst
+              ? APPS.map((app, index) => ({ ...app, requests: 12_345_678_901 / (index + 1) }))
+              : ROUTES.slice(0, 12).map(([, app, requests]) => ({ ...routeApp(app), requests }))
+          }
         />
       );
     }
