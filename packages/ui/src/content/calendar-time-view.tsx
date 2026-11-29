@@ -315,19 +315,9 @@ export const createTimeView = (props: TimeViewProps) => {
 
   // Body elements of the days on screen, for pointer positions.
   const bodies = new Map<string, { element: HTMLElement; expanded: () => boolean }>();
-  /**
-   * While a finger draws after its hold, its moves draw instead of scrolling. The browser asks whether a touch may
-   * scroll when the finger lands, so each day listens from the start and only holds the scroll back while drawing.
-   */
-  let drawHeld = false;
-  const holdScroll = (event: TouchEvent) => {
-    if (drawHeld) event.preventDefault();
-  };
   const registerBody = (key: string, element: HTMLElement, expanded: () => boolean) => {
     bodies.set(key, { element, expanded });
-    element.addEventListener("touchmove", holdScroll, { passive: false });
     onCleanup(() => {
-      element.removeEventListener("touchmove", holdScroll);
       if (bodies.get(key)?.element === element) bodies.delete(key);
     });
   };
@@ -613,6 +603,7 @@ export const createTimeView = (props: TimeViewProps) => {
     // A finger holds still before it draws; one that moves first scrolls, as always.
     const press = { x: pointerEvent.clientX, y: pointerEvent.clientY };
     const preventContextMenu = (event: Event) => event.preventDefault();
+    const preventScroll = (event: TouchEvent) => event.preventDefault();
     const abort = () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointermove", watch);
@@ -627,7 +618,8 @@ export const createTimeView = (props: TimeViewProps) => {
     const timer = window.setTimeout(() => {
       abort();
       navigator.vibrate?.(8);
-      drawHeld = true;
+      // From now on the finger draws instead of scrolling.
+      document.addEventListener("touchmove", preventScroll, { passive: false });
       window.addEventListener("contextmenu", preventContextMenu, true);
       setDragging("draw");
       setSelection(null);
@@ -636,7 +628,7 @@ export const createTimeView = (props: TimeViewProps) => {
       const first = rangeTo(origin);
       drawGhost(key, first.start, first.end);
       begin(1, (committed) => {
-        drawHeld = false;
+        document.removeEventListener("touchmove", preventScroll);
         window.removeEventListener("contextmenu", preventContextMenu, true);
         // A hold that lets go without drawing creates nothing, and its tap does not count either.
         if (!committed) {
