@@ -31,7 +31,7 @@ export type MailCodeHistoryData = {
   runAfter: string | null;
   /** Null when the runs could not be read. */
   runs: { items: MailRetiredRun[]; nextCursor: string | null } | null;
-  /** The reader may not read the runs at all (they span the whole mailbox): no retry can help. */
+  /** The reader lacks the export permission the runs require: the step shows no runs section at all. */
   runsForbidden: boolean;
   /** The run the address names with its steps, or the run that could not be read. */
   run: MailRetiredRunOpen | { id: string; failed: true } | null;
@@ -264,26 +264,24 @@ export default function MailCodeHistory(props: { data: MailCodeHistoryData }): J
             )}
           </Show>
         </Section>
-        <Section title={t().runs} size="md">
-          <Show when={!props.data.runsForbidden && props.data.run && "failed" in props.data.run}>
-            <Placeholder
-              variant="compact"
-              state="error"
-              icon="ti ti-alert-triangle"
-              title={t().runFailed}
-              action={
-                <ButtonLink href={href(current())} variant="secondary" size="sm">
-                  {t().tryAgain}
-                </ButtonLink>
-              }
-            />
-          </Show>
-          <Show
-            when={props.data.runs}
-            fallback={
-              props.data.runsForbidden ? (
-                <Placeholder variant="compact" state="no-access" icon="ti ti-lock" title={t().runsForbidden} />
-              ) : (
+        <Show when={!props.data.runsForbidden}>
+          <Section title={t().runs} size="md">
+            <Show when={props.data.run && "failed" in props.data.run}>
+              <Placeholder
+                variant="compact"
+                state="error"
+                icon="ti ti-alert-triangle"
+                title={t().runFailed}
+                action={
+                  <ButtonLink href={href(current())} variant="secondary" size="sm">
+                    {t().tryAgain}
+                  </ButtonLink>
+                }
+              />
+            </Show>
+            <Show
+              when={props.data.runs}
+              fallback={
                 <Placeholder
                   variant="compact"
                   state="error"
@@ -295,71 +293,73 @@ export default function MailCodeHistory(props: { data: MailCodeHistoryData }): J
                     </ButtonLink>
                   }
                 />
-              )
-            }
-          >
-            {(runs) => (
-              <>
-                <Show when={runs().items.length} fallback={<p class="mail-code-catchup__quiet">{t().noRuns}</p>}>
-                  <ul class="mail-code-history__rows">
-                    <For each={runs().items}>
-                      {(run) => (
-                        <li class="mail-code-history__row" data-open={openRun()?.id === run.id ? "" : undefined}>
-                          <a
-                            class="mail-code-history__line"
-                            data-kind="run"
-                            href={href({ ...current(), run: openRun()?.id === run.id ? null : run.id })}
-                            aria-expanded={openRun()?.id === run.id}
-                          >
-                            <span class="mail-code-history__time">
-                              <Format.DateTime value={run.createdAt} />
-                            </span>
-                            <span class="mail-code-history__subject">{run.name}</span>
-                            <StatusBadge tone={stateTones[run.state] ?? "neutral"} label={stateLabel(run.state)} />
-                          </a>
-                          <Show when={openRun()?.id === run.id && openRun()}>
-                            {(open) => (
-                              <div class="mail-code-history__detail">
-                                <p class="mail-code-history__label">{t().steps({ count: open().stepCount })}</p>
-                                <ul class="mail-code-history__steps">
-                                  <For each={open().steps}>
-                                    {(step) => (
-                                      <li class="mail-code-history__step">
-                                        <span class="mail-code-history__step-key">{step.key}</span>
-                                        <StatusBadge
-                                          tone={stateTones[step.state] ?? "neutral"}
-                                          label={stateLabel(step.state)}
-                                          variant="text"
-                                        />
-                                        <Show when={step.error}>
-                                          {(error) => <span class="mail-code-history__step-error">{error()}</span>}
-                                        </Show>
-                                      </li>
-                                    )}
-                                  </For>
-                                </ul>
-                                <Show when={open().stepCount > open().steps.length}>
-                                  <p class="mail-code-catchup__quiet">{t().moreSteps({ count: open().stepCount - open().steps.length })}</p>
-                                </Show>
-                              </div>
-                            )}
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-                <Show when={runs().nextCursor}>
-                  {(cursor) => (
-                    <a class="k2b-text-link" href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>
-                      {t().moreRuns}
-                    </a>
-                  )}
-                </Show>
-              </>
-            )}
-          </Show>
-        </Section>
+              }
+            >
+              {(runs) => (
+                <>
+                  <Show when={runs().items.length} fallback={<p class="mail-code-catchup__quiet">{t().noRuns}</p>}>
+                    <ul class="mail-code-history__rows">
+                      <For each={runs().items}>
+                        {(run) => (
+                          <li class="mail-code-history__row" data-open={openRun()?.id === run.id ? "" : undefined}>
+                            <a
+                              class="mail-code-history__line"
+                              data-kind="run"
+                              href={href({ ...current(), run: openRun()?.id === run.id ? null : run.id })}
+                              aria-expanded={openRun()?.id === run.id}
+                            >
+                              <span class="mail-code-history__time">
+                                <Format.DateTime value={run.createdAt} />
+                              </span>
+                              <span class="mail-code-history__subject">{run.name}</span>
+                              <StatusBadge tone={stateTones[run.state] ?? "neutral"} label={stateLabel(run.state)} />
+                            </a>
+                            <Show when={openRun()?.id === run.id && openRun()}>
+                              {(open) => (
+                                <div class="mail-code-history__detail">
+                                  <p class="mail-code-history__label">{t().steps({ count: open().stepCount })}</p>
+                                  <ul class="mail-code-history__steps">
+                                    <For each={open().steps}>
+                                      {(step) => (
+                                        <li class="mail-code-history__step">
+                                          <span class="mail-code-history__step-key">{step.key}</span>
+                                          <StatusBadge
+                                            tone={stateTones[step.state] ?? "neutral"}
+                                            label={stateLabel(step.state)}
+                                            variant="text"
+                                          />
+                                          <Show when={step.error}>
+                                            {(error) => <span class="mail-code-history__step-error">{error()}</span>}
+                                          </Show>
+                                        </li>
+                                      )}
+                                    </For>
+                                  </ul>
+                                  <Show when={open().stepCount > open().steps.length}>
+                                    <p class="mail-code-catchup__quiet">
+                                      {t().moreSteps({ count: open().stepCount - open().steps.length })}
+                                    </p>
+                                  </Show>
+                                </div>
+                              )}
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
+                  <Show when={runs().nextCursor}>
+                    {(cursor) => (
+                      <a class="k2b-text-link" href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>
+                        {t().moreRuns}
+                      </a>
+                    )}
+                  </Show>
+                </>
+              )}
+            </Show>
+          </Section>
+        </Show>
       </div>
     </div>
   );
