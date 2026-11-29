@@ -643,14 +643,15 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
         else expect(await mark.getAttribute("style")).toBeFalsy();
         // under the name's row and over "Übersicht", as wide as the places, and nothing covers it
         const nav = tab.locator("[data-k2-part=Nav]");
-        const [box, title, overview] = await Promise.all([
+        const [box, sign, overview] = await Promise.all([
           button.boundingBox(),
-          nav.getByText("Grids", { exact: true }).boundingBox(),
+          nav.locator(".k2-nav-title > .k2-icon").boundingBox(),
           nav.getByRole("link", { name: "Übersicht" }).boundingBox(),
         ]);
-        if (!box || !title || !overview) throw new Error("the switcher, the app's name or the overview has no box");
-        expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
-        expect(overview.y - (box.y + box.height)).toBeGreaterThanOrEqual(4);
+        if (!box || !sign || !overview) throw new Error("the switcher, the app's sign or the overview has no box");
+        // 10 px under the app's sign and 8 px over "Übersicht" (the mockup: 12 and 8)
+        expect(Math.round(box.y - (sign.y + sign.height))).toBe(10);
+        expect(Math.round(overview.y - (box.y + box.height))).toBe(8);
         expect(Math.abs(box.x - overview.x)).toBeLessThan(1);
         expect(Math.abs(box.x + box.width - (overview.x + overview.width))).toBeLessThan(1);
         expect(
@@ -804,6 +805,9 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       expect(await menu.getByRole("menuitemradio", { name: "Werkstatt" }).getAttribute("aria-checked")).toBe("true");
       release();
       await menu.getByRole("menuitem", { name: "Die Bases konnten nicht geladen werden." }).waitFor();
+      // the focus walking the open menu asks for nothing: only the way to try again does
+      await tab.keyboard.press("ArrowDown");
+      expect(seen.bases.length).toBe(1);
       const read = basesRead(tab);
       await menu.getByRole("menuitem", { name: "Erneut versuchen" }).click();
       await read;

@@ -129,8 +129,15 @@ export default function GridsFrame(props: GridsFrameProps) {
                   )}
                 </Show>
               </div>
-              {/* the others are read when a pointer or the focus first reaches the switcher, not with the page */}
-              <div class="gp-switch" onPointerEnter={() => void switcher.load()} onFocusIn={() => void switcher.load()}>
+              {/* the others are read when a pointer or the focus reaches the switcher, not with the page; the focus
+                  walking its open menu asks for nothing (a failed read would start again under the pointer) */}
+              <div
+                class="gp-switch"
+                onPointerEnter={() => void switcher.load()}
+                onFocusIn={(event) => {
+                  if (!(event.target instanceof Element && event.target.closest("[role=menu]"))) void switcher.load();
+                }}
+              >
                 <Menu items={switcher.entries(nav.baseWays())}>
                   <span class="gp-sw">
                     <span class="gp-mark gp-m24" style={sign.color ? { "--c": sign.color } : undefined}>
