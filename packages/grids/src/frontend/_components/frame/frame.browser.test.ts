@@ -1149,7 +1149,7 @@ describe("a table's records, ported from the mockup", () => {
       const row = small.tab.locator(".gr-plist .gr-r").first();
       expect(await row.locator(".gr-nm").textContent()).toBe("Kinderrad, neue Reifen");
       expect(await row.locator(".gr-meta").textContent()).toBe("A-0422 · Eva Vogt · Do., 03.12.");
-      expect(await small.tab.locator(".gr-tbl").isVisible()).toBe(false);
+      await small.tab.locator(".gr-tbl").waitFor({ state: "hidden" });
       expect(small.errors).toEqual([]);
     } finally {
       await small.context.close();
@@ -1226,8 +1226,8 @@ describe("an open record, ported from the mockup", () => {
           // the one filled follow-up: in the head on a wide screen, at the foot in thumb reach on the phone
           const next = tab.getByRole("button", { name: "Status auf „Abholbereit“ setzen", includeHidden: true });
           expect(await next.count()).toBe(2);
-          expect(await next.first().isVisible()).toBe(view !== phone);
-          expect(await next.last().isVisible()).toBe(view === phone);
+          await next.first().waitFor({ state: view !== phone ? "visible" : "hidden" });
+          await next.last().waitFor({ state: view === phone ? "visible" : "hidden" });
           expect(errors).toEqual([]);
         } finally {
           await context.close();
@@ -1290,7 +1290,7 @@ describe("an open record, ported from the mockup", () => {
       await tab.locator(".gr-plist .gr-r", { hasText: "Inspektion, Licht hinten" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("record") === "record-detail");
       await tab.locator(".gd-head h1").waitFor();
-      expect(await tab.locator(".gd-pfoot").isVisible()).toBe(true);
+      await tab.locator(".gd-pfoot").waitFor({ state: "visible" });
       await tab.locator("[data-k2-part=Back]").getByRole("link", { name: "Aufträge" }).click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("record"));
       await tab.locator(".gr-plist .gr-r").first().waitFor();
