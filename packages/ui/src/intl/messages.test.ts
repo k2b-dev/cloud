@@ -88,6 +88,7 @@ const catalogs = {
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
+  V2Steps: (await import("../v2/steps-messages")).checkStepsMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

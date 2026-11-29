@@ -732,7 +732,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   the phone the path gives way and the shell's phone bar names the page; the
   head itself is hidden unless it holds a search, which stays as its symbol.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
-  }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  | "failed" | "skipped" }[]`; a way of a few steps, such as a delivery's
+  way inside its `Group`. `vertical` makes it the steps of a run (a
+  workflow): down at every width, each `meta` (its time, "2,3 s · Vorlage")
+  on a quiet line under its words; a failed step is red with a cross, the
+  ones skipped after it a quiet dash. Each state is a word for assistive
+  technology ("Fehlgeschlagen"); the running one is `aria-current`.
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as

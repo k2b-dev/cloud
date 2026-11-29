@@ -74,7 +74,7 @@ Labels with their values; `copy` for what people paste elsewhere, `mono` for key
 
 ### Steps
 
-The way of a thing in a few steps: done, the one running now, and those still to come.
+The way of a thing in a few steps: done, the one running now, and those still to come. The steps of a run (a workflow) take `vertical`: they go down at every width with their time under their words, a failed step red with a cross and the ones skipped after it quiet; each state is a word for assistive technology.
 
 <Props of="Steps Step" />
 
