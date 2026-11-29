@@ -6,7 +6,8 @@ import { Avatar, Bar, Button, Canvas, confirm, Empty, Failed, Icon, Loading, Men
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { OverviewView } from "../overview-contracts";
-import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
+import { SPACE_MARK_ICON } from "./_components/space-mark";
+import SpacesNav, { useSpacesNav } from "./_components/spaces-nav";
 import { setItemCompleted } from "./[id]/_components/shared/completion";
 import type { SidebarSpace } from "./[id]/_components/sidebar/spaces-navigation";
 import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";

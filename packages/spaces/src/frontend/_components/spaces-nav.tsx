@@ -18,7 +18,9 @@ import { SPACE_MARK_ICON } from "./space-mark";
 
 export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean };
 
-// The symbol of a Space lives in its own module, so the "New space" dialog this sidebar loads needs nothing from here.
+// The symbol of a Space lives in its own module (space-mark.ts), so the "New space" dialog this sidebar loads needs
+// nothing from here. The re-export serves edit/BasicSections.tsx:26 only, a file of the board/settings lane: it goes
+// once that import reads ./space-mark too.
 export { SPACE_MARK_ICON };
 
 /**
