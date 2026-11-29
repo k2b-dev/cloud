@@ -80,6 +80,9 @@ const look = (page: Page, which: string) =>
     const controls = [...bar.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn, .k2-input, .k2-avs, .k2-fbar-results")].filter(inSight);
     return {
       pane: Math.round(pane.getBoundingClientRect().width),
+      // the head's block: its toolbar in the head's row (`line`) or in a row of its own
+      block: pane.querySelector(':scope > [data-slot="head"]')?.getAttribute("data-block") ?? null,
+      height: Math.round(box.height),
       tabs: [...bar.querySelectorAll<HTMLElement>(".k2-tab")].filter(inSight).map(name),
       current: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"], .k2-tab[aria-selected="true"]')].some(inSight),
       shown: controls.map(name),
@@ -148,6 +151,8 @@ for (const { width, which, extra, pane } of cases)
         if (pane === 400) expect([live.tabs, live.shown.includes("Filter")]).toEqual([["Tabelle", "Mehr+3"], false]);
         // Where nothing folds, the server's head is the live one. Where the head folds, the server still shows it
         // unfolded until the page is alive: that is bar-fold's, on main too, and #4697 folds it before the first paint.
+        // the head's block and height are the server's on every width: the toolbar stands where it will stand
+        expect([sent!.block, sent!.height]).toEqual([live.block, live.height]);
         if (!(await folded(page, which))) expect(sent).toEqual(live);
       },
       extra,

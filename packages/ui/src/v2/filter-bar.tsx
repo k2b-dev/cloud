@@ -554,10 +554,16 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // tree. Nothing here moves a part.
   const watchTail = (end: HTMLElement) => {
     if (isServer || typeof ResizeObserver === "undefined") return;
+    // the parts in the end's line: a menu's panel (a popup, `[popover]`, also while it is open) and whatever stands out
+    // of the flow is none of them; "Ansicht" (`.k2-fbar-more`, which waits at the far edge) is judged on its own
     const parts = (element: Element): HTMLElement[] =>
+      // (W3 #4671: a menu in `end` opened with no entries; its open panel stood below the line and was marked away)
       [...element.children].flatMap((child) => {
-        if (!(child instanceof HTMLElement) || child.classList.contains("k2-fbar-gap")) return [];
-        return getComputedStyle(child).display === "contents" ? parts(child) : [child];
+        if (!(child instanceof HTMLElement) || child.classList.contains("k2-fbar-gap") || child.hasAttribute("popover")) return [];
+        const style = getComputedStyle(child);
+        if (style.display === "contents") return parts(child);
+        const out = style.position === "absolute" || style.position === "fixed";
+        return out && !child.classList.contains("k2-fbar-more") ? [] : [child];
       });
     const mark = () => {
       const line = quiet() && end.closest('[data-block="line"]') !== null;
