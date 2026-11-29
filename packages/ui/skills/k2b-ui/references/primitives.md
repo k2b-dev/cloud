@@ -441,10 +441,13 @@ no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
-`items: { label, value, hint?, copy?, mono? }[]`: label 12 quiet, value 13, 32 px
+`items: { label, value, hint?, copy?, mono?, quote? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
-edges.
+edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
+one label column of 116 px (104 on the phone, a longer label wraps), so
+every value of the record stands on one edge. `quote` shows a person's own
+words (a customer's wish) with a quiet line at their start.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
