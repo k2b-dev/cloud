@@ -6442,6 +6442,16 @@
   text-decoration-thickness: 1.5px;
 }
 
+/* Where a web link goes: its host after its words, quieter and not underlined, so words from a model or another person
+   never pass as one of Cloud's own actions. */
+.k2b-ui .k2b-text-link__host {
+  display: inline-block;
+  margin-inline-start: 0.375em;
+  color: var(--k2b-text-muted);
+  font-size: 0.875em;
+  text-decoration: none;
+}
+
 .k2b-ui .k2b-text-link__external {
   position: relative;
   top: -0.05em;
