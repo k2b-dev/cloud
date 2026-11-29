@@ -108,7 +108,7 @@ test("390: 16 px around, medium and large the whole width, two small side by sid
     });
     expect(foot).toEqual({ left: 0, below: true });
     // the small tile leaves its source out, so its name keeps its room
-    expect(await page.locator('[data-k2-board-tile="weather"] .k2-board-source').isVisible()).toBe(false);
+    await page.locator('[data-k2-board-tile="weather"] .k2-board-source').waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 });
