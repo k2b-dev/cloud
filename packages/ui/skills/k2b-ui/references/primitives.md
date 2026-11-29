@@ -453,7 +453,9 @@ safe links only) or children. A Markdown table reads like a small table
 (cells 12 px apart, the head as a Table head); align a column of numbers
 right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
-text's size.
+text's size. As a part of a column it carries the column's edge; inside an
+entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
+own and starts on the entry's text edge.
 
 ### Inline
 
