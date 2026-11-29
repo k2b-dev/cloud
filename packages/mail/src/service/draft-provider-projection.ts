@@ -732,6 +732,7 @@ const exportClaimedSnapshot = async (
         SELECT *
         FROM mail.draft_provider_snapshots
         WHERE draft_id = ${snapshot.draft_id}::uuid AND direction = 'export' AND state IN ('active', 'retiring')
+          AND mailbox_id = ${snapshot.mailbox_id}::uuid
         ORDER BY created_at DESC
       `;
           for (const remote of active) {
