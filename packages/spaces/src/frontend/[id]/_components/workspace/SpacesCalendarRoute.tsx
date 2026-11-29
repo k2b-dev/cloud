@@ -22,7 +22,7 @@ import {
   mergeCalendarItems,
 } from "../calendar/range";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
-import type { CalendarProps, CalendarView, DayWeather } from "../calendar/types";
+import type { CalendarProps, CalendarView } from "../calendar/types";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
@@ -39,14 +39,13 @@ type CalendarState = {
   filter: CalendarFilter;
   range: CalendarRange;
   items: CalendarItem[];
-  weather: Record<string, DayWeather>;
   tray: CalendarTray | null;
   overdue?: CalendarOverdue | null;
 };
 
 /**
  * The days a day, week, or month view holds: the first window of its snapshot plus every block loaded since while the reader
- * scrolled. The tray and the weather come with each snapshot, so a refresh or another filter renews them; the weeks
+ * scrolled. The tray and the overdue line come with each snapshot, so a refresh or another filter renews them; the weeks
  * loaded while scrolling leave them as they are.
  */
 type StreamState = CalendarRange & {
@@ -302,7 +301,6 @@ export default function SpacesCalendarRoute(props: Props) {
             view={state().view}
             date={new Date(state().date)}
             baseUrl={props.baseUrl}
-            weather={state().weather}
             dateConfig={props.dateConfig}
             canWrite={props.canWrite}
             currentUserId={props.currentUserId}

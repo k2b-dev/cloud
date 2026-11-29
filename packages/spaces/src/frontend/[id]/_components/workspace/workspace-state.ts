@@ -1,6 +1,6 @@
 import { toAccessMember } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
-import { logger, weatherService } from "@k2b/cloud/services";
+import { logger } from "@k2b/cloud/services";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { orderBoardColumns } from "@/board-columns";
 import {
@@ -23,7 +23,7 @@ import { spaceMessages } from "../../messages";
 import { type CalendarFilter, parseCalendarFilter } from "../calendar/filter";
 import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
-import type { CalendarView, DayWeather } from "../calendar/types";
+import type { CalendarView } from "../calendar/types";
 import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFilterFromUrl } from "../filter/types";
 import { kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
@@ -68,8 +68,6 @@ const LIST_PAGE_SIZE = 50;
 const KANBAN_PAGE_SIZE = 30;
 const CALENDAR_VIEWS: CalendarView[] = ["day", "week", "month", "year"];
 const COMMENT_PAGE_SIZE = 50;
-const WEATHER_FORECAST_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const resolveView = (url: URL, settings: SpaceUserSettings) => {
   const viewParam = url.searchParams.get("view") ?? undefined;
@@ -287,44 +285,9 @@ const resolveCalendarRange = (params: {
   };
 };
 
-const readWeatherLocationCookie = (cookieHeader?: string) => {
-  const locationCookie = cookieHeader
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${weatherService.location.cookie.name}=`))
-    ?.slice(weatherService.location.cookie.name.length + 1);
-  return weatherService.location.cookie.parse(locationCookie);
-};
-
 const resolveCalendarView = (view: CalendarView | null): CalendarView => (view && CALENDAR_VIEWS.includes(view) ? view : "month");
 
 const serializeRange = (range: { from: Date; to: Date }): CalendarRange => ({ from: range.from.toISOString(), to: range.to.toISOString() });
-
-const overlapsWeatherForecast = (from: Date, to: Date, now = new Date()) => {
-  const forecastFrom = new Date(now);
-  forecastFrom.setUTCHours(0, 0, 0, 0);
-  const forecastTo = new Date(forecastFrom.getTime() + WEATHER_FORECAST_DAYS * DAY_MS);
-  return from < forecastTo && to > forecastFrom;
-};
-
-const loadCalendarWeather = async (params: { cookieHeader?: string; from: Date; to: Date }): Promise<Record<string, DayWeather>> => {
-  // Brightsky only returns the next seven days; remote ranges must not pay for external I/O they cannot display.
-  if (!overlapsWeatherForecast(params.from, params.to)) return {};
-
-  const location = readWeatherLocationCookie(params.cookieHeader);
-  const weatherData = await weatherService.forecast.get({ lat: location?.lat, lon: location?.lon });
-  const weather: Record<string, DayWeather> = {};
-  if (!weatherData?.daily) return weather;
-
-  for (const day of weatherData.daily) {
-    weather[day.date] = {
-      tempMin: day.tempMin,
-      tempMax: day.tempMax,
-      icon: weatherService.ui.getTablerIcon(day.icon),
-    };
-  }
-  return weather;
-};
 
 /** The tray below the day view: the first overdue tasks and the first undated tasks of the reader, with their totals. */
 const loadCalendarTray = async (params: {
@@ -370,7 +333,6 @@ const loadCalendarState = async (params: {
   spaceId: string;
   user: AuthUser;
   dateConfig?: DateContext;
-  cookieHeader?: string;
   calendarRange?: CalendarRange;
   includeTray?: boolean;
 }): Promise<{
@@ -378,7 +340,6 @@ const loadCalendarState = async (params: {
   calendarDate: Date;
   calendarRange: { from: Date; to: Date };
   calendarItems: CalendarItem[];
-  calendarWeather: Record<string, DayWeather>;
   calendarTray: CalendarTray | null;
   calendarOverdue: CalendarOverdue | null;
 }> => {
@@ -396,7 +357,6 @@ const loadCalendarState = async (params: {
       calendarDate,
       calendarRange,
       calendarItems: [],
-      calendarWeather: {},
       calendarTray: null,
       calendarOverdue: null,
     };
@@ -405,7 +365,7 @@ const loadCalendarState = async (params: {
   const { from, to } = calendarRange;
   // The night after the last day belongs to it, so the day and week views also need what lies there until 06:00.
   const itemsTo = isBlockLoadingCalendarView(calendarView) ? new Date(calendarItemsEnd(to.toISOString(), params.dateConfig)) : to;
-  const [accessibleItems, calendarWeather, calendarTray, calendarOverdue] = await Promise.all([
+  const [accessibleItems, calendarTray, calendarOverdue] = await Promise.all([
     spacesService.item.calendar.list({
       subject: { type: "user", userId: params.user.id },
       spaceId: params.spaceId,
@@ -418,7 +378,6 @@ const loadCalendarState = async (params: {
       to: itemsTo.toISOString(),
       dateConfig: params.dateConfig,
     }),
-    loadCalendarWeather({ cookieHeader: params.cookieHeader, from, to }),
     calendarView === "day" && params.includeTray !== false
       ? loadCalendarTray({ spaceId: params.spaceId, filter: params.calendarFilter, userId: params.user.id, dateConfig: params.dateConfig })
       : Promise.resolve(null),
@@ -443,7 +402,6 @@ const loadCalendarState = async (params: {
     calendarDate,
     calendarRange,
     calendarItems: accessibleItems,
-    calendarWeather,
     calendarTray,
     calendarOverdue,
   };
@@ -665,7 +623,6 @@ const loadWorkspaceData = async (params: {
       spaceId: params.request.spaceId,
       user: params.request.user,
       dateConfig: params.request.dateConfig,
-      cookieHeader: params.request.cookieHeader,
     }),
   ]);
 
@@ -789,7 +746,6 @@ const toViewSnapshot = async (params: {
     filter: params.publicCalendarFilter,
     range: serializeRange(params.calendarState.calendarRange),
     items: await spacesPublicResources.projectCalendarItems(params.calendarState.calendarItems),
-    weather: params.calendarState.calendarWeather,
     tray: await projectCalendarTray(params.calendarState.calendarTray),
     ...(params.calendarState.calendarOverdue ? { overdue: params.calendarState.calendarOverdue } : {}),
   };
@@ -826,7 +782,6 @@ export const loadSpacesViewSnapshot = async (
       spaceId: params.spaceId,
       user: params.user,
       dateConfig: params.dateConfig,
-      cookieHeader: params.cookieHeader,
       calendarRange: params.calendarRange,
       includeTray: params.includeTray,
     }),
@@ -999,7 +954,6 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarFilter: publicCalendarFilter,
     calendarRange: serializeRange(calendarState.calendarRange),
     calendarItems: publicCalendarItems,
-    calendarWeather: calendarState.calendarWeather,
     calendarTray: publicCalendarTray,
     // only the month and the week carry it, so the other views' first HTML stays as it was
     ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),

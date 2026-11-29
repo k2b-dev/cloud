@@ -16,7 +16,6 @@ type Snapshot = {
   view: string;
   range: { from: string; to: string };
   items: { id: string; activeBlockerCount: number }[];
-  weather: object;
   tray: { overdue: TrayList; undated: TrayList } | null;
 };
 

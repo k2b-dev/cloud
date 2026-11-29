@@ -151,7 +151,6 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(options.items, route.date) : options.items,
-          weather: {},
           tray: trayFor(options.tray, route.view, route.filter),
         },
         selectedItemId: "",
@@ -203,7 +202,6 @@ beforeAll(async () => {
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(data?.items ?? [], route.date) : (data?.items ?? []),
-          weather: {},
           tray: trayFor(data?.tray ?? emptyTray(), route.view, route.filter),
         };
         await hold(href);

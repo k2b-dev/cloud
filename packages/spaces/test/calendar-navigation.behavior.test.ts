@@ -27,7 +27,6 @@ const snapshot = (date: string): Extract<SpacesViewSnapshot, { kind: "calendar" 
   // the six weeks of the month's grid the snapshot loaded, from the date on
   range: { from: `${date}T00:00:00.000Z`, to: new Date(Date.parse(`${date}T00:00:00.000Z`) + 42 * 86_400_000).toISOString() },
   items: [],
-  weather: {},
   tray: null,
 });
 

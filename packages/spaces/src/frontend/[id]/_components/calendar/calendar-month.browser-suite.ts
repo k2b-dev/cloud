@@ -158,7 +158,6 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items,
-          weather: {},
           tray: null,
         },
         selectedItemId: "",
@@ -213,7 +212,7 @@ beforeAll(async () => {
           url.searchParams.get("from") && url.searchParams.get("to")
             ? { from: url.searchParams.get("from")!, to: url.searchParams.get("to")! }
             : range;
-        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, weather: {}, tray: null });
+        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, tray: null });
       }
       if (url.pathname === "/api/spaces/Space1/items" && request.method === "POST") {
         const body = (await request.json()) as Record<string, unknown>;

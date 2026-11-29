@@ -254,7 +254,6 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
           ...route,
           range,
           items: options.items.filter((item) => inRange(item, range)),
-          weather: { [TODAY]: { tempMin: 8, tempMax: 14, icon: "cloud" }, "2026-10-10": { tempMin: 7, tempMax: 16, icon: "sun" } },
           tray: route.view === "day" ? options.tray : null,
         },
         selectedItemId: "",
@@ -307,7 +306,6 @@ beforeAll(async () => {
           ...route,
           range,
           items: (data?.items ?? []).filter((item) => inRange(item, range)),
-          weather: {},
           tray: route.view === "day" && url.searchParams.get("includeTray") !== "false" && data ? waitingTray(data.tray) : null,
         };
         await hold(from);
@@ -482,7 +480,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await heading.textContent()).toContain("Heute");
     expect(await heading.textContent()).toContain("Freitag, 9. Oktober");
     expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("Oktober 2026");
-    // No weather on the day heads (mockup v7 draws none; QA round 22): the snapshot has a forecast, the days show none.
+    // No weather on the day heads (mockup v7 draws none; QA round 22): Spaces reads none and passes none.
     expect(await page.locator(".k2b-calendar-days__badge, .k2b-calendar-week__badge, .k2b-calendar-month__badge").count()).toBe(0);
     // The day starts at six; the night is a folded row unless an entry lies in it.
     const today = page.locator(".k2b-calendar-days__day[data-today]");

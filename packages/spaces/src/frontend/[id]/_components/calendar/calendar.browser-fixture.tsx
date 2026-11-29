@@ -96,7 +96,6 @@ export default function CalendarFixture(props: Props) {
           calendarFilter: props.initialState.filter,
           calendarRange: props.initialState.range,
           calendarItems: props.initialState.items,
-          calendarWeather: props.initialState.weather,
           calendarTray: props.initialState.tray,
           selectedItemDetail: selected ? calendarItemDetail(selected) : null,
           wormholes: [],

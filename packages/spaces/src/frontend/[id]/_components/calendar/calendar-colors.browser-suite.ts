@@ -146,7 +146,6 @@ const serverBody = (url: URL, locale: "en" | "de") => {
         filter: route.filter,
         range: calendarWindow(view === "year" ? "month" : view, new Date(route.date), dateConfig),
         items,
-        weather: {},
         tray: null,
       },
       selectedItemId: url.searchParams.get("item") ?? "",

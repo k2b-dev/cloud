@@ -457,7 +457,6 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarFilter: defaultCalendarFilter,
     calendarRange,
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
-    calendarWeather: {},
     calendarTray: null,
     selectedItemDetail: open ? itemDetail(open) : null,
     wormholes: [],

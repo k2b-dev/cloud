@@ -77,7 +77,6 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   calendarFilter: defaultCalendarFilter,
   calendarRange: { from: now, to: "2026-11-18T08:00:00.000Z" },
   calendarItems: [],
-  calendarWeather: {},
   calendarTray: null,
   selectedItemDetail: null,
   wormholes: [],

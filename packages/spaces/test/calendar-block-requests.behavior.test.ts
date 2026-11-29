@@ -27,7 +27,6 @@ describe("Spaces calendar block requests", () => {
         filter: { type: "all" as const, assignedTo: "all" as const, priorities: [], columnIds: [], tagIds: [], colorBy: "tag" as const },
         range: { from: "2026-06-22T00:00:00.000Z", to: "2026-10-12T00:00:00.000Z" },
         items: [],
-        weather: {},
         tray: null,
       };
       const requests: Array<{ href: string; range: CalendarRange & { includeTray?: "false" } }> = [];
