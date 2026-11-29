@@ -482,6 +482,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await heading.textContent()).toContain("Heute");
     expect(await heading.textContent()).toContain("Freitag, 9. Oktober");
     expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("Oktober 2026");
+    // No weather on the day heads (mockup v7 draws none; QA round 22): the snapshot has a forecast, the days show none.
+    expect(await page.locator(".k2b-calendar-days__badge, .k2b-calendar-week__badge, .k2b-calendar-month__badge").count()).toBe(0);
     // The day starts at six; the night is a folded row unless an entry lies in it.
     const today = page.locator(".k2b-calendar-days__day[data-today]");
     expect(await today.locator(".k2b-calendar-days__hour").first().textContent()).toBe("06:00");
