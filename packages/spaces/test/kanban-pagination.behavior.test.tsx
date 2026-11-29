@@ -120,9 +120,11 @@ describe("Spaces Kanban pagination", () => {
       dom.root,
     );
     const cards = () => dom.root.querySelectorAll("[data-spaces-kanban-card]").length;
-    const more = () => dom.root.querySelector<HTMLButtonElement>('[aria-label="Load more items in Backlog"]');
+    const more = () => dom.root.querySelector<HTMLButtonElement>(".sp-colmore");
     expect(cards()).toBe(5);
     expect(more()?.textContent?.trim()).toBe("Show 3 more");
+    // its name starts with what it shows, then names its column (axe label-content-name-mismatch)
+    expect(more()?.getAttribute("aria-label")).toBe("Show 3 more, Backlog");
     more()!.click();
     await flush();
     expect(requests.map(({ page, pageSize }) => ({ page, pageSize }))).toEqual([{ page: 2, pageSize: KANBAN_PAGE_SIZE }]);
@@ -175,7 +177,7 @@ describe("Spaces Kanban pagination", () => {
       dom.root,
     );
 
-    dom.root.querySelector<HTMLButtonElement>('[aria-label="Load more items in Open"]')!.click();
+    dom.root.querySelector<HTMLButtonElement>('[aria-label="Show 1 more, Open"]')!.click();
     await flush();
     expect(requests.map((request) => request.page)).toEqual([2]);
 
@@ -195,7 +197,7 @@ describe("Spaces Kanban pagination", () => {
     expect(dom.root.textContent).toContain("Fresh card");
     expect(dom.root.textContent).not.toContain("Initial card");
     expect(dom.root.textContent).not.toContain("Stale card");
-    expect(dom.root.querySelector('[aria-label="Load more items in Open"]')).toBeNull();
+    expect(dom.root.querySelector(".sp-colmore")).toBeNull();
 
     dispose();
     dom.cleanup();
