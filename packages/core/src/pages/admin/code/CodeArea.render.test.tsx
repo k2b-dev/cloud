@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { islandProps } from "../../../../../../scripts/fixtures/island-props";
 import { renderedText } from "../../../../../../scripts/fixtures/rendered-markup";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 
@@ -395,13 +396,8 @@ test("break-ui: the worst case renders every section with its long, short, forei
   expect(text(render({ sec: "approvals", id: data.FIXTURE_VERSIONS.rueckruf3 }, "worst"))).toContain("Niederlassung Nord-Ost");
 });
 
-/** The props each island of the picture parses, as the server writes them into its `<!--ssr-props:…-->` comment, in bytes. */
-const islandBytes = (html: string) => {
-  const comments = [...html.matchAll(/<!--ssr-props:([\s\S]*?)-->/g)];
-  // a picture without one would pass any budget; every view here has its island
-  expect(comments.length).toBeGreaterThan(0);
-  return comments.reduce((sum, [, value]) => sum + Buffer.byteLength(value ?? ""), 0);
-};
+/** The props every island of the picture parses, in bytes; a picture without islands fails instead of measuring 0. */
+const islandBytes = (html: string) => islandProps(html).total;
 
 test("each first view hands its island only what it shows, within a measured budget", () => {
   // The parts `loadCodeArea` reads for each view; the fixture fills every part, the server only these.

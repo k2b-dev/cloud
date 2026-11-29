@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { SQL } from "bun";
+import { testFor, testInfra } from "../../scripts/fixtures/test-infra";
 import { describeDatabaseActivity } from "./database-activity";
-import { testFor, testInfra } from "./test-infra";
 
 const postgresTest = testFor("database");
 
