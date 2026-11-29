@@ -1051,6 +1051,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
+      // k2b-ui gap (UP): RecordHead with facts (#4650) – the v6 "task" frame's tinted head: kind mark, name, the quiet line
+      // "Task · Planning · created by … on …", and Due, Assigned and Status as its facts. Until it lands, the title leads the
+      // head and the facts stay rows below.
       head={
         <Bar
           start={
