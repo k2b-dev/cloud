@@ -18,7 +18,7 @@ The converter does not perform OCR. A scanned PDF without readable text needs OC
 
 :::steps
 1. Drop the file onto the tool, or choose it from your device.
-2. Choose **Copy Markdown**, or choose **Download .md** to save a `.md` file.
+2. Choose **Copy** to copy the Markdown, or choose **Download .md** to save a `.md` file.
 :::
 
 The extracted Markdown can be up to 1 MB. The tool clearly marks a shortened result.
