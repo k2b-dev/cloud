@@ -1208,11 +1208,22 @@ describe("Assistant on v2", () => {
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Personalisieren", { exact: true }).click();
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Personalisieren"]');
-        await pane.locator('[data-k2-part="Tabs"]').waitFor();
+        // Ported from mockup screen 4: the object head names the page; its tabs are links in the address.
+        await pane.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
         await until(() => page.url().includes("?prefs=personalization"));
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
+        // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
+        const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
+        await use.click();
+        const bar = pane.locator('[data-k2-part="UnsavedBar"]');
+        await bar.waitFor();
+        await shoot(page, `${view.name}-prefs-unsaved`);
+        await bar.getByRole("button", { name: "Verwerfen" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
         await pane.getByRole("link", { name: "Chat" }).click();
         await until(() => page.url().includes("?prefs=chat"));
         expect(new URL(page.url()).search).toBe("?prefs=chat");
