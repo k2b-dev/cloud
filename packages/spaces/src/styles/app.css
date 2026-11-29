@@ -286,7 +286,8 @@ body.k2b-ui > .spaces-kanban-card[aria-hidden="true"] {
 [data-spaces-kanban-card-urgency="high"] { color: var(--k2b-warning-text); }
 [data-spaces-kanban-card-urgency]:is([data-spaces-kanban-card-urgency="urgent"], [data-spaces-kanban-card-urgency="high"]) > .spaces-kanban-card-urgency-dot { background: currentColor; }
 /* The people stand at the end of the line; nobody assigned is an empty dashed face of the same size. */
-.spaces-kanban-card-facts { width: 100%; }
+/* the line takes the room the reactions leave, so a first reaction never wraps it to a second row */
+.spaces-kanban-card-facts { flex: 1 1 auto; }
 .k2b-ui .spaces-kanban-card-facts > :is(.spaces-kanban-card-people, .spaces-kanban-card-nobody) { margin-inline-start: auto; }
 .spaces-kanban-card-nobody { flex: none; width: 20px; height: 20px; border-radius: 9999px; border: 1px dashed var(--k2b-border-strong); }
 /* An empty column says one quiet sentence at the cards' text edge; its "+" stands in the head. */

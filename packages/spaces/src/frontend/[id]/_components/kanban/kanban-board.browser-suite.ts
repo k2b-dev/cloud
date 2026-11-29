@@ -1041,8 +1041,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the bar and the board share the one hairline between them
         expect(client.board.top).toBeGreaterThanOrEqual(client.toolbar.top + client.toolbar.height - 1);
         expect(client.documentScroll.width).toBe(client.documentScroll.client);
-        // The folded column is a narrow strip; open columns keep their width and scroll sideways on a phone.
-        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [280, 280, 40, 280]);
+        // The folded column is a narrow strip; open columns keep their width (224 px, the approved board of mockup v6) and
+        // scroll sideways on a phone.
+        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [224, 224, 40, 224]);
         if (view === phone) expect(client.boardScroll.width).toBeGreaterThan(client.boardScroll.client);
         expect(await page.locator('[role="region"]').getAttribute("aria-describedby")).toBe("spaces-kanban-shortcuts-Space1");
         expect(await page.locator("#spaces-kanban-shortcuts-Space1").textContent()).toContain("Pfeiltasten");
