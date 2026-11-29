@@ -40,7 +40,7 @@ import { DashboardGallery, type DashboardGalleryChoice } from "./dashboard-galle
 import { resolveShortcuts, ShortcutDialog } from "./dashboard-shortcuts";
 import { WidgetSettingsDialog } from "./dashboard-widget-settings";
 import { dashboardMessages } from "./messages";
-import { AgendaRows, ShiftRows, ShortcutLine } from "./start-port";
+import { AgendaRows, FigureTile, ShiftRows, ShortcutLine } from "./start-port";
 import { type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
 import { iconName, WidgetBody, type WidgetDrawings } from "./widget-body";
 
@@ -435,6 +435,11 @@ export default function DashboardHome(props: DashboardHomeProps) {
               agenda: (items, title) => (
                 <Canvas label={title}>
                   <AgendaRows items={items} people={(item) => (item.people?.length ? <Avatar.Stack people={item.people} /> : undefined)} />
+                </Canvas>
+              ),
+              figure: (block, title) => (
+                <Canvas label={title}>
+                  <FigureTile block={block} />
                 </Canvas>
               ),
               shifts: (items, title, accent) => (

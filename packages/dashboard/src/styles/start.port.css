@@ -167,9 +167,55 @@
   font-weight: 600;
 }
 
+/* Wetter: the one figure with its sign, a line of words, today's range on its scale, and a quiet foot */
+.db-figure {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--k2-edge);
+  min-height: 100%;
+}
+.db-figure .fig {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font: var(--k2-t-figure);
+  color: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+}
+.db-figure .fig i {
+  font-size: 28px;
+  color: var(--k2-n500);
+}
+.db-figure .sline {
+  margin-top: 4px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.db-figure .wrange {
+  position: relative;
+  height: 6px;
+  margin: 10px 0 2px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+}
+.db-figure .wrange i {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 3px;
+  background: var(--k2-app, var(--k2-blue));
+}
+.db-figure .small-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
 @media (forced-colors: active) {
   .db-ev .bar,
-  .db-ticks i {
+  .db-ticks i,
+  .db-figure .wrange i {
     forced-color-adjust: none;
     background: CanvasText;
   }

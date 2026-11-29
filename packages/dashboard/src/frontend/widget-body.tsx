@@ -1,5 +1,5 @@
-import type { WidgetBlock, WidgetListItem } from "@k2b/cloud/contracts";
-import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, RangeBar, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
+import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
+import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { DashboardCatalogWidget } from "../shared";
@@ -69,6 +69,7 @@ const statusOf = { ok: "ok", warn: "warn", error: "bad" } as const;
 export type WidgetDrawings = {
   agenda: (items: readonly WidgetListItem[], title: string) => JSX.Element;
   shifts: (items: readonly WidgetListItem[], title: string, accent?: string) => JSX.Element;
+  figure: (block: WidgetFigureBlock, title: string) => JSX.Element;
 };
 
 const Block = (props: { block: WidgetBlock; accent?: string; title?: string; drawings: WidgetDrawings }) => {
@@ -120,28 +121,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string; dra
         />
       );
     case "figure":
-      return (
-        <>
-          <Text type="figure">{block.value}</Text>
-          <Show when={block.text}>
-            <Text>{block.text}</Text>
-          </Show>
-          <Show when={block.range}>
-            {(range) => (
-              <RangeBar
-                domain={[range().min, range().max]}
-                from={range().low}
-                to={range().high}
-                label={range().label}
-                stops={range().stops}
-              />
-            )}
-          </Show>
-          <Show when={block.foot}>
-            <Text type="meta">{block.foot}</Text>
-          </Show>
-        </>
-      );
+      return props.drawings.figure(block, props.title ?? "");
     case "slots":
       return (
         <>

@@ -32,7 +32,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Text
 
-Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size.
+Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
 
@@ -89,10 +89,6 @@ A year of days as a picture, such as the mails of a mailbox: one column per week
 A day as a bar over its whole hours (`from` to `to`), such as the appointments of today above their list: each span at its time in its data colour, a red line at `now`, and the hours under it at the start, every third hour and the end. `now` comes from the server, as hours with a fraction, so the first paint is final. Spans outside the hours are cut at the bar's edges. It is one picture with one `label` for assistive technology; the list after it says the same in words.
 
 <Props of="DayBar DaySpan" />
-
-### Figure
-
-The one figure of a place that answers its question, such as the temperature now on a start page tile: `Text type="figure"`, 30/34 px semibold with tabular numbers. Once per screen or tile; counters stay meta.
 
 ### Disclosure
 

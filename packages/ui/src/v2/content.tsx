@@ -68,7 +68,7 @@ export type TextProps = {
   children: JSX.Element;
 };
 
-const typeClass = { meta: "k2-t-meta", row: "k2-t-row", body: "k2-t-body", lead: "k2-t-lead", figure: "k2-t-figure" } as const;
+const typeClass = { meta: "k2-t-meta", row: "k2-t-row", body: "k2-t-body", lead: "k2-t-lead" } as const;
 const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
 
 /**

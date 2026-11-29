@@ -1,7 +1,7 @@
 // PORT of the approved mockup cloud-dev/w8-rest v4 (MOCKUP-PORT STANDARD, 29.11.): the drawings of the start page that
 // v2 has no default for yet, with the mockup's markup and classes (styles/start.port.css). They are drawings: the screen
 // places each one in a `Canvas` and hands in the v2 parts they show (a stack of faces, a button) as slots.
-import type { WidgetListItem } from "@k2b/cloud/contracts";
+import type { WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
 import { For, type JSX, Show } from "solid-js";
 
 /** A data colour for the drawings' `--k` (only `#rrggbb`, as the widget contract allows). */
@@ -107,3 +107,50 @@ export const ShortcutLine = (props: {
     {props.add}
   </nav>
 );
+
+/** Where a value stands on its scale, in percent from the start. */
+const at = (value: number, min: number, max: number) => ((Math.min(Math.max(value, min), max) - min) / (max - min)) * 100;
+
+/**
+ * Wetter: the one figure (the temperature now) with its sign, a line of words, today's range on the one scale of every
+ * temperature (coloured by the widget's stops, read along the range), and a quiet foot.
+ */
+export const FigureTile = (props: { block: WidgetFigureBlock }) => {
+  const range = props.block.range;
+  const span = () => {
+    if (!range) return undefined;
+    const low = at(Math.min(range.low, range.high), range.min, range.max);
+    const high = at(Math.max(range.low, range.high), range.min, range.max);
+    // the stops' colours along the range itself: a stop's place relative to the range (outside 0–100 % is fine)
+    const width = Math.max(high - low, 0.0001);
+    const stops = (range.stops ?? [])
+      .filter((stop) => /^#[0-9a-fA-F]{6}$/.test(stop.color))
+      .map((stop) => `${stop.color} ${((at(stop.at, range.min, range.max) - low) / width) * 100}%`);
+    return {
+      left: `${low}%`,
+      right: `${100 - high}%`,
+      ...(stops.length > 1 ? { background: `linear-gradient(90deg, ${stops.join(", ")})` } : {}),
+    };
+  };
+  return (
+    <div class="db-port db-figure">
+      <div class="fig">
+        <Show when={props.block.icon}>
+          <i class={iconClass(props.block.icon)} aria-hidden="true" />
+        </Show>
+        {props.block.value}
+      </div>
+      <Show when={props.block.text}>
+        <div class="sline">{props.block.text}</div>
+      </Show>
+      <Show when={range}>
+        <div class="wrange" role="img" aria-label={range?.label}>
+          <i style={span()} />
+        </div>
+      </Show>
+      <Show when={props.block.foot}>
+        <div class="small-foot">{props.block.foot}</div>
+      </Show>
+    </div>
+  );
+};

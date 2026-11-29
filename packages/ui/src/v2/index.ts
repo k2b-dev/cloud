@@ -110,6 +110,8 @@ export { type DescribeV2Options, describeV2 } from "./describe";
 export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
+// the head of a page that answers with a number: a module of its own, so a page without it loads none of it
+export { type Figure, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";

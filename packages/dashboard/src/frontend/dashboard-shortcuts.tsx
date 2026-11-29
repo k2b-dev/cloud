@@ -1,5 +1,5 @@
 import { Button, Choice, Dialog, Field, Input, Select, useLocale } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import {
   DASHBOARD_MAX_HREF_LENGTH,
   DASHBOARD_MAX_TITLE_LENGTH,

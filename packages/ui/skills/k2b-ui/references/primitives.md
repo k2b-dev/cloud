@@ -206,6 +206,16 @@ what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
 
+### Figures
+
+The head of a page whose question is a number ("311 Serverfehler",
+"192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
+`trend` (56 px bars beside it, `label` between `from` and `to` under
+them, `status`), `figures`
+(up to three `{ label, value, unit?, status?, link? }` at the end, a line
+between; three across on the phone without units). Only where the figure
+answers the page's question, once per screen, at the top; never decoration.
+
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
@@ -526,8 +536,7 @@ name wraps in a small table and ends with "…" in one with column widths.
 taller), `none` (no data, a low stub) and `open` (a place not filled, such as
 a shift short of a person: an amber outline). `DayBar` draws a day over its
 hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
-`label`, `color`) with one `label`. `Text type="figure"` (30/34) is the one
-figure of a screen or tile.
+`label`, `color`) with one `label`.
 
 - `Icon`: `name`, `label` (without one it is decoration), `tone`.
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
@@ -830,8 +839,11 @@ figure of a screen or tile.
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
   no primary of the page), children (the sentence and its
-  consequence). Use it for errors with a way out instead of "try again"
-  buttons of your own.
+  consequence), `inset` (a card in a reading column: on the text edges,
+  framed in its tone, rounded; such as "Kurz gesagt" or an internal note
+  above a conversation; `icon={false}` drops the sign, its words then start
+  at the inner edge, as the internal note). Use it for errors with a way out instead of
+  "try again" buttons of your own.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
