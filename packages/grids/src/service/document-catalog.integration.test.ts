@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testInfra } from "../../../../scripts/fixtures/test-infra";
+import { projectPublicWorkspaceState } from "../frontend/_components/workspace/workspace-public-state";
+import { loadGridsWorkspaceState } from "../frontend/_components/workspace/workspace-state";
 import { postgresTest, testShortId, testUuid } from "../integration-test-utils";
 import { migrate } from "../migrate";
 import {
@@ -16,6 +19,7 @@ import {
   loadDocumentWorkflowOrigins,
   loadPeopleNames,
 } from "./document-browse";
+import { provisionDocumentNumberSeries } from "./number-series";
 import { insertTestWorkflow, insertTestWorkflowRun } from "./workflow-test-fixture";
 
 beforeAll(async () => {
@@ -348,5 +352,122 @@ describe("Base document catalog", () => {
     expect(second.hasMore).toBe(false);
     expect(await listDocumentArchiveContents(c.documents.d5, 5, 10)).toEqual({ items: [], total: 2, hasMore: false });
     expect(await listDocumentArchiveContents(c.documents.d1, 0, 10)).toEqual({ items: [], total: 0, hasMore: false });
+  });
+});
+
+/** Who opens the documents screen in these tests: an admin of Base A, as the page's request carries them. */
+const grantAdmin = async (baseId: string) => {
+  const user = testUuid();
+  await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+    VALUES (${user}::uuid, ${`documents-ssr-${user}`}, 'local', 'user', 'Jonas Kern', 'Jonas', 'Kern')`;
+  const [grant] = await sql<{ id: string }[]>`
+    INSERT INTO auth.access (user_id, permission) VALUES (${user}::uuid, 'admin'::auth.permission_level) RETURNING id::text AS id`;
+  await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${grant!.id}::uuid)`;
+  return user;
+};
+
+describe("the documents screen's server render", () => {
+  postgresTest(
+    "reads a pinned number of statements for all documents and a template's tab, with and without an open document",
+    async () => {
+      const c = await insertCatalog();
+      const user = await grantAdmin(c.baseA);
+      // a template has its durable number series from its creation on; the raw catalog rows above leave it out
+      for (const template of [c.invoicePdf, c.receipt]) await provisionDocumentNumberSeries(sql, template.id, "N-{{ series.value }}");
+      // the template was changed last by the person who opens the page: the tab names them in its one people statement
+      await sql`UPDATE grids.document_templates SET updated_by = ${user}::uuid WHERE id = ${c.invoicePdf.id}::uuid`;
+      const [base] = await sql<Array<{ short_id: string }>>`SELECT short_id FROM grids.bases WHERE id = ${c.baseA}::uuid`;
+      const open = await shortIdOf(c.documents.d1);
+      const root = `http://localhost/app/grids/${base!.short_id}`;
+      // the page's SSR path (frontend/[baseId]/page.tsx): the workspace state, then its projection for the browser
+      const render = async (href: string, template?: { table: string; template: string }) => {
+        const state = await loadGridsWorkspaceState(
+          {
+            user: { id: user, memberofGroupIds: [] },
+            baseShortId: base!.short_id,
+            href,
+            activeDocumentTableSlug: template?.table ?? null,
+            activeDocumentTemplateSlug: template?.template ?? null,
+            documentsRequested: !template,
+            dateConfig: { locale: "de", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
+            locale: "de",
+          },
+          // the live cursor comes from NATS, not from Postgres
+          { liveCursor: async () => null },
+        );
+        if (state.kind !== "ok") throw new Error(`documents page did not load: ${state.kind}`);
+        return projectPublicWorkspaceState(state, "de");
+      };
+      const template = { table: c.invoices.shortId, template: c.invoicePdf.shortId };
+      const meter = await meterSql();
+      try {
+        const counts: Record<string, number> = {};
+        const seen: Record<string, string[]> = {};
+        for (const [name, run] of [
+          ["all", () => render(`${root}/documents`)],
+          ["all-open", () => render(`${root}/documents?document=${open}`)],
+          ["template", () => render(`${root}/document/${template.table}/${template.template}`, template)],
+          ["template-open", () => render(`${root}/document/${template.table}/${template.template}?document=${open}`, template)],
+        ] as const) {
+          let page: Awaited<ReturnType<typeof render>> | undefined;
+          seen[name] = await meter.during(async () => {
+            page = await run();
+          });
+          counts[name] = seen[name]!.length;
+          // what the screen shows comes from these statements
+          if (page?.route.kind === "documents" || page?.route.kind === "documentTemplate") expect(page.route.documentCounts.total).toBe(5);
+          if (page?.route.kind === "documentTemplate") expect(page.route.updatedByName).toBe("Jonas Kern");
+          if (name.endsWith("-open")) expect(page && "initialDocument" in page.route && page.route.initialDocument?.id).toBe(open);
+        }
+        // pinned: the workspace (base, grants, catalog, revision, navigation, public ids) plus the screen's own reads: a
+        // page, its counts per template, the facets; an open document adds its row and its files (projected with the
+        // page), a template's tab its months, its number series and one people statement for the page and its editor
+        const pinned = { all: 28, "all-open": 30, template: 32, "template-open": 34 };
+        // the statements by name, when a count moves
+        if (JSON.stringify(counts) !== JSON.stringify(pinned)) console.info(`documents SSR statements: ${JSON.stringify(seen, null, 1)}`);
+        expect(counts).toEqual(pinned);
+      } finally {
+        await meter.close();
+      }
+    },
+  );
+
+  postgresTest("its reads of a Base's documents and a template's use an index, never a scan of all documents", async () => {
+    const c = await insertCatalog();
+    // the planner may scan a tiny table anyway: with scans off it shows the index it can use for each shape
+    const plan = async (statement: string, id: string) =>
+      sql.begin(async (tx) => {
+        await tx`SET LOCAL enable_seqscan = off`;
+        const rows = await tx.unsafe<Array<{ "QUERY PLAN": unknown }>>(`EXPLAIN (FORMAT JSON) ${statement}`, [id]);
+        return JSON.stringify(rows[0]?.["QUERY PLAN"]);
+      });
+    const plans = {
+      // the tabs' counts (countDocumentsByTemplate)
+      counts: await plan("SELECT template_id, count(*) FROM grids.documents WHERE base_id = $1::uuid GROUP BY template_id", c.baseA),
+      // "Alle", newest first (browseDocumentsForBase, list mode)
+      browseBase: await plan(
+        "SELECT id FROM grids.documents WHERE base_id = $1::uuid ORDER BY created_at DESC, id DESC LIMIT 101",
+        c.baseA,
+      ),
+      // a template's tab, newest first (browseDocumentsForTemplate, list mode)
+      browseTemplate: await plan(
+        "SELECT id FROM grids.documents WHERE template_id = $1::uuid ORDER BY created_at DESC, id DESC LIMIT 101",
+        c.invoicePdf.id,
+      ),
+      // the issued months of a template (listDocumentMonthsForTemplate)
+      months: await plan(
+        "SELECT EXTRACT(YEAR FROM created_at AT TIME ZONE 'Europe/Berlin')::int AS year, count(*) FROM grids.documents WHERE template_id = $1::uuid GROUP BY year",
+        c.invoicePdf.id,
+      ),
+    };
+    const indexes = Object.fromEntries(
+      Object.entries(plans).map(([shape, text]) => [shape, [...text.matchAll(/"Index Name":"([^"]+)/g)].map((found) => found[1])]),
+    );
+    console.info(`documents indexes: ${JSON.stringify(indexes)}`);
+    expect(plans.counts).toContain("idx_grids_documents_base_");
+    expect(plans.browseBase).toContain("idx_grids_documents_base_created");
+    expect(plans.browseTemplate).toContain("idx_grids_documents_template");
+    expect(plans.months).toContain("idx_grids_documents_template");
+    for (const each of Object.values(plans)) expect(each).not.toContain('"Seq Scan"');
   });
 });

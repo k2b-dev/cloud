@@ -42,6 +42,15 @@ const required = <T>(value: T | null | undefined, resource: string): T => {
   return value;
 };
 
+/** A page of documents and the open one, projected together: one set of public-id reads for both. */
+const projectPageAndOpen = async (
+  items: Parameters<typeof projectDocuments>[0],
+  open: Parameters<typeof projectDocuments>[0][number] | null,
+) => {
+  const projected = await projectDocuments(open ? [...items, open] : items);
+  return { items: projected.slice(0, items.length), open: open ? (projected.at(-1) ?? null) : null };
+};
+
 const rekey = <T>(values: Record<string, T>, ids: ReadonlyMap<string, string>): Record<string, T> =>
   Object.fromEntries(Object.entries(values).map(([id, value]) => [required(ids.get(id), `map key ${id}`), value]));
 
@@ -270,6 +279,7 @@ const projectRoute = async (
     const [table] = await toPublicTables([route.table]);
     const [template] = await projectDocumentTemplateSummaries([route.template]);
     const editable = route.editableTemplate ? (await projectDocumentTemplates([route.editableTemplate]))[0]! : null;
+    const documents = await projectPageAndOpen(route.initialBrowserPage.items, route.initialDocument);
     return {
       ...route,
       table: required(table, "document table"),
@@ -277,29 +287,31 @@ const projectRoute = async (
       editableTemplate: editable,
       initialRecordId: route.initialRecordId ? required(await projectPublicId("record", route.initialRecordId), "document record") : null,
       initialBrowserPage: {
-        items: await projectDocuments(route.initialBrowserPage.items),
+        items: documents.items,
         cursor: route.initialBrowserPage.nextCursor ?? null,
         hasMore: route.initialBrowserPage.hasMore ?? false,
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
         people: route.people,
       },
-      initialDocument: route.initialDocument ? ((await projectDocuments([route.initialDocument]))[0] ?? null) : null,
+      initialDocument: documents.open,
     };
   }
-  if (route.kind === "documents")
+  if (route.kind === "documents") {
+    const documents = await projectPageAndOpen(route.initialBrowserPage.items, route.initialDocument);
     return {
       ...route,
       initialBrowserPage: {
-        items: await projectDocuments(route.initialBrowserPage.items),
+        items: documents.items,
         cursor: route.initialBrowserPage.nextCursor ?? null,
         hasMore: route.initialBrowserPage.hasMore ?? false,
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
         people: route.people,
       },
-      initialDocument: route.initialDocument ? ((await projectDocuments([route.initialDocument]))[0] ?? null) : null,
+      initialDocument: documents.open,
     };
+  }
   const workflows = await toPublicWorkflows(route.activeWorkflow ? [route.activeWorkflow] : []);
   const overviewRuns = await toPublicWorkflowRuns(route.initialOverview.runs.items);
   const overviewLaunchers = await toPublicWorkflowLaunchers(route.initialOverview.launchers);

@@ -12,11 +12,13 @@ import type { GridsWorkspaceState, OkWorkspaceState, WorkspaceCommon, WorkspaceD
 /**
  * What both document addresses share on their one screen: the counts of its tabs, the document the address opens
  * (`?document=`, when it belongs to the tab), and the names of the people who made the first page's documents.
+ * `alsoNamed`: further people the page names (a template's last editor), read in the same one statement.
  */
 const documentsCommon = async (
   common: WorkspaceCommon,
   items: Array<{ createdBy: string | null }>,
   belongs: (document: { baseId: string; templateId: string | null }) => boolean,
+  alsoNamed: readonly (string | null)[] = [],
 ): Promise<WorkspaceDocumentsCommon> => {
   const named = common.chrome.url.searchParams.get("document");
   const [documentCounts, opened] = await Promise.all([
@@ -24,9 +26,10 @@ const documentsCommon = async (
     named ? gridsService.document.getDocumentByShortId(named) : Promise.resolve(null),
   ]);
   const initialDocument = opened && belongs(opened) ? gridsService.document.summarizeDocument(opened) : null;
-  const people = await gridsService.document.peopleNames(
-    [...items, ...(initialDocument ? [initialDocument] : [])].map((each) => each.createdBy),
-  );
+  const people = await gridsService.document.peopleNames([
+    ...[...items, ...(initialDocument ? [initialDocument] : [])].map((each) => each.createdBy),
+    ...alsoNamed,
+  ]);
   return { documentCounts, initialDocument, people };
 };
 
@@ -46,7 +49,8 @@ export const loadDocumentTemplateState = async (
   // folders before named it); the screen always lists.
   const address = parseTemplateDocumentsState(common.chrome.url.searchParams);
   const timeZone = common.params.dateConfig?.timeZone;
-  const [initialBrowserPage, months, numberSeries, updater] = await Promise.all([
+  const updater = template.updatedBy ?? template.createdBy;
+  const [initialBrowserPage, months, numberSeries] = await Promise.all([
     gridsService.document.browseDocumentsForTemplate({
       templateId: template.id,
       q: address.q,
@@ -59,9 +63,9 @@ export const loadDocumentTemplateState = async (
     }),
     gridsService.document.monthsForTemplate(template.id, timeZone),
     gridsService.document.numberSeriesForTemplates([template.id]),
-    gridsService.document.peopleNames([template.updatedBy ?? template.createdBy]),
   ]);
-  const shared = await documentsCommon(common, initialBrowserPage.items, (document) => document.templateId === template.id);
+  // who changed the template last is named in the page's one people statement
+  const shared = await documentsCommon(common, initialBrowserPage.items, (document) => document.templateId === template.id, [updater]);
   return okState(
     common,
     {
@@ -77,7 +81,7 @@ export const loadDocumentTemplateState = async (
       initialBrowserPage,
       months,
       numberPreview: numberSeries.get(template.id)?.preview ?? null,
-      updatedByName: Object.values(updater)[0] ?? null,
+      updatedByName: (updater && shared.people[updater]) || null,
       ...shared,
     },
     [...common.chrome.titleBase, { title: t.documents }, { title: template.name }],
