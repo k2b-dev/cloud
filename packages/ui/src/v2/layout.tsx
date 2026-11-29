@@ -27,7 +27,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
 import { RowOpen } from "./content";
-import { prepaintScript } from "./fold-measure";
+import { prepaintScript } from "./fold-prepaint";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuItem } from "./menu";

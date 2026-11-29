@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { foldable, measureBar, neverFolds, prepaintScript } from "./fold-measure";
+import { foldable, measureBar, neverFolds } from "./fold-measure";
+import { prepaintScript } from "./fold-prepaint";
 
 // The fold has one measuring (fold-measure.ts): bar-fold.ts, Tabs and the page's script before its first paint call the
 // same functions. The script is their own text, so they must name nothing outside their bodies; and the buttons that
