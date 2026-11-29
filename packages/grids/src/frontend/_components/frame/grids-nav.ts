@@ -271,7 +271,10 @@ export function createGridsNav(state: NavigationState): GridsNav {
         : []),
       ...analysis.workflows.map((resource) => place(resource)),
     ];
-    const analysisItems = bounded("analysis", evaluation.map((item) => ({ items: [item], current: !!item.current })));
+    const analysisItems = bounded(
+      "analysis",
+      evaluation.map((item) => ({ items: [item], current: !!item.current })),
+    );
     return [head, ...places, ...(analysisItems.length ? [{ label: t().analysis, items: analysisItems }] : [])];
   });
 

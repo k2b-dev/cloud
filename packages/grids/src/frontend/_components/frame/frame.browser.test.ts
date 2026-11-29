@@ -925,7 +925,11 @@ describe("the sidebar of a base with 1,000 tables stays bounded", () => {
     const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
     try {
       expect(await tables(tab).count()).toBe(12);
-      expect(await nav(tab).getByRole("link", { name: /^Tabelle 12 / }).getAttribute("href")).toBe("/app/grids/Bas001/table/T00011");
+      expect(
+        await nav(tab)
+          .getByRole("link", { name: /^Tabelle 12 / })
+          .getAttribute("href"),
+      ).toBe("/app/grids/Bas001/table/T00011");
       const more = nav(tab).getByRole("button", { name: "988 weitere" });
       expect(await more.count()).toBe(1);
       // Übersicht, 12 tables and “988 weitere”, the form, the app, and Auswertung's queries, documents and 2 workflows
