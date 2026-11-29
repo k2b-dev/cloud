@@ -1038,12 +1038,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           actions={
             <>
               {claimAction()}
-              {/* Tasks and events alike are marked done, as on main; the D key does the same. */}
+              {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
+                  Mark complete stands for it (`floats`). */}
               <Show when={canEditItem()}>
                 <Button
                   icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
                   busy={completeMutation.loading()}
                   disabled={busy() || completionBlocked()}
+                  floats
                   onClick={() => void toggleCompleted()}
                 >
                   {isCompleted() ? t.reopen : t.markComplete}

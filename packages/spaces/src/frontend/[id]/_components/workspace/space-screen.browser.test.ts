@@ -453,6 +453,12 @@ describe("a Space on v2", () => {
       const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
       await foot.waitFor();
       expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Mark complete"]);
+      // the foot's Mark complete is the one on the phone: the head's floats (`floats`, mockup v6 frame "task" at 390)
+      const shown = tab
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Mark complete" })
+        .filter({ visible: true });
+      expect(await shown.count()).toBe(1);
       const box = await foot.boundingBox();
       expect(box && Math.abs(box.y + box.height - 844) <= 2).toBe(true);
       await foot.getByRole("button", { name: "Comment" }).click();

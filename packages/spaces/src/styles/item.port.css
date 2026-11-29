@@ -352,8 +352,10 @@
     display: block;
     height: 66px;
   }
-  /* the frame's phone has no step */
-  .it-step {
+  /* the frame's phone has no step and no second Mark complete: the foot's stands for it (`floats`) */
+  /* `:root` outweighs the v2 button's own display, as the hidden h1's canvas does (space-head.port.css) */
+  .it-step,
+  :root .it-acts > [data-floats] {
     display: none;
   }
 }
