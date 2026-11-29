@@ -1477,7 +1477,11 @@ name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
 A shard names each suite that ran more than 1.2 times its weight, so the table
-is refreshed before the shard reaches its budget. Integration keeps the Grids
+is refreshed before the shard reaches its budget. Each suite runs in a session of
+its own. A process that is still running in that session after the suite
+exited is stopped, and the shard names the suite and the process in a
+"Test suite left processes running" warning. Such a process holds the job's
+output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
 exclusion; Grids certification runs in its own path-filtered job. Every
 integration shard gets fresh service containers, and `gate` requires the whole
 matrix to succeed. Stalwart starts on every integration shard because suite
