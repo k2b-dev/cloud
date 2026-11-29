@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
@@ -11,7 +11,7 @@ import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";
-import { subscribeToSpacesDetailStep } from "./workspace-events";
+import { announceSpacesDetailPositions, subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
   /** The Space's head: the pane's toolbar joins it as one block. */
@@ -104,6 +104,14 @@ export default function ItemsPane(props: Props) {
     };
     document.addEventListener("pointermove", postpone);
     onCleanup(() => document.removeEventListener("pointermove", postpone));
+  });
+
+  // An open item's head says where it stands among the rows ("4 of 12"): once changed rows are drawn, it asks again.
+  createEffect(() => {
+    result();
+    leaving.held();
+    const frame = requestAnimationFrame(announceSpacesDetailPositions);
+    onCleanup(() => cancelAnimationFrame(frame));
   });
 
   const empty = () => result().items.length === 0 && leaving.held().size === 0;

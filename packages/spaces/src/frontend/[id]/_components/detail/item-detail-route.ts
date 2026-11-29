@@ -8,6 +8,7 @@ import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import {
   publishSpacesDetailState,
+  requestSpacesDetailPosition,
   requestSpacesDetailStep,
   requestSpacesRouteNavigation,
   SPACES_DETAIL_NAVIGATION_EVENT,
@@ -329,6 +330,8 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     baseHref: () => detailBaseHref(source()),
     close: () => requestSpacesRouteNavigation(detailBaseHref(source()), { scroll: "preserve" }),
     step: (direction: 1 | -1) => requestSpacesDetailStep(direction, detailRequest(source())),
+    /** Where the open item stands among the rows the step goes through ("4 of 12"); null where the view does not step. */
+    position: () => requestSpacesDetailPosition(detailRequest(source())),
     wormholes: () => wormholesQuery.data() ?? props.wormholes,
     access: () =>
       props.accessVisible

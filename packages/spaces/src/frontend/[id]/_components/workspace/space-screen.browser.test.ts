@@ -142,7 +142,8 @@ describe("a Space on v2", () => {
     try {
       await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
       await tab.waitForURL(/item=Item05/);
-      await tab.locator('[data-k2-part="Pane"][data-detail]').getByText("Count stock on shelf B").first().waitFor();
+      // the item's head names it (ItemHead.port.tsx)
+      await tab.locator('[data-k2-part="Pane"][data-detail] .it-dhead h2').filter({ hasText: "Count stock on shelf B" }).waitFor();
       await tab.goBack();
       await tab.waitForFunction(() => !location.search.includes("item="));
       await settled(tab);
@@ -356,6 +357,48 @@ describe("a Space on v2", () => {
       expect((await head.locator(".it-ometa").textContent())?.startsWith("Task · ")).toBe(true);
       expect(await head.locator(".it-dfacts dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);
       expect(await detail.locator(':scope > [data-slot="status"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // The frame "task" (coordinator 29.11.): the open item's head carries its bar on the tint, the step through the view
+  // first – ↑ "Previous task" and ↓ "Next task", as K and J, then where it stands ("4 of 12") – and its deeds after them;
+  // no bar of the pane above it. The arrows update the address and the position, and the one that leads nowhere is off.
+  test("1440: the item head's arrows step through the list, with the address and 'n of m', and stop at the ends", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
+    try {
+      const rows = tab.locator(".sl-it a.sl-t");
+      await rows.first().waitFor();
+      const ids = await rows.evaluateAll((links) =>
+        links.map((link) => new URL((link as HTMLAnchorElement).href).searchParams.get("item")),
+      );
+      expect(ids.length).toBeGreaterThan(2);
+      const at = (index: number) =>
+        tab.waitForFunction(
+          ([id, text]) =>
+            new URL(window.location.href).searchParams.get("item") === id &&
+            document.querySelector('[data-k2-part="Pane"][data-detail] .it-dhead .it-pos')?.textContent === text,
+          [ids[index], `${index + 1} of ${ids.length}`] as const,
+        );
+      await rows.first().click();
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const head = detail.locator(".it-dhead[data-port]");
+      const previous = head.getByRole("button", { name: "Previous task" });
+      const next = head.getByRole("button", { name: "Next task" });
+      await at(0);
+      expect(await detail.locator(':scope > [data-slot="head"]').count()).toBe(0);
+      expect(await previous.isDisabled()).toBe(true);
+      expect(await next.isDisabled()).toBe(false);
+      await next.click();
+      await at(1);
+      expect(await previous.isDisabled()).toBe(false);
+      await previous.click();
+      await at(0);
+      await tab.goto(new URL(`/app/spaces/Space1?view=list&item=${ids.at(-1)}`, tab.url()).href);
+      await at(ids.length - 1);
+      expect(await head.getByRole("button", { name: "Next task" }).isDisabled()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -578,7 +621,7 @@ describe("a Space on v2", () => {
   }, 60_000);
 
   // The phone's main action is the main action of the page in view: the list's "New task" floats over the list, an
-  // open item is its own page with back, its title and its deeds in its head, and the list's action leaves with the list.
+  // open item is its own page with back, its head and Mark complete in its foot, and the list's action leaves with the list.
   test("on the phone the list's New task floats over the list, leaves while an item is open, and comes back with the list", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list");
     try {
@@ -586,8 +629,7 @@ describe("a Space on v2", () => {
       await fab.waitFor({ state: "visible" });
       await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
       await tab.waitForURL(/item=Item05/);
-      const head = tab.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
-      await head.getByRole("button", { name: "Mark complete" }).waitFor();
+      await tab.locator('[data-k2-part="Pane"][data-detail] .it-foot').getByRole("button", { name: "Mark complete" }).waitFor();
       expect(await fab.count()).toBe(0);
       await tab.locator('[data-k2-part="Back"] a').waitFor({ state: "visible" });
       await tab.locator('[data-k2-part="Back"] a').click();

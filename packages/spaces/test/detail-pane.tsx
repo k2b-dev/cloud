@@ -28,6 +28,7 @@ export function DetailPaneFixture(props: {
     baseHref: () => base,
     close: () => undefined,
     step: () => undefined,
+    position: () => null,
     wormholes: () => [],
     access: () => props.access ?? null,
     scrollKey: () => "test-detail",

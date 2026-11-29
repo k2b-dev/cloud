@@ -3,20 +3,50 @@
    identity head. Values map to @k2b/ui v2 tokens as in my-work.css; the mockup's own numbers stay where no token
    exists: the 40 px mark with an 11 px radius and a 21 px symbol, the name 18/24 in 600, the facts' 54 px indent under
    the name and 32 px apart, the tint at 6 % of the Space's colour. It reads tokens only and names no v2 class. Scope:
-   `.it-dhead`, the identity head in the open item's Canvas; the pane's head (its deeds) and the sections under it stay
-   @k2b/ui. */
+   `.it-dhead`, the open item's head in its Canvas (ItemHead.port.tsx: the bar with the step and the deeds, then the
+   identity), and the sections under it. */
 
 .it-dhead {
   container: it / inline-size;
   --it-tint: color-mix(in srgb, var(--it-c, var(--k2-app, var(--k2-blue))) 6%, var(--k2-surface));
   background: var(--it-tint);
-  padding: 12px var(--k2-edge) 16px;
+  padding: 0 var(--k2-edge) 16px;
   border-bottom: 1px solid var(--k2-line);
   color: var(--k2-text);
   font: var(--k2-t-row);
 }
 .it-dhead :where(h2, p, dl, dd) {
   margin: 0;
+}
+/* the head's bar on the same tint (spaces.css: `.dbar`, 52 px): the step through the view – its arrows 4 px before the
+   name's edge, then where the item stands in quiet, even figures – and the deeds at its end */
+.it-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  margin: 0 -8px 4px -4px;
+}
+.it-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.it-pos {
+  margin-left: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.it-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
 }
 .it-top {
   display: flex;
@@ -294,7 +324,7 @@
 
 /* ── the phone foot (spaces.css: `.dfoot`): Comment and Mark complete fixed at the screen's bottom on the phone, with a
    reserve of its height in the pane's flow, so the last section is never covered and nothing moves; wide screens show
-   none (the deeds stand in the pane's head) ── */
+   none (the deeds stand in the head's bar) ── */
 .it-foot,
 .it-foot-reserve {
   display: none;
@@ -321,6 +351,16 @@
   .it-foot-reserve {
     display: block;
     height: 66px;
+  }
+  /* the frame's phone has no step */
+  .it-step {
+    display: none;
+  }
+}
+/* on the phone the detail is the page with its way back (Pane `back`), which stands for the close × */
+@media not all and (min-width: 768px) {
+  :root .it-acts > [data-closes] {
+    display: none;
   }
 }
 

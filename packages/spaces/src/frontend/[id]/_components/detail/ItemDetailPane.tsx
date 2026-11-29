@@ -56,11 +56,17 @@ import {
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
 import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
-import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import {
+  invalidateSpacesData,
+  requestSpacesRouteNavigation,
+  SPACES_DETAIL_POSITIONS_EVENT,
+  type SpacesDetailPosition,
+} from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
 import EventInvitations from "./EventInvitations.port";
+import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
 import type { useItemDetailRoute } from "./item-detail-route";
@@ -186,12 +192,22 @@ export default function ItemDetailPane(props: Props) {
       }
     >
       {/* Not keyed: a refreshed snapshot of the same item keeps its editors, focus and drafts. */}
-      {(detail) => <ItemDetail {...props} detail={detail()} close={closeButton} />}
+      {(detail) => (
+        <ItemDetail
+          {...props}
+          detail={detail()}
+          close={closeButton}
+          // the head's arrows step as J and K do from inside the detail: the next item's name takes the focus
+          stepTo={(direction) => {
+            if (props.route.step(direction)) setTitleWanted(true);
+          }}
+        />
+      )}
     </Show>
   );
 }
 
-function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement }) {
+function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement; stepTo: (direction: 1 | -1) => void }) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
@@ -947,6 +963,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
     editable?.focus();
   };
+  const [position, setPosition] = createSignal<SpacesDetailPosition | null>(null);
+  createEffect(() => {
+    if (!props.steppable) return;
+    // the item shown and its refreshed snapshot: the view marks the new row in the same turn, so ask after it drew
+    props.detail;
+    const frame = requestAnimationFrame(() => setPosition(props.route.position()));
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+  onMount(() => {
+    if (!props.steppable) return;
+    const again = () => setPosition(props.route.position());
+    window.addEventListener(SPACES_DETAIL_POSITIONS_EVENT, again);
+    onCleanup(() => window.removeEventListener(SPACES_DETAIL_POSITIONS_EVENT, again));
+  });
   const claimAction = () => {
     const claim = item().claim;
     if (isEvent() || isCompleted() || !canEditItem()) return undefined;
@@ -974,12 +1004,38 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
-      // The pane's head holds the deeds (the mockup's bar: claim, Mark complete, the menu, close); the name and the key
-      // facts stand in the tinted identity head under it (item.port.css). k2b-ui gap (UP): the bar on the Space's tint,
-      // the step arrows and "4 of 12" (J and K step through the rows today).
-      head={
-        <Bar
-          end={
+      // No head of the pane: the item's own head (ItemHead.port.tsx) carries the mockup's bar on the Space's tint.
+    >
+      {/* The open item's head, ported from the approved mockup v6 (frame "task", ItemHead.port.tsx, item.port.css): on
+          the Space's tint its bar – the step through the view, where it stands, its deeds – then its kind's mark, its
+          name, one quiet line, and the three key facts side by side: when, who and its status, each changed in place by
+          an editor. */}
+      <Canvas label={t.keyFacts}>
+        <ItemHead
+          color={hex(props.space.color)}
+          icon={isEvent() ? "calendar-event" : "circle-check"}
+          title={item().title}
+          step={props.steppable ? { position: position(), go: props.stepTo } : undefined}
+          meta={
+            <>
+              {quietLine()}
+              <Show when={recurring()}>
+                {" · "}
+                <a
+                  class="it-series"
+                  href={seriesHref()}
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    open(seriesHref());
+                  }}
+                >
+                  {t.viewSeries}
+                </a>
+              </Show>
+            </>
+          }
+          actions={
             <>
               {claimAction()}
               {/* Tasks and events alike are marked done, as on main; the D key does the same. */}
@@ -988,7 +1044,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
                   busy={completeMutation.loading()}
                   disabled={busy() || completionBlocked()}
-                  keep
                   onClick={() => void toggleCompleted()}
                 >
                   {isCompleted() ? t.reopen : t.markComplete}
@@ -998,41 +1053,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               {props.close()}
             </>
           }
-        />
-      }
-    >
-      {/* The open item's identity head, ported from the approved mockup v6 (frame "task", styles in item.port.css): on the
-          Space's tint its kind's mark, its name, one quiet line, and the three key facts side by side – when, who and its
-          status, each changed in place by an editor. The pane's head keeps the deeds. */}
-      <Canvas label={t.keyFacts}>
-        <header class="it-dhead" data-port="" style={{ "--it-c": hex(props.space.color) }}>
-          <div class="it-top">
-            <span class="it-mark">
-              <i class={`ti ti-${isEvent() ? "calendar-event" : "circle-check"}`} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 class="it-h1" tabIndex={-1}>
-                {item().title}
-              </h2>
-              <p class="it-ometa">
-                {quietLine()}
-                <Show when={recurring()}>
-                  {" · "}
-                  <a
-                    class="it-series"
-                    href={seriesHref()}
-                    onClick={(event) => {
-                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      open(seriesHref());
-                    }}
-                  >
-                    {t.viewSeries}
-                  </a>
-                </Show>
-              </p>
-            </div>
-          </div>
+        >
           <dl class="it-dfacts">
             <div>
               <dt>{isEvent() ? t.when : t.due}</dt>
@@ -1116,7 +1137,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </dd>
             </div>
           </dl>
-        </header>
+        </ItemHead>
         {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
             deed at its end; then the section's own form. */}
         <section class="it-sec" aria-label={t.properties}>
