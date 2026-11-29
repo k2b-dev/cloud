@@ -129,7 +129,7 @@ test("the server's markup is the first client picture: the same data from JSON r
   const client = render(JSON.parse(JSON.stringify(data)));
   expect(client).toBe(server);
   expect(server).toContain("Stripe Zahlungen");
-  expect(server).toContain("Eingehende Anfrage");
+  expect(server).toContain("payment_intent.succeeded");
 });
 
 test("endpoints that could not be read say so instead of offering the first one", async () => {

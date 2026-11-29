@@ -442,7 +442,9 @@ test("the event's start opens a calendar with its time", async () => {
 
 const webhooks = (page: Page, address: string) => page.goto(new URL(address, server.url).href);
 // the head of the requests: their count and the statement of what matters now
-const status = (page: Page) => page.locator('[data-k2-part="Section"][aria-label="Anfragen"]').first().textContent();
+const status = (page: Page) => page.locator('[data-k2-part="StatusRow"]').first().textContent();
+// the open request: its pane beside the list, named by what the request is about
+const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Cells"]');
 const FIRST_REQUEST = "10000000-0000-4000-8000-000000000001";
 
 test("a request opens beside the list in place, stays in the address through back and reload, and closes", async () => {
@@ -452,18 +454,20 @@ test("a request opens beside the list in place, stays in the address through bac
       const errors = pageErrors(page);
       await webhooks(page, "/tools/webhooks?fixture=normal");
       await page.locator(`a[href*="request=${FIRST_REQUEST}"]:visible`).first().click();
-      await page.getByText("Eingehende Anfrage", { exact: true }).waitFor();
+      await openRequest(page).waitFor();
       expect(new URL(page.url()).searchParams.get("request")).toBe(FIRST_REQUEST);
-      expect(await page.getByText("payment_intent.succeeded", { exact: true }).count()).toBe(1);
+      expect(
+        await page.locator('[data-k2-part="Pane"][data-detail]').getByText("payment_intent.succeeded", { exact: true }).count(),
+      ).toBeGreaterThan(0);
       // a reload shows the same request: the address holds it
       await page.reload();
-      await page.getByText("Eingehende Anfrage", { exact: true }).waitFor();
+      await openRequest(page).waitFor();
       if (width > 768) await page.getByRole("link", { name: "Schließen" }).click();
       else await page.getByRole("link", { name: "Anfragen" }).click();
-      await page.getByText("Eingehende Anfrage", { exact: true }).waitFor({ state: "detached" });
+      await openRequest(page).waitFor({ state: "detached" });
       expect(new URL(page.url()).searchParams.has("request")).toBe(false);
       await page.goBack();
-      await page.getByText("Eingehende Anfrage", { exact: true }).waitFor();
+      await openRequest(page).waitFor();
       expect(new URL(page.url()).searchParams.get("request")).toBe(FIRST_REQUEST);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(errors).toEqual([]);
@@ -488,15 +492,11 @@ test("a filter from the address and the search narrow the requests, and an empty
     expect(new URL(page.url()).searchParams.get("method")).toBe("GET");
     await page.getByRole("link", { name: "Filter zurücksetzen" }).click();
     await page.waitForURL((url) => !url.searchParams.has("q") && !url.searchParams.has("method"));
-    await page.waitForFunction(() =>
-      document.querySelector('[data-k2-part="Section"][aria-label="Anfragen"]')?.textContent?.includes("24 Anfragen"),
-    );
+    await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("24 Anfragen"));
     // a press on an endpoint shows its requests, in the address
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
-    await page.waitForFunction(() =>
-      document.querySelector('[data-k2-part="Section"][aria-label="Anfragen"]')?.textContent?.includes("7 Anfragen"),
-    );
+    await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("7 Anfragen"));
   } finally {
     await page.close();
   }
@@ -505,10 +505,7 @@ test("a filter from the address and the search narrow the requests, and an empty
 test("back and forward undo a search and an endpoint press, and the list follows the address", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const shows = (count: string) =>
-    page.waitForFunction(
-      (text) => document.querySelector('[data-k2-part="Section"][aria-label="Anfragen"]')?.textContent?.includes(text),
-      count,
-    );
+    page.waitForFunction((text) => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes(text), count);
   try {
     await webhooks(page, "/tools/webhooks?fixture=normal");
     await shows("24 Anfragen");
@@ -545,7 +542,7 @@ test("an endpoint is created in a dialog and deleted after a question", async ()
     await dialog.getByRole("button", { name: "Erstellen" }).click();
     await page.getByText("Endpunkt erstellt", { exact: true }).waitFor();
     await page.getByText("Mollie Test", { exact: true }).waitFor();
-    expect(await page.getByText("https://cloud.example.test/tools/api/webhooks/receive/wh_new1", { exact: true }).count()).toBe(1);
+    expect(await page.getByText("…/receive/wh_new1", { exact: true }).count()).toBe(1);
 
     await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).click();
     await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
@@ -563,7 +560,7 @@ test("a request is sent from its dialog, the form names what is wrong, and the a
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await webhooks(page, "/tools/webhooks?mode=send&fixture=normal");
-      expect(await status(page)).toContain("3 Antworten mit Fehler");
+      expect(await status(page)).toContain("3 von 6 Antworten mit Fehler");
       expect(await status(page)).toContain("6 Anfragen");
       await page.getByRole("button", { name: "Anfrage senden" }).first().click();
       const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
@@ -576,7 +573,7 @@ test("a request is sent from its dialog, the form names what is wrong, and the a
       await dialog.getByRole("textbox", { name: "Header" }).fill('{ "x-test": "1" }');
       await dialog.getByRole("button", { name: "Senden" }).click();
       await page.getByText("Anfrage gesendet", { exact: true }).waitFor();
-      await page.getByText("Ausgehende Anfrage", { exact: true }).last().waitFor();
+      await openRequest(page).waitFor();
       expect(new URL(page.url()).searchParams.get("mode")).toBe("send");
       expect(new URL(page.url()).searchParams.get("request")).toMatch(/^40000000-/);
       expect(await page.getByText("https://hooks.example.test/neu?x=1", { exact: true }).count()).toBeGreaterThan(0);

@@ -1,6 +1,23 @@
 import type { Column, OnNavigate } from "@k2b/ui/v2";
-import { Bar, Button, Chip, Empty, Facts, Pane, Prose, Section, Table, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  Cells,
+  Chip,
+  Empty,
+  Facts,
+  Inline,
+  Mark,
+  Notice,
+  Pane,
+  Prose,
+  RecordHead,
+  Section,
+  Table,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
 import type { WebhookLog } from "./webhook-queries";
@@ -34,13 +51,54 @@ export const StatusChip = (props: { log: WebhookLog; t: WebhookMessages }) => (
 );
 
 export const targetOf = (log: WebhookLog) => log.path || log.url;
+/** How long the answer took: "96 ms", "2,1 s". */
+export const durationOf = (log: WebhookLog, locale: string) => {
+  if (log.durationMs === null) return "–";
+  if (log.durationMs < 1000) return `${log.durationMs} ms`;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(log.durationMs / 1000)} s`;
+};
+/** The answer as state, colour and word: the code with what it means, or the failure in words. */
+export const AnswerState = (props: { log: WebhookLog; t: WebhookMessages }) => (
+  <Show when={!props.log.error} fallback={<Chip status="bad">{props.t.noAnswer}</Chip>}>
+    <Show when={props.log.responseStatus} fallback={<Chip status="ok">{props.t.statusLogged}</Chip>}>
+      {(code) => (
+        <Chip status={code() >= 500 ? "bad" : code() >= 400 ? "bad" : code() >= 300 ? "warn" : "ok"}>
+          {`${code()} ${code() >= 500 ? props.t.answerUnavailable : code() >= 400 ? props.t.answerRefused : code() === 204 ? props.t.answerEmpty : props.t.answerOk}`}
+        </Chip>
+      )}
+    </Show>
+  </Show>
+);
 const kindAndSize = (log: WebhookLog) =>
   [log.requestContentType?.split(";")[0], log.requestBody ? `${new TextEncoder().encode(log.requestBody).length} B` : null]
     .filter(Boolean)
     .join(" · ") || "–";
+export const hostOf = (log: WebhookLog) => (URL.canParse(log.url) ? new URL(log.url).host : log.url);
 const hostAndDuration = (log: WebhookLog) => {
   const host = URL.canParse(log.url) ? new URL(log.url).host : log.url;
   return log.durationMs === null ? host : `${host} · ${log.durationMs} ms`;
+};
+/** Bytes of a body as a person reads them: "38 B", "1,2 KB". */
+export const sizeOf = (log: WebhookLog, locale: string) => {
+  if (!log.requestBody) return "–";
+  const bytes = new TextEncoder().encode(log.requestBody).length;
+  if (bytes < 1024) return `${bytes} B`;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
+};
+/** What a request is about in one line: the event a service names (type, topic, event, action), else its body or query. */
+export const summaryOf = (log: WebhookLog) => {
+  const parsed = parseJsonLike(log.requestBody);
+  if (parsed.ok && parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value)) {
+    const fields = new Map<string, unknown>(Object.entries(parsed.value));
+    for (const key of ["type", "topic", "event", "action", "event_type"]) {
+      const value = fields.get(key);
+      if (typeof value === "string" && value) return value;
+    }
+  }
+  // services that name their event in a header (Shopify, GitHub, GitLab)
+  for (const [name, value] of Object.entries(log.requestHeaders ?? {})) if (/^x-[a-z-]*(topic|event)$/i.test(name) && value) return value;
+  if (log.requestBody) return shortBody(log.requestBody);
+  return log.query || "–";
 };
 export const shortBody = (value: string | null) => {
   if (!value) return "–";
@@ -63,29 +121,53 @@ export const RequestTable = (props: {
   empty: { icon: string; text: string; action?: { label: string; icon: string; href: string } };
   /** Received requests name their endpoint (each was logged, so they need no state); sent ones show the answer. */
   endpointOf?: (log: WebhookLog) => string;
+  /** The endpoint's mark beside its name. */
+  markOf?: (log: WebhookLog) => { icon: string; color?: string };
+  locale: string;
 }) => {
   const columns = (): Column<WebhookLog>[] => {
+    const time: Column<WebhookLog> = {
+      title: props.t.colTime,
+      width: { min: 104, default: 112 },
+      cell: (row) => props.when(row.createdAt),
+    };
     const method: Column<WebhookLog> = {
       title: props.t.colMethod,
       width: { min: 88, default: 92 },
       cell: (row) => <MethodChip method={row.method} />,
     };
-    const time: Column<WebhookLog> = {
-      title: props.t.colTime,
-      width: { min: 104, default: 120 },
-      cell: (row) => props.when(row.createdAt),
-    };
-    // the body takes what is left and gives way first; the content type stands in the open request
-    const body: Column<WebhookLog> = { title: props.t.colBody, cell: (row) => shortBody(row.requestBody), drop: true };
+    // what the request is about takes what is left and gives way first; its whole body stands in the open request
+    const body: Column<WebhookLog> = { title: props.t.colBody, cell: (row) => summaryOf(row), drop: true };
     const endpointOf = props.endpointOf;
     if (endpointOf)
-      return [method, { title: props.t.filterEndpoint, width: { min: 140, default: 180 }, cell: (row) => endpointOf(row) }, time, body];
+      return [
+        time,
+        method,
+        {
+          title: props.t.filterEndpoint,
+          width: { min: 160, default: 220 },
+          cell: (row) => (
+            <Inline>
+              <Mark {...(props.markOf?.(row) ?? { icon: "webhook" })} />
+              {endpointOf(row)}
+            </Inline>
+          ),
+        },
+        body,
+        { title: props.t.colSize, width: { min: 72, default: 80 }, align: "end", cell: (row) => sizeOf(row, props.locale), drop: true },
+      ];
     return [
-      method,
-      { title: props.t.colTarget, width: { min: 120, default: 150 }, cell: (row) => targetOf(row) },
-      { title: props.t.colStatus, width: { min: 96, default: 104 }, cell: (row) => <StatusChip log={row} t={props.t} /> },
       time,
-      body,
+      method,
+      { title: props.t.colTarget, width: { min: 104, default: 120 }, cell: (row) => ({ lines: [hostOf(row), targetOf(row)] }) },
+      { title: props.t.colStatus, width: { min: 136, default: 140 }, cell: (row) => <AnswerState log={row} t={props.t} /> },
+      {
+        title: props.t.colDuration,
+        width: { min: 72, default: 80 },
+        align: "end",
+        cell: (row) => durationOf(row, props.locale),
+        drop: true,
+      },
     ];
   };
   return (
@@ -135,27 +217,34 @@ const codeBlock = (text: string) => {
   return `${fence}\n${text}\n${fence}`;
 };
 
+/** Nested fields as dot paths ("data.object.id"), three levels deep; deeper values stay JSON. */
+const flatten = (value: unknown, prefix = "", depth = 0): (readonly [string, unknown])[] => {
+  const name = (key: string) => (prefix ? `${prefix}.${key}` : key);
+  if (Array.isArray(value) && depth < 3) return value.flatMap((item, index) => flatten(item, name(String(index)), depth + 1));
+  if (value && typeof value === "object" && depth < 3)
+    return Object.entries(value).flatMap(([key, item]) => flatten(item, name(key), depth + 1));
+  return [[prefix || "value", value] as const];
+};
+
 /** A body or the headers of a request: its fields as facts, or the raw text; both can be copied. */
-const Part = (props: { icon: string; title: string; value: unknown; t: WebhookMessages; copy: (text: string) => void }) => {
+const Part = (props: { title: string; count?: string; value: unknown; t: WebhookMessages; copy: (text: string) => void }) => {
   const [raw, setRaw] = createSignal(false);
   const parsed = () => parseJsonLike(props.value);
   const fields = () => {
     const data = parsed();
     if (!data.ok) return [];
-    if (Array.isArray(data.value)) return data.value.map((value, index) => [String(index), value] as const);
-    if (data.value && typeof data.value === "object") return Object.entries(data.value);
-    return [["value", data.value] as const];
+    return flatten(data.value);
   };
   const text = () => rawText(props.value);
   return (
     <Section
-      icon={props.icon}
       title={props.title}
+      count={props.count}
       actions={
         text()
           ? parsed().ok
             ? [
-                { label: raw() ? props.t.pretty : props.t.raw, icon: raw() ? "list-details" : "code", onClick: () => setRaw(!raw()) },
+                { label: raw() ? props.t.fields : props.t.raw, icon: raw() ? "list-details" : "code", onClick: () => setRaw(!raw()) },
                 { label: props.t.copy, icon: "copy", onClick: () => props.copy(text()) },
               ]
             : [{ label: props.t.copy, icon: "copy", onClick: () => props.copy(text()) }]
@@ -193,6 +282,9 @@ export const RequestPane = (props: {
   listLabel: string;
   closeHref: string;
   onClose: OnNavigate;
+  /** The endpoint's mark before the request's name. */
+  mark?: { icon: string; color?: string };
+  locale: string;
 }) => {
   const toast = useToast();
   const copy = (text: string) =>
@@ -201,7 +293,9 @@ export const RequestPane = (props: {
       () => toast(props.t.copyFailed, { status: "bad" }),
     );
   const kind = (log: WebhookLog) => (log.direction === "incoming" ? props.t.incomingRequest : props.t.outgoingRequest);
-  const title = () => (props.log ? (props.endpointName ?? kind(props.log)) : props.t.requests);
+  // what the request is about names it: the event a service sends, or where a sent request went
+  const title = () => (props.log ? (props.log.direction === "incoming" ? summaryOf(props.log) : hostOf(props.log)) : props.t.requests);
+  const headerCount = (headers: Record<string, string> | null) => String(Object.keys(headers ?? {}).length);
   return (
     <Pane
       detail
@@ -209,7 +303,24 @@ export const RequestPane = (props: {
       back={{ label: props.listLabel, href: props.closeHref, onNavigate: props.onClose }}
       head={
         <Bar
-          start={<Text type="lead">{title()}</Text>}
+          start={
+            <Show when={props.log} fallback={<Text type="lead">{title()}</Text>}>
+              {(log) => (
+                <RecordHead
+                  name={title()}
+                  mark={
+                    log().direction === "incoming"
+                      ? (props.mark ?? { icon: "webhook" })
+                      : { icon: "send", color: methodColors[log().method] }
+                  }
+                  ids={[
+                    { icon: log().direction === "incoming" ? "webhook" : "send", value: props.endpointName ?? kind(log()) },
+                    { icon: "clock", value: props.when(log().createdAt) },
+                  ]}
+                />
+              )}
+            </Show>
+          }
           end={
             <>
               <Show when={props.log}>
@@ -226,32 +337,56 @@ export const RequestPane = (props: {
       <Show when={props.log} fallback={<Empty icon="file-off" text={props.t.requestGone} />}>
         {(log) => (
           <>
-            <Section icon="info-circle" title={kind(log())}>
+            <Cells>
+              <Cells.Cell icon="arrows-exchange" label={props.t.methodLabel} value={<MethodChip method={log().method} />} />
+              <Cells.Cell icon="circle-check" label={props.t.answerLabel} value={<AnswerState log={log()} t={props.t} />} />
+              <Cells.Cell
+                icon={log().direction === "incoming" ? "file" : "clock"}
+                label={log().direction === "incoming" ? props.t.sizeLabel : props.t.colDuration}
+                value={log().direction === "incoming" ? sizeOf(log(), props.locale) : durationOf(log(), props.locale)}
+              />
+            </Cells>
+            <Show when={log().error}>
+              {(reason) => (
+                <Notice tone="bad" title={props.t.noAnswer}>
+                  {reason()}
+                </Notice>
+              )}
+            </Show>
+            <Part
+              title={props.t.contentLabel}
+              count={log().requestContentType?.split(";")[0]}
+              value={log().requestBody}
+              t={props.t}
+              copy={copy}
+            />
+            <Show when={log().direction === "outgoing"}>
+              <Part title={props.t.responseBody} value={log().responseBody} t={props.t} copy={copy} />
+            </Show>
+            <Part
+              title={props.t.headersCount}
+              count={headerCount(log().requestHeaders)}
+              value={log().requestHeaders}
+              t={props.t}
+              copy={copy}
+            />
+            <Show when={log().direction === "outgoing"}>
+              <Part
+                title={props.t.responseHeaders}
+                count={headerCount(log().responseHeaders)}
+                value={log().responseHeaders}
+                t={props.t}
+                copy={copy}
+              />
+            </Show>
+            <Section title={props.t.addressLabel}>
               <Facts
                 items={[
-                  { label: props.t.methodLabel, value: <MethodChip method={log().method} /> },
-                  { label: props.t.colStatus, value: <StatusChip log={log()} t={props.t} /> },
-                  { label: props.t.address, value: log().url, mono: true, copy: log().url },
-                  ...(log().query ? [{ label: props.t.queryLabel, value: log().query, mono: true }] : []),
-                  { label: props.t.contentType, value: log().requestContentType ?? "–" },
-                  { label: props.t.duration, value: log().durationMs === null ? "–" : `${log().durationMs} ms` },
-                  { label: props.t.at, value: props.when(log().createdAt) },
-                  ...(log().error ? [{ label: props.t.statusError, value: log().error ?? "" }] : []),
+                  { label: props.t.pathLabel, value: log().url, mono: true, copy: log().url },
+                  { label: props.t.queryLabel, value: log().query || props.t.noQuery, mono: Boolean(log().query) },
                 ]}
               />
             </Section>
-            <Part icon="file-upload" title={props.t.requestBody} value={log().requestBody} t={props.t} copy={copy} />
-            <Show when={log().direction === "outgoing"}>
-              <Part icon="file-download" title={props.t.responseBody} value={log().responseBody ?? log().error} t={props.t} copy={copy} />
-            </Show>
-            <For
-              each={[
-                { title: props.t.requestHeaders, value: log().requestHeaders },
-                ...(log().direction === "outgoing" ? [{ title: props.t.responseHeaders, value: log().responseHeaders }] : []),
-              ]}
-            >
-              {(part) => <Part icon="list" title={part.title} value={part.value} t={props.t} copy={copy} />}
-            </For>
           </>
         )}
       </Show>
