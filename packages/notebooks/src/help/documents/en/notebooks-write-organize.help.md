@@ -287,7 +287,7 @@ In the editor, the controls appear when you point at the diagram or focus it. Af
 ## Connect notes with links, tags, and attachments {icon="link"}
 
 :::reference
-- **See how notes link:** Choose **Links** at the bottom of the navigation. **Network** shows every note of the notebook and the links between them. The open note has a ring in the app color. This also works with **View** access, in Book view.
+- **See how notes link:** Choose **Links** in the navigation. **Network** shows every note of the notebook and the links between them. The open note has a ring in the app color. This also works with **View** access, in Book view.
 - **Circle:** All notes stand on one circle, grouped by area in page order. The area name is inside the circle. Links cross the circle in the color of the area they start from. Point at a note to keep only its links visible. Solid lines go out. Dashed lines come in. When there are many notes, some titles appear only when you point at a note or zoom in.
 - **Neighborhood:** The current note is in the middle. Notes it links to are on the right. Notes linking to it are on the left. The second step is on the outer ring. On a tall, narrow screen such as a phone, incoming links are above and outgoing links are below.
 - **Timeline:** Notes are rows, with the last change first. Groups start with **Today**, **Yesterday**, **This week**, and **Last week**, then months and years. Links are arcs on the left, in the color of the area they start from. Point at a row or focus it to see its links. Incoming links are dashed. This display scrolls instead of zooming. It opens at the open note.
@@ -316,7 +316,7 @@ In the editor, the controls appear when you point at the diagram or focus it. Af
 - **Move between files:** When you open a file from the details panel or the attachments view, the preview holds all files of that list. Use the arrow keys, the buttons at the edges, or the strip at the bottom to move between them. On a phone, swipe sideways.
 - **Other files:** Notebooks downloads other files, such as archives, audio, and video, after you confirm. The same applies to very large files and to images that the note cannot display. In the preview, such files show **Download**.
 - **Where this works:** You can open attachments in the editor, in Book view, in the details panel, and in the attachments view.
-- **All notebook files:** Open **Attachments** at the bottom of the notebook sidebar to list and search all files in the notebook.
+- **All notebook files:** Open **Attachments** in the notebook sidebar to list and search all files in the notebook.
 :::
 
 **Hub note with links**
