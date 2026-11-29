@@ -758,9 +758,7 @@ export default function KanbanBoard(props: Props) {
       withBoardScrollPreserved(() => {
         withViewTransition(() => {
           setBuckets((current) => {
-            // A write omits reactions; keep the last summary if the card leaves the loaded pages.
-            const previous = current.flatMap((bucket) => bucket.items).find((item) => item.id === updated.id);
-            const item = { ...updated, reactions: updated.reactions ?? (previous ? cardReactions(previous) : undefined) };
+            // A write omits reactions; the card keeps showing the board's own copy of them (`cardReactions`).
             return current.map((bucket) => {
               const hadItem = bucket.items.some((item) => item.id === updated.id);
               const nextItems = bucket.items.filter((item) => item.id !== updated.id);
@@ -768,7 +766,7 @@ export default function KanbanBoard(props: Props) {
 
               if (bucket.key === ctx?.targetBucketKey) {
                 const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
-                nextItems.splice(insertIndex, 0, item);
+                nextItems.splice(insertIndex, 0, updated);
                 delta += 1;
               }
 
