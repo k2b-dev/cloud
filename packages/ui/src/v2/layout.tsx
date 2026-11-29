@@ -33,7 +33,7 @@ import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./mark
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
-import { StatusToolbarContext } from "./status-toolbar";
+import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
 import { useWorkspaceMessages } from "./workspace-messages";
 

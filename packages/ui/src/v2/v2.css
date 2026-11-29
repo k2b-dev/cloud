@@ -1016,7 +1016,7 @@
    button's symbol, before the end folds its buttons and before the tabs give way; the open tab and the primary never
    do. Its words never size the column (it is contained), so the server lays it out as the browser does. */
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar {
-  grid-template-columns: minmax(0, auto) minmax(var(--k2-h-control), 1fr) auto;
+  grid-template-columns: minmax(0, auto) minmax(var(--k2-quiet-least, var(--k2-h-control)), 1fr) auto;
   grid-template-rows: var(--k2-h-block);
   grid-template-areas: "start status end";
 }
@@ -1039,25 +1039,23 @@
 }
 /* where even its symbol has no room, the head's fold takes the quiet toolbar into its "…" (bar-fold.ts): its column
    goes, so the start keeps its open tab */
-.k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-measuring]):has(> [data-slot="status"] > .k2-fbar [data-k2-folded]) {
+.k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-measuring]):has(> [data-slot="status"] > .k2-fbar :is(.k2-fbar-add .k2-btn, .k2-fbar > .k2-btn)[data-k2-folded]) {
   grid-template-columns: minmax(0, auto) auto;
   grid-template-areas: "start end";
 }
-.k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-measuring]) > [data-slot="status"] > .k2-fbar:has([data-k2-folded]) {
+.k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-measuring]) > [data-slot="status"] > .k2-fbar:has(:is(.k2-fbar-add .k2-btn, .k2-fbar > .k2-btn)[data-k2-folded]) {
   display: none;
 }
-/* the head's fold counts the quiet toolbar at its least, its filter button's symbol: the toolbar gives way before a
-   button of the end folds (bar-fold.ts) */
+/* "Ansicht" in the "…" (a step before the filter's symbol): out of the end, which keeps no room for it */
+.k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-measuring]) > [data-slot="status"] > .k2-fbar .k2-fbar-more:has([data-k2-folded]) {
+  display: none;
+}
+/* The quiet toolbar's column keeps its least (`--k2-quiet-least`, which the head's fold writes at each of its steps:
+   the filter's symbol, the count and "Ansicht"; without the count; the symbol alone), so the order and the grouping stay
+   in reach and the count stays while the other tabs give way (coordinator 29.11.). Before the fold has measured, the
+   symbol's room. While measured, the toolbar stands at its symbol: the fold reads its least from its parts. */
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   width: var(--k2-h-control);
-}
-/* a quiet bar with a menu "Ansicht" keeps that menu beside its filter's symbol, so the order and the grouping stay in
-   reach where nothing else of its end has room (W3 #4671); it is its column's least once the fold has measured, and what the fold counts */
-.k2-ui [data-slot="head"][data-block="line"] > .k2-bar[data-k2-fitted]:has(> [data-slot="status"] > .k2-fbar[data-quiet] .k2-fbar-more):not(:has(> [data-slot="status"] > .k2-fbar [data-k2-folded])) {
-  grid-template-columns: minmax(0, auto) minmax(calc(2 * var(--k2-h-control) + 8px), 1fr) auto;
-}
-.k2-ui [data-slot="head"][data-block="line"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > .k2-fbar[data-quiet]:has(.k2-fbar-more) {
-  width: calc(2 * var(--k2-h-control) + 8px);
 }
 /* before the fold has measured, the column may be narrower than the bar's least: what has no room is cut there, never
    laid over the head's end */
@@ -1172,7 +1170,7 @@
 }
 /* the menu "Ansicht" waits at the end's far edge, in room the end keeps for it; while every part has room, the end's
    last piece (`.k2-fbar-gap`, the surface's colour) covers it, and once a part leaves, that piece leaves with it */
-.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail:has(> .k2-fbar-more) {
+.k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail:has(> .k2-fbar-more .k2-btn:not([data-k2-folded])) {
   padding-right: calc(var(--k2-h-control) + 8px);
 }
 .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-more {
@@ -1238,6 +1236,15 @@
   > [data-slot="head"]
   > .k2-bar {
   min-height: var(--k2-h-status);
+}
+/* beside a list whose head holds its quiet toolbar in one row (`data-block="line"`, a space's tasks), the detail's
+   head takes that row's height and its line, so the two lines meet across the seam (#4633's rule) */
+.k2-ui
+  .k2-split:has(> .k2-pane > [data-slot="head"][data-block="line"])
+  > .k2-pane[data-detail]
+  > [data-slot="head"]
+  > .k2-bar {
+  min-height: calc(var(--k2-h-block) + 1px);
 }
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-text {
   display: -webkit-box;
@@ -8741,7 +8748,9 @@
   .k2-ui .k2-fbar[data-quiet] .k2-fbar-tail > .k2-fbar-results {
     display: inline;
   }
-  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail > :not(.k2-fbar-results) {
+  /* in the head's row it is "Filter · 41 offen · Fällig ↑ · Nach Tag" as on the desktop (phone mockup), its order and
+     grouping leaving into "Ansicht" where they have no room; the quick filter waits for the bar's own row */
+  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick {
     display: none;
   }
   /* the phone's filter button (which opens the sheet) is the one "Filter" here; the desktop's "+ Filter" stays away,
@@ -8756,8 +8765,26 @@
   .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-btn {
     margin-left: auto;
   }
-  .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > .k2-fbar-tail:has(> .k2-fbar-more) {
-    padding-right: 4px;
+  /* a head with a start (tabs, a path) leaves its phone row no room for "Filter · 41 offen · Fällig ↑ · Nach Tag": a
+     quiet bar that carries more than its filter button (a count, a quick filter, the order, the grouping, the display)
+     takes the line under the start and the end (phone mockup, coordinator 29.11.), from the left, as one line whose
+     parts leave into "Ansicht" where they have no room; the head's fold leaves it alone there. A bar that is only
+     "Filter" keeps its symbol in the head's row and adds no line: room on the phone is dear (Valentin 28.11.). */
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: var(--k2-h-block) auto;
+    grid-template-areas: "start end" "status status";
+  }
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] {
+    height: calc(var(--k2-h-control) + 8px);
+    padding-bottom: 8px;
+  }
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-btn {
+    margin-left: 0;
+  }
+  /* its own line has room for the quick filter */
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick {
+    display: inline-flex;
   }
   .k2-ui .k2-stmt > .k2-stmt-b {
     padding-right: 12px;
