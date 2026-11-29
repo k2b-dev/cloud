@@ -24,7 +24,7 @@ The deliveries of the same customer. A `Band` in a tone carries the one statemen
 
 - A titled part of the page: "Anstehend", "Vorgänge", "Kontakt". A long title, such as a question, wraps.
 - Rows, `Facts`, a `Digest` or groups stand directly in it.
-- One line at its end, none under its head or between its entries.
+- One line at its end, none under its head or between its entries. The last section of a column draws none: a line parts two things and never stands under the last one.
 
 ### Group
 
@@ -62,7 +62,7 @@ What belongs together, framed: a head with a state, deeds and `meta`; `folded` w
 
 ### Band
 
-One statement that stands out in a column, in a tone; free height and one line below.
+One statement that stands out in a column, in a tone; free height and one line below, none at the end of its column.
 
 <Props of="Band" />
 
