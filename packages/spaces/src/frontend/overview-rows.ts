@@ -29,6 +29,8 @@ export type WorkRow = {
   people?: { name: string; image?: string }[];
   /** How many more people are on it than the stack shows ("+n"). */
   more?: number;
+  /** A task the reader may not change: its tick stays closed. */
+  readOnly?: true;
 };
 
 /** A page of My work as the web page holds it: its rows, and each Space's name once. */
@@ -61,6 +63,7 @@ export const toWorkPage = ({ items, ...page }: OverviewWork): WorkPage => {
       ...(item.priority === "high" || item.priority === "urgent" ? { urgency: item.priority } : {}),
       ...(faces.length ? { people: faces } : {}),
       ...(more ? { more } : {}),
+      ...(!item.canWrite && !item.startsAt ? { readOnly: true as const } : {}),
     };
   });
   return { ...page, rows, spaces };

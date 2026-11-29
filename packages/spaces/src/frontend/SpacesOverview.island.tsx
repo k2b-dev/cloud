@@ -30,8 +30,9 @@ import { formatDeadline } from "@/presentation/deadline";
 import { spaceCommandMessages } from "../commands";
 import type { OverviewView } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
+import { setItemCompleted } from "./[id]/_components/shared/completion";
 import type { SidebarSpace } from "./[id]/_components/sidebar/spaces-navigation";
-import { subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";
+import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";
 import { readResponseError } from "./lib/response";
 import { overviewMessages } from "./overview-messages";
 import { toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
@@ -300,6 +301,32 @@ export default function SpacesOverview(props: Props) {
     return [group === "later" ? undefined : part("weekday"), part("day"), part("month"), part("year")].filter(Boolean).join(" ");
   };
   /** The faces the row shows and "+n" for the rest: the row carries the faces and how many more there are. */
+  /** The tasks ticked off here, until My work reads again, and those whose change is on its way. */
+  const [ticked, setTicked] = createSignal<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = createSignal<ReadonlySet<string>>(new Set());
+  const rowKey = (item: WorkRow) => `${item.space}/${item.id}`;
+  const toggled = (set: ReadonlySet<string>, key: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  };
+  /** Completes or reopens a task in its Space, as its list's tick does; My work then reads again and the task leaves. */
+  const tickOff = async (item: WorkRow, done: boolean) => {
+    const key = rowKey(item);
+    if (saving().has(key)) return;
+    setSaving((set) => toggled(set, key, true));
+    setTicked((set) => toggled(set, key, done));
+    try {
+      await setItemCompleted({ spaceId: item.space, itemId: item.id, completed: done }, t().completeFailed);
+      await invalidateSpacesData();
+    } catch (error) {
+      setTicked((set) => toggled(set, key, !done));
+      toast(error instanceof Error ? error.message : t().completeFailed, { status: "bad" });
+    } finally {
+      setSaving((set) => toggled(set, key, false));
+    }
+  };
   const stackOf = (item: WorkRow) => [...(item.people ?? []), ...Array.from({ length: item.more ?? 0 }, () => ({ name: "" }))];
   const timeOfDay = (item: WorkRow) =>
     item.starts
@@ -384,7 +411,7 @@ export default function SpacesOverview(props: Props) {
               answers it, in groups by when. One row form for tasks and events.
               k2b-ui gap (UP): row columns – a fixed time column on the left and the Space as mark + name in its own
               column; until then the time stands at the row's end and the Space in its second line.
-              k2b-ui gap (UP): task tick – the round "complete" control at the start of a task row, and "I'm on it" in the row.
+              k2b-ui gap (UP): row hover actions – "I'm on it" and "Due" in the row.
               k2b-ui gap (UP): now-line – today's time line marks the present between two rows. */}
           <Show
             when={activeWork()}
@@ -418,8 +445,18 @@ export default function SpacesOverview(props: Props) {
                               // The item's kind on the colour of its Space.
                               // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
                               // takes no colour, packages/ui/src/v2/content.tsx:344).
-                              // A task leads with nothing until the tick moves to the start (UP).
                               icon={item.starts ? "calendar-event" : undefined}
+                              // A task leads with its round tick (#4656), as in a Space's list; closed where the reader may not.
+                              tick={
+                                item.starts
+                                  ? undefined
+                                  : {
+                                      done: ticked().has(rowKey(item)),
+                                      onChange: (done) => void tickOff(item, done),
+                                      disabled: item.readOnly,
+                                      saving: saving().has(rowKey(item)),
+                                    }
+                              }
                               // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
                               // column waits for the row columns of UP).
                               lines={[

@@ -57,6 +57,12 @@ test("the people on a row are the faces its stack shows, named, with a picture o
     ],
     more: 2,
   });
+  // a task the reader may not change says so, so its tick stays closed; an event has no tick and needs no word
+  expect(toWorkPage(page([item({ canWrite: false })])).rows[0]?.readOnly).toBe(true);
+  expect(
+    toWorkPage(page([item({ canWrite: false, startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" })])).rows[0]
+      ?.readOnly,
+  ).toBeUndefined();
   // no person's id but where their picture needs it
   expect(JSON.stringify(row).match(/0000000\d-/g)).toEqual(["00000001-"]);
 });

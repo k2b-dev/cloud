@@ -303,3 +303,71 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     dom.cleanup();
   }
 });
+
+// Mockup v6 (frame "home"): a task of My work leads with its round tick (#4656), as in a Space's list; ticking it off
+// completes it in its Space and My work reads again. A task the reader may not change shows the tick closed.
+test.skipIf(isServer)("My work's task rows lead with a tick that completes the task, closed where the reader may not", async () => {
+  const dom = createDomTestHarness();
+  installV2Globals(dom);
+  delegateEvents(["click"], dom.document);
+  setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ path: string; body: unknown }> = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      calls.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.pathname.endsWith("/completed")) return Response.json({ id: "Item01" });
+      if (url.pathname.endsWith("/overview/work")) return Response.json({ ...snapshot("mine"), items: [] });
+      if (url.pathname.endsWith("/overview/activity")) return Response.json({ data: [], nextCursor: null });
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const work = snapshot("mine");
+  const readOnly = { ...work.items[0]!, shortId: "Item02", title: "read-only task", canWrite: false };
+  const event = {
+    ...work.items[0]!,
+    shortId: "Item03",
+    title: "an event",
+    startsAt: "2026-08-20T14:00:00.000Z",
+    endsAt: "2026-08-20T15:00:00.000Z",
+  };
+  const dispose = render(
+    () =>
+      createComponent(SpacesOverview!, {
+        spaces: [],
+        initialView: "mine",
+        initialWork: toWorkPage({ ...work, items: [...work.items, readOnly, event] }),
+        initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
+        initialActivity: { items: [], nextCursor: null },
+        initialActivityError: null,
+        dateConfig: { locale: "en", timeZone: "UTC" },
+        now: "2026-08-20T12:00:00.000Z",
+      }),
+    dom.root,
+  );
+  try {
+    const tick = (title: string) =>
+      [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+        (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+      );
+    expect(tick("mine task")?.disabled).toBe(false);
+    expect(tick("read-only task")?.disabled).toBe(true);
+    expect(tick("an event")).toBeUndefined();
+    tick("mine task")!.click();
+    await Bun.sleep(30);
+    expect(calls.filter((call) => call.path.endsWith("/completed"))).toEqual([
+      { path: "/api/spaces/Space1/items/Item01/completed", body: { completed: true } },
+    ]);
+    // My work reads again, and the ticked task leaves with the next answer
+    expect(calls.some((call) => call.path.endsWith("/overview/work"))).toBe(true);
+  } finally {
+    dispose();
+    globalThis.fetch = originalFetch;
+    setSystemTime();
+    dom.cleanup();
+  }
+});
