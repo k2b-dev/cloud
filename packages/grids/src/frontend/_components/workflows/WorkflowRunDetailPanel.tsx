@@ -1,21 +1,8 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import type { WorkflowJsonValue } from "@k2b/cloud/workflows";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import {
-  Button,
-  DetailPanel,
-  Dropdown,
-  type DropdownItem,
-  dialogCore,
-  IconButton,
-  Placeholder,
-  panelDialogWorkspaceOptions,
-  prompts,
-  StatusBadge,
-  Tooltip,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { dialogCore, panelDialogWorkspaceOptions, prompts, toast, useLocale } from "@k2b/ui";
+import { type Action, Bar, Button, Canvas, Failed, Icon, Loading, Menu, type MenuEntry, Notice, Pane, RecordHead } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { PublicTable } from "../../../api/public-dto";
@@ -34,21 +21,17 @@ import { openFinancialExportDialog } from "./FinancialExportDialog";
 import { workflowMessages } from "./messages";
 import { WorkflowRevisionHistory } from "./WorkflowRevisionHistory";
 import {
+  runStartedBy,
   WorkflowRunDocumentsSection,
-  WorkflowRunExecutionSection,
+  type WorkflowRunInputRow,
   WorkflowRunInputsSection,
   WorkflowRunStepsSection,
   WorkflowRunTechnicalSection,
 } from "./WorkflowRunDetailSections";
 import { requestWorkflowRunInput } from "./WorkflowRunInputDialog";
-import {
-  formatWorkflowRunDate as formatDate,
-  isTerminalWorkflowRunStatus,
-  workflowRunStatusLabel,
-  workflowRunStatusTone,
-  workflowStepOutcomeSummary,
-} from "./workflow-display";
+import { isTerminalWorkflowRunStatus, workflowChannelLabel, workflowRunStatusLabel, workflowStepOutcomeSummary } from "./workflow-display";
 import { mergeRefreshedWorkflowRunDocuments, type WorkflowRunDocumentsState } from "./workflow-run-documents";
+import { durationText, runDurationMs, runStateMark } from "./workflow-run-face";
 
 const workflowRunDetailApi = apiClient.workspace["workflow-run-detail"] as unknown as {
   $get: (input: { query: { runId: string } }, options?: { init?: RequestInit }) => Promise<Response>;
@@ -104,6 +87,10 @@ export function WorkflowRunDetailPanel(props: {
   onRunUpdated: (run: PublicWorkflowRun) => void;
   onSelectRun: (runId: string) => void;
   onClose: () => void;
+  /** The way back to the runs on the phone, where the run is a page of its own. */
+  back?: Action;
+  /** The run's main deed (run again, or cancel while it runs) for the phone's primary action; none for a reader. */
+  onPrimary?: (action: Action | undefined) => void;
 }) {
   const locale = useLocale();
   const t = () => workflowMessages.resolve([locale()]).t;
@@ -174,8 +161,18 @@ export function WorkflowRunDetailPanel(props: {
             : typeof value === "string"
               ? value
               : formatValue(value);
-      return { name, label, display };
+      // a record whose table is known opens from its name
+      const href =
+        definition?.type === "record" && typeof value === "string" && table
+          ? `/app/grids/${encodeURIComponent(run()?.baseId ?? "")}/table/${encodeURIComponent(table.id)}?record=${encodeURIComponent(value)}`
+          : undefined;
+      return { name, label, display, href } satisfies WorkflowRunInputRow;
     });
+  });
+  /** The way out of a problem that names a record: open the first record the run read. */
+  const recordWayOut = createMemo((): Action | undefined => {
+    const input = inputRows().find((row) => row.href);
+    return input?.href ? { label: t().openNamed({ name: input.label }), icon: "external-link", href: input.href } : undefined;
   });
   const canWrite = createMemo(() => {
     const workflowId = run()?.workflowId;
@@ -468,154 +465,220 @@ export function WorkflowRunDetailPanel(props: {
     return Boolean(current && !isTerminalWorkflowRunStatus(current.status));
   };
   /** Rarer commands on the run; the main action stands beside them. */
-  const runMenu = (): DropdownItem[] => [
+  const runMenu = (): MenuEntry[] => [
     ...(run() && canWrite() && running()
-      ? [{ label: t().rerunWithInputs, icon: "ti ti-repeat", action: () => void runAgain(), disabled: rerunMut.loading() }]
+      ? [{ label: t().rerunWithInputs, icon: "repeat", onClick: () => void runAgain(), disabled: rerunMut.loading() }]
       : []),
-    { label: t().refreshRunDetails, icon: "ti ti-refresh", action: () => refresh() },
+    { label: t().refreshRunDetails, icon: "refresh", onClick: () => refresh() },
   ];
+  createEffect(() => {
+    const current = run();
+    props.onPrimary?.(
+      !current || !canWrite()
+        ? undefined
+        : running()
+          ? { label: t().cancelRun, icon: "player-stop", onClick: () => void cancelRun() }
+          : { label: t().runAgain, icon: "refresh", onClick: () => void runAgain() },
+    );
+  });
+  onCleanup(() => props.onPrimary?.(undefined));
 
   return (
-    <DetailPanel>
-      <DetailPanel.Header
-        kind={
+    <Pane
+      label={t().workflowRun}
+      detail
+      back={props.back}
+      scrollKey={`grids-workflow-run-detail-${props.runId}`}
+      head={
+        <Bar
+          start={
+            // the run's sign is its state (the same as its row's dot), its name when it started, its line how it went
+            <Show when={run()} fallback={<RecordHead name={t().workflowRun} />}>
+              {(current) => (
+                <RecordHead
+                  name={runName(current().createdAt, locale())}
+                  mark={runStateMark(current().status, locale())}
+                  meta={runSentence(current(), provenance(), locale())}
+                />
+              )}
+            </Show>
+          }
+          end={
+            <>
+              <Show when={run() && canWrite()}>
+                <Show
+                  when={running()}
+                  fallback={
+                    <Button icon="refresh" busy={rerunMut.loading()} onClick={() => void runAgain()}>
+                      {t().runAgain}
+                    </Button>
+                  }
+                >
+                  <Button icon="player-stop" busy={cancelMut.loading()} onClick={() => void cancelRun()}>
+                    {t().cancelRun}
+                  </Button>
+                </Show>
+              </Show>
+              <Menu label={t().moreRunActions} items={runMenu()} />
+              <Button icon="x" variant="ghost" label={t().closeRunDetails} onClick={props.onClose} closes />
+            </>
+          }
+        />
+      }
+    >
+      {/* k2b-ui gap: v1 announced a change of the run's state (aria-live); v2 has no primitive for a polite announcement */}
+      <Show when={!run()}>
+        <Show when={loadMut.error()} fallback={<Loading rows={6} lines={2} />}>
+          {(error) => <Failed text={`${t().couldNotLoadRun} ${error().message}`} onRetry={() => refresh()} />}
+        </Show>
+      </Show>
+      <Show when={run() && loadMut.error()}>
+        {(error) => (
+          <Notice tone="bad" title={t().couldNotRefreshRun} actions={[{ label: t().retry, icon: "refresh", onClick: () => refresh() }]}>
+            {error().message}
+          </Notice>
+        )}
+      </Show>
+
+      <Show when={run()}>
+        {(current) => (
           <>
-            <span>{t().workflowRun}</span>
-            <span aria-live="polite" aria-atomic="true">
-              <Show when={run()}>
-                {(current) => (
-                  <StatusBadge tone={workflowRunStatusTone(current().status)} label={workflowRunStatusLabel(current().status, locale())} />
+            {/* The open run is the approved mockup's markup and CSS ported nearly 1:1 (cloud-dev/w4-grids-home v3,
+                p-flow; styles in styles/workflow.port.css): its one problem with a way out, its steps, its inputs. */}
+            <Canvas label={t().workflowRun}>
+              <div class="gp-flow">
+                <WorkflowRunProblem run={current()} waitingFor={waitingFor()} canRunAgain={canWrite()} wayOut={recordWayOut()} />
+                <div class="gf-dmain">
+                  <WorkflowRunStepsSection
+                    steps={steps()}
+                    truncated={stepsTruncated()}
+                    loading={loadMut.loading()}
+                    onInspectExport={async (receiptId) => {
+                      const runId = props.runId;
+                      exportReviewController?.abort();
+                      const controller = new AbortController();
+                      exportReviewController = controller;
+                      try {
+                        const confirmed = await openFinancialExportDialog({ runId, receiptId }, controller.signal);
+                        if (confirmed && !controller.signal.aborted && props.runId === runId) refresh(runId);
+                      } finally {
+                        if (exportReviewController === controller) exportReviewController = undefined;
+                      }
+                    }}
+                  />
+                  <WorkflowRunInputsSection inputs={inputRows()} />
+                </div>
+              </div>
+            </Canvas>
+            <WorkflowRunDocumentsSection
+              documents={documents()}
+              downloadingDocumentId={downloadingDocumentId()}
+              downloadingAll={downloadingAll()}
+              loadingMore={loadMoreDocumentsMut.loading()}
+              loadMoreError={loadMoreDocumentsMut.error()?.message}
+              onDownload={(document) => void downloadDocument(document)}
+              onDownloadAll={() => void downloadAllDocuments()}
+              onLoadMore={(offset) => loadMoreDocumentsMut.mutate({ runId: props.runId, offset })}
+            />
+            <WorkflowRunTechnicalSection
+              run={current()}
+              provenance={provenance()}
+              latestProgressAt={latestProgressAt()}
+              waitingFor={waitingFor()}
+              canInspectRevision={revisionWorkflow() !== null}
+              onInspectRevision={() => void inspectRevision()}
+            />
+          </>
+        )}
+      </Show>
+    </Pane>
+  );
+}
+
+/** A run is named by when it started: "Lauf von 09:57" today, "Lauf vom 25.11., 07:43" before. */
+const runName = (value: string, locale: string) => {
+  const { t } = workflowMessages.resolve([locale]);
+  const date = new Date(value);
+  const today = new Date();
+  return date.toDateString() === today.toDateString()
+    ? t.runAtTime({ time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date) })
+    : t.runAt({
+        value: new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date),
+      });
+};
+
+/** How the run went and who started it, in one line: "Fehlgeschlagen nach 2,6 s · ausgelöst von Jonas Kern über …". */
+const runSentence = (run: PublicWorkflowRun, provenance: PublicWorkspaceWorkflowRunDetail["provenance"] | null, locale: string) => {
+  const { t } = workflowMessages.resolve([locale]);
+  const how = isTerminalWorkflowRunStatus(run.status)
+    ? t.runFinishedAfter({ state: workflowRunStatusLabel(run.status, locale), duration: durationText(runDurationMs(run), locale) })
+    : run.status === "running" && run.startedAt
+      ? t.runRunningSince({ time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(run.startedAt)) })
+      : workflowRunStatusLabel(run.status, locale);
+  return `${how} · ${t.runStartedByVia({ who: runStartedBy(run, provenance, locale), channel: workflowChannelLabel(run.channel, locale) })}`;
+};
+
+/**
+ * The one problem of an open run as a sentence with its way out ("Auftrag öffnen"; "Erneut ausführen" stands in the
+ * head), on the head's tint; a run that went well says what it did.
+ */
+function WorkflowRunProblem(props: {
+  run: PublicWorkflowRun;
+  waitingFor: string | null;
+  canRunAgain: boolean;
+  wayOut: Action | undefined;
+}) {
+  const locale = useLocale();
+  const t = () => workflowMessages.resolve([locale()]).t;
+  const failed = () => props.run.status === "failed" || props.run.status === "canceled";
+  const waits = () => props.run.status === "needs_attention" || props.run.status === "waiting";
+  const problem = () =>
+    failed() && props.run.error
+      ? { tone: "bad", icon: "alert-circle", lead: props.run.error.message, rest: props.canRunAgain ? t().fixAndRunAgain : undefined }
+      : waits()
+        ? {
+            tone: "warn",
+            icon: "alert-triangle",
+            lead: props.run.error?.message ?? props.waitingFor ?? t().needsAttention,
+            rest: t().waitsForReview,
+          }
+        : null;
+  return (
+    <Show
+      when={problem()}
+      fallback={
+        <Show when={props.run.resultMessage}>
+          {(result) => (
+            <div class="gf-dhead">
+              <p class="gf-dwarn" data-tone="ok">
+                <Icon name="circle-check" />
+                <span>
+                  <b>{result()}</b>
+                </span>
+              </p>
+            </div>
+          )}
+        </Show>
+      }
+    >
+      {(line) => (
+        <div class="gf-dhead">
+          <p class="gf-dwarn" data-tone={line().tone}>
+            <Icon name={line().icon} />
+            <span>
+              <b>{line().lead}</b>
+              <Show when={line().rest}>{(rest) => <span class="gf-rest"> {rest()}</span>}</Show>
+              <Show when={props.wayOut?.href ? props.wayOut : undefined}>
+                {(way) => (
+                  <span class="gf-way">
+                    <Button href={way().href}>{way().label}</Button>
+                  </span>
                 )}
               </Show>
             </span>
-          </>
-        }
-        title={provenance()?.workflowName ?? activeWorkflow()?.name ?? t().workflowRun}
-        subtitle={run() ? formatDate(run()!.createdAt, locale()) : t().loading}
-        primaryActions={
-          <>
-            <Show when={run() && canWrite()}>
-              <Show
-                when={running()}
-                fallback={
-                  <Button
-                    variant="subtle"
-                    size="sm"
-                    type="button"
-                    class="grids-details-main"
-                    onClick={() => void runAgain()}
-                    disabled={rerunMut.loading()}
-                    aria-label={t().rerunWithInputs}
-                  >
-                    <i class={rerunMut.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-repeat"} aria-hidden="true" />
-                    {t().runAgain}
-                  </Button>
-                }
-              >
-                <Button variant="secondary" size="sm" type="button" onClick={() => void cancelRun()} disabled={cancelMut.loading()}>
-                  <i class={cancelMut.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-player-stop"} aria-hidden="true" />
-                  {t().cancelRun}
-                </Button>
-              </Show>
-            </Show>
-            <Dropdown.Root items={runMenu()} align="end" label={t().moreRunActions}>
-              <Dropdown.Trigger iconOnly size="sm" variant="ghost" label={t().moreRunActions} aria-busy={loadMut.loading() || undefined}>
-                <i class={loadMut.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-dots"} aria-hidden="true" />
-              </Dropdown.Trigger>
-            </Dropdown.Root>
-          </>
-        }
-        actions={
-          <Tooltip.Anchor content={t().closeRunDetails}>
-            <IconButton variant="ghost" size="sm" type="button" onClick={props.onClose} label={t().closeRunDetails}>
-              <i class="ti ti-x" aria-hidden="true" />
-            </IconButton>
-          </Tooltip.Anchor>
-        }
-      />
-
-      <DetailPanel.Body scrollPreserveKey={`grids-workflow-run-detail-${props.runId}`}>
-        <Show when={!run()}>
-          <Show when={loadMut.error()} fallback={<Placeholder state="loading" title={t().loadingRun} />}>
-            {(error) => (
-              <Placeholder
-                state="error"
-                title={t().couldNotLoadRun}
-                description={error().message}
-                action={
-                  <Button variant="secondary" size="sm" type="button" onClick={() => refresh()}>
-                    <i class="ti ti-refresh" aria-hidden="true" /> {t().retry}
-                  </Button>
-                }
-              />
-            )}
-          </Show>
-        </Show>
-        <Show when={run() && loadMut.error()}>
-          {(error) => (
-            <Placeholder
-              state="error"
-              align="left"
-              title={t().couldNotRefreshRun}
-              description={error().message}
-              class="shrink-0 py-2"
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => refresh()}>
-                  <i class="ti ti-refresh" aria-hidden="true" /> {t().retry}
-                </Button>
-              }
-            />
-          )}
-        </Show>
-
-        <Show when={run()}>
-          {(current) => (
-            <>
-              <WorkflowRunExecutionSection
-                run={current()}
-                provenance={provenance()}
-                latestProgressAt={latestProgressAt()}
-                waitingFor={waitingFor()}
-              />
-              <WorkflowRunInputsSection inputs={inputRows()} />
-              <WorkflowRunStepsSection
-                steps={steps()}
-                truncated={stepsTruncated()}
-                loading={loadMut.loading()}
-                onInspectExport={async (receiptId) => {
-                  const runId = props.runId;
-                  exportReviewController?.abort();
-                  const controller = new AbortController();
-                  exportReviewController = controller;
-                  try {
-                    const confirmed = await openFinancialExportDialog({ runId, receiptId }, controller.signal);
-                    if (confirmed && !controller.signal.aborted && props.runId === runId) refresh(runId);
-                  } finally {
-                    if (exportReviewController === controller) exportReviewController = undefined;
-                  }
-                }}
-              />
-              <WorkflowRunDocumentsSection
-                documents={documents()}
-                downloadingDocumentId={downloadingDocumentId()}
-                downloadingAll={downloadingAll()}
-                loadingMore={loadMoreDocumentsMut.loading()}
-                loadMoreError={loadMoreDocumentsMut.error()?.message}
-                onDownload={(document) => void downloadDocument(document)}
-                onDownloadAll={() => void downloadAllDocuments()}
-                onLoadMore={(offset) => loadMoreDocumentsMut.mutate({ runId: props.runId, offset })}
-              />
-              <DetailPanel.Group title={t().moreAboutRun}>
-                <WorkflowRunTechnicalSection
-                  run={current()}
-                  canInspectRevision={revisionWorkflow() !== null}
-                  onInspectRevision={() => void inspectRevision()}
-                />
-              </DetailPanel.Group>
-            </>
-          )}
-        </Show>
-      </DetailPanel.Body>
-    </DetailPanel>
+          </p>
+        </div>
+      )}
+    </Show>
   );
 }

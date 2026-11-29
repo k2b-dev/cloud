@@ -5,6 +5,8 @@
  */
 import type { PublicBase, PublicTable } from "../../../api/public-dto";
 import type { BasesOverviewProps } from "../overview/BasesOverview";
+import type WorkflowScreen from "../workflows/WorkflowScreen";
+import { parseWorkflowUrlState } from "../workflows/workflow-url-state";
 import type { PublicOkWorkspaceState } from "../workspace/workspace-public-state-model";
 import type { HomeActivity } from "./base-activity-model";
 
@@ -345,5 +347,199 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
       // a change by an import or a workflow has no person
       person: variant === "worst" && index === 3 ? null : { name: people[index % people.length]! },
     })),
+  };
+};
+
+// ── A workflow with its runs (mockup w4-grids-home v3, section p-flow) ─────────────────────────────────────────
+
+type WorkflowRunFixture = Parameters<typeof WorkflowScreen>[0]["initialOverview"]["runs"]["items"][number];
+const RUN_STATES: WorkflowRunFixture["status"][] = [
+  "succeeded",
+  "succeeded",
+  "failed",
+  "succeeded",
+  "running",
+  "needs_attention",
+  "succeeded",
+];
+const RUN_CHANNELS: WorkflowRunFixture["channel"][] = ["record", "schedule", "api", "bulk", "scanner"];
+
+const workflowRun = (index: number, variant: FixtureVariant): WorkflowRunFixture => {
+  const status = RUN_STATES[index % RUN_STATES.length]!;
+  const created = minutesAgo(index * 37 + 3);
+  return {
+    id: `RUN${String(index).padStart(5, "0")}`,
+    workflowId: "W1",
+    launcherId: null,
+    baseId: "Bas001",
+    workflowRevision: 7,
+    mode: index % 9 === 4 ? "dryRun" : "execute",
+    channel: RUN_CHANNELS[index % RUN_CHANNELS.length]!,
+    actorUserId: null,
+    serviceAccountId: null,
+    // the order the run read: its name opens it from the run
+    inputs: { auftrag: `rec-${String(416 - index).padStart(4, "0")}` },
+    status,
+    result: null,
+    error:
+      status === "failed"
+        ? {
+            code: "workflow.step_failed",
+            retryable: false,
+            message:
+              variant === "worst"
+                ? "Die Rechnung konnte nicht erzeugt werden, weil der Kunde Bäckerei-Sonnenkorn-Filiale-Nordhausen-Hauptbahnhof keine Steuernummer hat"
+                : "Kunde ohne Steuernummer",
+          }
+        : null,
+    resultMessage: status === "succeeded" ? `Rechnung R-2026-${String(1000 - index).padStart(4, "0")} erzeugt` : null,
+    createdAt: created,
+    startedAt: status === "queued" ? null : created,
+    finishedAt: status === "running" ? null : new Date(Date.parse(created) + 2_400 + index * 90).toISOString(),
+  };
+};
+
+type WorkflowStepFixture = NonNullable<Parameters<typeof WorkflowScreen>[0]["initialSelectedRun"]>["steps"][number];
+
+/** The way of an open run: the order read, its customer found, the invoice made (or not), the mail sent (or not). */
+const workflowSteps = (run: WorkflowRunFixture, variant: FixtureVariant): WorkflowStepFixture[] => {
+  const failed = run.status === "failed";
+  const at = (offsetMs: number) => new Date(Date.parse(run.startedAt ?? run.createdAt) + offsetMs).toISOString();
+  const step = (
+    key: string,
+    action: string,
+    status: WorkflowStepFixture["status"],
+    from: number,
+    to: number | null,
+    outcome: WorkflowStepFixture["outcome"] = null,
+  ): WorkflowStepFixture => ({
+    runId: run.id,
+    key,
+    sourcePath: [key],
+    iterationPath: [],
+    kind: "action",
+    action,
+    status,
+    outcome,
+    executionGeneration: 1,
+    startedAt: at(from),
+    finishedAt: to === null ? null : at(to),
+  });
+  return [
+    step("auftrag", "records.get", "completed", 0, 100),
+    step("kunde", "records.find", "completed", 100, 300),
+    failed
+      ? step("rechnung", "documents.generate", "failed", 300, 2_600, {
+          error: {
+            message:
+              variant === "worst"
+                ? "Pflichtfeld „Steuernummer der Bäckerei-Sonnenkorn-Filiale-Nordhausen-Hauptbahnhof“ ist leer"
+                : "Pflichtfeld „Steuernummer“ ist leer",
+          },
+        })
+      : step("rechnung", "documents.generate", "completed", 300, 2_100),
+    failed
+      ? step("mail", "email.send", "indeterminate", 2_600, 2_600, {
+          state: "indeterminate",
+          reason: "E-Mail an den Kunden nicht gesendet",
+        })
+      : step("mail", "email.send", "completed", 2_100, 2_400),
+  ];
+};
+
+/** The runs of the workflow that match the address's filters, newest first, as the server reads them. */
+export const workflowRuns = (variant: FixtureVariant, filters: { status: string; channel: string }, count: number) =>
+  Array.from({ length: count }, (_, index) => workflowRun(index, variant)).filter(
+    (run) => (filters.status === "all" || run.status === filters.status) && (filters.channel === "all" || run.channel === filters.channel),
+  );
+
+/** The server's page of runs. */
+export const WORKFLOW_RUN_PAGE = 50;
+
+/** The workflow "Rechnung stellen" with its runs; `?run=` opens one, `?status=` and `?channel=` filter them. */
+export const workflowFixture = (variant: FixtureVariant, params: URLSearchParams): Parameters<typeof WorkflowScreen>[0] => {
+  const filters = parseWorkflowUrlState(params);
+  // `?runs=none`: a workflow that never ran; `huge` has 1,000 runs, of which the first page of 50 comes with the page
+  const count = params.get("runs") === "none" ? 0 : variant === "huge" ? 1000 : variant === "worst" ? 9 : 24;
+  const matching = workflowRuns(variant, filters, count);
+  const runs = matching.slice(0, WORKFLOW_RUN_PAGE);
+  const frame = baseHomeFixture(variant, { edit: false, groups: false });
+  const selected = params.get("run");
+  const selectedRun = matching.find((run) => run.id === selected) ?? null;
+  const workflow = {
+    id: "W1",
+    baseId: "Bas001",
+    name: variant === "worst" ? "Rechnung-stellen-und-an-Buchhaltung-und-Steuerberatung-übergeben" : "Rechnung stellen",
+    description: variant === "worst" ? null : "Erzeugt die Rechnung eines erledigten Auftrags und schickt sie an den Kunden.",
+    enabled: true,
+    revision: 7,
+    plan: {
+      inputs: [{ name: "auftrag", type: "record", config: { label: "Auftrag" } }],
+      bindings: { "inputs.auftrag.table": frame.catalog.tables[0]!.id },
+      triggers: [{ kind: "recordEvent" }],
+    },
+  } as unknown as Parameters<typeof WorkflowScreen>[0]["workflows"][number];
+  const failed = runs.filter((run) => run.status === "failed").length;
+  const attention = runs.filter((run) => run.status === "needs_attention").length;
+  const counts = {
+    total: count,
+    active: Math.min(1, count),
+    queued: 0,
+    running: Math.min(1, count),
+    waiting: 0,
+    succeeded: Math.max(0, count - failed - attention - 1),
+    failed,
+    canceled: 0,
+    needsAttention: attention,
+    errorRate: count ? Math.round(((failed + attention) / count) * 1000) / 10 : 0,
+    avgDurationMs: 2_900,
+    p99DurationMs: 8_400,
+    lastRunAt: runs[0]?.createdAt ?? null,
+  };
+  return {
+    frame: { ...frame, route: { kind: "workflows", activeKey: "workflow:W1" } },
+    revision: FIXTURE_REVISION,
+    baseId: "Bas001",
+    tables: frame.catalog.tables,
+    activeWorkflow: workflow,
+    workflowHref: "/app/grids/Bas001/workflows/W1",
+    selectedRunId: selectedRun?.id ?? null,
+    initialSelectedRun: selectedRun
+      ? {
+          run: selectedRun,
+          inputLabels: {
+            [String(selectedRun.inputs.auftrag)]:
+              variant === "worst"
+                ? "A-0416 Lastenrad-mit-Kindersitz-und-Regenverdeck, Bremse vorne und hinten"
+                : "A-0416 Lastenrad, Bremse vorne",
+          },
+          provenance: { workflowName: workflow.name, actorLabel: "Jonas Kern", serviceAccountLabel: null, launcherName: null },
+          steps: workflowSteps(selectedRun, variant),
+          stepsTruncated: false,
+          documents: { items: [], total: 0, hasMore: false, nextOffset: null },
+        }
+      : null,
+    workflows: [workflow],
+    workflowLevels: { W1: "admin" },
+    canRunActiveWorkflow: true,
+    canManageActiveWorkflow: true,
+    editMode: false,
+    initialOverview: {
+      filters,
+      stats: {
+        window: filters.window,
+        series: { bucket: "1h", points: [] },
+        ...counts,
+        failedLast24h: failed,
+        byWorkflow: [{ workflowId: "W1", latestStatus: runs[0]?.status ?? null, ...counts }],
+      },
+      runs: { items: runs, nextCursor: matching.length > runs.length ? String(WORKFLOW_RUN_PAGE) : null },
+      launchers: [],
+      triggerState: {
+        schedule: null,
+        recordEvents: [{ tableId: frame.catalog.tables[0]!.id, event: "updated", state: "active", hasFilter: true }],
+      },
+    },
+    liveCursor: null,
   };
 };

@@ -2,8 +2,9 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import BasesOverview from "../overview/BasesOverview";
 import { basesQuery, parseBasesAddress } from "../overview/bases-query";
+import WorkflowScreen from "../workflows/WorkflowScreen";
 import BaseHome from "./BaseHome";
-import { baseHomeFixture, basesFixture, type FixtureVariant, homeActivityFixture } from "./frame.browser-fixture";
+import { baseHomeFixture, basesFixture, type FixtureVariant, homeActivityFixture, workflowFixture } from "./frame.browser-fixture";
 import { homeTab, resourcesQuery } from "./resources-query";
 
 /**
@@ -18,7 +19,9 @@ const params = new URLSearchParams(location.search);
 render(
   () => (
     <LocaleProvider locale="de">
-      {location.pathname === "/app/grids" ? (
+      {location.pathname.includes("/workflows/") ? (
+        <WorkflowScreen {...workflowFixture(variant, params)} />
+      ) : location.pathname === "/app/grids" ? (
         <BasesOverview state={parseBasesAddress(basesQuery("de"), params).state} {...basesFixture(variant, params)} />
       ) : (
         (() => {

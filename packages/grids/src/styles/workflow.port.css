@@ -1,0 +1,401 @@
+/* cloud-dev/w4-grids-home v3, section p-flow: a workflow with its runs, the mockup's markup and CSS (taste.css and the
+   page's own style, the parts p-flow uses) ported nearly 1:1 into the screen's two Canvases: the runs column (health,
+   filter row, runs) and the open run (its one problem, its steps, its inputs). Every value maps to an @k2b/ui v2 token
+   where one exists; the rest keep the mockup's number. It only reads tokens and never names a v2 class.
+   Scope: `.gp-flow`, inside the Canvases of workflows/WorkflowScreen.tsx and workflows/WorkflowRunDetailPanel.tsx. */
+
+.gp-flow {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gp-flow :where(h2, p, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gp-flow :where(ol) {
+  list-style: none;
+}
+.gp-flow :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gp-flow :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the head's tint goes on: the health as four facts on the name's edge ── */
+.gf-head {
+  padding: 2px 24px 16px calc(var(--k2-edge) + 54px);
+  background: var(--k2-app-tint);
+  border-bottom: 1px solid var(--k2-line);
+}
+/* the sentence of when it starts stands in the head; on the phone, where the head has no room, here */
+.gf-says {
+  display: none;
+}
+.gf-facts {
+  display: flex;
+  gap: 36px;
+}
+.gf-facts dt {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gf-facts dd {
+  margin: 3px 0 0;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.gf-num {
+  font-variant-numeric: tabular-nums;
+}
+.gf-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gf-quiet {
+  color: var(--k2-subtle);
+  font-weight: 400;
+}
+.gf-warn,
+.gf-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gf-warn {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gf-dot[data-tone="ok"] {
+  background: var(--k2-ok-dot);
+}
+.gf-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gf-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+
+/* ── the filter's statements, the runs' count and their window, in one row ── */
+.gf-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 12px 6px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.gf-tool > * {
+  flex: none;
+}
+.gf-tool > .gf-fbar {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gf-sp {
+  flex: 1 1 0;
+}
+.gf-tool > .gf-fbar + .gf-sp {
+  display: none;
+}
+.gf-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gf-tsep {
+  width: 1px;
+  height: 16px;
+  background: var(--k2-line);
+}
+
+/* ── the runs: state dot, what it did or what went wrong, how it started; when and how long at the end ── */
+.gf-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 20px 10px var(--k2-edge);
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gf-runs > li:first-child > .gf-r {
+  border-top: 0;
+}
+.gf-r:hover {
+  background: var(--k2-n50);
+}
+.gf-r[aria-current] {
+  background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+}
+.gp-flow .gf-r:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
+.gf-r > .gf-dot {
+  margin: 0 3px;
+}
+.gf-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gf-nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gf-meta {
+  color: var(--k2-subtle);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gf-end {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: none;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.gf-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px var(--k2-edge) 20px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+
+/* ── the open run: its one problem as a sentence with a way out, on the head's tint ── */
+.gf-dhead {
+  padding: 2px 24px 16px calc(var(--k2-edge) + 54px);
+  background: var(--k2-app-tint);
+  border-bottom: 1px solid var(--k2-line);
+}
+.gf-dwarn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--k2-warn-ink);
+}
+.gf-dwarn[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.gf-dwarn[data-tone="ok"] {
+  color: var(--k2-ok);
+}
+.gf-dwarn b {
+  font-weight: 600;
+}
+.gf-dwarn > i {
+  font-size: 16px;
+  flex: none;
+}
+.gf-way {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+/* ── its steps as a way of signs, then its inputs label-left ── */
+.gf-dmain {
+  padding: 4px 24px 24px var(--k2-edge);
+  min-width: 0;
+}
+.gf-dsec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.gf-dsec:first-child {
+  border-top: 0;
+}
+.gf-dsec h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-text);
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gf-dsec h2 em {
+  font-style: normal;
+  color: var(--k2-subtle);
+  font-weight: 400;
+  font-size: 13px;
+}
+.gf-note {
+  font-size: 12px;
+  color: var(--k2-subtle);
+  margin: -4px 0 6px;
+}
+.gf-tl {
+  display: flex;
+  flex-direction: column;
+}
+.gf-tli {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  position: relative;
+}
+.gf-tli:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.gf-tli p {
+  line-height: 1.45;
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.gf-tli p b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gf-tli p.gf-off {
+  color: var(--k2-subtle);
+}
+.gf-tli small {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  margin-top: 1px;
+}
+.gf-stepact {
+  display: flex;
+  margin-top: 6px;
+}
+.gf-sys {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--k2-r-round);
+  display: grid;
+  place-items: center;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+  font-size: 15px;
+}
+.gf-sys[data-tone="ok"] {
+  background: var(--k2-ok-tint);
+  color: var(--k2-ok);
+}
+.gf-sys[data-tone="bad"] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.gf-sys[data-tone="warn"] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.gf-sys[data-tone="skip"] {
+  background: var(--k2-n50);
+  color: var(--k2-n400);
+}
+.gf-fl {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+.gf-fl dt {
+  color: var(--k2-subtle);
+  padding: 7px 0;
+  font-size: 13px;
+}
+.gf-fl dd {
+  padding: 7px 0;
+  color: var(--k2-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gf-lnk {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+.gp-flow a.gf-lnk:hover {
+  text-decoration: underline;
+}
+
+/* ── the phone: the sentence of when it starts under the head, three facts, rows of two lines; a run is a page ── */
+@media (max-width: 767.98px) {
+  .gf-head {
+    padding: 14px 16px;
+  }
+  .gf-says {
+    display: block;
+    font-size: 12.5px;
+    color: var(--k2-n600);
+  }
+  .gf-says .gf-state {
+    font-weight: 500;
+    color: var(--k2-text);
+    gap: 6px;
+  }
+  .gf-facts {
+    margin: 12px 0 0;
+    gap: 22px;
+    flex-wrap: wrap;
+  }
+  .gf-usual {
+    display: none;
+  }
+  .gf-tool {
+    padding: 8px 12px 8px 16px;
+  }
+  .gf-r {
+    padding: 9px 16px;
+  }
+  .gf-dhead {
+    padding: 12px 16px;
+  }
+  .gf-rest {
+    display: none;
+  }
+  .gf-dmain {
+    padding: 0 16px 24px;
+  }
+  .gf-tli small {
+    display: none;
+  }
+  .gf-fl {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}

@@ -7,6 +7,7 @@ import { ssr } from "../../config";
 import { getBaseActivity } from "../../service/base-activity";
 import BaseHome from "../_components/frame/BaseHome.island";
 import { toHomeActivity } from "../_components/frame/base-activity-model";
+import WorkflowScreen from "../_components/workflows/WorkflowScreen.island";
 import { homeTab, resourcesQuery } from "../_components/frame/resources-query";
 import { parseDocumentViewMode, parseNavigationExpansion } from "../_components/sidebar/GridsSettingsStore";
 import RememberGridsPath from "../_components/sidebar/RememberGridsPath.island";
@@ -116,6 +117,14 @@ export default ssr<AuthContext>(async (c) => {
       </Layout>
     );
   }
+
+  if (state.route.kind === "workflows")
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
+        <RememberGridsPath />
+        <WorkflowScreen state={state} />
+      </Layout>
+    );
 
   return () => (
     <Layout c={c} fullWidth title={state.title} context={{ scope }}>

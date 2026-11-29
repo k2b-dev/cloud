@@ -6,7 +6,14 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
-import { FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant } from "./frame.browser-fixture";
+import {
+  FIXTURE_NOW,
+  FIXTURE_REVISION,
+  type FixtureVariant,
+  WORKFLOW_RUN_PAGE,
+  workflowFixture,
+  workflowRuns,
+} from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
 // rules of v2 hold at 1920, 1440, 1024 and 390 px, the worst-case data breaks nothing, and 1,000 bases or tables stay
@@ -419,4 +426,246 @@ describe("a base home on v2", () => {
   // change grows the row past 52 px; a three-line Row already cuts each line with an ellipsis.
   // A Spark (from #4208) scales to its own highest bar, so a table with 2 new records a day
   // looks as busy as one with 11; the rows of one list need one shared top to be told apart at a glance.
+});
+
+// A workflow with its runs (mockup cloud-dev/w4-grids-home v3, section p-flow): its head with sign, state and when it
+// starts, its health as four facts, its runs as rows, and the open run with its one problem, its steps and its inputs.
+describe("a workflow on v2", () => {
+  const workflow = "/app/grids/Bas001/workflows/W1";
+  const runRows = "[data-k2-canvas] .gf-runs .gf-r";
+  const detail = "[data-k2-part=Pane][data-detail]";
+
+  /** The workflows API as the server answers it: the runs in pages of 50 for the filters, one run's detail. */
+  const answerWorkflowApi = async (tab: Page, variant: FixtureVariant) => {
+    const asked: string[] = [];
+    await tab.route(/\/api\/grids\/(workflows\/by-base\/Bas001\/runs|workspace\/workflow-run-detail)/, (route) => {
+      const url = new URL(route.request().url());
+      asked.push(`${url.pathname}${url.search}`);
+      if (url.pathname.endsWith("/workflow-run-detail")) {
+        const run = workflowFixture(variant, new URLSearchParams({ run: url.searchParams.get("runId") ?? "" })).initialSelectedRun;
+        return run ? route.fulfill({ json: run }) : route.fulfill({ status: 404, json: { message: "Not found" } });
+      }
+      const filters = { status: url.searchParams.get("status") ?? "all", channel: url.searchParams.get("channel") ?? "all" };
+      const all = workflowRuns(variant, filters, variant === "huge" ? 1000 : variant === "worst" ? 9 : 24);
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const items = all.slice(from, from + WORKFLOW_RUN_PAGE);
+      return route.fulfill({
+        json: { items, nextCursor: from + WORKFLOW_RUN_PAGE < all.length ? String(from + WORKFLOW_RUN_PAGE) : null },
+      });
+    });
+    return asked;
+  };
+
+  for (const variant of ["plain", "worst"] as const)
+    test(`keeps the v2 rules at 1440, 1024 and 390 px (${variant})`, async () => {
+      for (const view of [wide, narrow, phone])
+        for (const [name, address] of [
+          ["workflow", workflow],
+          ["workflow-run", `${workflow}?run=RUN00002`],
+          // a filter stands as the bar of its statements, with the failed run open beside it
+          ["workflow-failed", `${workflow}?status=failed&run=RUN00002`],
+        ] as const) {
+          const { context, tab, errors } = await open(view, address, variant);
+          try {
+            await shoot(tab, `grids-${name}-${variant}-light-${view.name}`);
+            await expectClean(tab);
+            expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+    }, 120_000);
+
+  test("the ported body passes axe at 1440, 1024 and 390 px, also with the worst data and a failed run open", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const view of [wide, narrow, phone])
+        for (const address of [workflow, `${workflow}?status=failed&run=RUN00002`]) {
+          const { context, tab, errors } = await open(view, address, variant);
+          try {
+            expect(await axeViolations(tab)).toEqual([]);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+  }, 120_000);
+
+  test("the keyboard goes from the runs' window to each run, Enter opens it and its way out follows", async () => {
+    const { context, tab, errors } = await open(wide, workflow);
+    try {
+      await answerWorkflowApi(tab, "plain");
+      const focused = () =>
+        tab.evaluate(() => {
+          const element = document.activeElement;
+          return element?.closest("[data-k2-canvas]") ? `${element.tagName.toLowerCase()} ${element.textContent?.trim()}` : null;
+        });
+      // Tab from the head's main action into the body: the window of the facts, then the runs, newest first
+      await tab.getByRole("button", { name: "Ausführen" }).first().focus();
+      let seen = await focused();
+      for (let step = 0; step < 6 && !seen; step++) {
+        await tab.keyboard.press("Tab");
+        seen = await focused();
+      }
+      expect(seen).toContain("24 Std.");
+      await tab.keyboard.press("Tab");
+      expect(await focused()).toMatch(/^a Rechnung R-2026-1000 erzeugt/);
+      await tab.keyboard.press("Tab");
+      await tab.keyboard.press("Tab");
+      expect(await focused()).toMatch(/^a Kunde ohne Steuernummer/);
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "RUN00002");
+      await tab.locator(detail).getByText("Schritte").waitFor();
+      // the open run's way out is the next stop in its body
+      const way = tab.locator(detail).getByRole("link", { name: "Auftrag öffnen" });
+      expect(await way.getAttribute("href")).toContain("?record=");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a run opens beside the runs in the address, and Back closes it", async () => {
+    const { context, tab, errors } = await open(wide, workflow);
+    try {
+      await answerWorkflowApi(tab, "plain");
+      expect(await tab.locator(detail).count()).toBe(0);
+      await tab.locator(runRows).nth(2).click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("run") === "RUN00002");
+      expect(await tab.locator(detail).count()).toBe(1);
+      expect(await tab.locator(runRows).nth(2).getAttribute("aria-current")).toBe("true");
+      await tab.goBack();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("run"));
+      expect(await tab.locator(detail).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("with no filter set '+ Filter' stands in the head; a choice brings the bar of its statement and the address keeps it", async () => {
+    const { context, tab, errors } = await open(wide, workflow);
+    try {
+      const asked = await answerWorkflowApi(tab, "plain");
+      expect(await tab.locator("[data-k2-part=FilterBar]").count()).toBe(0);
+      const head = tab.locator("[data-k2-workspace] [data-k2-part=Bar]").first();
+      await head.getByRole("button", { name: "Filter" }).click();
+      await tab.getByRole("menuitem", { name: "Fehlgeschlagen" }).first().click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("status") === "failed");
+      await tab.locator("[data-k2-part=FilterBar]").waitFor();
+      expect(await tab.locator("[data-k2-part=FilterBar]").textContent()).toContain("Fehlgeschlagen");
+      // the head's "+ Filter" gives way to the bar's own
+      expect(await head.getByRole("button", { name: "Filter" }).count()).toBe(0);
+      await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 4, runRows);
+      expect(asked.some((each) => each.includes("status=failed"))).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a status filter from an old link stands as a statement, and its runs are what matched", async () => {
+    const { context, tab, errors } = await open(wide, `${workflow}?status=failed`);
+    try {
+      expect(await tab.locator("[data-k2-part=FilterBar]").textContent()).toContain("Fehlgeschlagen");
+      expect(await tab.locator(runRows).count()).toBe(4);
+      expect(await tab.locator(`${runRows} .gf-dot[data-tone=bad]`).count()).toBe(4);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the head names when it starts; the health stands as four facts, durations as '2,6 s'", async () => {
+    const { context, tab, errors } = await open(wide, workflow);
+    try {
+      const head = tab.locator("[data-k2-workspace] [data-k2-part=Bar]").first();
+      expect(await head.textContent()).toContain("Startet, wenn ein Datensatz in Aufträge geändert wird");
+      expect(await head.textContent()).toContain("Aktiv");
+      const facts = await tab.locator("[data-k2-canvas] .gf-facts > div").allTextContents();
+      expect(facts).toEqual(["Läufe in 24 Std.24", "Fehlgeschlagen4· 17 %", "Zur Prüfung3", "Ø Dauer2,9 s"]);
+      // a run: what it did or what went wrong, how it started; when and how long at its end
+      expect(await tab.locator(runRows).first().textContent()).toMatch(/Rechnung R-2026-1000 erzeugt.*Datensatzaktion.*\d\d:\d\d.*\d,\d s/);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an open failed run says what went wrong first, with a way out, then its steps and inputs", async () => {
+    const { context, tab, errors } = await open(wide, `${workflow}?status=failed&run=RUN00002`);
+    try {
+      const pane = tab.locator(detail);
+      const text = (await pane.textContent()) ?? "";
+      expect(text).toContain("Fehlgeschlagen nach");
+      expect(text).toContain("ausgelöst von Jonas Kern über");
+      expect(await pane.locator(".gf-dwarn[data-tone=bad]").textContent()).toContain("Kunde ohne Steuernummer");
+      expect(await pane.getByRole("link", { name: "Auftrag öffnen" }).getAttribute("href")).toBe(
+        "/app/grids/Bas001/table/T1?record=rec-0414",
+      );
+      // problem, then steps, then inputs
+      expect(text.indexOf("Kunde ohne Steuernummer")).toBeLessThan(text.indexOf("Schritte"));
+      expect(text.indexOf("Schritte")).toBeLessThan(text.indexOf("Eingabe"));
+      expect(await pane.locator(".gf-dsec h2").first().textContent()).toBe("Schritte2 von 4");
+      const steps = pane.locator(".gf-tli");
+      expect(await steps.count()).toBe(4);
+      expect(await steps.nth(2).locator(".gf-sys").getAttribute("data-tone")).toBe("bad");
+      expect(await steps.nth(2).textContent()).toContain("rechnung: Pflichtfeld „Steuernummer“ ist leer");
+      // a step that did not run has no duration
+      expect(await steps.nth(3).locator(".gf-sys").getAttribute("data-tone")).toBe("skip");
+      expect(await steps.nth(3).locator("small").count()).toBe(0);
+      expect(await steps.nth(0).locator("small").textContent()).toBe("100 ms");
+      expect(await pane.locator(".gf-fl").textContent()).toContain("A-0416 Lastenrad, Bremse vorne");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone a run opens as its own page with the way back to the runs", async () => {
+    const { context, tab, errors } = await open(phone, `${workflow}?status=failed`);
+    try {
+      await answerWorkflowApi(tab, "plain");
+      expect(await tab.locator("[data-k2-canvas] .gf-says").isVisible()).toBe(true);
+      await tab.locator(runRows).first().click();
+      await tab.locator(detail).getByText("Schritte").waitFor();
+      expect(await tab.locator(runRows).first().isVisible()).toBe(false);
+      await shoot(tab, "grids-workflow-run-page-plain-light-390");
+      await tab.getByRole("link", { name: "Läufe", exact: true }).first().click();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("run"));
+      await tab.locator(runRows).first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a workflow that never ran says so in its runs' place", async () => {
+    const { context, tab, errors } = await open(wide, `${workflow}?runs=none`);
+    try {
+      expect(await tab.locator(runRows).count()).toBe(0);
+      expect(await tab.getByText("Noch keine Läufe.").count()).toBe(1);
+      await expectClean(tab);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,000 runs stay bounded: 50 a page with a visible 'Weitere Läufe', ready quickly", async () => {
+    const { context, tab, errors, readyMs } = await open(wide, workflow, "huge");
+    try {
+      await answerWorkflowApi(tab, "huge");
+      expect(await tab.locator(runRows).count()).toBe(WORKFLOW_RUN_PAGE);
+      const count = await elements(tab);
+      console.info(`grids workflow huge: ${count} elements, ready ${readyMs} ms`);
+      expect(count).toBeLessThan(2500);
+      expect(readyMs).toBeLessThan(1500);
+      await tab.getByRole("button", { name: "Weitere Läufe" }).click();
+      await tab.waitForFunction((selector) => document.querySelectorAll(selector).length === 100, runRows);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });
