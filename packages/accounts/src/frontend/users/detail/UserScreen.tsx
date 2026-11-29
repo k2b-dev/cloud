@@ -1,29 +1,24 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { useLocale } from "@k2b/ui";
 import {
-  Bar,
+  Avatar,
   Button,
-  Cells,
-  Chip,
+  Canvas,
   type ConfirmOptions,
   Dialog,
-  Digest,
   Empty,
-  Facts,
   Failed,
+  Mark,
   Menu,
   type MenuEntry,
   Notice,
   Pane,
-  RecordHead,
   Row,
   Section,
-  Tabs,
-  Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../../AccountsNav";
 import { useAccountsMessages } from "../../messages";
@@ -31,6 +26,7 @@ import ApiKeysSection from "../../service-accounts/ApiKeysSection";
 import LinuxIdentitySection from "./linux-identity";
 import { number, useUserRecordMessages } from "./messages";
 import { createCloudAppPairing } from "./pair-cloud-app";
+import { PortState, RecordPortHead } from "./record-port";
 import { userActionAvailability } from "./user-actions";
 import { AddToGroupsDialog, CredentialDialog, EditUserDialog, ExpiryDialog, NotifyDialog } from "./user-dialogs";
 import {
@@ -69,7 +65,7 @@ type Dialogs =
   | { kind: "credential"; title: string; intro: string[]; fields: { label: string; value: string }[] };
 
 /**
- * A user's record on v2: name, picture and kinds in the head with the account's deeds behind "…", and its areas as
+ * A user's record, its head and overview ported from the mockup: name, picture, facts and the deeds in the head, its areas as
  * tabs: the overview (key statements, direct groups, Linux identity, details), the memberships, the API keys and the
  * devices. The open tab and the inherited memberships live in the address; every deed asks first where it cannot be
  * taken back, says when it failed, and shows the page again after it worked.
@@ -156,6 +152,8 @@ export default function UserScreen(props: Props) {
       await showChanges();
     });
   const uid = () => user().uid;
+  /** A value to the clipboard, as the copy button beside a fact did. */
+  const copyText = (value: string) => void navigator.clipboard?.writeText(value);
 
   const changeAvatar = () =>
     // k2b-ui gap: the avatar dialog comes from @k2b/cloud/account/ui (v1 dialog); v2 has no image crop dialog yet. It loads
@@ -341,6 +339,7 @@ export default function UserScreen(props: Props) {
   };
 
   const providerName = (group: UserGroupView) => (group.provider === "ipa" ? "FreeIPA" : t().local);
+  const providerWord = () => (user().provider === "ipa" ? "FreeIPA" : t().local);
   const groupRow = (group: UserGroupView, removable: boolean) => {
     const name = groupDisplayName(group.name, locale());
     const key = `group:${group.id}`;
@@ -377,124 +376,6 @@ export default function UserScreen(props: Props) {
   };
   const addAction = () => ({ label: r().addToGroups, icon: "users-plus", onClick: () => setDialog({ kind: "groups" }) });
   const noGroups = () => <Empty icon="users-group" text={t().noGroupMemberships} action={addAction()} />;
-
-  const overview = () => (
-    <Show when={overviewData()}>
-      {(data) => (
-        <>
-          <Show when={record().expired && record().expires}>
-            {(date) => <Notice tone="warn">{r().expiredNotice({ date: date() })}</Notice>}
-          </Show>
-          <Cells>
-            {/* the state of the account as colour, sign and word, with its last sign-in and its end */}
-            <Cells.Cell
-              icon={user().profile === "guest" ? "user" : "user-check"}
-              color={area.access}
-              label={user().profile === "user" ? t().fullAccount : t().guestAccount}
-              value={
-                <Chip status={record().status === "active" ? "ok" : record().status === "invited" ? "warn" : "bad"}>
-                  {record().status === "active" ? r().statusActive : record().status === "invited" ? r().statusInvited : r().statusExpired}
-                </Chip>
-              }
-              meta={[
-                record().lastSignIn ? r().lastSignIn({ date: record().lastSignIn ?? "" }) : r().neverSignedIn,
-                record().expires && !record().expired ? r().expiresOn({ date: record().expires ?? "" }) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            />
-            <Cells.Cell
-              icon="users-group"
-              color={area.groups}
-              label={t().groups}
-              value={r().directCount({ count: data().directCount })}
-              meta={r().directMeta}
-              href={href("groups")}
-            />
-            {/* the newest change, its person and its time: what happened to the account lately */}
-            <Cells.Cell
-              icon="activity"
-              color={area.access}
-              label={r().lastChange}
-              value={data().activity?.[0]?.action ?? "–"}
-              meta={data().activity?.[0] ? `${data().activity?.[0]?.actor} · ${data().activity?.[0]?.when}` : r().noActivity}
-              href={can().auditOnUserHref}
-            />
-          </Cells>
-          <Pane.Split>
-            <Pane label={r().overview}>
-              <Section
-                icon="users-group"
-                color={area.groups}
-                title={r().directGroupsTitle}
-                count={n(data().directCount)}
-                actions={[addAction()]}
-                more={data().directCount > OVERVIEW_GROUPS ? { label: r().allMemberships, href: href("groups"), forward: true } : undefined}
-              >
-                <Show when={data().directCount > 0} fallback={noGroups()}>
-                  <For each={data().directGroups}>{(group) => groupRow(group, false)}</For>
-                </Show>
-              </Section>
-              <Show when={data().linux}>{(linux) => <LinuxIdentitySection initial={linux()} />}</Show>
-            </Pane>
-            <Pane side label={r().details} width={{ min: 280, default: 360 }}>
-              {/* what was done to the account lately, as sentences with the person who did it */}
-              <Section
-                icon="activity"
-                color={area.access}
-                title={r().activity}
-                more={data().activity?.length ? { label: r().allActivity, href: can().auditOnUserHref, forward: true } : undefined}
-              >
-                <Show when={data().activity} fallback={<Text muted>{r().activityFailed}</Text>}>
-                  {(entries) => (
-                    <Show when={entries().length > 0} fallback={<Text muted>{r().noActivity}</Text>}>
-                      <Digest
-                        label={r().activity}
-                        activity={entries().map((entry) => ({
-                          person: { name: entry.actor, image: entry.actorImage },
-                          text: (
-                            <>
-                              <Text weight="strong">{entry.actor}</Text> {entry.action}
-                            </>
-                          ),
-                          time: entry.when,
-                        }))}
-                      />
-                    </Show>
-                  )}
-                </Show>
-              </Section>
-              <Section icon="id" color={area.access} title={t().account}>
-                <Facts
-                  items={data().facts.map((fact) => ({
-                    label: fact.label,
-                    value: fact.overdue ? (
-                      <Text tone="bad" weight="medium">
-                        {fact.value}
-                      </Text>
-                    ) : fact.missing ? (
-                      <Text muted>{fact.value}</Text>
-                    ) : (
-                      fact.value
-                    ),
-                    mono: fact.mono,
-                    copy: fact.copy ? fact.value : undefined,
-                  }))}
-                />
-              </Section>
-              <Show when={data().sshFingerprints.length > 0}>
-                <Section icon="key" color={area.keys} title={r().sshKeys} count={n(data().sshFingerprints.length)}>
-                  <Facts
-                    items={data().sshFingerprints.map((value, index) => ({ label: String(index + 1), value, mono: true, copy: value }))}
-                  />
-                </Section>
-              </Show>
-            </Pane>
-          </Pane.Split>
-        </>
-      )}
-    </Show>
-  );
 
   const groups = () => (
     <Show when={groupsData()}>
@@ -673,54 +554,69 @@ export default function UserScreen(props: Props) {
   const platformName = (platform: "ios" | "android" | "other") =>
     platform === "ios" ? t().platformIos : platform === "android" ? t().platformAndroid : t().platformOther;
 
-  const areas: Record<UserTab, () => JSX.Element> = { overview, groups, keys, devices };
   const credential = () => {
     const open = dialog();
     return open.kind === "credential" ? open : null;
   };
 
   return (
-    <Workspace
-      sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={
-            <RecordHead
-              name={record().title}
-              avatar={{ name: record().title, image: record().image }}
-              kinds={record().kinds}
-              ids={[{ label: "UID", value: uid(), copy: true }]}
-            />
-          }
-          end={<Menu label={t().userActions} items={menu()} />}
-        />
-      }
-    >
-      <Pane
-        label={r().record}
-        scrollKey="accounts-user-record"
-        head={
-          <Tabs
-            label={r().areas}
-            items={[
-              { label: r().overview, icon: "layout-grid", href: href("overview"), current: props.tab === "overview" },
+    <Workspace sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}>
+      <Pane label={r().record} scrollKey="accounts-user-record">
+        {/* the head, ported from the mockup (accounts-v2-mockup v4, screen 1): name, facts, the one problem, the tabs */}
+        <Canvas label={record().title}>
+          <RecordPortHead
+            face={<Avatar name={record().title} image={record().image} decorative />}
+            name={record().title}
+            meta={
+              <>
+                <span class="ar-mono">{uid()}</span>
+                {[...record().kinds, providerWord()].map((word) => ` · ${word}`).join("")}
+              </>
+            }
+            actions={
+              <>
+                {/* on the phone "Bearbeiten" stands in the menu only */}
+                <Show when={can().canMutate}>
+                  <span class="ar-wide">
+                    <Button icon="pencil" onClick={() => setDialog({ kind: "edit" })}>
+                      {t().edit}
+                    </Button>
+                  </span>
+                </Show>
+                <Menu label={t().userActions} items={menu()} />
+              </>
+            }
+            facts={[
               {
-                label: t().groups,
-                icon: "users-group",
-                href: href("groups", props.recursive),
-                current: props.tab === "groups",
+                label: t().status,
+                value: (
+                  <PortState tone={record().status === "active" ? "ok" : record().status === "invited" ? "warn" : "bad"}>
+                    {record().status === "active"
+                      ? r().statusActive
+                      : record().status === "invited"
+                        ? r().statusInvited
+                        : r().statusExpired}
+                  </PortState>
+                ),
               },
-              { label: t().apiKeys, icon: "key", href: href("keys"), current: props.tab === "keys" },
-              {
-                label: r().devices,
-                icon: "devices",
-                href: href("devices"),
-                current: props.tab === "devices",
-              },
+              { label: r().lastSignInLabel, value: record().lastSignIn ?? <small>{r().neverSignedIn}</small> },
+              { label: t().expires, value: record().expires ?? <small>{t().never}</small> },
+              ...(overviewData() ? [{ label: t().groups, value: r().directCount({ count: overviewData()?.directCount ?? 0 }) }] : []),
             ]}
+            problem={
+              record().expired && record().expires ? { tone: "warn", text: r().expiredNotice({ date: record().expires ?? "" }) } : undefined
+            }
+            tabs={{
+              label: r().areas,
+              items: [
+                { label: r().overview, icon: "layout-grid", href: href("overview"), current: props.tab === "overview" },
+                { label: t().groups, icon: "users-group", href: href("groups", props.recursive), current: props.tab === "groups" },
+                { label: t().apiKeys, icon: "key", href: href("keys"), current: props.tab === "keys" },
+                { label: r().devices, icon: "devices", href: href("devices"), current: props.tab === "devices" },
+              ],
+            }}
           />
-        }
-      >
+        </Canvas>
         <Show when={failure()}>
           {(message) => (
             <Notice tone="bad" icon="alert-circle" actions={[{ label: t().close, onClick: () => setFailure(null) }]}>
@@ -728,7 +624,144 @@ export default function UserScreen(props: Props) {
             </Notice>
           )}
         </Show>
-        {areas[record().area.tab]()}
+        {/* the overview, ported from the mockup (accounts-v2-mockup v4, screen 1): what the account is on the left
+            (details, direct groups, Linux identity, SSH keys), what happened to it on the right */}
+        <Show when={overviewData()}>
+          {(data) => (
+            <Canvas label={r().overview}>
+              <div class="ar-body">
+                <div class="ar-main">
+                  <section class="ar-sec" aria-labelledby="ar-details">
+                    <h3 id="ar-details">{r().details}</h3>
+                    <dl class="ar-kv">
+                      <For each={data().facts}>
+                        {(fact) => (
+                          <>
+                            <dt>{fact.label}</dt>
+                            <dd data-tone={fact.overdue ? "bad" : undefined} data-missing={fact.missing ? "" : undefined}>
+                              <span classList={{ "ar-mono": fact.mono }}>{fact.value}</span>
+                              <Show when={fact.copy}>
+                                <button
+                                  type="button"
+                                  class="ar-copy"
+                                  aria-label={`${t().copy}: ${fact.label}`}
+                                  onClick={() => copyText(fact.value)}
+                                >
+                                  <i class="ti ti-copy" aria-hidden="true" />
+                                </button>
+                              </Show>
+                            </dd>
+                          </>
+                        )}
+                      </For>
+                    </dl>
+                  </section>
+                  <section class="ar-sec" aria-labelledby="ar-groups">
+                    <h3 id="ar-groups">
+                      {r().directGroupsTitle} <em>{n(data().directCount)}</em>
+                      <span class="ar-act ar-wide">
+                        <Button icon="users-plus" onClick={() => setDialog({ kind: "groups" })}>
+                          {r().addToGroups}
+                        </Button>
+                      </span>
+                      <span class="ar-act ar-narrow">
+                        <Button variant="ghost" icon="users-plus" label={r().addToGroups} onClick={() => setDialog({ kind: "groups" })} />
+                      </span>
+                    </h3>
+                    <Show when={data().directCount > 0} fallback={noGroups()}>
+                      <ul class="ar-lines">
+                        <For each={data().directGroups}>
+                          {(group) => (
+                            <li class="ar-line">
+                              <a href={`/app/accounts/groups/${group.id}`}>
+                                <Mark icon="users-group" color={area.groups} />
+                                <b>{groupDisplayName(group.name, locale())}</b>
+                                <span class="ar-quiet">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
+                              </a>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={data().directCount > OVERVIEW_GROUPS}>
+                        <a class="ar-all" href={href("groups")}>
+                          {r().allMemberships} ›
+                        </a>
+                      </Show>
+                    </Show>
+                  </section>
+                  <Show when={data().linux}>{(linux) => <LinuxIdentitySection initial={linux()} />}</Show>
+                  <Show when={data().sshFingerprints.length > 0}>
+                    <section class="ar-sec" aria-labelledby="ar-ssh">
+                      <h3 id="ar-ssh">
+                        {r().sshKeys} <em>{n(data().sshFingerprints.length)}</em>
+                      </h3>
+                      <dl class="ar-kv">
+                        <For each={data().sshFingerprints}>
+                          {(value, index) => (
+                            <>
+                              <dt>{String(index() + 1)}</dt>
+                              <dd>
+                                <span class="ar-mono">{value}</span>
+                                <button
+                                  type="button"
+                                  class="ar-copy"
+                                  aria-label={`${t().copy}: ${r().sshKeys} ${index() + 1}`}
+                                  onClick={() => copyText(value)}
+                                >
+                                  <i class="ti ti-copy" aria-hidden="true" />
+                                </button>
+                              </dd>
+                            </>
+                          )}
+                        </For>
+                      </dl>
+                    </section>
+                  </Show>
+                </div>
+                {/* what was done to the account lately, as sentences with the person who did it */}
+                <aside class="ar-side" aria-labelledby="ar-activity">
+                  <section class="ar-sec">
+                    <h3 id="ar-activity">
+                      {r().activity}
+                      <Show when={data().activity?.length}>
+                        <a class="ar-more" href={can().auditOnUserHref}>
+                          {r().allActivity}
+                        </a>
+                      </Show>
+                    </h3>
+                    <Show when={data().activity} fallback={<p class="ar-empty">{r().activityFailed}</p>}>
+                      {(entries) => (
+                        <Show when={entries().length > 0} fallback={<p class="ar-empty">{r().noActivity}</p>}>
+                          <ol class="ar-tl">
+                            <For each={entries()}>
+                              {(entry) => (
+                                <li class="ar-tli">
+                                  <span>
+                                    <Avatar name={entry.actor} image={entry.actorImage} decorative />
+                                  </span>
+                                  <div>
+                                    <p>
+                                      <b>{entry.actor}</b> {entry.action}
+                                    </p>
+                                    <small>{entry.when}</small>
+                                  </div>
+                                </li>
+                              )}
+                            </For>
+                          </ol>
+                        </Show>
+                      )}
+                    </Show>
+                  </section>
+                </aside>
+              </div>
+            </Canvas>
+          )}
+        </Show>
+        {/* the other areas are v2 sections; each draws only while its tab is open */}
+        {groups()}
+        {keys()}
+        {devices()}
       </Pane>
       {/* each dialog starts fresh: it exists only while it is open */}
       <Show when={dialog().kind === "edit"}>

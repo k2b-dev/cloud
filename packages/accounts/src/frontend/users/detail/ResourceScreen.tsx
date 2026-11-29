@@ -1,8 +1,10 @@
-import { Bar, Facts, Pane, RecordHead, Section, Workspace } from "@k2b/ui/v2";
+import { Canvas, Facts, Mark, Pane, Section, Workspace } from "@k2b/ui/v2";
 import AccountsNav from "../../AccountsNav";
+import { useAccountsMessages } from "../../messages";
 import ApiKeysSection from "../../service-accounts/ApiKeysSection";
 import type { KeyPage } from "../../service-accounts/account-keys";
 import { useUserRecordMessages } from "./messages";
+import { PortState, RecordPortHead } from "./record-port";
 
 /**
  * Where an app's own account (`cloud.app`) has its rotating keys managed: the app's keys in Verwaltung › Apps. Revoking
@@ -38,59 +40,61 @@ type Props = {
  */
 export default function ResourceScreen(props: Props) {
   const r = useUserRecordMessages();
+  const t = useAccountsMessages();
   return (
-    <Workspace
-      sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={
-            // k2b-ui gap: RecordHead takes a person's avatar, no Mark for a thing such as an app's key account
-            <RecordHead
-              name={props.account.name}
-              kinds={[r().resourceKind]}
-              ids={[
-                ...(props.account.appId ? [{ label: r().app, value: props.account.appId }] : []),
-                ...(props.account.resourceType && props.account.resourceId
-                  ? [{ label: props.account.resourceType, value: props.account.resourceId, copy: true }]
-                  : []),
-              ]}
-            />
-          }
-        />
-      }
-    >
-      <Pane.Split>
-        <Pane label={r().resourceKind} scrollKey="accounts-resource-record">
-          <ApiKeysSection
-            account={{
-              kind: "resource",
-              id: props.account.id,
-              name: props.account.name,
-              active: props.account.active,
-              managedAt: appKeysHref(props.account),
-            }}
-            first={props.keys}
-            modelsAvailable={props.modelsAvailable}
-            timeZone={props.timeZone}
+    <Workspace sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}>
+      <Pane label={r().resourceKind} scrollKey="accounts-resource-record">
+        {/* the head, ported from the mockup (accounts-v2-mockup v4, screen 1), as on every account record */}
+        <Canvas label={props.account.name}>
+          <RecordPortHead
+            face={<Mark icon="key" color="#0d9488" />}
+            name={props.account.name}
+            meta={r().resourceKind}
+            facts={[
+              {
+                label: t().status,
+                value: (
+                  <PortState tone={props.account.active ? "ok" : "warn"}>{props.account.active ? t().active : t().agentDisabled}</PortState>
+                ),
+              },
+              { label: r().app, value: props.account.appId ?? "–" },
+              { label: r().resourceType, value: props.account.resourceType ?? "–" },
+            ]}
           />
-        </Pane>
-        <Pane side label={r().details} width={{ min: 280, default: 340 }}>
-          <Section icon="apps" title={r().resourceOf}>
-            <Facts
-              items={[
-                { label: r().app, value: props.account.appId ?? "–", mono: Boolean(props.account.appId) },
-                { label: r().resourceType, value: props.account.resourceType ?? "–" },
-                {
-                  label: r().resource,
-                  value: props.account.resourceId ?? "–",
-                  mono: Boolean(props.account.resourceId),
-                  copy: props.account.resourceId ?? undefined,
-                },
-              ]}
+        </Canvas>
+        <Pane.Split>
+          <Pane label={r().resourceKind} scrollKey="accounts-resource-record">
+            <ApiKeysSection
+              account={{
+                kind: "resource",
+                id: props.account.id,
+                name: props.account.name,
+                active: props.account.active,
+                managedAt: appKeysHref(props.account),
+              }}
+              first={props.keys}
+              modelsAvailable={props.modelsAvailable}
+              timeZone={props.timeZone}
             />
-          </Section>
-        </Pane>
-      </Pane.Split>
+          </Pane>
+          <Pane side label={r().details} width={{ min: 280, default: 340 }}>
+            <Section icon="apps" title={r().resourceOf}>
+              <Facts
+                items={[
+                  { label: r().app, value: props.account.appId ?? "–", mono: Boolean(props.account.appId) },
+                  { label: r().resourceType, value: props.account.resourceType ?? "–" },
+                  {
+                    label: r().resource,
+                    value: props.account.resourceId ?? "–",
+                    mono: Boolean(props.account.resourceId),
+                    copy: props.account.resourceId ?? undefined,
+                  },
+                ]}
+              />
+            </Section>
+          </Pane>
+        </Pane.Split>
+      </Pane>
     </Workspace>
   );
 }
