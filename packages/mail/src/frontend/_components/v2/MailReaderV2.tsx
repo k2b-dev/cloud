@@ -554,7 +554,7 @@ export default function MailReaderV2(props: {
           <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
-              <div class="reply" aria-label={open().label()}>
+              <div class="reply" role="group" aria-label={open().label()}>
                 {/* Mail's own reply box keeps the place of the resting composer */}
                 <Show when={open().writing()} fallback={open().rest()}>
                   <div class="open">{open().box()}</div>
