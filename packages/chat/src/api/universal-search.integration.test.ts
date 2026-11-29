@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, UniversalSearchDataSchema } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
@@ -75,10 +76,45 @@ suiteFor(
     expect((await searchFor(partner, `Lea ${mark}`)).map((view) => view.ref.id)).toContain(direct.shortId);
   }, 30_000);
 
+  const thread = async (owner: Person, conversation: string, name: string) => {
+    const shortId = testShortId();
+    await sql`INSERT INTO chat.threads (short_id, conversation_id, name, created_by_type, created_by_id)
+      SELECT ${shortId}, id, ${name}, 'user', ${owner.id}::uuid FROM chat.conversations WHERE short_id = ${conversation}`;
+    return shortId;
+  };
+
+  test("a thread comes back by its name, says the chat it is in and opens there; a thread in a chat the reader cannot read never shows", async () => {
+    const mark = crypto.randomUUID().slice(0, 8);
+    const reader = await f.person(`Lea ${mark}`);
+    const outsider = await f.person(`Sam ${mark}`);
+    const mine = await named(reader, `Lager ${mark}`);
+    const theirs = await named(outsider, `Geheim ${mark}`);
+    const pickup = await thread(reader, mine, `Abholung ${mark}`);
+    const hidden = await thread(outsider, theirs, `Abholung ${mark} intern`);
+
+    const found = await searchFor(reader, `Abholung ${mark}`);
+    expect(found).toEqual([
+      {
+        ref: { type: "chat.thread", id: pickup },
+        title: `Abholung ${mark}`,
+        context: `Thread in Lager ${mark}`,
+        icon: "ti ti-message-circle",
+        links: [{ rel: "open", href: `/app/chat/c/${mine}/t/${pickup}` }],
+      },
+    ]);
+    expect(found.map((view) => view.ref.id)).not.toContain(hidden);
+    // the outsider finds the thread in their own chat
+    expect((await searchFor(outsider, `Abholung ${mark}`)).map((view) => view.ref.id)).toEqual([hidden]);
+    // a chat's own name finds the chat, not its threads whose names do not match
+    expect((await searchFor(reader, `Lager ${mark}`)).map((view) => view.ref.type)).toEqual(["chat.conversation"]);
+  }, 30_000);
+
   test("one search is one statement, and it returns no more than its limit", async () => {
     const mark = crypto.randomUUID().slice(0, 8);
     const reader = await f.person(`Lea ${mark}`);
-    for (const suffix of ["A", "B", "C"]) await named(reader, `Projekt ${mark} ${suffix}`);
+    for (const suffix of ["A", "B"]) await named(reader, `Projekt ${mark} ${suffix}`);
+    // a thread is part of the same statement
+    await thread(reader, await named(reader, `Werkstatt ${mark}`), `Projekt ${mark} C`);
     const meter = await meterSql();
     try {
       let found: Awaited<ReturnType<typeof searchFor>> = [];
@@ -86,6 +122,11 @@ suiteFor(
         found = await searchFor(reader, `Projekt ${mark}`, 2);
       });
       expect(found).toHaveLength(2);
+      expect((await searchFor(reader, `Projekt ${mark}`, 10)).map((view) => view.ref.type).sort()).toEqual([
+        "chat.conversation",
+        "chat.conversation",
+        "chat.thread",
+      ]);
       expect(statements).toHaveLength(1);
       expect(statements[0]).toStartWith("WITH member_conversations AS MATERIALIZED");
       // an empty text asks nothing

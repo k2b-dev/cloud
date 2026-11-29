@@ -82,17 +82,31 @@ const contextFor = (context: CapabilityExecutionContext): ChatContext => ({
 });
 const envelope = <T>(result: Result<T>) => (result.ok ? ok({ data: result.data }) : result);
 
-/** Cloud's search finds a chat by its title, and a direct message by the other person's name. */
+/**
+ * Cloud's search finds a chat by its title, a direct message by the other person's name, and a thread by its name, which
+ * says the chat it is in.
+ */
 const searchChats = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
   const result = await searchConversations({ ...contextFor(context), q: input.query, limit: input.limit });
   if (!result.ok) return result;
+  const t = catalog(context);
   return ok({
-    data: result.data.map((conversation) => ({
-      ref: { type: "chat.conversation", id: conversation.id },
-      title: conversation.title.slice(0, 500),
-      icon: "ti ti-messages",
-      links: [{ rel: "open" as const, href: threadHref(conversation.id, "general") }],
-    })),
+    data: result.data.map((match) =>
+      match.kind === "thread" && match.thread
+        ? {
+            ref: { type: "chat.thread", id: match.thread },
+            title: match.name.slice(0, 500),
+            context: t.searchThreadIn({ title: match.title }).slice(0, 200),
+            icon: "ti ti-message-circle",
+            links: [{ rel: "open" as const, href: threadHref(match.conversation, match.thread) }],
+          }
+        : {
+            ref: { type: "chat.conversation", id: match.conversation },
+            title: match.title.slice(0, 500),
+            icon: "ti ti-messages",
+            links: [{ rel: "open" as const, href: threadHref(match.conversation, "general") }],
+          },
+    ),
   });
 };
 const NotificationReadInput = z.strictObject({
@@ -133,6 +147,11 @@ export const chatCapabilities = defineCapabilities({
       icon: "ti ti-message",
       reader: "message.read",
     },
+    thread: {
+      title: "Chat thread",
+      description: "A thread in an accessible Chat conversation or channel; Cloud's search finds it and opens it in its chat.",
+      icon: "ti ti-message-circle",
+    },
   },
   events: chatEvents,
   queries: {
@@ -149,12 +168,19 @@ export const chatCapabilities = defineCapabilities({
     "conversation.search": {
       title: "Search chats",
       description:
-        "Find Chat conversations, channels and direct messages the caller may read by their title, or a direct message by the other person's name. Returns chat.conversation refs for conversation.read; excludes threads and item discussions.",
+        "Find Chat conversations, channels and direct messages the caller may read by their title, a direct message by the other person's name, and their threads by name. Returns chat.conversation refs for conversation.read and chat.thread refs with an open link; excludes item discussions, whose access their owning app decides.",
       input: UniversalSearchInputSchema,
       data: UniversalSearchDataSchema,
       openWorld: false,
       universalSearch: {
-        tags: [{ tag: "chat", title: "Chats", description: "Show chats, channels and direct messages.", aliases: ["dm", "channel"] }],
+        tags: [
+          {
+            tag: "chat",
+            title: "Chats",
+            description: "Show chats, channels, direct messages and threads.",
+            aliases: ["dm", "channel", "thread"],
+          },
+        ],
       },
       run: searchChats,
     },
@@ -379,6 +405,10 @@ export const chatCapabilities = defineCapabilities({
         types: {
           conversation: { title: "Chat-Unterhaltung", description: "Eine Chat-Unterhaltung mit aktuellem Leserecht und Teilnahme." },
           message: { title: "Chatnachricht", description: "Eine Nachricht in einem zugänglichen Chat oder einer Element-Diskussion." },
+          thread: {
+            title: "Chat-Thread",
+            description: "Ein Thread in einem zugänglichen Chat oder Kanal; die Cloud-Suche findet ihn und öffnet ihn in seinem Chat.",
+          },
         },
         events: {
           "message.posted": {
@@ -416,7 +446,7 @@ export const chatCapabilities = defineCapabilities({
           "conversation.search": {
             title: "Chats suchen",
             description:
-              "Chats, Kanäle und Direktnachrichten mit Leserecht nach ihrem Titel finden, eine Direktnachricht auch nach dem Namen der anderen Person. Liefert chat.conversation-Refs für conversation.read; ohne Threads und Element-Diskussionen.",
+              "Chats, Kanäle und Direktnachrichten mit Leserecht nach ihrem Titel finden, eine Direktnachricht auch nach dem Namen der anderen Person, und ihre Threads nach Namen. Liefert chat.conversation-Refs für conversation.read und chat.thread-Refs mit Link; ohne Element-Diskussionen, deren Zugriff die besitzende App entscheidet.",
             input: {
               scope: "Optionaler Ressourcenkontext, der die Suche einschränkt.",
               "scope.type": "Qualifizierter Ressourcentyp des Suchkontexts.",
@@ -426,7 +456,7 @@ export const chatCapabilities = defineCapabilities({
               limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
             },
             searchTags: {
-              chat: { title: "Chats", description: "Chats, Kanäle und Direktnachrichten anzeigen." },
+              chat: { title: "Chats", description: "Chats, Kanäle, Direktnachrichten und Threads anzeigen." },
             },
           },
           "discussion.list": {

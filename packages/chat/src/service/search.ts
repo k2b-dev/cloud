@@ -207,14 +207,16 @@ const system = async (context: ChatContext, q: string, bound: string | null) => 
   };
 };
 
+/** A match for Cloud's Universal Search: a chat, or a thread in a chat with that chat's title. */
+export type ConversationMatch = { kind: "chat" | "thread"; conversation: string; thread: string | null; title: string; name: string };
+
 /**
- * Chats and direct messages the reader may read whose title contains `q`, best match first, for Cloud's Universal
- * Search: a direct message's title is the other person's name. The same access and order as the sidebar's search,
- * without its threads and item discussions (they have no Type of their own), in one statement of at most `limit` rows.
+ * Chats, channels, direct messages and their threads the reader may read whose name contains `q`, best match first,
+ * for Cloud's Universal Search: a direct message's name is the other person's name, a thread's its own. The same
+ * access and order as the sidebar's search, in one statement of at most `limit` rows. Item discussions are not part of
+ * it: whether a reader may see one is the owning app's answer, not a row in Chat.
  */
-export const searchConversations = async (
-  input: ChatContext & { q: string; limit: number },
-): Promise<Result<{ id: string; title: string }[]>> => {
+export const searchConversations = async (input: ChatContext & { q: string; limit: number }): Promise<Result<ConversationMatch[]>> => {
   const bound = boundConversation(input.actor, input.locale);
   if (!bound.ok) return bound;
   const q = input.q.trim();
@@ -222,19 +224,26 @@ export const searchConversations = async (
   const self = subjectPrincipal(input.accessSubject);
   const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
   const rows = await run(
-    sql<{ id: string; title: string }[]>`WITH member_conversations AS MATERIALIZED (
-      SELECT c.short_id, ${conversationSearchTitle(input, sql)} AS title, c.last_activity_at,
+    sql<ConversationMatch[]>`WITH member_conversations AS MATERIALIZED (
+      SELECT c.id, c.short_id, ${conversationSearchTitle(input, sql)} AS title, c.last_activity_at,
         (p.archived_at IS NOT NULL) AS archived
       FROM chat.conversations c
       LEFT JOIN chat.participants p ON p.conversation_id = c.id
         AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
       WHERE c.kind = 'chat' AND EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
         WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound.data)})
-    ) SELECT short_id AS id, title FROM member_conversations WHERE strpos(lower(title), lower(${q})) > 0
+    ), candidates AS (
+      SELECT 'chat' AS kind, c.short_id AS conversation, NULL::text AS thread, c.title, c.title AS name, c.archived,
+        c.last_activity_at AS activity FROM member_conversations c
+      UNION ALL
+      SELECT 'thread', c.short_id, t.short_id, c.title, t.name, c.archived, t.last_activity_at
+      FROM member_conversations c JOIN chat.threads t ON t.conversation_id = c.id
+      WHERE t.archived_at IS NULL AND t.resource_type IS NULL
+    ) SELECT kind, conversation, thread, title, name FROM candidates WHERE strpos(lower(name), lower(${q})) > 0
     ORDER BY archived,
-      CASE WHEN lower(title) = lower(${q}) THEN 0 WHEN starts_with(lower(title), lower(${q})) THEN 1
-        WHEN lower(title) ~ ${wordPattern} THEN 2 ELSE 3 END,
-      last_activity_at DESC, short_id LIMIT ${input.limit}`,
+      CASE WHEN lower(name) = lower(${q}) THEN 0 WHEN starts_with(lower(name), lower(${q})) THEN 1
+        WHEN lower(name) ~ ${wordPattern} THEN 2 ELSE 3 END,
+      activity DESC, conversation, thread NULLS FIRST LIMIT ${input.limit}`,
     input.caller?.signal,
   );
   return ok(rows);
