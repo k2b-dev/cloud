@@ -204,7 +204,8 @@ const paths = (fixture: Fixture) => ({
  * that filtered). A filter that leaves a list empty skips its hydration. A Space page no longer reads a pulse (1 less
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
  * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
- * rides the counts statement.
+ * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
+ * the calendar mockup v7).
  */
 const STATEMENTS = {
   home: 8,
@@ -216,8 +217,8 @@ const STATEMENTS = {
   "kanban filtered": 39,
   "kanban one column": 36,
   "kanban one column filtered": 27,
-  month: 35,
-  week: 35,
+  month: 36,
+  week: 36,
   day: 47,
   "list with item": 56,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
@@ -245,8 +246,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 38_882,
     "kanban one column": 8_870,
     "kanban one column filtered": 5_985,
-    month: 45_858,
-    week: 41_797,
+    month: 45_975,
+    week: 41_914,
     day: 47_424,
     "list with item": 73_336,
     settings: 7_413,
@@ -263,8 +264,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 213_304,
     "kanban one column": 12_669,
     "kanban one column filtered": 9_481,
-    month: 717_490,
-    week: 614_857,
+    month: 717_710,
+    week: 615_077,
     day: 674_601,
     "list with item": 137_326,
     settings: 31_571,

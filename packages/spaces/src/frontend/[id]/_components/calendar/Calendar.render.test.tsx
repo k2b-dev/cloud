@@ -272,11 +272,11 @@ describe("Spaces calendar colors", () => {
           /data-spaces-calendar-dots[^>]*>(?:<!--[^>]*-->)*<span class="size-1\.5 rounded-full" style="background-color:#ec4899"/,
         );
         expect(event).not.toContain("ti-checkbox");
-        // A task takes its tag's color too, as a marker instead of a band: in the month with a checkbox in its content,
-        // in the day and week views as a dashed line whose real checkbox the calendar draws.
+        // A task takes its tag's color too, as a marker instead of a band: in the month with the mockup's ring in its
+        // content, in the day and week views as a marker whose real checkbox the calendar draws.
         expect(urgent).toContain('data-display="marker"');
         expect(urgent).toContain("--k2b-calendar-accent:#ec4899");
-        if (view === "month") expect(urgent).toContain("ti ti-checkbox");
+        if (view === "month") expect(urgent).toContain('class="sp-cal-rg"');
         else expect(html).toContain(`aria-label="${locale === "de" ? "Erledigt" : "Done"}: Send the press kit"`);
         expect(urgent).toContain(`title="${locale === "de" ? "Dringend" : "Urgent"}"`);
         // Marker and flag are visual only; the accessible name says what they show.
@@ -333,19 +333,16 @@ describe("Spaces calendar colors", () => {
 
   test("keeps the color choice in every calendar link", () => {
     const html = renderView("month", "de", "person");
-    expect(html).toContain("view=calendar&amp;cv=day");
+    // the week numbers link the week; the views are the page's menu ("Month ▾", mockup v7)
+    expect(html).toContain("view=calendar&amp;cv=week");
     expect([...html.matchAll(/href="([^"]*view=calendar[^"]*)"/g)].every(([, href]) => href!.includes("ccolor=person"))).toBe(true);
     expect(renderView("month", "en")).not.toContain("ccolor=");
   });
 
-  test("offers the day, week, month, and year views, and no timeline", () => {
+  test("leaves the views to the page's menu (mockup v7: Monat ▾), and offers no timeline", () => {
     const html = renderView("month", "de");
-    expect([...html.matchAll(/role="radio"[^>]*href="[^"]*cv=(\w+)[^"]*"/g)].map(([, view]) => view)).toEqual([
-      "day",
-      "week",
-      "month",
-      "year",
-    ]);
+    expect(html).toContain('data-view-switcher="false"');
+    expect(html).not.toContain('role="radio"');
     expect(html).not.toContain("cv=timeline");
     expect(html).not.toContain("Zeitleiste");
   });

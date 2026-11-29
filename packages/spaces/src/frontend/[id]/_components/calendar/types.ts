@@ -56,7 +56,14 @@ export type CalendarProps = {
   onControls?: (controls: {
     setFilter: (patch: Partial<CalendarFilter>) => void;
     setColorBy: (colorBy: CalendarColorBy) => void;
+    /** Another view on the day the reader scrolled to, as the calendar's own view links did. */
+    setView: (view: CalendarView) => void;
     choose: (choice: CreateMenuChoice) => void;
+    /**
+     * Completes or reopens a task as the grid's box does: the reader's claim goes with it, someone else's only after a
+     * confirmation, and a toast offers Undo. Rejects when refused or declined.
+     */
+    complete: (itemId: string, completed: boolean) => Promise<void>;
   }) => void;
   /** The number of entries in view, for the page's status row. */
   onShownCount?: (count: number) => void;

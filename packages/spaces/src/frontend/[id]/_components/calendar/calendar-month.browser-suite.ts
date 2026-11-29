@@ -150,6 +150,7 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
       createComponent(CalendarFixture, {
         locale,
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: href,
         columns,
         tags,
@@ -282,7 +283,8 @@ const open = async (
   );
   await page.waitForFunction(() => {
     const grid = document.querySelector(".k2b-calendar-month[data-continuous]");
-    return !grid || grid.scrollTop > 0;
+    // on a phone the compact month and the agenda stand in for the grid, which is hidden (mockup v7)
+    return !grid || grid.getClientRects().length === 0 || grid.scrollTop > 0;
   });
   return page;
 };
@@ -319,6 +321,15 @@ const filterBarLines = (page: Page) =>
     };
   });
 const day = (key: string) => `[data-calendar-day-key="${key}"]`;
+/** The page's view menu ("Month ▾", mockup v7), the first display menu of the calendar's filter bar: chooses a view. */
+const chooseView = async (page: Page, name: string) => {
+  await page
+    .locator('[data-k2-part="FilterBar"]')
+    // English only: the colour choice beside it is named "Tag" (by tag), which is also German for Day
+    .getByRole("button", { name: /^(Day|Week|Month|Year)$/ })
+    .click();
+  await page.locator('[data-k2-part="Menu"]').getByText(name, { exact: true }).click();
+};
 /** A point in the empty lower part of a day cell, below its bars. */
 const emptyPoint = async (page: Page, key: string) => {
   const cell = await box(page, day(key));
@@ -450,11 +461,9 @@ const quickCreateWhen = (page: Page) =>
 const menuEntries = (page: Page) => page.locator(".k2b-context-menu[role='menu']").getByRole("menuitem").allTextContents();
 /** The page's one row under the head: the filters, then the count and the colour choice at its end. */
 const filterBar = (page: Page) => page.locator('[data-k2-part="FilterBar"]');
-const pageHead = (page: Page) => page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
-/** New event in the page head opens its menu; Blank event opens the full dialog. */
+/** New event at the top of the sidebar (head rule, #4636) opens the full dialog for a blank event. */
 const newBlankEvent = async (page: Page) => {
-  await pageHead(page).getByRole("button", { name: "New event" }).click();
-  await page.getByRole("menuitem", { name: /^Blank event/ }).click();
+  await page.locator('[data-k2-part="Nav"] [aria-label="New event"]').click();
 };
 /** What the dialog says and holds: its text and the values of its fields, where the v2 form keeps its dates. */
 const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
@@ -465,7 +474,7 @@ const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
 /** The bar's "+ Filter", which adds a filter. */
 const addFilter = (page: Page) => filterBar(page).getByRole("button", { name: "Filter", exact: true });
 /** The bar's count of what the calendar shows, as the page says it in English. */
-const COUNT = /^\d+ shown$|^Nothing planned$/;
+const COUNT = /^\d+ entr(y|ies)$|^Nothing planned$/;
 /** The boxes of the bar's visible controls and its count, rounded, to show that nothing in it moved. */
 const barControls = (page: Page) =>
   filterBar(page).evaluate(
@@ -563,14 +572,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.keyboard.press("Escape");
       await scrollWeek(page, "2026-10-19");
       // Oct 19 through Nov 22 paint the trip, recap, and autumn break from the fixture.
-      await filterBar(page).getByText("3 shown", { exact: true }).waitFor();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "3 entries");
       await page.waitForURL(/cd=2026-11-01/);
       await shoot(page, "month-midscroll-en");
       await settled(page);
       expect(await page.locator(day("2026-10-16")).getAttribute("aria-selected")).toBe("true");
       await scrollWeek(page, "2026-11-02");
       // Nov 2 through Dec 6 contain only the last two days of the autumn break.
-      await filterBar(page).getByText("1 shown", { exact: true }).waitFor();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "1 entry");
       await clickDay(page, "2026-11-03");
       await page.waitForURL(/cd=2026-11-03/);
       await page.keyboard.press("Escape");
@@ -584,21 +593,20 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone at 390px scrolls uniform weeks, follows the title, and selects by tapping", async () => {
+  test("phone at 390px shows the compact month with dots and the chosen day's agenda; a day opens by a tap", async () => {
     const page = await open(phone);
     try {
-      await scrollWeek(page, "2026-11-02");
-      await page.waitForURL(/cd=2026-11-01/);
-      expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("November 2026");
-      await shoot(page, "phone-390-en-november");
-      const point = await emptyPoint(page, "2026-11-09");
-      await page.touchscreen.tap(point.x, point.y);
-      await page.waitForURL(/cd=2026-11-09/);
-      expect(await page.locator(day("2026-11-09")).getAttribute("aria-selected")).toBe("true");
-      await settled(page);
-      const row = await box(page, '[data-week-key="2026-11-09"]');
-      const viewport = await box(page, ".k2b-calendar-month");
-      expect(Math.abs(row.height * 5 + 32 - viewport.height)).toBeLessThanOrEqual(5);
+      // The approved mockup v7 ("Phone"): six weeks of day links with dots, then the agenda in My work's rows.
+      await page.locator(".k2b-calendar-month").waitFor({ state: "hidden" });
+      const days = page.locator(".sp-cal-phone .sp-cal-pd");
+      expect(await days.count()).toBe(42);
+      expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').count()).toBe(1);
+      await shoot(page, "phone-390-en-compact-month");
+      await page.locator('.sp-cal-phone .sp-cal-pd[href*="cd=2026-10-16"]').tap();
+      await page.waitForURL(/cd=2026-10-16/);
+      expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').getAttribute("href")).toContain("cd=2026-10-16");
+      await page.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     } finally {
       await page.context().close();
     }
@@ -619,7 +627,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(bar.y).toBeGreaterThanOrEqual(header.y);
       expect(bar.y + bar.height).toBeLessThanOrEqual(header.y + header.height);
       expect(bar.height).toBeLessThanOrEqual(56);
-      expect(await filterBar(page).getByText(COUNT).textContent()).toBe("13 shown");
+      expect(await filterBar(page).getByText(COUNT).textContent()).toBe("13 entries");
       // A filter stands in the bar as a statement; the bar keeps its one row.
       await addFilter(page).click();
       await page.getByRole("menuitem", { name: "Priority" }).click();
@@ -630,7 +638,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Color by: Tag"]));
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Month", "Tag (color by)"]));
       // The statements, the visible buttons beside them and the count.
       const middles = await filterBar(page).evaluate(
         (element, count) =>
@@ -674,8 +682,8 @@ describe(`Spaces month view in ${browserName}`, () => {
         await settle(page);
         const after = await barControls(page);
         // The count, or "Nothing planned" for a month without entries, is the one part that follows the shown days.
-        expect(after.filter((control) => !/shown$|^Nothing planned$/.test(control.name ?? ""))).toEqual(
-          before.filter((control) => !/shown$|^Nothing planned$/.test(control.name ?? "")),
+        expect(after.filter((control) => !/entr(y|ies)$|^Nothing planned$/.test(control.name ?? ""))).toEqual(
+          before.filter((control) => !/entr(y|ies)$|^Nothing planned$/.test(control.name ?? "")),
         );
       }
     } finally {
@@ -807,7 +815,7 @@ describe(`Spaces month view in ${browserName}`, () => {
 
       // The selection stays with the month: after the week view and back, New event creates on the shown date.
       expect(await selectedDays(page)).toEqual(["2026-10-21"]);
-      await page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name: "Week" }).click();
+      await chooseView(page, "Week");
       // The week opens at the week of the selected day, and the URL follows the first day it shows a moment later,
       // so the switch's own cd=2026-10-21 lasts only until then and is no state to wait for.
       await page.waitForURL(/cv=week&cd=2026-10-19/);
@@ -816,7 +824,7 @@ describe(`Spaces month view in ${browserName}`, () => {
         await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
         await page.waitForURL(new RegExp(`cd=${date}`));
       }
-      await page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name: "Month" }).click();
+      await chooseView(page, "Month");
       // The month keeps the day the week showed first, so New event creates there instead of on the 1st.
       await page.waitForURL(/cv=month&cd=2026-11-02/);
       await page.locator(day("2026-11-02")).waitFor();
@@ -1069,9 +1077,6 @@ describe(`Spaces month view in ${browserName}`, () => {
     const page = await open(desktop);
     try {
       await clickDay(page, "2026-10-16");
-      const viewHref = (name: string) => page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name }).getAttribute("href");
-      expect(await viewHref("Day")).toContain("cv=day&cd=2026-10-16");
-      expect(await viewHref("Week")).toContain("cv=week&cd=2026-10-16");
       expect(await page.locator('[data-week-key="2026-09-28"] .k2b-calendar-month__week-link').getAttribute("aria-label")).toBe(
         "Week 40, open week",
       );
@@ -1101,6 +1106,11 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.waitForFunction(
         () => document.querySelector("[aria-selected='true']")?.getAttribute("data-calendar-day-key") === "2026-09-30",
       );
+      // The page's view menu opens another view at the selected day.
+      await clickDay(page, "2026-09-16");
+      await page.keyboard.press("Escape");
+      await chooseView(page, "Day");
+      await page.waitForURL(/cv=day&cd=2026-09-16/);
     } finally {
       await page.context().close();
     }
@@ -1139,11 +1149,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(autumn[0]!.label).toBe("Autumn break, October 29 to November 3");
       expect(await hints(page, "Break1")).toEqual([["end:until Nov 3"], ["start:from 29"]]);
 
-      // Narrow days drop a hint that leaves the title no room; the accessible name keeps the range.
-      await page.setViewportSize({ width: 400, height: 900 });
-      await page.waitForFunction(() => document.querySelectorAll('[data-space-item-id="Setup1"] .k2b-calendar-event__hint').length < 2);
-      expect(await hints(page, "Setup1")).toEqual([["end:until 13"], []]);
-
+      // (Narrow days that drop a hint are a phone's; there the compact month stands in for the grid, mockup v7.)
       await page.setViewportSize({ width: 1440, height: 900 });
       viewRequests.length = 0;
       await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
@@ -1179,10 +1185,10 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(shape.columns).toHaveLength(7);
 
       await page.setViewportSize({ width: 1440, height: 640 });
-      await page.waitForFunction(() => {
+      await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
-        return cell.querySelectorAll(".k2b-calendar-month__segment").length < 4;
-      });
+        return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn;
+      }, counts.drawn);
       const small = await dayOverflow(page, "2026-10-15");
       expect(small.drawn).toBeLessThan(counts.drawn);
       expect(small.drawn + small.more).toBe(6);
@@ -1227,7 +1233,7 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone in German: the filter bar is one line with its sheet, a tap selects, a second tap creates, and bars keep their titles", async () => {
+  test("phone in German: the filter bar is one line with its sheet, and the compact month stands below it", async () => {
     const page = await open(phone, { locale: "de" });
     try {
       const parts = await page.evaluate(() =>
@@ -1270,74 +1276,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(overflow).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 
-      const url = page.url();
-      const point = await emptyPoint(page, "2026-10-16");
-      await page.touchscreen.tap(point.x, point.y);
-      await page.waitForFunction(
-        () => document.querySelector('[data-calendar-day-key="2026-10-16"]')?.getAttribute("aria-selected") === "true",
-      );
-      expect(page.url()).toBe(url);
-      // A tap only selects; the second tap on the selected day opens the quick create.
-      await settle(page);
-      expect(await popoverState(page)).toBeNull();
-      await page.waitForTimeout(400);
-      await page.touchscreen.tap(point.x, point.y);
-      await page.locator(openPopover).waitFor();
-      expect(await popoverState(page)).toEqual({ kind: "create", quiet: false });
-      expect(await quickCreateWhen(page)).toBe("Fr 16. Okt · 09:00–10:00");
-      const sheet = await box(page, openPopover);
-      expect(sheet.x).toBeGreaterThanOrEqual(8);
-      expect(sheet.x + sheet.width).toBeLessThanOrEqual(phone.width - 8);
-      await shoot(page, "phone-quick-create-de");
-      await page.keyboard.press("Escape");
-
-      const setup = await bars(page, "Setup1");
-      expect(setup.map(({ label, before, after }) => ({ label, before, after }))).toEqual([
-        { label: "Fair setup, 7. Oktober bis 13. Oktober", before: false, after: true },
-        { label: "Fair setup, 7. Oktober bis 13. Oktober", before: true, after: false },
-      ]);
-      expect((await hints(page, "Setup1"))[0]).toEqual(["end:bis 13."]);
-      const crowded = await dayOverflow(page, "2026-10-15");
-      expect(crowded.drawn + crowded.more).toBe(6);
-      expect(crowded.more).toBeGreaterThan(0);
-      expect(await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more`).innerText()).toBe(`+${crowded.more}`);
+      // The grid's taps, quick create and bars stay with wider screens; the phone shows the compact month (mockup v7).
+      expect(await page.locator(".sp-cal-phone .sp-cal-pd").count()).toBe(42);
     } finally {
       await page.context().close();
     }
   }, 60_000);
-
-  // A finger that stays down needs Chromium's input protocol: Playwright drives WebKit's touch input only as a whole tap.
-  test.skipIf(browserName === "webkit")(
-    "phone in German: a long press on a day opens its menu as a sheet, and its entries create through the quick create",
-    async () => {
-      const page = await open(phone, { locale: "de" });
-      try {
-        const cdp = await page.context().newCDPSession(page);
-        const point = await emptyPoint(page, "2026-10-14");
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-        const sheet = page.locator("dialog[open] .k2b-gesture-menu__sheet-menu");
-        await sheet.waitFor();
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForTimeout(300);
-        await sheet.waitFor({ state: "visible" });
-        expect(await sheet.getByRole("menuitem").allTextContents()).toEqual([
-          "Neuer Termin",
-          "Neuer ganztägiger Termin",
-          "Neue Aufgabe mit Fälligkeit",
-          "Tag öffnen",
-          "Woche öffnen",
-        ]);
-        expect(await selectedDays(page)).toEqual(["2026-10-14"]);
-        await shoot(page, "phone-long-press-de");
-        await sheet.getByRole("menuitem", { name: "Neuer ganztägiger Termin" }).click();
-        await page.locator(openPopover).waitFor();
-        expect(await quickCreateWhen(page)).toBe("Mi 14. Okt · ganztägig");
-      } finally {
-        await page.context().close();
-      }
-    },
-    60_000,
-  );
 
   test("every view keeps the filter bar inside its own header; light screenshots of each on a desktop and a phone", async () => {
     for (const [name, view, locale, href] of [
@@ -1361,7 +1305,7 @@ describe(`Spaces month view in ${browserName}`, () => {
           sideways: await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
         }).toEqual({ name, oneRowOrEndBelow: true, endBesideWhenRoom: true, inside: true, sideways: 0 });
         await shoot(page, name);
-        if (!href.includes("cv=month")) continue;
+        if (!href.includes("cv=month") || view === phone) continue;
         // The torn end of the setup bar, where it leaves its first week row.
         const first = (await bars(page, "Setup1"))[0]!;
         await page.screenshot({

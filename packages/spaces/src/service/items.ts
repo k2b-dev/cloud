@@ -3262,6 +3262,42 @@ export const listCalendar = async (
   });
 };
 
+/**
+ * The calendar's overdue line ("● 3 overdue"): how many open tasks of the calendar's filter are past their due day,
+ * and the title of the one due longest ago. One statement behind the calendar's own access; null while the filter
+ * shows only events, which are never overdue.
+ */
+export const countCalendarOverdue = async (
+  params: CalendarAccessParams & { dateConfig?: DateContext },
+): Promise<{ total: number; firstTitle: string | null } | null> => {
+  if (params.type === "event") return null;
+  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { total: 0, firstTitle: null };
+  const principalMatch = buildSpacePrincipalCondition(params.subject);
+  const bindingMatch =
+    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
+  const spaceMatch = params.spaceId ? sql`i.space_id = ${params.spaceId}::uuid` : sql`true`;
+  const [row] = await sql<{ title: string; total: number }[]>`
+    SELECT i.title, count(*) OVER ()::int AS total
+    FROM spaces.items i
+    JOIN spaces.spaces s ON s.id = i.space_id
+    WHERE EXISTS (
+        SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
+        WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
+      )
+      AND ${spaceMatch}
+      AND i.completed_at IS NULL
+      AND ${calendarTypeMatch("task")}
+      AND ${overdueMatch(params.dateConfig)}
+      AND ${calendarPriorityMatch(params.priorities)}
+      AND ${calendarColumnMatch(params.columnIds)}
+      AND ${calendarTagMatch(params.tagIds)}
+      AND ${calendarAssignmentMatch(params.assignedTo, params.subject)}
+    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}, i.id
+    LIMIT 1
+  `;
+  return row ? { total: row.total, firstTitle: row.title } : { total: 0, firstTitle: null };
+};
+
 /** Agenda source pages keep a series and its overrides together; exhausted old series yield an empty continuable page. */
 export const listCalendarSourcePage = async (
   params: CalendarAccessParams & {

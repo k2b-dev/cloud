@@ -62,7 +62,7 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
   (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
   eventStart(item, dateConfig);
 
-const buildCalendarHref = (
+export const buildCalendarHref = (
   baseUrl: string,
   view: CalendarView,
   date: Date,
@@ -145,7 +145,7 @@ const toCalendarEvent = (
  * The calendar lists open items only, so a box is always unchecked: a task with a deadline, or one planned into a time
  * slot that keeps its deadline. A recurring or blocked task has none; it completes in its detail.
  */
-const calendarCheckable = (item: CalendarItem) =>
+export const calendarCheckable = (item: CalendarItem) =>
   Boolean(item.deadline) && !item.recurrence && !item.recurringEventId && !item.isRecurringInstance && item.activeBlockerCount === 0;
 
 type RecurringEditScope = "occurrence" | "future" | "series";
@@ -332,8 +332,9 @@ export default function Calendar(props: CalendarProps) {
         event={event}
         context={context}
         task={isCalendarTask(item)}
-        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high } : null}
+        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high, high: item.priority === "high" } : null}
         extra={calendarItemColors(item, props.filter.colorBy, props.columns).extra}
+        month={props.view === "month" && !context.timeline}
       />
     );
   };
@@ -397,7 +398,19 @@ export default function Calendar(props: CalendarProps) {
   };
   // The page's filter bar and colour menu change the calendar through its own route, which keeps the scrolled day;
   // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
-  props.onControls?.({ setFilter, setColorBy, choose: (choice) => chooseFromToolbar(choice) });
+  /** The month's selected days: another view opens at the first of them, as the calendar's own view links did. */
+  const [selectedStart, setSelectedStart] = createSignal<Date | null>(null);
+  const setView = (view: CalendarView) =>
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
+    );
+  props.onControls?.({
+    setFilter,
+    setColorBy,
+    setView,
+    choose: (choice) => chooseFromToolbar(choice),
+    complete: (itemId, completed) => completeItem(itemId, completed),
+  });
   createEffect(() => props.onShownCount?.(shownCount()));
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
   const selectEvent = (event: CalendarEvent) => {
@@ -715,8 +728,9 @@ export default function Calendar(props: CalendarProps) {
    * Checks off a task from the calendar; the reader's own claim goes with it, and someone else's is taken over only
    * after a confirmation, as in the task row. A refused or declined change rejects, so the calendar puts the box back.
    */
-  const checkItem = async (event: CalendarEvent, completed: boolean) => {
-    const itemId = event.data?.spaceItemId ?? event.id;
+  const checkItem = (event: CalendarEvent, completed: boolean) => completeItem(event.data?.spaceItemId ?? event.id, completed);
+  /** The grid's box and the phone agenda's tick complete and reopen through this one path. */
+  const completeItem = async (itemId: string, completed: boolean) => {
     const failed = (error: unknown) => {
       toast.error(error instanceof Error ? error.message : t.updateFailed);
       reconcileAfterWrite();
@@ -807,7 +821,7 @@ export default function Calendar(props: CalendarProps) {
   });
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="sp-cal-main flex min-h-0 flex-1 flex-col">
       <CoreCalendar
         class="flex-1"
         view={props.view}
@@ -836,6 +850,8 @@ export default function Calendar(props: CalendarProps) {
         onCommandsChange={setCommands}
         controller={setController}
         withWeekNumbers
+        // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
+        viewSwitcher={false}
         dayBadges={dayBadges()}
         dateConfig={props.dateConfig}
         getViewHref={(view) =>
@@ -859,6 +875,7 @@ export default function Calendar(props: CalendarProps) {
             : undefined
         }
         selectionMenu={selectionMenu}
+        onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
         toolbarContent={props.toolbarContent}
         renderQuickCreate={
           props.canWrite

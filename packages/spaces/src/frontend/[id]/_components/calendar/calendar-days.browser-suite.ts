@@ -245,6 +245,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
       createComponent(CalendarFixture, {
         locale: "de",
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: options.href,
         columns,
         tags,
@@ -518,14 +519,18 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 120_000);
 
-  test("the head's New event opens one menu with both kinds of templates, and the quick create takes a template", async () => {
+  test("the head's Space menu offers both kinds of templates, and the quick create takes a template", async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {
+      // Head rule (#4636): New event is the sidebar's main action; the ways to create, templates too, are in the Space menu.
       const head = page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
-      await head.getByRole("button", { name: "Neuer Termin" }).click();
+      expect(await head.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+      await head.getByRole("button", { name: "Space-Menü" }).click();
       const menu = page.getByRole("menu");
       await menu.waitFor();
-      expect(await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents()).toEqual([
+      const labels = await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents();
+      const from = labels.indexOf("Leerer Termin");
+      expect(labels.slice(from, from + 6)).toEqual([
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
         "Kundentermin",
@@ -837,25 +842,42 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await bars.screenshot({ path: join(shots, "week-bars-desktop-1440.png") });
     await bars.context().close();
 
-    // A phone shows three days; a tap on a column shows its free time, the next one proposes an hour there.
+    // A phone shows the week as a strip of its days with dots, then the agenda of the week in My work's rows (approved
+    // mockup v7, "Phone"); a day of the strip opens there, and New event is the page's floating button.
     const small = await open(phone, { href: hrefOf(TODAY, "week") });
-    const visibleColumns = await small.locator(WEEK).evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return [...element.querySelectorAll<HTMLElement>("[data-calendar-column]")].filter((column) => {
-        const rect = column.getBoundingClientRect();
-        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-      }).length;
-    });
-    expect(visibleColumns).toBe(3);
-    const saturday = small.locator('[data-calendar-column][data-calendar-body="2026-10-10"]');
-    const area = (await saturday.boundingBox())!;
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    expect(await saturday.getAttribute("data-active")).toBe("true");
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    await small.locator(".k2b-calendar-draft").waitFor();
+    const strip = small.locator(".sp-cal-phone .sp-cal-pd");
+    expect(await strip.count()).toBe(7);
+    await small.locator(".k2b-calendar-week").waitFor({ state: "hidden" });
+    await small.locator(".sp-cal-phone .xp-gh").first().waitFor();
+    await strip.nth(5).click();
+    await small.waitForURL(/cd=2026-10-10/);
+    expect(await strip.nth(5).getAttribute("aria-current")).toBe("date");
     await small.screenshot({ path: join(shots, "week-phone-390.png") });
     await small.context().close();
   }, 120_000);
+
+  test("the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed", async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "week") });
+    try {
+      const tick = page.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" });
+      expect(await tick.getAttribute("aria-pressed")).toBe("false");
+      await tick.click();
+      expect(
+        await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body),
+      ).toMatchObject({
+        completed: true,
+      });
+      await page.getByRole("button", { name: "Rückgängig" }).first().waitFor();
+    } finally {
+      await page.context().close();
+    }
+    const reader = await open(phone, { canWrite: false, href: hrefOf(TODAY, "week") });
+    try {
+      expect(await reader.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" }).isDisabled()).toBe(true);
+    } finally {
+      await reader.context().close();
+    }
+  }, 60_000);
 
   test("opens an item in place after the reader scrolled, also in a week its URL names by its first day", async () => {
     const page = await open(desktop);
@@ -1070,7 +1092,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const week = await open(desktop, { href: hrefOf(TODAY, "week") });
     try {
       // Monday to Sunday hold twelve entries; the weeks loaded around them do not count.
-      await week.getByText("12 angezeigt", { exact: true }).waitFor();
+      await week.getByText("12 Einträge", { exact: true }).waitFor();
     } finally {
       await week.context().close();
     }

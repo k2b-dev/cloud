@@ -8,6 +8,7 @@
 @import "./space-head.port.css";
 @import "./settings.port.css";
 @import "./board.port.css";
+@import "./calendar.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

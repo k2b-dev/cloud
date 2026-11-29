@@ -28,7 +28,7 @@ import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFi
 import { kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
-import type { CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
+import type { CalendarOverdue, CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
 
 type AuthUser = Pick<User, "id" | "roles">;
 
@@ -380,6 +380,7 @@ const loadCalendarState = async (params: {
   calendarItems: CalendarItem[];
   calendarWeather: Record<string, DayWeather>;
   calendarTray: CalendarTray | null;
+  calendarOverdue: CalendarOverdue | null;
 }> => {
   const calendarView = resolveCalendarView(params.calendarViewParam);
   const calendarDate = calendar.parseCalendarDate(params.calendarDateParam, params.dateConfig);
@@ -390,13 +391,21 @@ const loadCalendarState = async (params: {
     calendarRange: params.calendarRange,
   });
   if (params.currentView !== "calendar") {
-    return { calendarView, calendarDate, calendarRange, calendarItems: [], calendarWeather: {}, calendarTray: null };
+    return {
+      calendarView,
+      calendarDate,
+      calendarRange,
+      calendarItems: [],
+      calendarWeather: {},
+      calendarTray: null,
+      calendarOverdue: null,
+    };
   }
 
   const { from, to } = calendarRange;
   // The night after the last day belongs to it, so the day and week views also need what lies there until 06:00.
   const itemsTo = isBlockLoadingCalendarView(calendarView) ? new Date(calendarItemsEnd(to.toISOString(), params.dateConfig)) : to;
-  const [accessibleItems, calendarWeather, calendarTray] = await Promise.all([
+  const [accessibleItems, calendarWeather, calendarTray, calendarOverdue] = await Promise.all([
     spacesService.item.calendar.list({
       subject: { type: "user", userId: params.user.id },
       spaceId: params.spaceId,
@@ -413,6 +422,20 @@ const loadCalendarState = async (params: {
     calendarView === "day" && params.includeTray !== false
       ? loadCalendarTray({ spaceId: params.spaceId, filter: params.calendarFilter, userId: params.user.id, dateConfig: params.dateConfig })
       : Promise.resolve(null),
+    // The month and the week name what is overdue above their days, as the tray does below the day; it comes with the
+    // snapshot of the days, like the tray, so weeks loaded while scrolling leave it out.
+    (calendarView === "month" || calendarView === "week") && params.includeTray !== false
+      ? spacesService.item.calendar.overdue({
+          subject: { type: "user", userId: params.user.id },
+          spaceId: params.spaceId,
+          type: params.calendarFilter.type,
+          assignedTo: params.calendarFilter.assignedTo,
+          priorities: params.calendarFilter.priorities,
+          columnIds: params.calendarFilter.columnIds,
+          tagIds: params.calendarFilter.tagIds,
+          dateConfig: params.dateConfig,
+        })
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -422,6 +445,7 @@ const loadCalendarState = async (params: {
     calendarItems: accessibleItems,
     calendarWeather,
     calendarTray,
+    calendarOverdue,
   };
 };
 
@@ -767,6 +791,7 @@ const toViewSnapshot = async (params: {
     items: await spacesPublicResources.projectCalendarItems(params.calendarState.calendarItems),
     weather: params.calendarState.calendarWeather,
     tray: await projectCalendarTray(params.calendarState.calendarTray),
+    ...(params.calendarState.calendarOverdue ? { overdue: params.calendarState.calendarOverdue } : {}),
   };
 };
 
@@ -976,6 +1001,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarItems: publicCalendarItems,
     calendarWeather: calendarState.calendarWeather,
     calendarTray: publicCalendarTray,
+    // only the month and the week carry it, so the other views' first HTML stays as it was
+    ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),
     selectedItemDetail,
     accessMembers,
     wormholes: publicWormholes,
