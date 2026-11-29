@@ -103,6 +103,7 @@ function MonthContent(props: {
   context: CalendarEventRenderContext;
   task: boolean;
   flag: { label: string; high?: boolean } | null;
+  extra: string[];
   busy?: boolean;
 }) {
   return (
@@ -132,6 +133,14 @@ function MonthContent(props: {
             data-spaces-calendar-flag=""
           />
         )}
+      </Show>
+      <Show when={props.extra.length > 0}>
+        {/* further colours (a second tag), where the entry is wide enough */}
+        <span class="sp-cal-dots flex shrink-0 items-center gap-0.5" aria-hidden="true" data-spaces-calendar-dots="">
+          <For each={props.extra.slice(0, MAX_EXTRA_DOTS)}>
+            {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": hexColor(color) }} />}
+          </For>
+        </span>
       </Show>
     </>
   );

@@ -838,22 +838,23 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await bars.screenshot({ path: join(shots, "week-bars-desktop-1440.png") });
     await bars.context().close();
 
-    // A phone shows three days; a tap on a column shows its free time, the next one proposes an hour there.
+    // A phone shows the week as a strip of its days with dots, then the agenda of the week in My work's rows (approved
+    // mockup v7, "Phone"); a day of the strip opens there, and New event is the page's floating button.
     const small = await open(phone, { href: hrefOf(TODAY, "week") });
-    const visibleColumns = await small.locator(WEEK).evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return [...element.querySelectorAll<HTMLElement>("[data-calendar-column]")].filter((column) => {
-        const rect = column.getBoundingClientRect();
-        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-      }).length;
-    });
-    expect(visibleColumns).toBe(3);
-    const saturday = small.locator('[data-calendar-column][data-calendar-body="2026-10-10"]');
-    const area = (await saturday.boundingBox())!;
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    expect(await saturday.getAttribute("data-active")).toBe("true");
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    await small.locator(".k2b-calendar-draft").waitFor();
+    const strip = small.locator(".sp-cal-phone .sp-cal-pd");
+    expect(await strip.count()).toBe(7);
+    expect(await small.locator(".sp-cal-phone .k2b-calendar-week").count()).toBe(0);
+    expect(await small.locator(".k2b-calendar-week").isVisible()).toBe(false);
+    expect(
+      await strip
+        .filter({ has: small.locator("b") })
+        .first()
+        .isVisible(),
+    ).toBe(true);
+    expect(await small.locator(".sp-cal-phone .xp-gh").first().isVisible()).toBe(true);
+    await strip.nth(5).click();
+    await small.waitForURL(/cd=2026-10-10/);
+    expect(await strip.nth(5).getAttribute("aria-current")).toBe("date");
     await small.screenshot({ path: join(shots, "week-phone-390.png") });
     await small.context().close();
   }, 120_000);
@@ -1071,7 +1072,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const week = await open(desktop, { href: hrefOf(TODAY, "week") });
     try {
       // Monday to Sunday hold twelve entries; the weeks loaded around them do not count.
-      await week.getByText("12 angezeigt", { exact: true }).waitFor();
+      await week.getByText("12 Einträge", { exact: true }).waitFor();
     } finally {
       await week.context().close();
     }

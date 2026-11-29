@@ -8,8 +8,8 @@ import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import Calendar, { buildCalendarHref, countOfRoute } from "../calendar";
-import PhoneAgenda from "../calendar/PhoneAgenda";
 import { type CalendarColorBy, type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
+import PhoneAgenda from "../calendar/PhoneAgenda";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "../calendar/query";
 import {
   CALENDAR_MAX_DAYS,
@@ -329,9 +329,7 @@ export default function SpacesCalendarRoute(props: Props) {
                     </Show>
                   }
                   // No entry in the days shown: the count says so; picking a time or New event plans one.
-                  results={
-                    shownCount() > 0 ? `${shownCount()} ${t.calendarEntries({ count: shownCount() })}` : t.emptyCalendarHint
-                  }
+                  results={shownCount() > 0 ? `${shownCount()} ${t.calendarEntries({ count: shownCount() })}` : t.emptyCalendarHint}
                   display={[
                     {
                       title: t.calendarView,
@@ -340,7 +338,11 @@ export default function SpacesCalendarRoute(props: Props) {
                         const view = (["day", "week", "month", "year"] as const).find((entry) => entry === value);
                         if (view) controls()?.setView(view);
                       },
-                      items: (["day", "week", "month", "year"] as const).map((view) => ({ label: viewLabel(view), value: view })),
+                      items: (["day", "week", "month", "year"] as const).map((view) => ({
+                        label: viewLabel(view),
+                        value: view,
+                        icon: view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month",
+                      })),
                     },
                     {
                       title: t.colorBy,
@@ -352,6 +354,7 @@ export default function SpacesCalendarRoute(props: Props) {
                       items: (["tag", "status", "priority", "person"] as const).map((colorBy) => ({
                         label: colorLabel(colorBy),
                         value: colorBy,
+                        icon: "palette",
                       })),
                     },
                   ]}

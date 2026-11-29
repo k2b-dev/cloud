@@ -35,20 +35,22 @@
 /* k2b-ui gap: Today comes after the period in the calendar's header; the mockup puts it first (visual order). The
    header's own narrow forms (content on a row of its own, the actions dissolved) give way to the mockup's one row. */
 .sp-cal[data-view] .k2b-calendar-header__actions {
-  display: flex;
+  display: contents;
+}
+.sp-cal[data-view] .k2b-calendar-header__actions > .k2b-calendar-header__today {
   order: -1;
   margin-inline-start: 0;
 }
-.sp-cal[data-view] .k2b-calendar-header__actions > .k2b-calendar-header__today {
-  order: 0;
-  margin-inline-start: 0;
+.sp-cal[data-view] .k2b-calendar-header__actions > :not(.k2b-calendar-header__today) {
+  order: 5;
 }
 .sp-cal[data-view] .k2b-calendar-header__navigation {
   flex: 0 1 auto;
   min-width: 0;
 }
+/* the calendar's shortcuts dialog stays reachable: a quiet key at the row's end */
 .sp-cal[data-view] .k2b-calendar-header__shortcuts {
-  display: none;
+  color: var(--k2-n500);
 }
 .sp-cal[data-view] .k2b-calendar-header__navigation {
   gap: 0;
@@ -255,6 +257,17 @@
   left: 4px;
   width: calc(var(--k2b-calendar-span) * 100% - 8px);
 }
+/* a bar that goes on in another week row still reaches the row's edge there */
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-before="true"] {
+  left: 0;
+  width: calc(var(--k2b-calendar-span) * 100% - 4px);
+}
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-after="true"]:not([data-continues-before="true"]) {
+  width: calc(var(--k2b-calendar-span) * 100% - 4px);
+}
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-before="true"][data-continues-after="true"] {
+  width: calc(var(--k2b-calendar-span) * 100%);
+}
 .sp-cal[data-view] :is(.k2b-calendar-month__segment, .k2b-calendar-day-list__events li) > .k2b-calendar-event {
   gap: 5px;
   padding: 0 6px;
@@ -329,12 +342,8 @@
   font-weight: 500;
 }
 @container sp-cal (max-width: 1100px) {
-  .sp-cal .sp-cal-tm {
+  .sp-cal :is(.sp-cal-tm, .sp-cal-dots) {
     display: none;
-  }
-  .sp-cal[data-view] .k2b-calendar-month__segment {
-    left: 3px;
-    width: calc(var(--k2b-calendar-span) * 100% - 6px);
   }
   .sp-cal[data-view] :is(.k2b-calendar-month__weekday, .k2b-calendar-month__day-header) {
     padding-left: 8px;

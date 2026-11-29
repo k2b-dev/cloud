@@ -398,8 +398,12 @@ export default function Calendar(props: CalendarProps) {
   };
   // The page's filter bar and colour menu change the calendar through its own route, which keeps the scrolled day;
   // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
+  /** The month's selected days: another view opens at the first of them, as the calendar's own view links did. */
+  const [selectedStart, setSelectedStart] = createSignal<Date | null>(null);
   const setView = (view: CalendarView) =>
-    void navigateRoute(buildCalendarHref(props.baseUrl, view, shownDate(), props.filter, undefined, undefined, props.dateConfig));
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
+    );
   props.onControls?.({ setFilter, setColorBy, setView, choose: (choice) => chooseFromToolbar(choice) });
   createEffect(() => props.onShownCount?.(shownCount()));
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
@@ -864,6 +868,7 @@ export default function Calendar(props: CalendarProps) {
             : undefined
         }
         selectionMenu={selectionMenu}
+        onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
         toolbarContent={props.toolbarContent}
         renderQuickCreate={
           props.canWrite

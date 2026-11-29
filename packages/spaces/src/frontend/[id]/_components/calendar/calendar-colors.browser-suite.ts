@@ -328,8 +328,8 @@ const openMenu = (page: Page) =>
         .length,
     };
   });
-/** The colour choice at the end of the page's filter bar: a symbol named "Color by: Tag". */
-const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: /^(Color by|Farbe nach):/ });
+/** The colour choice at the end of the page's filter bar ("Tags ▾", mockup v7): its second display menu. */
+const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .k2-fbar-display').nth(1).getByRole("button");
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
@@ -483,24 +483,22 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("an old link to the removed timeline opens the month view of its day, with links to the four views", async () => {
+  test("an old link to the removed timeline opens the month view of its day, with the four views in its menu", async () => {
     const page = await open(desktop, { locale: "en", view: "month", search: "?view=calendar&cv=timeline&cd=2026-10-12" });
     try {
+      // The four views are the page's view menu ("Month ▾", mockup v7), with the month chosen.
+      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-display').first().getByRole("button").click();
       const views = await page
-        .locator(".k2b-calendar-header [role='radio']")
-        .evaluateAll((links) =>
-          links.map((link) => [
-            link.textContent?.trim(),
-            link.getAttribute("aria-checked"),
-            new URL((link as HTMLAnchorElement).href).searchParams.get("cv"),
-          ]),
-        );
+        .getByRole("menu")
+        .locator("[role='menuitemradio']")
+        .evaluateAll((items) => items.map((item) => [item.textContent?.trim(), item.getAttribute("aria-checked")]));
       expect(views).toEqual([
-        ["Day", "false", "day"],
-        ["Week", "false", "week"],
-        ["Month", "true", "month"],
-        ["Year", "false", "year"],
+        ["Day", "false"],
+        ["Week", "false"],
+        ["Month", "true"],
+        ["Year", "false"],
       ]);
+      await page.keyboard.press("Escape");
       expect(await page.locator('[data-space-item-id="Item03"]').count()).toBe(1);
       // The page's live regions for announcements (the SDK's and v2's own) are always there and say nothing; no other alert shows.
       expect(await page.locator("[role='alert']:not([data-ui-sdk-announcer], [data-k2-news])").allTextContents()).toEqual([]);

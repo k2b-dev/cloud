@@ -21,7 +21,8 @@ export const agendaEntry = (item: CalendarItem, dateConfig?: DateContext): Entry
   const task = isCalendarTask(item);
   if (item.startsAt) {
     const first = keyOf(item.startsAt, dateConfig);
-    const end = item.endsAt && Date.parse(item.endsAt) > Date.parse(item.startsAt) ? Date.parse(item.endsAt) - 1 : Date.parse(item.startsAt);
+    const end =
+      item.endsAt && Date.parse(item.endsAt) > Date.parse(item.startsAt) ? Date.parse(item.endsAt) - 1 : Date.parse(item.startsAt);
     return { item, first, last: keyOf(new Date(end), dateConfig), time: item.allDay ? null : Date.parse(item.startsAt), task };
   }
   if (!item.deadline) return null;
@@ -244,7 +245,10 @@ export default function PhoneAgenda(props: {
                           </div>
                           <span class="xp-urg">
                             <Show when={entry.item.priority === "urgent" || entry.item.priority === "high"}>
-                              <span class="xp-state" classList={{ "xp-bad": entry.item.priority === "urgent", "xp-warn": entry.item.priority === "high" }}>
+                              <span
+                                class="xp-state"
+                                classList={{ "xp-bad": entry.item.priority === "urgent", "xp-warn": entry.item.priority === "high" }}
+                              >
                                 <span class="xp-dot" />
                                 {entry.item.priority === "urgent" ? t.urgent : t.high}
                               </span>

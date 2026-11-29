@@ -791,7 +791,7 @@ const toViewSnapshot = async (params: {
     items: await spacesPublicResources.projectCalendarItems(params.calendarState.calendarItems),
     weather: params.calendarState.calendarWeather,
     tray: await projectCalendarTray(params.calendarState.calendarTray),
-    overdue: params.calendarState.calendarOverdue,
+    ...(params.calendarState.calendarOverdue ? { overdue: params.calendarState.calendarOverdue } : {}),
   };
 };
 
@@ -1001,7 +1001,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarItems: publicCalendarItems,
     calendarWeather: calendarState.calendarWeather,
     calendarTray: publicCalendarTray,
-    calendarOverdue: calendarState.calendarOverdue,
+    // only the month and the week carry it, so the other views' first HTML stays as it was
+    ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),
     selectedItemDetail,
     accessMembers,
     wormholes: publicWormholes,
