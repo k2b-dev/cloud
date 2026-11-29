@@ -630,7 +630,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
 
   const cloudId = useCloudIdCopy();
-  /** An event shows its history and its record (created, updated, ID) once asked for in "…"; a task shows them always. */
+  /** An event shows its record (created, updated, ID), who has access and its history once asked for in "…" (the frame
+   * shows none of them); a task shows them always. */
   const [eventRecord, setEventRecord] = createSignal(false);
   const itemMenu = (): MenuEntry[] => [
     ...(canEditItem()
@@ -662,7 +663,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(isEvent() && !eventRecord() ? [{ label: t.showHistoryAndDetails, icon: "history", onClick: () => setEventRecord(true) }] : []),
+    ...(isEvent() && !eventRecord() ? [{ label: t.showDetailsAccessHistory, icon: "history", onClick: () => setEventRecord(true) }] : []),
     ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
@@ -1434,7 +1435,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             />
           </section>
         </Show>
-        <Show when={props.route.access()}>
+        <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
           {(access) => (
             <section class="it-sec" aria-label={t.accessTitle}>
               <h3 class="it-sh">{t.accessTitle}</h3>

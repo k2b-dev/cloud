@@ -282,6 +282,35 @@ describe("Spaces detail for readers and occurrences", () => {
     failed.cleanup();
   });
 
+  // The frame "event" (coordinator, port-gate v2): who has access is the whole Space's, not the event's own; the event's
+  // default view leaves it out, and "…" shows it with the record and the history. A task keeps it in place (above).
+  test("an open event shows who has access only once asked for in its menu", async () => {
+    setSystemTime(new Date(now));
+    const section = (dom: DomTestHarness) =>
+      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
+    const members = [{ principal: { type: "user" as const, userId }, permission: "admin" as const, displayName: "Robin Example" }];
+    const dom = fresh();
+    const dispose = await mount(dom, {
+      canWrite: true,
+      access: { members, state: "ready", retry: () => undefined },
+      detail: detailOf({ startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null }),
+    });
+    try {
+      expect(section(dom)).toBeUndefined();
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
+      await Bun.sleep(10);
+      const menu = [...dom.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
+      [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+        .find((entry) => entry.textContent?.trim() === "Show details, access and history")
+        ?.click();
+      await Bun.sleep(10);
+      expect(section(dom)?.textContent).toContain("Robin Example");
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+
   test("info blocks render in the description, the comments and the work progress like every Markdown view", async () => {
     const { renderMarkdownInfoBlock } = await import("@k2b/ui");
     const dom = fresh();

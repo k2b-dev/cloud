@@ -625,7 +625,7 @@ describe("a Space on v2", () => {
 
   // The frame "event" (coordinator review 29.11.): When, Participants (faces and how many) and Status in one row, When as
   // the frame writes it ("Tue 1 Dec, 13:00–14:00": no year, no length); Properties start with the place; History and
-  // "More about this event" leave the default view and stay one step away in "…".
+  // "More about this event" leave the default view and stay one step away in "…" (who has access too: detail-access.behavior).
   test("1440: an open event reads as the frame: its facts, its properties, and its history behind the menu", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06");
     try {
@@ -644,7 +644,7 @@ describe("a Space on v2", () => {
       expect(await detail.locator('.it-sec[aria-label="History"]').count()).toBe(0);
       expect(await detail.locator('.it-sec[aria-label="More about this event"]').count()).toBe(0);
       await detail.getByRole("button", { name: "More item actions" }).first().click();
-      await tab.getByRole("menuitem", { name: "Show history and details" }).click();
+      await tab.getByRole("menuitem", { name: "Show details, access and history" }).click();
       await detail.locator('.it-sec[aria-label="History"]').waitFor();
       await detail.locator('.it-sec[aria-label="More about this event"]').waitFor();
       expect(errors).toEqual([]);
