@@ -403,7 +403,21 @@ export default function SpacesOverview(props: Props) {
           </Show>
         </Pane>
         <Pane side label={t().activity} width={{ min: 300, default: 380 }} scrollKey="spaces-overview-activity">
-          <Section title={t().activity}>
+          <Section
+            title={t().activity}
+            // the next page of older entries, under the rows as the section's own way on: a quiet link that slides under
+            // the phone's main action as the rows do, where a bar would stand as a form's footer
+            more={
+              activityItems().length > 0 && activity.hasMore() && !pageError()
+                ? {
+                    label: activity.loadingMore() ? t().loadingMoreActivity : t().loadMore,
+                    icon: "chevron-down",
+                    disabled: activity.loadingMore(),
+                    onClick: () => void loadMoreActivity(),
+                  }
+                : undefined
+            }
+          >
             <Show
               when={activityItems().length > 0}
               fallback={
@@ -432,15 +446,6 @@ export default function SpacesOverview(props: Props) {
                 }))}
               />
               <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
-              <Show when={activity.hasMore() && !pageError()}>
-                <Bar
-                  end={
-                    <Button busy={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
-                      {t().loadMore}
-                    </Button>
-                  }
-                />
-              </Show>
             </Show>
           </Section>
         </Pane>
