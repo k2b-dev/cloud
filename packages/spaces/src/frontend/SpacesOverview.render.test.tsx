@@ -241,6 +241,9 @@ describe("Spaces overview", () => {
     expect(textOf(html)).toContain("Urgent");
     expect(textOf(html)).toContain("High");
     expect(textOf(html)).not.toContain("Medium");
+    // Each row leads with its bare kind mark, no tile.
+    expect(groups.every(([, , body]) => !(body ?? "").includes('data-k2-part="Mark"'))).toBe(true);
+    expect(groups[1]?.[2]).toContain('data-name="calendar-event"');
     // The status stands quiet under the title, after the Space; the stack shows the first people and "+n" for the rest the count holds.
     expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listLaunch · Waiting");
     expect(groups[0]?.[2]).toContain('aria-label="Alex Example, Kim Example, Sam Example"');

@@ -119,7 +119,9 @@ test("a list row has the row form of My work: mark, status and tags, people and 
     }),
   );
   const lead = html.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1] ?? "";
-  expect(lead).toContain('data-k2-part="Mark"');
+  // A bare 16 px kind mark leads, no tile (mockup v6: the row reads plump with one).
+  expect(lead).toContain('data-name="checkbox"');
+  expect(lead).not.toContain('data-k2-part="Mark"');
   expect(lead).not.toContain('data-k2-part="Avatar"');
   const line = html.match(/class="k2-row-l2">([^<]*)</)?.[1] ?? "";
   expect(line.startsWith("To Do · ")).toBe(true);
@@ -197,9 +199,10 @@ test("SSR renders a German all-day deadline as the same calendar day", () => {
   }
 });
 
-test("a status colour reaches the row's style only as a colour", () => {
-  // On v2 the status colour is the row mark's data colour (`--k2-c`); anything else leaves the mark at its default.
-  expect(renderRow(task(), true, "en", "#ef4444")).toContain("--k2-c:#ef4444");
+test("a status colour never reaches the row's style", () => {
+  // Since mockup v6 the row leads with a bare kind mark and shows the status by name; its colour (free input) never
+  // reaches the row's style, valid or not.
+  expect(renderRow(task(), true, "en", "#ef4444")).not.toContain("--k2-c:#ef4444");
   for (const color of ["#ef4444;position:fixed;inset:0", "red;background:url(https://example.org/x.png)", "#ef4444}body{display:none"]) {
     const html = renderRow(task(), true, "en", color);
     expect(html).not.toMatch(/position:\s*fixed|url\(|display:\s*none/);

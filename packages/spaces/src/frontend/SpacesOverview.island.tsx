@@ -416,7 +416,9 @@ export default function SpacesOverview(props: Props) {
                           {(item) => (
                             <Row
                               // The item's kind on the colour of its Space.
-                              mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
+                              // A bare kind mark, no tile. k2b-ui gap (UP): row leading mark without tile in a colour (Row `icon`
+                              // takes no colour, packages/ui/src/v2/content.tsx:344).
+                              icon={item.startsAt ? "calendar-event" : "checkbox"}
                               // Where it is and its status, quiet under the title (the phone frame of the mockup; the Space's own
                               // column waits for the row columns of UP).
                               lines={[item.title, item.status ? `${item.spaceName} · ${item.status}` : item.spaceName]}
