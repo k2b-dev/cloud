@@ -505,6 +505,25 @@
     --k2-ws-drawer: 0;
   }
 }
+/* Where the sidebar's Nav carries the button that puts it away (the end of its title row), the head's button stands
+   only while the sidebar is away, to bring it back; the drawer's rule still hides it while the sidebar is a drawer.
+   Equal in weight to the rule above and after it, weaker than the drawer's. */
+.k2-ui :where(.k2-ws[data-collapse-in-nav]:not([data-collapsed])) > .k2-ws-main > [data-slot="head"] {
+  --k2-ws-collapse: none;
+  --k2-ws-drawer: 0;
+}
+.k2-ui .k2-nav-away {
+  flex: none;
+  margin-inline-start: auto;
+  font-weight: normal;
+}
+.k2-ui .k2-nav-primary + .k2-nav-away {
+  margin-inline-start: 0;
+}
+/* in the drawer the sidebar is away already: no button to put it away */
+.k2-ui .k2-drawer .k2-nav-away {
+  display: none;
+}
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
   position: fixed;

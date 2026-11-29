@@ -67,7 +67,9 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  its collapse (`collapsible`, Mod+Alt+S), the grips of its seams and tables
+  its collapse (`collapsible`: the button at the end of the first `Nav`'s
+  title row hides the sidebar, the head's button at its start brings it
+  back, Mod+Alt+S does both), the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
@@ -682,7 +684,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
   pass the same action as `Workspace` `primary`, which floats on the
-  phone. `list` holds the app's own rows after the groups (a `List` of
+  phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
+  that row with the button that hides the sidebar, after `primary`; it is
+  not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text
