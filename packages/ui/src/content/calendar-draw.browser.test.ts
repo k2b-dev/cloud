@@ -76,9 +76,29 @@ const TEN = "2026-10-06T08:00:00.000Z";
 const HALF_PAST_ELEVEN = "2026-10-06T09:30:00.000Z";
 const QUICK = ".k2b-calendar-popover[data-kind='create']";
 
+/**
+ * Starts the page's wall clock at `at` and lets it flow from there. Only `Date` changes: Playwright's clock would also
+ * replace the timers that time a finger's long press.
+ */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now();
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(RealDate.now() + offset);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 const open = async (context: BrowserContextOptions, view: "day" | "week") => {
   const page = await browser.newPage({ ...context, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
-  await page.clock.setFixedTime(new Date("2026-10-05T06:00:00Z"));
+  // setContent writes into this same window, so the pin holds for the fixture.
+  await page.evaluate(pinPageClock, Date.parse("2026-10-05T06:00:00Z"));
   await page.setContent(
     `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
       "<style>html, body { margin: 0 } #host { height: 100vh; display: flex; flex-direction: column } #host > * { flex: 1 }</style></head>" +
