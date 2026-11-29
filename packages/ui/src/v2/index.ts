@@ -176,5 +176,5 @@ export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
-export type { Action, OnNavigate, Person, Status, TwoActions, Width } from "./types";
+export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";

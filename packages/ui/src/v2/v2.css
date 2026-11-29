@@ -2751,6 +2751,10 @@
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
 }
+.k2-ui .k2-chip[data-status="running"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
 /* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
    dense table or list; the height stays, so a chip and a quiet state stand on one line */
 .k2-ui .k2-chip[data-quiet] {
@@ -2831,6 +2835,26 @@
 }
 .k2-ui .k2-dot[data-status="app"] {
   background: var(--k2-app, var(--k2-blue));
+}
+/* The states that ask for nothing, in the same 8 px, so a state that changes moves nothing: neutral a grey dot, open a
+   hollow ring, running the blue ring of a step under way that turns (and stands still for less motion). */
+.k2-ui .k2-dot[data-status="neutral"] {
+  background: var(--k2-n500);
+}
+.k2-ui .k2-dot:is([data-status="open"], [data-status="running"]) {
+  background: none;
+  border: 1.5px solid var(--k2-n500);
+}
+.k2-ui .k2-dot[data-status="running"] {
+  border-color: var(--k2-blue);
+  border-top-color: transparent;
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-dot[data-status="running"] {
+    border-top-color: var(--k2-blue);
+    animation: none;
+  }
 }
 .k2-ui .k2-av {
   width: 24px;
