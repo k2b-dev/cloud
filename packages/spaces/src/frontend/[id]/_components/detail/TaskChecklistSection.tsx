@@ -97,17 +97,17 @@ export default function TaskChecklistSection(props: Props) {
         <For each={entries()}>
           {(entry) => (
             <Row
-              lines={[entry.label]}
+              // The box leads and carries the subtask's own words (mockup v6): one label, its state says done or open.
+              lines={[
+                <Check
+                  label={entry.label}
+                  checked={entry.completed}
+                  disabled={!props.canWrite || busy()}
+                  onChange={(completed) => updateEntry.mutate({ id: entry.id, completed })}
+                />,
+              ]}
               end={
                 <>
-                  <Check
-                    label={
-                      entry.completed ? t.markChecklistIncomplete({ label: entry.label }) : t.markChecklistComplete({ label: entry.label })
-                    }
-                    checked={entry.completed}
-                    disabled={!props.canWrite || busy()}
-                    onChange={(completed) => updateEntry.mutate({ id: entry.id, completed })}
-                  />
                   <Show when={props.canWrite}>
                     <Popover
                       variant="ghost"

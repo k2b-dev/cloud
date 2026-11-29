@@ -103,7 +103,9 @@ describe("Spaces task checklist", () => {
     const enter = (input: HTMLInputElement | HTMLTextAreaElement) =>
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-    check("Complete Review copy")!.click();
+    // The words stand once: the box carries the subtask's own words on its left (mockup v6), no second label beside it.
+    expect((dom.root.textContent ?? "").split("Review copy").length - 1).toBe(1);
+    check("Review copy")!.click();
     await flush();
     expect(entries[0]?.completed).toBe(true);
 
