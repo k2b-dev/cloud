@@ -328,8 +328,8 @@ const openMenu = (page: Page) =>
         .length,
     };
   });
-/** The colour choice at the end of the page's filter bar: a symbol named "Color by: Tag". */
-const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: /^(Color by|Farbe nach):/ });
+/** The colour choice at the end of the page's filter bar, in words ("Tag ▾", mockup v7). */
+const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .sp-cal-color').getByRole("button");
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
@@ -351,6 +351,8 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     try {
       await shoot(page, "01-month-by-tag");
       const before = await layout(page);
+      // The colour choice names its colour in words (mockup v7: "Tags ▾"), at the width of its widest word.
+      expect((await colorMenu(page).innerText()).trim()).toBe("Tag");
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.
       expect(tagged.Item03).toMatchObject({ accent: "#0ea5e9", marker: false, dots: 1 });

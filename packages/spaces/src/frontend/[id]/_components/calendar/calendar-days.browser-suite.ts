@@ -852,6 +852,27 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await small.context().close();
   }, 120_000);
 
+  test("the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed", async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "week") });
+    try {
+      const tick = page.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" });
+      expect(await tick.getAttribute("aria-pressed")).toBe("false");
+      await tick.click();
+      expect(await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body)).toMatchObject({
+        completed: true,
+      });
+      await page.getByRole("button", { name: "Rückgängig" }).first().waitFor();
+    } finally {
+      await page.context().close();
+    }
+    const reader = await open(phone, { canWrite: false, href: hrefOf(TODAY, "week") });
+    try {
+      expect(await reader.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" }).isDisabled()).toBe(true);
+    } finally {
+      await reader.context().close();
+    }
+  }, 60_000);
+
   test("opens an item in place after the reader scrolled, also in a week its URL names by its first day", async () => {
     const page = await open(desktop);
     try {
