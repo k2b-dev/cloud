@@ -26,7 +26,7 @@ export type SplitButtonProps = {
  * so no way is lost.
  */
 export const SplitButton = (props: SplitButtonProps) => (
-  <span class="k2-split" data-k2-part="SplitButton" data-split-floats={props.floats ? "" : undefined}>
+  <span class="k2-split-btn" data-k2-part="SplitButton" data-split-floats={props.floats ? "" : undefined}>
     <Button
       variant={props.variant}
       icon={props.action.icon}

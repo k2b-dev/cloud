@@ -53,7 +53,7 @@ for (const width of [1440, 1024])
       const more = head(page).getByRole("button", { name: "Weitere Arten anlegen", exact: true });
       // one button each; the phone's "…" stays away
       await expect(more.count()).resolves.toBe(1);
-      const shape = await page.locator(".k2-split").evaluate((split) => {
+      const shape = await page.locator(".k2-split-btn").evaluate((split) => {
         const [first, second] = [...split.querySelectorAll<HTMLElement>(":scope > .k2-btn")].filter(
           (button) => getComputedStyle(button).display !== "none",
         );
@@ -61,6 +61,8 @@ for (const width of [1440, 1024])
         const b = second!.getBoundingClientRect();
         const style = (element: HTMLElement) => getComputedStyle(element);
         return {
+          // its own class: no rule of Pane.Split (`.k2-split`, which clips) reaches it, so focus rings stay whole
+          overflow: getComputedStyle(split).overflow,
           shown: split.querySelectorAll(":scope > .k2-btn").length,
           gap: Math.round(b.left - a.right),
           sameRow: Math.round(a.top) === Math.round(b.top) && Math.round(a.height) === Math.round(b.height),
@@ -68,7 +70,7 @@ for (const width of [1440, 1024])
           outer: [style(first!).borderTopLeftRadius, style(second!).borderTopRightRadius].every((radius) => radius !== "0px"),
         };
       });
-      expect(shape).toEqual({ shown: 3, gap: 1, sameRow: true, inner: ["0px", "0px"], outer: true });
+      expect(shape).toEqual({ overflow: "visible", shown: 3, gap: 1, sameRow: true, inner: ["0px", "0px"], outer: true });
 
       await main.click();
       expect(await pressed(page)).toEqual(["aufgabe"]);
