@@ -28,8 +28,6 @@ type ToolProps = {
 };
 
 const toolComponents: Record<string, (props: ToolProps) => JSX.Element> = {
-  "document-markdown": () => <DocumentMarkdown />,
-  "markdown-pdf": () => <MarkdownPdf />,
   "image-converter": () => <ImageConverter />,
   image: () => <ImageProcessor />,
 };
@@ -38,6 +36,8 @@ const toolComponents: Record<string, (props: ToolProps) => JSX.Element> = {
 const v2Tools: Partial<Record<string, (props: ToolProps) => JSX.Element>> = {
   speedtest: (props) => <SpeedTest server={props.speedtestConfig?.server} enabled={props.speedtestConfig?.enabled} />,
   webhooks: (props) => (props.webhookData ? <WebhookTester data={props.webhookData} /> : null),
+  "document-markdown": () => <DocumentMarkdown />,
+  "markdown-pdf": () => <MarkdownPdf />,
   password: () => <PasswordGenerator />,
   uuid: () => <UuidGenerator />,
   lorem: () => <LoremIpsumGenerator />,
