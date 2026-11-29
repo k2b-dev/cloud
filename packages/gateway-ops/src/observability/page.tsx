@@ -1,5 +1,5 @@
 import { type AuthContext, getLocale, getTimeZone } from "@k2b/cloud/server";
-import { logging, type TraceWindow, trace } from "@k2b/cloud/services";
+import { logging, TRACE_STUCK_AFTER_MS, type TraceWindow, trace } from "@k2b/cloud/services";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { text } from "@k2b/stdlib";
 import { ssr } from "../config";
@@ -11,11 +11,14 @@ import type { FailingRoute, OverviewApp } from "./_components/OverviewScreen";
 import OverviewScreen from "./_components/OverviewScreen.island";
 import { readInfraStates } from "./infrastructure/sections";
 import { BAD_ROUTE_SHARE, BAR_MINUTES, buildOverviewSignals, groupBars, overviewQuery, overviewVerdict } from "./overview";
+import { runDurationFormatter } from "./runs/_components/duration";
 import { TELEMETRY_RANGES } from "./telemetry/contracts";
 import { getTelemetryAppTotals, getTelemetryOverview, getTelemetryTimeseries, listTelemetryRoutes } from "./telemetry/service";
 
 /** Routes the overview lists; Telemetry lists them all. */
 const FAILING_ROUTES = 5;
+/** Runs the failed and stuck signals read to name whom they are about. */
+const RUN_NAMES = 20;
 
 /** Reports a source that could not be read instead of rendering it as zero. */
 const settled = async <T,>(load: () => Promise<T>, fallback: T): Promise<{ value: T; error: string | null }> => {
@@ -63,11 +66,48 @@ export default ssr<AuthContext>(async (c) => {
     ]);
 
   const offlineApps = health.value?.apps.filter((app) => app.status !== "ok") ?? [];
+  const now = new Date();
+  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone });
+  const duration = runDurationFormatter(locale);
+  // Who the run signals are about: the newest failed and stuck runs by name, read only when there are any (at most
+  // RUN_NAMES spans each, one count and one page per read). A read that fails leaves the signal its general words.
+  const [failedSpans, openSpans] = await Promise.all([
+    (jobStats.value?.failed ?? 0) > 0
+      ? trace.list({ page: 1, perPage: RUN_NAMES, offset: 0 }, { filter: { window: jobsWindow, status: "error" } }).catch(() => null)
+      : null,
+    (jobStats.value?.stuck ?? 0) > 0
+      ? trace.list({ page: 1, perPage: RUN_NAMES, offset: 0 }, { filter: { window: jobsWindow, active: true } }).catch(() => null)
+      : null,
+  ]);
+  const namesOf = (spans: { name: string }[]) => {
+    const counts = new Map<string, number>();
+    for (const span of spans) counts.set(span.name, (counts.get(span.name) ?? 0) + 1);
+    const names = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => (count > 1 ? `${name} ${number(count)}` : name));
+    return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
+  };
+  const stuck = openSpans?.spans
+    .filter((span) => now.getTime() - new Date(span.startedAt).getTime() > TRACE_STUCK_AFTER_MS)
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0];
+  const who = {
+    "offline-apps": offlineApps.length
+      ? offlineApps
+          .slice(0, 3)
+          .map((app) =>
+            app.online ? app.name || app.id : t.offlineSince({ name: app.name || app.id, time: clock.format(new Date(app.lastSeenAt)) }),
+          )
+          .join(", ") + (offlineApps.length > 3 ? ` +${offlineApps.length - 3}` : "")
+      : undefined,
+    "failed-runs": failedSpans?.spans.length ? namesOf(failedSpans.spans) : undefined,
+    "stuck-runs": stuck
+      ? t.stuckFor({ name: stuck.name, duration: duration(now.getTime() - new Date(stuck.startedAt).getTime()) ?? "" })
+      : undefined,
+  };
   const signals = buildOverviewSignals(
     {
       range,
       jobsWindow,
       offlineApps: offlineApps.map((app) => app.name || app.id),
+      who,
       serverErrors: telemetry.value?.serverErrors ?? 0,
       rateLimited: telemetry.value?.rateLimited ?? 0,
       failedRuns: jobStats.value?.failed ?? 0,
@@ -85,8 +125,6 @@ export default ssr<AuthContext>(async (c) => {
   const verdict = overviewVerdict(signals, locale);
   const telemetryHref = `/admin/observability/telemetry?range=${range}`;
   const share = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 });
-  const now = new Date();
-  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone });
   const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone });
   const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone });
 

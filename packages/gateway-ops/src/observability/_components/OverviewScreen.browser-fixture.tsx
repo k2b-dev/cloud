@@ -122,6 +122,16 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
       stuckRuns: quiet ? 0 : 1,
       logErrors: quiet ? 0 : 23,
       unavailable: worst ? { logs: "connect ECONNREFUSED 10.0.0.12:5432 — the log store did not answer within 5 s" } : {},
+      // whom the signals are about, as the page words them from its reads
+      who: quiet
+        ? {}
+        : worst
+          ? { "failed-runs": "Postfach importieren 4.211, Backup Datenbank 1.002 +17" }
+          : {
+              "offline-apps": "Pulse seit 10:40",
+              "failed-runs": "Postfach importieren 9, Backup Datenbank 3 +2",
+              "stuck-runs": "Suchindex seit 40 Min.",
+            },
     },
     locale,
   );

@@ -33,6 +33,11 @@ export type OverviewSignalInput = {
   stuckRuns: number;
   logErrors: number;
   unavailable: Partial<Record<"apps" | "telemetry" | "runs" | "logs", string>>;
+  /**
+   * Who a signal is about, where the page knows it: the offline apps with their time ("Pulse seit 10:40"), the failed
+   * runs by name, the stuck run with how long it stands. Without it a signal says its general detail.
+   */
+  who?: Partial<Record<"offline-apps" | "failed-runs" | "stuck-runs", string>>;
 };
 
 const summarizeApps = (apps: string[], locale?: string): string => {
@@ -53,7 +58,7 @@ export const buildOverviewSignals = (input: OverviewSignalInput, locale = "en"):
       severity: "critical",
       icon: "ti ti-plug-connected-x",
       title: t.appsOfflineTitle({ count: input.offlineApps.length }),
-      detail: summarizeApps(input.offlineApps, locale),
+      detail: input.who?.["offline-apps"] ?? summarizeApps(input.offlineApps, locale),
       href: "/admin/apps",
     });
   }
@@ -73,7 +78,7 @@ export const buildOverviewSignals = (input: OverviewSignalInput, locale = "en"):
       severity: "critical",
       icon: "ti ti-clock-exclamation",
       title: t.stuckRunsTitle({ count: input.stuckRuns }),
-      detail: t.stuckRunsDetail,
+      detail: input.who?.["stuck-runs"] ?? t.stuckRunsDetail,
       href: `/admin/observability/runs?kind=job&status=running&time=last-${input.jobsWindow}`,
     });
   }
@@ -103,7 +108,7 @@ export const buildOverviewSignals = (input: OverviewSignalInput, locale = "en"):
       severity: "warning",
       icon: "ti ti-x",
       title: t.failedRunsTitle({ count: input.failedRuns }),
-      detail: t.failedRunsDetail({ window: input.jobsWindow }),
+      detail: input.who?.["failed-runs"] ?? t.failedRunsDetail({ window: input.jobsWindow }),
       href: `/admin/observability/runs?kind=job&status=failed&time=last-${input.jobsWindow}`,
     });
   }

@@ -90,3 +90,17 @@ describe("the hero's bars", () => {
     }
   });
 });
+
+describe("whom a signal is about", () => {
+  test("names the objects and their time where the page knows them, else keeps the general words", () => {
+    const input = { ...healthyInput({ offlineApps: ["Pulse"], failedRuns: 14, stuckRuns: 1 }) };
+    const named = buildOverviewSignals(
+      { ...input, who: { "offline-apps": "Pulse seit 10:40", "stuck-runs": "Suchindex seit 40 Min." } },
+      "de",
+    );
+    expect(named.find((signal) => signal.id === "offline-apps")?.detail).toBe("Pulse seit 10:40");
+    expect(named.find((signal) => signal.id === "stuck-runs")?.detail).toBe("Suchindex seit 40 Min.");
+    // no names for the failed runs: the signal keeps its window
+    expect(named.find((signal) => signal.id === "failed-runs")?.detail).toBe("in den letzten 24h");
+  });
+});

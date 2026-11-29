@@ -43,7 +43,8 @@ const user = {
  * its time series, failing routes and requests per app (one grouped read), the log summary and time series, the job
  * statistics), each in its own read-only transaction of six framing statements (BEGIN, two SET LOCAL, SET TRANSACTION,
  * the backend check, COMMIT), plus the layout's screen preference: 8 × 6 + 8 + 1 = 57. Nothing repeats per app or per
- * route; adding a read changes this on purpose.
+ * route; adding a read changes this on purpose. Failed or stuck runs add one bounded read each (a count and at most 20
+ * spans) to name whom their signals are about; the empty test database has none, so they stay out of this count.
  */
 const OVERVIEW_STATEMENTS = 57;
 const OVERVIEW_QUERIES = 9;
