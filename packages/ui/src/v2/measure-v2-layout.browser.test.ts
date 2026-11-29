@@ -658,6 +658,104 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // Two lines 8 px apart read as one doubled line: a Bar at the end of a Section drew its line above the Section's own
+  // (Spaces' "Blocked by", Valentin 28.11.), and the double rule saw only lines at most 1 px apart.
+  test(
+    "red: two dividers 8 px apart over the same width",
+    async () => {
+      const page = await open(
+        columns(
+          '<div data-probe="upper" style="height:40px;border-bottom:var(--k2-hairline)"></div><div data-probe="lower" style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.near).toEqual([
+          expect.stringMatching(
+            /^near lines: \[data-probe="upper"\] border-bottom at y [\d.]+ and \[data-probe="lower"\] border-bottom at y [\d.]+ are 8 px apart over [\d.]+ px; one of them owns the edge$/,
+          ),
+        ]);
+        expect(result.problems).toContain(result.near[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: dividers 16 px apart, a frame near a divider, and a short line beside a long one",
+    async () => {
+      const page = await open(
+        columns(
+          '<div style="height:40px;border-bottom:var(--k2-hairline)"></div><div style="height:16px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="margin:4px 20px;height:40px;border:var(--k2-hairline)"></div><div style="height:4px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="width:40px;height:8px;border-bottom:var(--k2-hairline)"></div><div style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).near).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // v2's own parts: a Section owns one line, as a Band does; a Bar, a notice in it draw none, and a notice that ends
+  // a Band or a Section meets its line (Chat's info, Valentin 28.11.: the filters on the line, the strip under the notice).
+  const section = (content: string) =>
+    `<section class="k2-sec" data-k2-part="Section" aria-label="Blocked by"><div class="k2-sh"><h3>Blocked by</h3></div>${content}</section>`;
+  const addBar =
+    '<div class="k2-bar"><div class="k2-bar-start"></div><div class="k2-bar-end"><button type="button" class="k2-btn" data-variant="secondary">Task</button></div></div>';
+  const notice =
+    '<div class="k2-notice" data-k2-part="Notice" data-tone="warn" data-probe="notice"><span class="k2-notice-text">Your browser blocks notifications.</span></div>';
+
+  test(
+    "green: a Section that ends with a Bar, and one with a Bar of filters before its rows, draw one line each",
+    async () => {
+      const page = await open(
+        columns(
+          section(`<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 1</div>${addBar}`) +
+            section(`${addBar}<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 2</div>`),
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect({ near: result.near, inside: result.inside }).toEqual({ near: [], inside: [] });
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a notice that ends a Band or a Section meets its line",
+    async () => {
+      for (const body of [
+        `<section class="k2-band" data-k2-part="Band" data-probe="owner"><span class="k2-text k2-t-body">Notifications</span>${notice}</section>`,
+        section(`<span class="k2-text k2-t-body">Notifications</span>${notice}`).replace(
+          'class="k2-sec"',
+          'class="k2-sec" data-probe="owner"',
+        ),
+      ]) {
+        const page = await open(columns(body));
+        try {
+          const gap = await page.evaluate(() => {
+            const owner = document.querySelector('[data-probe="owner"]')!.getBoundingClientRect();
+            const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
+            return Math.round((owner.bottom - 1 - box.bottom) * 100) / 100;
+          });
+          expect(gap).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "green: v2's own Band with a Canvas in it; the band's line closes both",
     async () => {
