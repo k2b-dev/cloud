@@ -52,9 +52,7 @@ const answers = (url: URL): Record<string, SearchItem[]> => {
   if (appId === "notebooks") return { notebooks: query.includes("mont") ? notesRows : [] };
   if (!query) return {};
   const rows = query.includes("rechnung") ? invoiceRows : {};
-  return Object.fromEntries(
-    fixtureApps.filter((app) => !appId || app.id === appId).map((app) => [app.id, rows[app.id] ?? []] as const),
-  );
+  return Object.fromEntries(fixtureApps.filter((app) => !appId || app.id === appId).map((app) => [app.id, rows[app.id] ?? []] as const));
 };
 
 let browser: Browser;
@@ -86,7 +84,13 @@ beforeAll(async () => {
         const lines: SearchStreamLine[] = [
           { type: "start", query: url.searchParams.get("q") ?? "", apps: fixtureApps, providers: Object.keys(answered) },
           ...Object.entries(answered).map(
-            ([provider, results]): SearchStreamLine => ({ type: "provider", provider, status: results.length ? "ok" : "empty", results, ms: 5 }),
+            ([provider, results]): SearchStreamLine => ({
+              type: "provider",
+              provider,
+              status: results.length ? "ok" : "empty",
+              results,
+              ms: 5,
+            }),
           ),
           { type: "done", status: "complete", count: 0 },
         ];
@@ -149,8 +153,11 @@ const open = async (view: View, query: string) => {
 const port = (page: Page) => page.locator('[data-port="global-search"]');
 const rows = (page: Page) => port(page).locator('[role="option"]');
 const selected = (page: Page) => port(page).locator('[role="option"][aria-selected="true"]');
-const listWidth = (page: Page) => port(page).locator(".gs-list").evaluate((element) => Math.round(element.getBoundingClientRect().width));
-const opened = (page: Page) => page.evaluate(() => [...(Reflect.get(window, "opened") as string[])]);
+const listWidth = (page: Page) =>
+  port(page)
+    .locator(".gs-list")
+    .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+const opened = (page: Page) => page.evaluate(() => [...(Reflect.get(window, "searchOpened") as string[])]);
 const waitForRows = (page: Page, count: number) =>
   page.waitForFunction((expected) => document.querySelectorAll('[data-port="global-search"] [role="option"]').length === expected, count);
 const shoot = async (page: Page, name: string) => {
@@ -163,8 +170,11 @@ const shoot = async (page: Page, name: string) => {
 const axe = async (page: Page) => {
   await page.addScriptTag({ content: axeSource });
   return page.evaluate(async () => {
-    const run = (window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> } })
-      .axe;
+    const run = (
+      window as unknown as {
+        axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+      }
+    ).axe;
     const result = await run.run({ include: [['[data-k2-part="SearchDialog"]']] }, { resultTypes: ["violations"] });
     return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
   });
@@ -248,7 +258,9 @@ describe("global search v2 (mockup port)", () => {
       expect(await selected(page).textContent()).toContain("2026-118 · Küche Berger");
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
       expect(await opened(page)).toEqual([]);
-      await rows(page).nth(2).click({ modifiers: ["ControlOrMeta"] });
+      await rows(page)
+        .nth(2)
+        .click({ modifiers: ["ControlOrMeta"] });
       expect(await opened(page)).toEqual(["tab:/app/filesv2/entry1"]);
       await rows(page).nth(4).dblclick();
       await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
@@ -302,7 +314,9 @@ describe("global search v2 (mockup port)", () => {
       expect((await storedCookie(page, "k2b-search-layout"))?.value).toBe("list:532");
       // the most is 55 % of the dialog's body, the least 280 px
       await grip.press("End");
-      const dialogWidth = await port(page).locator(".gs-body").evaluate((element) => element.getBoundingClientRect().width);
+      const dialogWidth = await port(page)
+        .locator(".gs-body")
+        .evaluate((element) => element.getBoundingClientRect().width);
       expect(await listWidth(page)).toBe(Math.floor(dialogWidth * 0.55));
       await grip.press("Home");
       expect(await listWidth(page)).toBe(280);

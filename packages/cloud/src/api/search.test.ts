@@ -480,6 +480,9 @@ describe("global capability search", () => {
           preview: "A result",
           context: "Task in Planning",
           status: "Open",
+          // the Query's first tag and the type's name: the search dialog's type filters and preview head use them
+          tag: "item",
+          typeName: "Item",
         },
       ],
       apps: [{ id: "demo", name: "Demo", icon: "ti ti-box", tags: manifest.queries[0]!.universalSearch!.tags }],

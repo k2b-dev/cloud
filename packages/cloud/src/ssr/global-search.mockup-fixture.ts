@@ -8,9 +8,27 @@ import type { Block } from "../blocks/schema";
  */
 export const fixtureApps: SearchApp[] = [
   { id: "mail", name: "Mail", icon: "ti ti-mail", accent: "#2563eb", tags: [{ tag: "mail", title: "Mail", description: "Mail only" }] },
-  { id: "filesv2", name: "Dateien", icon: "ti ti-folders", accent: "#0e7490", tags: [{ tag: "file", title: "Dateien", description: "Files only" }] },
-  { id: "grids", name: "Grids", icon: "ti ti-table", accent: "#059669", tags: [{ tag: "grid", title: "Grids", description: "Grids only" }] },
-  { id: "assistant", name: "Gustav", icon: "ti ti-sparkles", accent: "#7c3aed", tags: [{ tag: "chat", title: "Chats", description: "Chats only" }] },
+  {
+    id: "filesv2",
+    name: "Dateien",
+    icon: "ti ti-folders",
+    accent: "#0e7490",
+    tags: [{ tag: "file", title: "Dateien", description: "Files only" }],
+  },
+  {
+    id: "grids",
+    name: "Grids",
+    icon: "ti ti-table",
+    accent: "#059669",
+    tags: [{ tag: "grid", title: "Grids", description: "Grids only" }],
+  },
+  {
+    id: "assistant",
+    name: "Gustav",
+    icon: "ti ti-sparkles",
+    accent: "#7c3aed",
+    tags: [{ tag: "chat", title: "Chats", description: "Chats only" }],
+  },
   {
     id: "notebooks",
     name: "Notizen",
@@ -21,7 +39,13 @@ export const fixtureApps: SearchApp[] = [
       { tag: "notebook", title: "Notizbücher", description: "Notebooks only" },
     ],
   },
-  { id: "spaces", name: "Spaces", icon: "ti ti-layout-kanban", accent: "#db2777", tags: [{ tag: "task", title: "Aufgaben", description: "Tasks only" }] },
+  {
+    id: "spaces",
+    name: "Spaces",
+    icon: "ti ti-layout-kanban",
+    accent: "#db2777",
+    tags: [{ tag: "task", title: "Aufgaben", description: "Tasks only" }],
+  },
 ];
 
 const app = (id: string) => fixtureApps.find((entry) => entry.id === id)!;
@@ -122,7 +146,13 @@ export const notesRows: SearchItem[] = [
   row(
     "notebooks",
     "notebook1",
-    { title: "Montagen 2026", typeName: "Notizbuch", icon: "ti ti-notebook", context: "12 Notizen", metadata: at("2026-11-27T11:00:00+01:00") },
+    {
+      title: "Montagen 2026",
+      typeName: "Notizbuch",
+      icon: "ti ti-notebook",
+      context: "12 Notizen",
+      metadata: at("2026-11-27T11:00:00+01:00"),
+    },
     "notebook",
   ),
 ];

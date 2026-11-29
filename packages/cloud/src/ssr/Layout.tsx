@@ -201,6 +201,8 @@ export default function Layout(props: LayoutProps) {
   const currentApp = resolveCurrentApp(runtime.apps, pathname);
   const registeredHelp = getLayoutHelp(c);
   const runtimeHelp = registeredHelp ? { documents: registeredHelp.documents, pageBase: registeredHelp.pageBase } : undefined;
+  // the result list's width the person dragged in the global search, which opens at it from its first frame
+  const searchListWidth = readSearchListWidthCookie(cookie);
   const workspaceLayout = resolveAppWorkspaceLayoutForSidebar(
     readAppWorkspaceLayoutCookie(cookie, currentApp?.id),
     workspaceSidebarCollapsible,
@@ -466,7 +468,7 @@ export default function Layout(props: LayoutProps) {
           pageTrail
           focus={showRail}
           help={runtimeHelp}
-          commands={{ searchResources: !!user, listWidth: readSearchListWidthCookie(cookie) }}
+          commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
           push={!!user}
           announcements={
             user && announcements?.announcements.length

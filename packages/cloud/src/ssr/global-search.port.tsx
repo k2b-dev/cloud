@@ -9,8 +9,8 @@ import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Sho
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
 import { SEARCH_APP_RESULT_LIMIT, type SearchItem } from "../api/search/schemas";
+import { localTimeZone, MAX_QUERY_LENGTH, type ResourceSearch, rowDate, validDate, zoneFor } from "../browser/resource-search-state";
 import { searchDialogMessages } from "../browser/search-dialog-messages";
-import { itemKey, localTimeZone, MAX_QUERY_LENGTH, type ResourceSearch, rowDate, validDate, zoneFor } from "../browser/resource-search-state";
 
 /** The list's default width beside the preview, and on a window up to 1180 px (the mockup's two frames). */
 const LIST_DEFAULT_PX = 432;
@@ -31,7 +31,14 @@ const media = (query: string) => {
 };
 
 /** The words of the query, for marking them in titles and context; providers send no match positions. */
-const queryWords = (query: string) => [...new Set(query.toLowerCase().split(/\s+/).filter((word) => word.length > 0))];
+const queryWords = (query: string) => [
+  ...new Set(
+    query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((word) => word.length > 0),
+  ),
+];
 
 /** `text` with the query's words in `<mark>`. */
 const Marked = (props: { text: string; words: readonly string[] }) => {
@@ -40,11 +47,7 @@ const Marked = (props: { text: string; words: readonly string[] }) => {
     const escaped = props.words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     return props.text.split(new RegExp(`(${escaped.join("|")})`, "gi"));
   };
-  return (
-    <For each={parts()}>
-      {(part, index) => (index() % 2 === 1 ? <mark>{part}</mark> : part)}
-    </For>
-  );
+  return <For each={parts()}>{(part, index) => (index() % 2 === 1 ? <mark>{part}</mark> : part)}</For>;
 };
 
 /** A tinted square with the app's or the thing's symbol (`.mk`), in the app's colour. */
@@ -127,7 +130,15 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     if (s.canSearch() && !s.commandMode() && !s.choosingTag()) {
       for (const appId of s.pendingApps())
         if (!list.some((section) => section.appId === appId))
-          list.push({ key: `app:${appId}`, appId, title: s.appName(appId), icon: appOf(appId)?.icon, accent: appOf(appId)?.accent, rows: [], status: "searching" });
+          list.push({
+            key: `app:${appId}`,
+            appId,
+            title: s.appName(appId),
+            icon: appOf(appId)?.icon,
+            accent: appOf(appId)?.accent,
+            rows: [],
+            status: "searching",
+          });
       for (const failure of s.failedApps())
         if (!list.some((section) => section.appId === failure.appId))
           list.push({
@@ -154,7 +165,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   });
   let back: HTMLButtonElement | undefined;
   const choose = (item: SearchItem, index: number) => {
+    // an action and a page of the navigation have nothing to preview: a click runs or opens them
     if (item.ref.type === "cloud.command") return s.chooseItem(item);
+    if (item.ref.type === "cloud.navigation") {
+      if (s.selectable(item)) props.onOpen(item);
+      return;
+    }
     s.selectIndex(index);
     if (!phone()) return;
     s.setMobileDetails(true);
@@ -202,7 +218,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
 
   // ── keys ──
   const shortcut = (keys: string) => formatShortcut(keys, { locale: s.locale() }).label;
-  const spinning = () => (s.commandMode() ? props.commandsLoading : s.canSearch() && !s.choosingTag() && (s.waiting() || s.pendingApps().length > 0));
+  const spinning = () =>
+    s.commandMode() ? props.commandsLoading : s.canSearch() && !s.choosingTag() && (s.waiting() || s.pendingApps().length > 0);
   const onRootKey = (event: KeyboardEvent) => {
     if (event.target === s.refs.input) return;
     if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) s.handleKeyDown(event);
@@ -232,7 +249,9 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       );
     };
     return (
-      <div
+      <button
+        type="button"
+        tabIndex={-1}
         role="option"
         id={`${s.id}-result-${row.index}`}
         data-result-index={row.index}
@@ -257,10 +276,11 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               <Marked text={item.title} words={words()} />
             </span>
             <Show when={date()}>{(text) => <span class="gs-dt">{text()}</span>}</Show>
+            <Show when={s.commandFor(item)?.shortcut}>{(keys) => <kbd class="gs-key">{shortcut(keys())}</kbd>}</Show>
           </span>
           <span class="gs-t2">{second()}</span>
         </span>
-      </div>
+      </button>
     );
   };
 
@@ -351,7 +371,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
           spellcheck={false}
           maxLength={MAX_QUERY_LENGTH}
         />
-        <span class="gs-spin" classList={{ "is-on": Boolean(spinning()) }} role={spinning() ? "status" : undefined} aria-label={spinning() ? t().loading : undefined} />
+        <span
+          class="gs-spin"
+          classList={{ "is-on": Boolean(spinning()) }}
+          role="status"
+          aria-label={spinning() ? t().loading : undefined}
+        />
         <kbd class="gs-esc">Esc</kbd>
         <button type="button" class="gs-cancel" onClick={props.onClose}>
           {tt().cancel}
@@ -450,11 +475,16 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     {t().backToSearch}
                   </button>
                 </div>
-                <Show when={s.suggestions().length > 0} fallback={<p class="gs-hint">{s.run().failed ? t().searchFailed : s.catalogApps() ? t().noTags : t().loadingTags}</p>}>
+                <Show
+                  when={s.suggestions().length > 0}
+                  fallback={<p class="gs-hint">{s.run().failed ? t().searchFailed : s.catalogApps() ? t().noTags : t().loadingTags}</p>}
+                >
                   <div role="listbox" id={`${s.id}-options`} aria-label={t().tagSuggestions}>
                     <For each={s.suggestions()}>
                       {(tag, index) => (
-                        <div
+                        <button
+                          type="button"
+                          tabIndex={-1}
                           role="option"
                           id={`${s.id}-tag-${index()}`}
                           data-tag-index={index()}
@@ -473,7 +503,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                             </span>
                             <span class="gs-t2">{tag.description}</span>
                           </span>
-                        </div>
+                        </button>
                       )}
                     </For>
                   </div>
@@ -533,7 +563,9 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                       <div class="gs-err" role="status">
                         <i class="ti ti-alert-triangle" aria-hidden="true" />
                         <span class="gs-err-x">
-                          {failure().status === "timeout" ? tt().appTimedOut({ app: section.title }) : tt().appFailed({ app: section.title })}
+                          {failure().status === "timeout"
+                            ? tt().appTimedOut({ app: section.title })
+                            : tt().appFailed({ app: section.title })}
                           <small>{tt().othersComplete}</small>
                         </span>
                         <button type="button" class="gs-btn" onClick={() => s.retryApp(failure().appId)}>
@@ -638,9 +670,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   </button>
                   <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
                   <div class="gs-hx">
-                    <div class="gs-k">
-                      {[item().appName, item().typeName, dateOf(item())].filter(Boolean).join(" · ")}
-                    </div>
+                    <div class="gs-k">{[item().appName, item().typeName, dateOf(item())].filter(Boolean).join(" · ")}</div>
                     {/* h3: the reader views' panels head with h4 */}
                     <h3>
                       <Marked text={item().title} words={words()} />
@@ -659,7 +689,13 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     </Match>
                     <Match when={s.previewView() && s.blockTree()}>
                       {(tree) => (
-                        <Dynamic component={tree()} blocks={s.previewView()!.blocks} host="preview" locale={s.locale()} timeZone={localTimeZone()} />
+                        <Dynamic
+                          component={tree()}
+                          blocks={s.previewView()!.blocks}
+                          host="preview"
+                          locale={s.locale()}
+                          timeZone={localTimeZone()}
+                        />
                       )}
                     </Match>
                     <Match when={true}>

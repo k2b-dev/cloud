@@ -4,11 +4,11 @@ import { createGlobalSearchHost } from "./global-search-host";
 /**
  * Opens the real v2 global search for a browser test that answers `/api/search` and `/api/search/preview` with
  * invented rows. `?q=` fills the input, `?app=&label=&icon=` opens it in a scope, `?list=` is the width the server read
- * from `k2b-search-layout`. Opened hits and new tabs land in `window.opened` instead of leaving the page.
+ * from `k2b-search-layout`. Opened hits and new tabs land in `window.searchOpened` instead of leaving the page.
  */
 const params = new URLSearchParams(location.search);
 const opened: string[] = [];
-Reflect.set(window, "opened", opened);
+Reflect.set(window, "searchOpened", opened);
 registerSearchNavigation((target) => {
   opened.push(target.href);
   return true;

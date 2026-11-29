@@ -13,12 +13,12 @@
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
 export { type PageAccent, pageAccent } from "./accent";
+// The floating bar of the actions on one thing, such as a search hit in its preview (look rule 12).
+export { ActionBar, type ActionBarAction, type ActionBarProps } from "./action-bar";
 // The bare address of a display form such as `"Berg, Anna" <anna@example.org>`, as an address field reads it.
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
-// The floating bar of the actions on one thing, such as a search hit in its preview (look rule 12).
-export { ActionBar, type ActionBarAction, type ActionBarProps } from "./action-bar";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.

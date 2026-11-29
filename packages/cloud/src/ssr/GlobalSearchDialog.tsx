@@ -12,8 +12,8 @@ import { resourceSearchMessages } from "../browser/resource-search-messages";
 import { type CloudResourceSearchProps, createResourceSearch } from "../browser/resource-search-state";
 import { type GlobalSearchOptions, requestSearchNavigation } from "../browser/search-bridge";
 import { loadSearchCommands, type PaletteCommand } from "../browser/search-commands";
-import { resolveCommand } from "../capabilities/client";
 import { searchDialogMessages } from "../browser/search-dialog-messages";
+import { resolveCommand } from "../capabilities/client";
 import GlobalSearchPort from "./global-search.port";
 
 type GlobalSearchDialogProps = {

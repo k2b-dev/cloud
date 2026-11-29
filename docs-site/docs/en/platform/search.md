@@ -302,83 +302,83 @@ failures still return HTTP 503 before the first line.
 
 ## Search in the browser
 
-Global search and the resource picker share one search interface. Start typing
-or choose **All filters** to discover tags. Typing `#` shows matching filters
-inside the result area. Suggestions list each canonical tag once and match
-its aliases. Enter or a click applies a filter; Tab keeps normal focus navigation.
-A typed tag is committed with whitespace. An unfinished tag does not trigger an
+Global search and the resource picker share one search: the same query, tags,
+streamed results and previews, in two dialogs. Typing `#` shows matching
+filters inside the result area; in the picker, **All filters** lists them too.
+Suggestions list each canonical tag once and match its aliases. Enter or a
+click applies a filter; Tab keeps normal focus navigation. A typed tag is
+committed with whitespace. An unfinished tag does not trigger an
 unsupported-filter warning.
 
-**All filters** remains available while tags load and shows their loading state
-inside the filter view. It uses the same padded hover surface as **Actions**.
-
-Results are grouped by application and optional `group` label, and each application's section appears as
+Results are grouped by application, and each application's section appears as
 soon as that application answers. New sections are appended below the ones
 already shown, so nothing on screen moves and the keyboard selection stays on
 its result. Matching pages and actions come first. An action that finishes
 loading after results are on screen appears with the next keystroke instead
-of pushing them down.
-While applications are still searching, a calm line below the results names
-them, for example “Files and Mail are still searching…”. “No matches” appears
-only after every application has answered. An application that did not
-answer in time or failed gets its own line, for example “Mail did not respond
-in time · Try again”; **Try again** searches only that application and appends
-its results. When the connection breaks off, the results already shown stay
-and every application that had not answered gets that line. Only a search
-that fails before it names its applications says “Search is currently
-unavailable”, below anything already on screen.
-A search narrowed to one application by its chip or a tag has one
-state at a time: searching, its results, or **Mail: no matches for “invoice”**.
-An application with more results than it listed gets a line below the
-results, **Show more from Mail**, which lists its next 30 results below the
-ones already shown and keeps the selection. After 90 results from one
-application, the line asks for a narrower search instead.
-When every application has answered, screen readers hear “Search complete,
-3 results”, followed by each application that did not answer, such as “Mail
-did not respond in time”.
+of pushing them down. An application with more results than it listed offers
+**Show more from Mail**, which lists its next 30 results below the ones already
+shown and keeps the selection. After 90 results from one application, it asks
+for a narrower search instead. When every application has answered, screen
+readers hear “Search complete, 3 results”, followed by each application that
+did not answer.
 
-Desktop search shows a preview beside the
-input and result list, with a hint while no result is chosen. The centered dialog keeps its width, top position, and
-height from the first search character until the input is cleared, so arriving
-results never resize it.
-When the hit's Type has a `reader` that returns a
-[view](/en/docs/platform/capability-views#search-previews), the preview shows
-its blocks, such as a contact's fields or a file's picture and facts. The
-browser asks for it 150 ms after the person rests on a hit, cancels the request
-before, keeps answers while the dialog is open, and holds the room of the
-preview while it loads. Without a reader view, on an error, or without
-access, the preview shows the search facts. Every preview ends with
-**Open in App**; the search window has no maximize control.
-On small screens, **Details** opens the preview and
-**Back to results** returns to the list. Escape first leaves filter discovery
-or mobile details, then closes the dialog. Scroll fades indicate more content.
+### The global search dialog
 
-In global search, Cmd+Enter (macOS) or Ctrl+Enter opens the active result in a
-new tab while preserving the query, filters, and selection. Modified clicks
-have the same effect. Ordinary Enter and clicks navigate in the current tab.
-The browser decides whether to focus the new tab.
+The global search is a wide dialog near the top of the window: the input with
+its filters on one surface, the results on the left, the preview of the
+selected result on the right, and a line of keys at the bottom. On the phone it
+fills the screen.
 
-On desktop screens at least 64rem wide with a mouse and no touch input,
-drag the outer edge of Spotlight to place it beside the page. Detached search
-allows background interaction without blur. Its position is stored locally in
-this browser and kept within the viewport when resized or reopened. Drag near
-the original centered position and release to snap back and restore the modal
-backdrop; double-click an edge to reset directly. A translucent, softly blurred
-preview with a search icon marks the home position while dragging. It matches
-the current search size. In the snap area it turns blue and shows a checkmark
-with **Release to center**. The window only snaps when released.
-You can place the compact search near the bottom;
-results grow upward when there is no room below, then return to the preferred
-position when the search shrinks. Escape during a drag cancels that drag.
-On smaller or touch screens the search stays modal. Resource pickers always
-retain their modal selection behavior.
+- **Scope chip.** A search opened from an application
+  (`requestGlobalSearch({ scope })`) shows the scope inside the input, such as
+  **in: Notes**. Its × or Backspace in the empty input removes it; the search
+  then covers every application again.
+- **Type chips.** Without a query, the chips under the input say where to
+  search; choosing one sets the scope. With a query they filter the rows on
+  screen: one chip per application (named by its first search tag, such as
+  **Chats**) with the number of its rows, or, in a scope, one per tag of that
+  application (**Notes**, **Notebooks**). An application without rows is
+  disabled while it has answered. The counts are the rows on screen, not a
+  total.
+- **Rows.** Each row shows the result's mark in its application's colour, its
+  title, its date, and its `context` and `preview`; the words of the query are
+  marked. An application that is still searching shows “searching…” in its head
+  and two placeholder rows; one that did not answer in time or failed shows
+  why and **Try again**, which searches only that application and appends its
+  results. “No results” appears only after every application has answered; in a
+  scope it offers to search outside it.
+- **Preview.** The selected result's reader
+  [view](/en/docs/platform/capability-views#search-previews) fills the
+  right column, the same blocks as in the Assistant. The browser asks for it
+  150 ms after the person rests on a result, cancels the request before, keeps
+  answers while the dialog is open, and holds the room while it loads. Without
+  a reader view, on an error or without access, the preview shows the search
+  facts. A floating bar at the end of the preview opens the result in its
+  application.
+- **Split.** The seam between results and preview can be dragged between
+  280 px and 55 % of the dialog; the arrow keys move it by 8 px (Shift 64),
+  Home and End go to the limits, Enter or a double click resets it. The width
+  is kept in the cookie `k2b-search-layout`, so the page renders the next
+  search at that width from its first frame.
+- **Keys.** ↑ and ↓ select, Enter opens the result in the current tab,
+  Cmd+Enter (macOS) or Ctrl+Enter runs its main action (until a result offers
+  actions of its own, that is opening it), Shift+Cmd/Ctrl+Enter and a modified
+  click open it in a new tab, and Escape closes the dialog. A click selects a
+  result and shows its preview; a double click opens it. Actions and pages run
+  or open on a click. The input keeps the focus throughout.
+- **Phone.** A tap on a result shows its preview as a second step;
+  **Back to results** or Escape returns to the list, **Cancel** closes the
+  search.
 
+### The resource picker
 
-Global search opens a result on click or Enter. The picker selects it first;
-**Add** confirms the choice. While a new resource search waits for its first
-application, earlier results remain visible but cannot be selected for the new
-query. Results of the current search can be opened while other applications
-are still searching.
+The picker keeps its own dialog. While applications are still searching, a
+calm line below the results names them, for example “Files and Mail are still
+searching…”, and an application that did not answer gets its own line with
+**Try again**. A picker narrowed to one application has one state at a time:
+searching, its results, or **Mail: no matches for “invoice”**. A click or Enter
+selects a result; **Add** confirms it. While a new search waits for its first
+application, earlier results remain visible but cannot be selected.
 
 ## Open search from an application
 
@@ -494,7 +494,7 @@ handler keeps search open with an error; it does not force a reload. Reuse the
 application's existing save guards, history, and view-state logic. Being in the
 same application alone does not mean a route supports navigation without reload.
 The handler also applies when search was opened through the global shortcut.
-Modified clicks and Cmd/Ctrl+Enter bypass the handler and open a new tab.
+Modified clicks and Shift+Cmd/Ctrl+Enter bypass the handler and open a new tab.
 
 The browser bridge uses document-local events, not shared Solid context or
 cross-tab channels. Keep navigation and resource selection separate: link
@@ -740,7 +740,7 @@ more words the search matches, such as English terms on a German page. Actions a
 implicitly selected in an empty search: click them, or select with
 an arrow key before pressing Enter. Typing a filter after `>` selects the first
 matching action for Enter. Asynchronous catalog updates preserve the selected
-target; removing that target clears the selection. Cmd/Ctrl+Enter opens linkable
+target; removing that target clears the selection. Shift+Cmd/Ctrl+Enter opens linkable
 Commands in a new tab and leaves the palette open; local functions cannot open in a new tab.
 
 ### Write distinct action titles and useful descriptions
@@ -788,7 +788,7 @@ This reuses `GlobalSearchOptions`. The palette clears the action query, applies
 its removable scope and focuses the existing input. An optional `query` supplies
 initial search text. Triggering the command through its shortcut opens the same
 global search host. Search actions do not navigate, open a second dialog or
-support opening in a new tab. Resource-result links still support Cmd/Ctrl+Enter.
+support opening in a new tab. Resource-result links still support Shift+Cmd/Ctrl+Enter.
 Describe what the search finds instead of repeating the action title.
 
 ### Context command shortcuts
