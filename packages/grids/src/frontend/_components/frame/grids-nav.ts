@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { type MenuItem, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
+import { type MenuEntry, type MenuItem, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { type Accessor, createMemo } from "solid-js";
 import { navigationReferenceKey } from "../../../navigation-contracts";
 import { recordCountLabel } from "../../../record-count-cap";
@@ -20,9 +20,14 @@ import { frameMessages } from "./messages";
 export const v2Icon = (value: string | null | undefined, fallback: string) => (value ? value.replace(/^ti ti-/, "") : fallback);
 
 export type GridsNav = {
+  /** The sidebar's places: the base with its overview, its groups and "Auswertung". */
   groups: Accessor<NavGroup[]>;
+  /** The same places for the phone's menu, where the base's group also holds `baseWays`. */
+  menuGroups: Accessor<NavGroup[]>;
   /** Edit mode and the settings: the base's ways beyond its places, for a "…". */
   ways: Accessor<MenuItem[]>;
+  /** What the base switcher holds after the bases: what can be created here, every place by kind, and `ways`. */
+  baseWays: Accessor<MenuEntry[]>;
   /** What can be created here, for a "New" menu beside the sidebar; empty outside edit mode. */
   create: Accessor<MenuItem[]>;
   /** Opens a form of the sidebar to fill it out. */
@@ -34,8 +39,9 @@ export type GridsNav = {
 /**
  * The places of a base for a v2 sidebar and the phone's menu, as short as the mockup (`cloud-dev/w4-grids-home` v3,
  * `p-home`): the base with its overview, the places in the base's own groups (or by kind) with their counts, and
- * "Auswertung" with the queries, the documents and each workflow. The base's "…" switches bases and holds what can be
- * created (in edit mode), every place by kind, edit mode and the settings; links keep `?edit=true` in edit mode.
+ * "Auswertung" with the queries, the documents and each workflow. The base switcher at the top of the sidebar
+ * (`GridsFrame`) switches bases and holds `baseWays`: what can be created (in edit mode), every place by kind, edit mode
+ * and the settings; links keep `?edit=true` in edit mode.
  */
 export function createGridsNav(state: NavigationState): GridsNav {
   const locale = useLocale();
@@ -158,8 +164,8 @@ export function createGridsNav(state: NavigationState): GridsNav {
   });
 
   /**
-   * The base's ways beyond its places: edit mode and the settings. They stand in the base's "…"
-   * of the sidebar (and the phone's menu) and in the home's "…", not at the sidebar's foot (mockup `p-home`).
+   * The base's ways beyond its places: edit mode and the settings. They stand in the base switcher of the sidebar
+   * (and the base's group of the phone's menu) and in the home's "…", not at the sidebar's foot (mockup `p-home`).
    */
   const ways = createMemo((): MenuItem[] => [
     ...(state.canUseEditMode
@@ -168,22 +174,18 @@ export function createGridsNav(state: NavigationState): GridsNav {
     ...(state.canManageBase ? [{ label: t().settings, icon: "settings", onClick: () => void settings.showSettings() }] : []),
   ]);
 
+  const baseWays = createMemo((): MenuEntry[] => [
+    ...(create().length ? [{ label: t().newIn({ name: state.base.name }), icon: "plus", items: create() }] : []),
+    { label: t().allResources, icon: "category", href: `/app/grids/${base}?tab=resources${edit ? "&edit=true" : ""}` },
+    ...ways(),
+  ]);
+
   const groups = createMemo((): NavGroup[] => {
     if (workspaceLiveStatus().revoked) return [];
-    // the base at the top, with its overview; its "…" switches bases and holds the base's other ways
+    // the base at the top, with its overview. The switcher (GridsFrame) names the base and holds its other ways; it
+    // stands over this group's heading, an empty line that keeps its room whatever the base is called
     const head: NavGroup = {
-      label: state.base.name,
-      action: {
-        label: t().baseActions,
-        items: [
-          ...(create().length ? [{ title: t().newResource, items: create() }, "separator" as const] : []),
-          { label: t().allResources, icon: "category", href: `/app/grids/${base}?tab=resources${edit ? "&edit=true" : ""}` },
-          ...ways(),
-          "separator",
-          { label: t().allBases, icon: "layout-grid", href: "/app/grids" },
-          { label: t().newBase, icon: "plus", href: "/app/grids?new=blank" },
-        ],
-      },
+      label: " ",
       items: [{ label: t().overview, icon: "layout-dashboard", href: href(), current: state.route.kind === "overview" }],
     };
     // the places in the base's own groups (or by kind), each once; queries, documents and workflows under "Auswertung"
@@ -226,6 +228,21 @@ export function createGridsNav(state: NavigationState): GridsNav {
     return [head, ...places, ...(evaluation.length ? [{ label: t().analysis, items: evaluation }] : [])];
   });
 
+  // the phone's menu names the base's section and lists its deeds after its entries (a submenu stays out; New floats
+  // there)
+  const menuGroups = createMemo((): NavGroup[] => {
+    const [head, ...rest] = groups();
+    return head ? [{ ...head, label: state.base.name, action: { label: t().switchBasePurpose, items: baseWays() } }, ...rest] : [];
+  });
+
   const editableForm = (id: string) => edit && state.catalog.tableLevels[formOf(id)?.table.id ?? ""] === "admin";
-  return { groups, ways, create, fillOut, editForm: (id) => (editableForm(id) ? () => editForm(id) : undefined) };
+  return {
+    groups,
+    menuGroups,
+    ways,
+    baseWays,
+    create,
+    fillOut,
+    editForm: (id) => (editableForm(id) ? () => editForm(id) : undefined),
+  };
 }
