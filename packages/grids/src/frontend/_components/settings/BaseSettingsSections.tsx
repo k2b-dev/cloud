@@ -22,7 +22,7 @@ import { apiClient } from "@/api/client";
 import type { PublicBase } from "../../../api/public-dto";
 import type { DocumentDefaults } from "../../../contracts";
 import { createDraft } from "../editor-draft";
-import { GRIDS_COLOR } from "../frame/base-sign";
+import { GRIDS_COLOR } from "../frame/grids-color";
 import { errorMessage } from "../utils/api-helpers";
 import { useGridsSettingsMessages } from "./messages";
 
