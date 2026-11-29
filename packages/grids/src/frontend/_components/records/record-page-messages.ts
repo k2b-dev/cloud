@@ -66,6 +66,7 @@ export const recordPageMessages = i18n.define({
       versions: "Versions",
       copy: ({ name }: { name: string }) => `Copy ${name}`,
       copied: "Copied",
+      copyFailed: "Not copied",
       addRow: ({ name }: { name: string }) => `Change ${name}`,
     },
     de: {
@@ -130,6 +131,7 @@ export const recordPageMessages = i18n.define({
       versions: "Versionen",
       copy: ({ name }: { name: string }) => `${name} kopieren`,
       copied: "Kopiert",
+      copyFailed: "Nicht kopiert",
       addRow: ({ name }: { name: string }) => `${name} ändern`,
     },
   },

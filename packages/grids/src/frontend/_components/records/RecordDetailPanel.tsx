@@ -756,7 +756,7 @@ export default function RecordDetailPanel(props: Props) {
     try {
       await updateRecord(rec, { [next.field.id]: optionValue(rec.data[next.field.id], next.option) }, audit ?? undefined);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t().updateFailed);
+      toast.error(error instanceof Error ? error.message : t().updateFailed, { title: t().updateFailedTitle });
     }
   };
 
@@ -919,7 +919,8 @@ export default function RecordDetailPanel(props: Props) {
       await navigator.clipboard.writeText(text);
       toast.success(page().copied);
     } catch {
-      toast.error(text);
+      // the text it could not copy, so the person can take it by hand
+      toast.error(text, { title: page().copyFailed });
     }
   };
   const attachmentCount = () =>

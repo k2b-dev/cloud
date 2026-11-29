@@ -54,7 +54,7 @@ export function createRecordCreate(options: RecordCreateOptions) {
   const addRecord = async () => {
     const live = options.fields().filter((field) => !field.deletedAt);
     if (!live.some((field) => isUserEditable(field.type) || field.type === "relation")) {
-      toast(t().noEditableFields, { status: "bad" });
+      toast(t().noEditableFieldsYet, { status: "bad" });
       return;
     }
     await openRecordUpsertDialog({
