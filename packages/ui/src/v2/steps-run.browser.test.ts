@@ -77,9 +77,9 @@ for (const width of [1440, 1024, 390])
         .evaluate((mark) => getComputedStyle(mark).backgroundColor);
       expect(failed).toBe("rgb(185, 28, 28)");
       // the running step of the way across
-      await expect(page.locator("[aria-current='step']").textContent()).resolves.toContain("Rechnung");
-      await expect(page.getByRole("img", { name: "Kommt noch" }).count()).resolves.toBe(1);
-      await expect(page.getByRole("img", { name: "Läuft" }).count()).resolves.toBe(1);
+      expect(await page.locator("[aria-current='step']").textContent()).toContain("Rechnung");
+      expect(await page.getByRole("img", { name: "Kommt noch" }).count()).toBe(1);
+      expect(await page.getByRole("img", { name: "Läuft" }).count()).toBe(1);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
