@@ -1228,6 +1228,9 @@ describe("Assistant on v2", () => {
           "Archiv",
         ]);
         expect(await views.getByRole("button", { name: /^Offen/ }).getAttribute("aria-current")).toBe("page");
+        // Every view says how many chats it holds, as the mockup does.
+        await views.getByRole("button", { name: /^Archiv\s*\d/ }).waitFor();
+        await views.getByRole("button", { name: /^Erledigt\s*\d/ }).waitFor();
         expect(await dialog.locator(".gc-r").count()).toBe(20);
         expect(await dialog.locator(".gc-grp h3").count()).toBeGreaterThan(0);
         // The search narrows the page as the server does.
@@ -1262,6 +1265,11 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
+        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
+        // behind the learning switch's ⋯.
+        await pane.getByRole("link", { name: "Skills 4" }).waitFor();
+        expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
+        expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.getAttribute("aria-checked")).toBe("true");

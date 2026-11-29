@@ -29,6 +29,9 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
+/** Memories a screen holds before the list gets its search. */
+const MEMORY_SEARCH_FROM = 10;
+
 export default function AssistantPrefsV2(props: {
   basePath: string;
   tab: AssistantPrefsTab;
@@ -133,6 +136,11 @@ export default function AssistantPrefsV2(props: {
                           onNavigate={() => void choose(entry.id)}
                         >
                           {entry.label}
+                          {/* Counts only where the mockup has one: the person's own Skills. */}
+                          <Show when={entry.id === "skills" && ownSkills() !== undefined}>
+                            {" "}
+                            <em>{ownSkills()!.toLocaleString(locale())}</em>
+                          </Show>
                         </Link>
                       )}
                     </For>
@@ -176,22 +184,25 @@ export default function AssistantPrefsV2(props: {
                                         disabled={memory.busy()}
                                         onClick={() => form().set(entry.key, !form().value()[entry.key])}
                                       />
+                                      {/* What learning did stays one press away behind the learning switch's ⋯ (the mockup has no row for it). */}
+                                      <Show when={entry.key === "memoryLearningEnabled" && form().stored().memoryLearningEnabled}>
+                                        <Menu
+                                          label={v2().prefsActivity}
+                                          items={[
+                                            {
+                                              label: v2().prefsActivityOpen,
+                                              icon: "history",
+                                              onClick: () => void openAssistantMemoryLearningActivity(),
+                                            },
+                                          ]}
+                                        />
+                                      </Show>
                                     </li>
                                   )}
                                 </For>
-                                <Show when={form().stored().memoryLearningEnabled}>
-                                  <li class="gs-r">
-                                    <span class="gs-main">
-                                      <span class="gs-nm gs-inline">{v2().prefsActivity}</span>
-                                    </span>
-                                    <button type="button" class="gs-btn" onClick={() => void openAssistantMemoryLearningActivity()}>
-                                      <i class="ti ti-history" aria-hidden="true" />
-                                      {v2().prefsActivityOpen}
-                                    </button>
-                                  </li>
-                                </Show>
                               </ul>
-                              <Show when={memory.hasSavedPersonalization()}>
+                              {/* The search only where the list is longer than a screen (more than ten), and while it searches. */}
+                              <Show when={(memoryCount() ?? 0) > MEMORY_SEARCH_FROM || memory.query().trim()}>
                                 <label class="gs-search">
                                   <i class="ti ti-search" aria-hidden="true" />
                                   <input

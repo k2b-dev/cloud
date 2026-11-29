@@ -2,7 +2,7 @@ import type { AiConversation, AiProject } from "@k2b/cloud/ai";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Dialog, Empty, Failed, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { type ChatView, createAllChats, emptyViewText } from "../all-chats-state";
 import { assistantConversationHref, type ConversationOpenResult, shouldCommitConversationNavigation } from "../assistant-navigation";
@@ -71,6 +71,19 @@ export default function AssistantAllChatsDialogV2(props: {
     }
   };
   const busy = () => all.result.loading() || all.result.refreshing();
+  // Each view's count (mockup screen 6): one bounded read per view (a page of one), for the chosen Project, not the search.
+  const [counts] = createResource(
+    () => ({ project: all.project(), changed: all.result.data() }),
+    async ({ project }) => {
+      const total = (input: { done?: boolean; archived?: boolean }) =>
+        assistantApi
+          .listConversationsPage({ page: 1, perPage: 1, projectId: project ?? undefined, ...input })
+          .then((page) => page.total)
+          .catch(() => undefined);
+      const [open, done, archived] = await Promise.all([total({ done: false }), total({ done: true }), total({ archived: true })]);
+      return { open, done, archived };
+    },
+  );
   const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (chat: AiConversation) => (all.view() === "done" ? chat.lastUsedAt : chat.updatedAt);
   /** The page's chats by day, newest first: a pinned chat stands in its day (the sidebar keeps the pinned on top). */
@@ -120,7 +133,7 @@ export default function AssistantAllChatsDialogV2(props: {
               {(entry) => (
                 <button type="button" aria-current={tab() === entry.id ? "page" : undefined} onClick={() => all.selectView(entry.id)}>
                   {entry.label}
-                  <Show when={tab() === entry.id && all.result.data()}>{(page) => <em>{page().total.toLocaleString(locale())}</em>}</Show>
+                  <Show when={counts()?.[entry.id]}>{(count) => <em>{count().toLocaleString(locale())}</em>}</Show>
                 </button>
               )}
             </For>
