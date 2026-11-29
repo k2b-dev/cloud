@@ -55,6 +55,7 @@ export {
   Inline,
   type InlineProps,
   List,
+  type ListColumn,
   type ListProps,
   type OpenTarget,
   Prose,

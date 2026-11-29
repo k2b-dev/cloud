@@ -235,13 +235,36 @@ export const Facts = (props: FactsProps) => {
 
 // ── Row and List ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const ListContext = createContext(false);
+/** A column the rows of a `List` share (`List columns`, `Row cells`). */
+export type ListColumn = {
+  /** The key of the cell in each row's `cells`. */
+  key: string;
+  /** The width in px; every row keeps it, so the cells stand one under the other. */
+  width: number;
+  /** The column stands before the row's lead, such as a time; else after the title and its note. */
+  start?: boolean;
+  /**
+   * On the phone the cell folds into the row's second line, after a "·" (the default); `end` keeps it at the end of
+   * the first line (an urgency), `drop` leaves it out (who works on it).
+   */
+  phone?: "fold" | "end" | "drop";
+};
+
+// In a list with columns: each column's place in the rows' grid (lead, title, note, cells, end)
+type ListPlaces = { columns: readonly ListColumn[]; at: Record<string, number> };
+const ListContext = createContext<{ places?: ListPlaces } | undefined>();
 
 export type ListProps = {
   /** The entries, each a `Row`. */
   children: JSX.Element;
   /** A name for the list, for assistive technology. */
   label?: string;
+  /**
+   * Columns the rows align, such as a time, a place, people and an urgency: each row fills them with `cells`, every
+   * row keeps one line, and on the phone the cells fold into a quiet second line. Give every row the same `end` (or
+   * none), so the columns stand one under the other.
+   */
+  columns?: readonly ListColumn[];
   /**
    * The colour of the app the rows belong to, for the tint of the open row, such as rows of the files
    * app inside another app; the app of the page by default.
@@ -316,17 +339,49 @@ export const List = (props: ListProps) => {
   onMount(() => {
     if (list) keepPlace(list);
   });
+  // the grid of a row with columns: start cells, lead, title, note, cells, end; a cell's track holds its gap
+  const places = createMemo(() => {
+    const columns = props.columns;
+    if (!columns?.length) return;
+    const first = columns.filter((column) => column.start);
+    const rest = columns.filter((column) => !column.start);
+    const lead = first.length + 1;
+    const track = (column: ListColumn) => `calc(${column.width}px + var(--k2-cols-gap))`;
+    return {
+      columns: [...first, ...rest],
+      at: Object.fromEntries([
+        ...first.map((column, index) => [column.key, index + 1]),
+        ...rest.map((column, index) => [column.key, lead + 3 + index]),
+      ]),
+      style: {
+        "--k2-cols": [...first.map(track), "auto minmax(0, max-content) minmax(0, 1fr)", ...rest.map(track), "auto"].join(" "),
+        "--k2-col-lead": String(lead),
+        "--k2-col-title": String(lead + 1),
+        "--k2-col-meta": String(lead + 2),
+        "--k2-col-end": String(lead + 3 + rest.length),
+      },
+    };
+  });
   return (
     <div
       ref={list}
       class="k2-list"
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
-      style={custom({ "--k2-app": props.color })}
+      data-cols={places() ? "" : undefined}
+      style={custom({ "--k2-app": props.color, ...places()?.style })}
       role="list"
       aria-label={props.label}
     >
-      <ListContext.Provider value={true}>{props.children}</ListContext.Provider>
+      <ListContext.Provider
+        value={{
+          get places() {
+            return places();
+          },
+        }}
+      >
+        {props.children}
+      </ListContext.Provider>
     </div>
   );
 };
@@ -386,6 +441,11 @@ export type RowProps = {
    * too (the row's menu, "Verschieben").
    */
   drag?: { data: unknown; label: string };
+  /**
+   * The cells of the list's columns (`List columns`), by their key, such as a time, a place, people. A row with cells
+   * has one line (its `time` and `marks` give way to cells); a cell left out stays empty.
+   */
+  cells?: Readonly<Record<string, JSX.Element>>;
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
@@ -451,10 +511,12 @@ const chooseInRange = new WeakMap<Element, () => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
 export const Row = (props: RowProps) => {
-  const inList = useContext(ListContext);
+  const list = useContext(ListContext);
+  const inList = !!list;
+  const places = () => list?.places;
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
-  const lines = () => text().length;
+  const lines = () => (places() ? 1 : text().length);
   const meta = resolveChildren(() => props.meta);
   const time = resolveChildren(() => props.time);
   const end = resolveChildren(() => props.end);
@@ -537,7 +599,8 @@ export const Row = (props: RowProps) => {
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
-      data-time={time() !== undefined ? "" : undefined}
+      data-time={time() !== undefined && !places() ? "" : undefined}
+      data-cols={places() ? "" : undefined}
       data-action={props.action ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
@@ -618,17 +681,49 @@ export const Row = (props: RowProps) => {
         <span class="k2-row-title" id={title}>
           {text()[0]}
         </span>
-        <Show when={meta() !== undefined}>
+        <Show when={meta() !== undefined && !places()}>
           <span class="k2-row-meta">{meta()}</span>
         </Show>
       </span>
+      {/* the cells of the list's columns: in the row's grid on a wide screen; on the phone the folding ones and the note
+          make the second line (the other cells stand at the end or stay out) */}
+      <Show when={places()}>
+        {(at) => {
+          const cell = (column: ListColumn) => {
+            const value = resolveChildren(() => props.cells?.[column.key]);
+            return (
+              <Show when={value() !== undefined}>
+                <span
+                  class="k2-row-cell"
+                  data-start={column.start ? "" : undefined}
+                  data-phone={column.phone}
+                  style={custom({ "--k2-col": String(at().at[column.key]) })}
+                >
+                  {value()}
+                </span>
+              </Show>
+            );
+          };
+          return (
+            <>
+              <span class="k2-row-fold">
+                <For each={at().columns.filter((column) => (column.phone ?? "fold") === "fold")}>{cell}</For>
+                <Show when={meta() !== undefined}>
+                  <span class="k2-row-meta">{meta()}</span>
+                </Show>
+              </span>
+              <For each={at().columns.filter((column) => (column.phone ?? "fold") !== "fold")}>{cell}</For>
+            </>
+          );
+        }}
+      </Show>
       <Show when={lines() > 1}>
         <span class="k2-row-l2">{text()[1]}</span>
       </Show>
       <Show when={lines() > 2}>
         <span class="k2-row-l3">{text()[2]}</span>
       </Show>
-      <Show when={time() !== undefined}>
+      <Show when={time() !== undefined && !places()}>
         <span class="k2-row-time">{time()}</span>
       </Show>
       <Show when={end() !== undefined || props.action}>
@@ -638,7 +733,7 @@ export const Row = (props: RowProps) => {
           {end()}
         </span>
       </Show>
-      <Show when={marks() !== undefined}>
+      <Show when={marks() !== undefined && !places()}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
     </div>

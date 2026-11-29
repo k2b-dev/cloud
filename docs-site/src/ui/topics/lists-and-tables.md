@@ -18,6 +18,12 @@ Sources of Pulse: two-line rows, the open one tinted, its detail beside the list
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## A day with columns
+
+A person's day across places: late first, then today in time order, then the week. Tasks and dates share one row form, and the rows line up their columns (`List columns`, `Row cells`): the time before the lead, the place with its mark, who works on it, an urgency only where it is high. Each row keeps one line, its title whole before the note is cut. On the phone the time and the place fold into the quiet second line with the note, the urgency stays at the end of the title, and the people stay out.
+
+<Example recipe="day" height="560" />
+
 ## Folders as a tree
 
 Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table takes `tree` for rows in levels. The open folder comes from the address, so the way to it stands open on the server's page. The arrow, or Right and Left, folds a folder without opening it; a press on its name opens it. Load only what opens: a folder loads its children the first time it opens (`load`), a level with thousands of entries ends in "Weitere laden", and a folder that failed to load shows a red mark until opening it again works.
@@ -29,7 +35,7 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 ### List
 
 - Each entry reads as one thing: a message, a source, a task.
-- One to three lines per entry, a time, a few marks.
+- One to three lines per entry, a time, a few marks; or one line with up to about four aligned columns (`columns`), such as a time, a place, people and an urgency.
 - A detail opens beside it (`Pane.Split`).
 
 ### Table
@@ -52,7 +58,7 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 ### Row
 
-One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
+One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. In a list with `columns` a row fills them with `cells` by key and keeps one line; give every row of that list the same end, so the columns stay one under the other. A cell that warns, such as an overdue date, holds `Text tone="bad"`. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding.
 
 <Props of="Row" />
 

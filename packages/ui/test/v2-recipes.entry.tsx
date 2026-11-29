@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import * as actions from "../skills/k2b-ui/recipes/actions";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
+import * as day from "../skills/k2b-ui/recipes/day";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
@@ -31,6 +32,7 @@ const recipes: Record<string, Recipe> = {
   "actions.tsx": actions,
   "content.tsx": content,
   "conversations.tsx": conversations,
+  "day.tsx": day,
   "dialogs.tsx": dialogs,
   "filtered-table.tsx": filteredTable,
   "form-detail.tsx": formDetail,
