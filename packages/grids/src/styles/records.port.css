@@ -410,15 +410,23 @@
     gap: 0;
     padding: 2px 0 0;
   }
+  /* the filter bar keeps its own phone line and edge */
   .gr-fbar {
     flex: none;
-    padding: 6px 16px 10px;
+    padding: 0 0 4px;
   }
+  /* the count, then the order and the grouping; what does not fit takes a second line, nothing runs out */
   .gr-pstat {
     padding: 0 16px 10px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-width: 0;
   }
   .gr-count {
     flex: 1;
+  }
+  .gr-order {
+    flex-wrap: wrap;
   }
   .gr-wide,
   .gr-tsep {

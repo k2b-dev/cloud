@@ -17,6 +17,8 @@ type ComputedColumn = Extract<ColumnSpec, { kind: "computed" }>;
 const isComputed = (column: ColumnSpec): column is ComputedColumn => "kind" in column && column.kind === "computed";
 const columnKey = (column: ColumnSpec) => (isComputed(column) ? column.id : column.fieldId);
 const NUMERIC = new Set(["number", "percent", "duration", "rollup"]);
+/** The classes that apply, or none at all (no empty `class` in the server's markup). */
+const cls = (...names: Array<string | false | undefined>) => names.filter(Boolean).join(" ") || undefined;
 
 /** A choice field whose choices group the rows ("Nach Status"): a single choice. */
 export const groupsRows = (field: Field) =>
@@ -458,7 +460,11 @@ export default function RecordsList(props: RecordsListProps) {
                     </Show>
                     <For each={shown()}>
                       {(entry) => (
-                        <th scope="col" classList={{ "gr-num": entry.numeric, "gr-sorted": !!ariaSort(entry) }} aria-sort={ariaSort(entry)}>
+                        <th
+                          scope="col"
+                          class={cls(entry.numeric && "gr-num", !!ariaSort(entry) && "gr-sorted")}
+                          aria-sort={ariaSort(entry)}
+                        >
                           <Show when={props.onSort && !isComputed(entry.column)} fallback={entry.label}>
                             <button
                               type="button"
@@ -500,7 +506,7 @@ export default function RecordsList(props: RecordsListProps) {
                         {(record) => (
                           <tr
                             data-record={record.id}
-                            classList={{ "is-sel": props.selectedRecordId === record.id || !!bulk()?.selectedIds.has(record.id) }}
+                            class={cls((props.selectedRecordId === record.id || !!bulk()?.selectedIds.has(record.id)) && "is-sel")}
                             aria-current={props.selectedRecordId === record.id ? "true" : undefined}
                             onClick={(event) => rowClick(event, record)}
                           >
@@ -517,7 +523,7 @@ export default function RecordsList(props: RecordsListProps) {
                             </Show>
                             <For each={shown()}>
                               {(entry) => (
-                                <td classList={{ "gr-num": entry.numeric, "gr-tcell": entry.field.id === titleField()?.id }}>
+                                <td class={cls(entry.numeric && "gr-num", entry.field.id === titleField()?.id && "gr-tcell")}>
                                   {(() => {
                                     const each = cellOf(record, entry);
                                     switch (each.kind) {
@@ -531,7 +537,7 @@ export default function RecordsList(props: RecordsListProps) {
                                         );
                                       case "text":
                                         return (
-                                          <span classList={{ "gr-mono": each.mono, "gr-muted": each.muted, "gr-overdue": each.overdue }}>
+                                          <span class={cls(each.mono && "gr-mono", each.muted && "gr-muted", each.overdue && "gr-overdue")}>
                                             {each.text}
                                           </span>
                                         );
@@ -632,7 +638,7 @@ export default function RecordsList(props: RecordsListProps) {
                         {(record) => {
                           const row = createMemo(() => phoneRow(record));
                           return (
-                            <li classList={{ "is-sel": props.selectedRecordId === record.id }}>
+                            <li class={cls(props.selectedRecordId === record.id && "is-sel")}>
                               <a
                                 class="gr-r"
                                 href={props.recordHref(record)}
@@ -650,7 +656,7 @@ export default function RecordsList(props: RecordsListProps) {
                                       {(due) => (
                                         <>
                                           {row().meta ? " · " : ""}
-                                          <span classList={{ "gr-overdue": due().overdue }}>{due().text}</span>
+                                          <span class={cls(due().overdue && "gr-overdue")}>{due().text}</span>
                                         </>
                                       )}
                                     </Show>

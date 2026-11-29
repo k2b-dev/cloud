@@ -40,9 +40,7 @@ if (!isServer) {
  * no search field of its own, head rule 29.11.).
  */
 const search = (text: string) => {
-  const url = new URL(window.location.href);
-  url.searchParams.set("q", text);
-  window.history.pushState(null, "", `${url.pathname}${url.search}`);
+  window.history.pushState(null, "", `/app/grids/BASE01/table/TABLE1?q=${encodeURIComponent(text)}`);
   window.dispatchEvent(new Event("popstate"));
 };
 /** Whether the status row shows that the records refresh. */
