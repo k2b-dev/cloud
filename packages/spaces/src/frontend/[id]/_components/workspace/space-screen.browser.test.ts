@@ -377,6 +377,24 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame's body under the identity head (item.port.css): Properties as a label column with its values and the
+  // item's reactions under them, its deed ("Edit item") in its head.
+  test("an open task's properties stand in the frame's section: a label column, Edit item in the head", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const section = detail.locator(".it-sec").first();
+      await section.waitFor();
+      expect(await section.locator("h3").first().evaluate((head) => head.firstChild?.textContent)).toBe("Properties");
+      expect(await section.locator("h3").getByRole("button", { name: "Edit item" }).count()).toBe(1);
+      expect(await section.locator(".it-fl > dt").allTextContents()).toEqual(expect.arrayContaining(["Tags", "Priority", "Estimate"]));
+      expect(await detail.locator('[data-k2-part="Section"][aria-label="Properties"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Head rule (maintainer, 29.11.): a head stands only for real value. A Space's head holds its views, the list's
   // filters and order, its people and its menu; no search field and no New task. New task stands at the top of the
   // Spaces sidebar and opens the form; the Space's menu keeps the ways to create from a template and the search in the Space.

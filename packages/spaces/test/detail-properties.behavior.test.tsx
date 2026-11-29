@@ -85,7 +85,7 @@ describe("Spaces detail planning rows", () => {
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
     const titles = () =>
-      Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .k2-row-title'), (title) => title.textContent);
+      Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .it-nm'), (title) => title.textContent);
 
     expect(titles()).toEqual(["Step 1", "Step 2", "Step 3"]);
     const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Blocked by"] button')).find(
@@ -119,7 +119,8 @@ describe("Spaces detail planning rows", () => {
   });
 
   test("an editor sees empty tags, priority and estimate as places to set them; a reader sees no empty rows", async () => {
-    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".k2-fact-pair > dt"), (label) => label.textContent);
+    // the properties as the frame's label column (item.port.css)
+    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-fl > dt"), (label) => label.textContent);
     const empty = { priority: null, tags: [], estimatedDurationMinutes: null };
     const editor = createDomTestHarness();
     editor.root.className = "k2b-ui";

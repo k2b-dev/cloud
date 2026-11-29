@@ -1109,128 +1109,164 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             </div>
           </dl>
         </header>
-      </Canvas>
-      <Section
-        title={t.properties}
-        actions={canEditItem() ? [{ label: t.editItem, icon: "pencil", onClick: () => void handleEdit() }] : undefined}
-      >
-        <Facts items={facts()} />
-        {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. */}
-        <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
-          {/* The reaction chips and their emoji picker draw themselves, as on the cards of the board. */}
-          <Canvas label={t.reactions}>
-            <ItemReactions
-              spaceId={spaceId}
-              itemId={item().id}
-              reactions={item().reactions}
-              canReact={canEditItem()}
-              picker={reactionPicker}
-              retryToast={retryToast}
-              density="default"
-              add="always"
-            />
-            {reactionPicker.popover()}
-          </Canvas>
-        </Show>
-      </Section>
+        {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
+            deed at its end; then the section's own form. */}
+        <section class="it-sec" aria-label={t.properties}>
+          <h3 class="it-sh">
+            {t.properties}
+            <Show when={canEditItem()}>
+              <span class="it-sh-act">
+                <Button icon="pencil" onClick={() => void handleEdit()}>
+                  {t.editItem}
+                </Button>
+              </span>
+            </Show>
+          </h3>
+          <dl class="it-fl">
+            <For each={facts()}>
+              {(fact) => (
+                <>
+                  <dt>{fact.label}</dt>
+                  <dd>{fact.value}</dd>
+                </>
+              )}
+            </For>
+          </dl>
+          {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
+              and their emoji picker draw themselves, as on the cards of the board. */}
+          <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
+            <div class="it-reacts">
+              <ItemReactions
+                spaceId={spaceId}
+                itemId={item().id}
+                reactions={item().reactions}
+                canReact={canEditItem()}
+                picker={reactionPicker}
+                retryToast={retryToast}
+                density="default"
+                add="always"
+              />
+              {reactionPicker.popover()}
+            </div>
+          </Show>
+        </section>
 
-      <Show
-        when={!isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)}
-      >
-        {/* The section's deeds draw no second line (Valentin v5: "doppelte Border"): the way to more blockers is the
-            section's own, and the add follows the section in a Bar, as a form's buttons do. A Bar inside a Section draws
-            its line on the Section's end line or between its rows. k2b-ui gap: Section actions take no Popover, so the
-            add cannot stand in the head. */}
-        <Section
-          title={t.blockedBy}
-          count={props.detail.blockedBy.length + hiddenBlockers()}
-          more={
-            orderedBlockers().length > 3
-              ? {
-                  label: blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 }),
-                  icon: blockersOpen() ? "chevron-up" : undefined,
-                  onClick: () => setBlockersOpen(!blockersOpen()),
-                }
-              : undefined
+        <Show
+          when={
+            !isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)
           }
         >
-          <Show when={hiddenBlockers() > 0}>
-            <Text type="meta">{t.hiddenBlockers({ count: hiddenBlockers() })}</Text>
-          </Show>
-          <For each={visibleBlockers()}>
-            {(dependency) => (
-              <Row
-                icon={dependency.blocker.completedAt ? "circle-check" : "lock"}
-                lines={[dependency.blocker.title, dependency.blocker.completedAt ? t.completed : t.active]}
-                href={itemHref(dependency.blocker.id)}
-                onNavigate={() => open(itemHref(dependency.blocker.id))}
-                end={
-                  canEditItem() ? (
-                    <Button
-                      variant="ghost"
-                      icon="x"
-                      label={t.removeBlockerNamed({ title: dependency.blocker.title })}
-                      disabled={blockerMutation.loading()}
-                      onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
-                    />
-                  ) : undefined
-                }
-              />
-            )}
-          </For>
-          <For each={props.detail.blocks}>
-            {(dependency) => (
-              <Row
-                icon="arrow-right"
-                lines={[dependency.dependent.title, t.blocks]}
-                href={itemHref(dependency.dependent.id)}
-                onNavigate={() => open(itemHref(dependency.dependent.id))}
-              />
-            )}
-          </For>
-        </Section>
-        <Show when={canEditItem()}>
-          <Bar
-            end={
-              <Popover
-                icon="plus"
-                title={t.addTaskBlocker}
-                content={
-                  <Lookup
-                    label={t.blockerSearchPlaceholder}
-                    value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
-                    known={props.detail.blockedBy.map((dependency) => ({
-                      value: dependency.blocker.id,
-                      label: dependency.blocker.title,
-                    }))}
-                    load={loadBlockers}
-                    onChange={(ids) => {
-                      const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
-                      const added = ids.find((id) => !before.includes(id));
-                      const removed = before.find((id) => !ids.includes(id));
-                      if (added) void blockerMutation.mutate({ add: true, id: added });
-                      else if (removed) void blockerMutation.mutate({ add: false, id: removed });
+          <section class="it-sec" aria-label={t.blockedBy}>
+            <h3 class="it-sh">
+              {t.blockedBy}
+              <em>{props.detail.blockedBy.length + hiddenBlockers()}</em>
+              {/* the way to add a blocker is the section's deed, in its head as the frame's "Link task" */}
+              <Show when={canEditItem()}>
+                <span class="it-sh-act">
+                  <Popover
+                    icon="plus"
+                    title={t.addTaskBlocker}
+                    content={
+                      <Lookup
+                        label={t.blockerSearchPlaceholder}
+                        value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
+                        known={props.detail.blockedBy.map((dependency) => ({
+                          value: dependency.blocker.id,
+                          label: dependency.blocker.title,
+                        }))}
+                        load={loadBlockers}
+                        onChange={(ids) => {
+                          const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
+                          const added = ids.find((id) => !before.includes(id));
+                          const removed = before.find((id) => !ids.includes(id));
+                          if (added) void blockerMutation.mutate({ add: true, id: added });
+                          else if (removed) void blockerMutation.mutate({ add: false, id: removed });
+                        }}
+                      />
+                    }
+                  >
+                    {t.addBlockerShort}
+                  </Popover>
+                </span>
+              </Show>
+            </h3>
+            <Show when={hiddenBlockers() > 0}>
+              <p class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</p>
+            </Show>
+            <For each={visibleBlockers()}>
+              {(dependency) => (
+                <div class="it-drow">
+                  <i class={`ti ti-${dependency.blocker.completedAt ? "circle-check" : "lock"} it-lead`} aria-hidden="true" />
+                  <a
+                    class="it-nm"
+                    href={itemHref(dependency.blocker.id)}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      open(itemHref(dependency.blocker.id));
                     }}
-                  />
-                }
-              >
-                {t.addBlockerShort}
-              </Popover>
-            }
-          />
+                  >
+                    {dependency.blocker.title}
+                  </a>
+                  <span class="it-meta">{dependency.blocker.completedAt ? t.completed : t.active}</span>
+                  <Show when={canEditItem()}>
+                    <span class="it-end">
+                      <Button
+                        variant="ghost"
+                        icon="x"
+                        label={t.removeBlockerNamed({ title: dependency.blocker.title })}
+                        disabled={blockerMutation.loading()}
+                        onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
+                      />
+                    </span>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <For each={props.detail.blocks}>
+              {(dependency) => (
+                <div class="it-drow">
+                  <span class="it-meta">{t.blocks}</span>
+                  <a
+                    class="it-nm"
+                    href={itemHref(dependency.dependent.id)}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      open(itemHref(dependency.dependent.id));
+                    }}
+                  >
+                    {dependency.dependent.title}
+                  </a>
+                </div>
+              )}
+            </For>
+            <Show when={orderedBlockers().length > 3}>
+              <button type="button" class="it-more" onClick={() => setBlockersOpen(!blockersOpen())}>
+                {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
+              </button>
+            </Show>
+          </section>
         </Show>
-      </Show>
 
-      <Show when={item().description}>
-        {(description) => (
-          <Section
-            title={t.description}
-            actions={canEditItem() ? [{ label: t.editDescription, icon: "pencil", onClick: () => void handleEdit() }] : undefined}
-          >
-            <Prose markdown={description()} />
-          </Section>
-        )}
-      </Show>
+        <Show when={item().description}>
+          {(description) => (
+            <section class="it-sec" aria-label={t.description}>
+              <h3 class="it-sh">
+                {t.description}
+                <Show when={canEditItem()}>
+                  <span class="it-sh-act">
+                    <Button icon="pencil" onClick={() => void handleEdit()}>
+                      {t.editDescription}
+                    </Button>
+                  </span>
+                </Show>
+              </h3>
+              <Prose markdown={description()} />
+            </section>
+          )}
+        </Show>
+      </Canvas>
 
       <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
         <TaskChecklistSection

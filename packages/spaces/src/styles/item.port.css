@@ -109,6 +109,118 @@
   flex: none;
 }
 
+/* ── the sections under the head (spaces.css: `.dsec`, `.dsec h3`, `.fl`, `.drow`, `.reacts`) ── */
+.it-sec {
+  margin: 0 var(--k2-edge);
+  padding: 18px 0 16px;
+  border-top: 1px solid var(--k2-line);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.it-dhead + .it-sec {
+  border-top: 0;
+}
+.it-sh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+.it-sh em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.it-sh-act {
+  margin-left: auto;
+  display: inline-flex;
+  font-weight: 400;
+}
+.it-fl {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  margin: 0;
+}
+.it-fl dt {
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.it-fl dd {
+  margin: 0;
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  color: var(--k2-n900);
+}
+.it-reacts {
+  margin-top: 8px;
+}
+.it-drow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.it-sh + .it-drow,
+.it-quiet + .it-drow {
+  border-top: 0;
+}
+.it-lead {
+  font-size: 16px;
+  color: var(--k2-n500);
+  flex: none;
+}
+.it-nm {
+  font-weight: 500;
+  color: var(--k2-n950);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.it-nm:hover {
+  text-decoration: underline;
+}
+.it-meta {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.it-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.it-quiet {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.it-more {
+  display: block;
+  padding: 8px 0 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+  cursor: pointer;
+}
+
 /* ── a detail pane of its default width (480 px): the facts take the whole width under the mark and the name ── */
 @container it (max-width: 460px) {
   .it-dfacts {
@@ -116,7 +228,7 @@
   }
 }
 
-/* ── phone and a narrow pane: a smaller mark and name, the facts in two columns ── */
+/* ── phone and a narrow pane: a smaller mark and name, the facts in two columns, labels over their values ── */
 @container it (max-width: 400px) {
   .it-mark {
     width: 36px;
