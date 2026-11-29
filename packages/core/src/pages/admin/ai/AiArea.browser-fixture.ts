@@ -183,20 +183,19 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
         },
       }),
     );
-    // each page preloads the Plex faces as a Cloud page does, and its fonts.css waits for them (see the server below)
-    plex = plexPreloads("/public/fonts/");
+    // the page preloads the Plex faces as a Cloud page does, and fonts.css waits for them (see the server below)
     return c.html(
       `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui">${body}<script type="application/json" id="screen-props" data-screen="${chosen.screen}">${JSON.stringify(chosen.props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
     );
   });
 
   /**
-   * The faces of the page served last. Core's fonts.css shows a face only if it is there for the first frame
-   * (`font-display: optional`), so fonts.css comes once the page's preloaded faces are served; else the page's timing
-   * decides between Plex and the fallback (#4612, #4230). Fonts and fonts.css are not cached, so every page asks for
-   * its faces and none waits for a face its context already holds.
+   * Core's fonts.css shows a face only if it is there for the first frame (`font-display: optional`), so the first
+   * fonts.css comes once the preloaded faces are served; else the page's timing decides between Plex and the fallback
+   * (#4612, #4230). A test drives one page, whose later pages find the faces in its cache: they wait for nothing. Per
+   * page, a hold would wait forever in WebKit, which takes a cached face without asking the server again.
    */
-  let plex = plexPreloads("/public/fonts/");
+  const plex = plexPreloads("/public/fonts/");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: options.port ?? 0,
@@ -208,11 +207,9 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);
         if (!path.startsWith(`${publicDir}/`)) return new Response(null, { status: 404 });
-        const fonts = url.pathname === "/public/fonts.css" || url.pathname.startsWith("/public/fonts/");
-        const waiting = plex;
-        if (url.pathname === "/public/fonts.css") await waiting.ready;
-        const response = new Response(Bun.file(path), fonts ? { headers: { "Cache-Control": "no-store" } } : undefined);
-        waiting.served(url.pathname);
+        if (url.pathname === "/public/fonts.css") await plex.ready;
+        const response = new Response(Bun.file(path));
+        plex.served(url.pathname);
         return response;
       }
       if (url.pathname.startsWith("/api/")) {
