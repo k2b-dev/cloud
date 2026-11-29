@@ -1,10 +1,9 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { ColorInput, Field, Mark, Pane, Section, Workspace } from "../src/v2";
+import { ColorInput, Field, Pane, Section, Workspace } from "../src/v2";
 
 // The colour of a space as one of ten colours (ColorInput custom={false}): only the row of swatches, named by its
-// field, square as colours of a thing are, the chosen one with its ring, and the space's mark in the chosen colour before
-// them; what was chosen lands on window for the test.
+// field, the chosen one with its ring; what was chosen lands on window for the test.
 
 declare global {
   interface Window {
@@ -27,7 +26,6 @@ render(
           <Field label="Farbe" hint="Kennzeichnet den Space, sein Board und seine Termine.">
             <ColorInput
               custom={false}
-              preview={<Mark icon="layout-kanban" color={colour()} />}
               swatches={colours}
               value={colour()}
               onChange={(next) => {

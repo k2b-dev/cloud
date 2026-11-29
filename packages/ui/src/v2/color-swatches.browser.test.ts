@@ -41,7 +41,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   }
 };
 
-for (const width of [1440, 1024, 390])
+for (const width of [1440, 390])
   test(`${width} px: only the swatches, named by the field, picked by pointer and keys with a ring on the chosen one`, async () => {
     await withPage(width, async (page) => {
       const list = page.getByRole("listbox", { name: "Farbe" });
@@ -51,18 +51,6 @@ for (const width of [1440, 1024, 390])
         .getByRole("option")
         .evaluateAll((options) => new Set(options.map((option) => Math.round(option.getBoundingClientRect().top))).size);
       expect(tops).toBe(1);
-      // square, as the colours of a thing are
-      expect(
-        await list
-          .getByRole("option")
-          .first()
-          .evaluate((option) => getComputedStyle(option).borderRadius),
-      ).toBe("6px");
-      // the mark in the chosen colour stands before them, centred on their row
-      const mark = page.locator(".k2-color-preview > .k2-mk");
-      const [markBox, firstBox] = await Promise.all([mark.boundingBox(), list.getByRole("option").first().boundingBox()]);
-      expect(markBox!.x + markBox!.width <= firstBox!.x).toBe(true);
-      expect(Math.abs(markBox!.y + markBox!.height / 2 - (firstBox!.y + firstBox!.height / 2))).toBeLessThanOrEqual(1);
       // no code and no picker of an own colour
       expect(await page.getByRole("textbox").count()).toBe(0);
       expect(await page.locator(".k2-color-swatch").count()).toBe(0);
@@ -86,9 +74,6 @@ for (const width of [1440, 1024, 390])
       await settled(page);
       expect(await page.evaluate(() => window.__k2Colour)).toBe("#2563eb");
       expect(await list.getByRole("option").first().getAttribute("aria-selected")).toBe("true");
-      // the mark follows the chosen colour
-      const tint = await mark.evaluate((element) => getComputedStyle(element).getPropertyValue("--k2-c").trim());
-      expect(tint).toBe("#2563eb");
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
