@@ -243,6 +243,8 @@ export const baseHomeFixture = (variant: FixtureVariant, options: { edit: boolea
           (variant === "worst" && index === 0 ? 10_001 : [128, 642, 342, 38, 214][index]) ?? (index * 37) % 400,
         ]),
       ),
+      // the base's documents, as the catalog counts them (up to one past the cap)
+      documentCount: variant === "worst" ? 10_001 : 214,
       fieldsByTable: {},
       viewsByTable: {
         [first.id]: [

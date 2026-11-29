@@ -74,6 +74,8 @@ describe("the catalog of a base", () => {
       expect(catalog?.customApps).toHaveLength(1);
       // each table's live records, counted in the same statement (up to one past RECORD_COUNT_CAP)
       expect(catalog?.tables.map((table) => catalog?.recordCounts[table.id])).toEqual([2, 0, 0]);
+      // the base's documents for the sidebar, in the same statement
+      expect(catalog?.documentCount).toBe(0);
       expect(statements).toHaveLength(2);
     } finally {
       await meter.close();

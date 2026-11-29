@@ -54,7 +54,6 @@ export default function BaseHome(props: BaseHomeProps) {
       state={navigationState(props.state)}
       activeKeys={[`base:${props.state.base.id}`]}
       revision={props.state.workspaceRevision}
-      counts={props.activity?.documents ? { documents: props.activity.documents.total } : {}}
       // "New" with what can be created here: at the top of the sidebar, named for the base; on the phone it floats
       primary={(nav) =>
         nav.create().length

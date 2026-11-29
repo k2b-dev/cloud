@@ -7,7 +7,7 @@ import type { WorkspaceRevision } from "../../../service/workspace-revision";
 import type { NavigationState } from "../workspace/navigation-catalog";
 import { workspaceLiveStatus } from "../workspace/workspace-live-state";
 import { startWorkspaceMetadataRefresh } from "../workspace/workspace-metadata-refresh";
-import { createGridsNav, type GridsNav, type GridsNavCounts } from "./grids-nav";
+import { createGridsNav, type GridsNav } from "./grids-nav";
 import { frameMessages } from "./messages";
 
 /** What the base page knows about its live state, for the screens inside the frame. */
@@ -32,8 +32,6 @@ export type GridsFrameProps = {
   /** The keys of what the page shows, for the revision check (`table:<id>`, `view:<id>`, …). */
   activeKeys: string[];
   revision?: WorkspaceRevision;
-  /** Counts the page read beyond the catalog, for the sidebar (the base home's documents). */
-  counts?: GridsNavCounts;
   /** The head across the main column; a page that draws its own head in its body leaves it out. */
   head?: JSX.Element;
   /**
@@ -55,7 +53,7 @@ export default function GridsFrame(props: GridsFrameProps) {
   const locale = useLocale();
   const t = () => frameMessages.resolve([locale()]).t;
   const toast = useToast();
-  const nav = createGridsNav(props.state, props.counts);
+  const nav = createGridsNav(props.state);
   const [changed, setChanged] = createSignal(false);
   const reload = async () => {
     if (await Dialog.confirm({ title: t().reloadTitle, description: t().reloadDescription, confirm: t().reload, cancel: t().cancel }))

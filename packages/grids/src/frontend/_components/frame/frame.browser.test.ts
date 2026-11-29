@@ -533,6 +533,41 @@ describe("a base home on v2", () => {
     }
   }, 60_000);
 
+  test("another screen in the frame: its main action is the sidebar's New, and the sidebar stays as short", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/Bas001/query?groups=1");
+      try {
+        if (view === phone) {
+          // the phone: the same action floats, and no head row stands empty above the screen
+          expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").getAttribute("href")).toBe("/app/grids/Bas001/query");
+          expect(await tab.locator("[data-slot=head]").evaluate((element) => element.getBoundingClientRect().height)).toBe(0);
+          continue;
+        }
+        const top = tab.locator(".gp-navtop");
+        expect(await top.getByRole("button", { name: "In Grids suchen" }).count()).toBe(1);
+        // an action with an address is a link, named by its label, reached by Tab after the search
+        const create = top.getByRole("link", { name: "Neue Abfrage" });
+        expect(await create.getAttribute("href")).toBe("/app/grids/Bas001/query");
+        await top.getByRole("button", { name: "In Grids suchen" }).focus();
+        await tab.keyboard.press("Tab");
+        expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Neue Abfrage");
+        // the short sidebar of every screen (mockups p-home, p-query, p-table, p-docs): the groups, then Auswertung
+        // with the saved queries and the documents counted; no views, no foot
+        const nav = tab.locator("[data-k2-part=Nav]");
+        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+        expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
+        expect(await nav.getByRole("link", { name: "Offene Aufträge" }).count()).toBe(0);
+        const queries = nav.getByRole("link", { name: /^Abfragen/ });
+        expect(await queries.getAttribute("aria-current")).toBe("page");
+        expect(await queries.textContent()).toBe("Abfragen2");
+        expect(await nav.getByRole("link", { name: /^Dokumente/ }).textContent()).toBe("Dokumente214");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a base with 1,000 tables renders and states its size", async () => {
     const { context, tab, errors, readyMs } = await open(wide, "/app/grids/Bas001", "huge");
     try {

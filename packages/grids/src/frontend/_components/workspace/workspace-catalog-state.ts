@@ -66,6 +66,7 @@ export const loadCatalog = async (baseId: string, user: AuthUser, includeCustomA
     sidebarForms,
     sidebarDocumentTemplates,
     recordCounts: catalogRaw.recordCounts,
+    documentCount: catalogRaw.documentCount,
   };
 };
 

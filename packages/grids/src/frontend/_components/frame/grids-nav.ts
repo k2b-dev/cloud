@@ -31,16 +31,13 @@ export type GridsNav = {
   editForm: (formId: string) => (() => void) | undefined;
 };
 
-/** Counts a page knows beyond the catalog, such as the base home's documents. */
-export type GridsNavCounts = { documents?: number };
-
 /**
  * The places of a base for a v2 sidebar and the phone's menu, as short as the mockup (`cloud-dev/w4-grids-home` v3,
  * `p-home`): the base with its overview, the places in the base's own groups (or by kind) with their counts, and
  * "Auswertung" with the queries, the documents and each workflow. The base's "…" switches bases and holds what can be
  * created (in edit mode), every place by kind, edit mode and the settings; links keep `?edit=true` in edit mode.
  */
-export function createGridsNav(state: NavigationState, counts: GridsNavCounts = {}): GridsNav {
+export function createGridsNav(state: NavigationState): GridsNav {
   const locale = useLocale();
   const t = () => frameMessages.resolve([locale()]).t;
   const toast = useToast();
@@ -220,7 +217,7 @@ export function createGridsNav(state: NavigationState, counts: GridsNavCounts = 
               icon: "file-type-pdf",
               href: href("/documents"),
               current: active === "documentTemplate:all",
-              ...(counts.documents !== undefined ? { count: recordCountLabel(counts.documents, locale()) } : {}),
+              ...(state.catalog.documentCount !== undefined ? { count: recordCountLabel(state.catalog.documentCount, locale()) } : {}),
             },
           ]
         : []),
