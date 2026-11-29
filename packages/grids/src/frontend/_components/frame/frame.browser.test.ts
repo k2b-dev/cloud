@@ -795,7 +795,7 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
     }
   }, 60_000);
 
-  test("while the bases load the menu says so; a failed read says so and tries again", async () => {
+  test("while the bases load the menu says so and fills in place; a failed read says so and tries again", async () => {
     let release: () => void = () => {};
     const hold = new Promise<void>((resolve) => {
       release = () => resolve();
@@ -816,12 +816,14 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       await menu.getByRole("menuitem", { name: "Erneut versuchen" }).click();
       await read;
       // a deed of a v2 Menu closes it once its Promise settles: the bases then stand there on the next opening
-      await tab.waitForFunction(
-        () =>
-          !document.querySelector("[role=menu]") ||
-          [...document.querySelectorAll("[role=menuitemradio]")].some((item) => item.textContent?.trim() === "Lager Nord"),
-      );
-      if ((await menu.count()) === 0) await switcher(tab).click();
+      await tab.waitForFunction(() => {
+        const shown = [...document.querySelectorAll("[data-k2-part=Menu]")].filter((each) => each.checkVisibility());
+        return (
+          shown.length === 0 ||
+          shown.some((each) => [...each.querySelectorAll("[role=menuitemradio]")].some((item) => item.textContent?.trim() === "Lager Nord"))
+        );
+      });
+      if (!(await menu.isVisible())) await switcher(tab).click();
       await menu.getByRole("menuitemradio", { name: "Lager Nord" }).waitFor();
       expect(await menu.getByRole("menuitem", { name: "Die Bases konnten nicht geladen werden." }).count()).toBe(0);
       expect(seen.bases.length).toBe(2);
@@ -829,6 +831,25 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
     } finally {
       release();
       await context.close();
+    }
+    // a slow read: the menu opened before the bases arrived shows them in place once they are there
+    let arrive: () => void = () => {};
+    const slow = new Promise<void>((resolve) => {
+      arrive = () => resolve();
+    });
+    const { context: waiting, tab: slowTab, errors: failures } = await open(wide, "/app/grids/Bas001?groups=1", "plain", { hold: slow });
+    try {
+      await switcher(slowTab).click();
+      const menu = slowTab.getByRole("menu");
+      await menu.getByRole("menuitem", { name: "Bases werden geladen …" }).waitFor();
+      arrive();
+      await menu.getByRole("menuitemradio", { name: "Lager Nord" }).waitFor();
+      expect(await menu.getByRole("menuitemradio").count()).toBe(9);
+      expect(await menu.getByRole("menuitem", { name: "Bases werden geladen …" }).count()).toBe(0);
+      expect(failures).toEqual([]);
+    } finally {
+      arrive();
+      await waiting.close();
     }
   }, 60_000);
 
