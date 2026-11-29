@@ -5,7 +5,7 @@ import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Canvas, confirm, Empty, Failed, Icon, Loading, Menu, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import type { OverviewView } from "../overview-contracts";
+import { MY_WORK_ACTIVITY_PAGE, type OverviewView } from "../overview-contracts";
 import { SPACE_MARK_ICON } from "./_components/space-mark";
 import SpacesNav, { useSpacesNav } from "./_components/spaces-nav";
 import { setItemCompleted } from "./[id]/_components/shared/completion";
@@ -127,7 +127,7 @@ export default function SpacesOverview(props: Props) {
     initial: { source: "spaces", pages: [{ data: props.initialActivity.items, nextCursor: props.initialActivity.nextCursor }] },
     loadPage: async (_source, { cursor, abortSignal }) => {
       const response = await apiClient.overview.activity.$get(
-        { query: { limit: "30", ...(cursor ? { cursor } : {}) } },
+        { query: { limit: String(MY_WORK_ACTIVITY_PAGE), ...(cursor ? { cursor } : {}) } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(await readResponseError(response, t().activityLoadFailed));

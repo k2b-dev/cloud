@@ -47,3 +47,9 @@ export const OverviewWorkSchema = z.object({
 });
 export type OverviewView = z.infer<typeof OverviewViewSchema>;
 export type OverviewWork = z.infer<typeof OverviewWorkSchema>;
+
+/**
+ * How many entries My work's Activity shows at first and loads with each "Show more": what the approved frame shows
+ * (mockup v6, frame "home": seven, then "Show more"). The server's first picture and the browser's next pages use it.
+ */
+export const MY_WORK_ACTIVITY_PAGE = 7;

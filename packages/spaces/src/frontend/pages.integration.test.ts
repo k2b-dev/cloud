@@ -13,6 +13,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { MY_WORK_ACTIVITY_PAGE } from "../overview-contracts";
 import "../../../../scripts/fixtures/authorization-preload";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -171,6 +172,11 @@ const seed = async (scale: Scale) => {
     SELECT ${shortId()}, ${item!.id}::uuid, 'Step ' || n, n * 1024 FROM generate_series(1, ${long ? 30 : 4}) AS n`;
   await sql`INSERT INTO spaces.item_links (item_id, url, label)
     SELECT ${item!.id}::uuid, 'https://docs.example.test/handbook/' || n, 'Handbook ' || n FROM generate_series(1, 3) AS n`;
+  // What happened lately, more than My work's Activity shows at first, so its first page and "Show more" are measured.
+  await sql`INSERT INTO spaces.activity_events (space_id, item_id, actor_kind, actor_id, action, metadata, created_at, last_occurred_at)
+    SELECT ${main.id}::uuid, ${item!.id}::uuid, 'user', ${id}::uuid, 'comment.created', jsonb_build_object('itemTitle', 'Item 1'),
+      ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
+    FROM generate_series(1, ${scale.events}) AS n`;
   const cookie = await sessionCookie(id);
   return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
 };
@@ -233,14 +239,15 @@ const STATEMENTS = {
  * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
  * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
  * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
- * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). A Space view
+ * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
+ * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
  * carries no weather any more (the calendar shows none): 60 to 62 B less on each.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 5_816,
-    "home today": 4_966,
-    "home upcoming": 10_681,
+    home: 11_348,
+    "home today": 10_498,
+    "home upcoming": 16_216,
     list: 67_135,
     table: 66_560,
     kanban: 55_067,
@@ -256,9 +263,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     admin: 4_241,
   },
   worst: {
-    home: 53_807,
-    "home today": 19_729,
-    "home upcoming": 20_044,
+    home: 60_712,
+    "home today": 26_624,
+    "home upcoming": 26_941,
     list: 86_078,
     table: 89_489,
     kanban: 77_996,
@@ -294,6 +301,8 @@ const measure = async (fixture: Fixture, admin: string) => {
   const loading: Record<string, number> = {};
   /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
   const firstPages: Record<string, [number, number][]> = {};
+  /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
+  let activity: [number, boolean] = [-1, false];
   const meter = await meterSql();
   try {
     for (const target of targets) {
@@ -312,11 +321,18 @@ const measure = async (fixture: Fixture, admin: string) => {
           .find((props) => props?.state?.kanbanBuckets);
         firstPages[target.name] = (board?.state?.kanbanBuckets ?? []).map((bucket) => [bucket.items.length, bucket.total]);
       }
+      if (target.name === "home") {
+        type Home = { initialActivity?: { items: unknown[]; nextCursor: string | null } };
+        const home = islandProps(html)
+          .islands.map((island) => island.props as Home)
+          .find((props) => props?.initialActivity);
+        activity = [home?.initialActivity?.items.length ?? -1, (home?.initialActivity?.nextCursor ?? null) !== null];
+      }
     }
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, firstPages };
+  return { statements, bytes, loading, firstPages, activity };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -382,6 +398,8 @@ suite("every Spaces page's first view (integration)", () => {
         expect({ name, columns }).toEqual({ name, columns: columns.map(([, total]) => [Math.min(total, KANBAN_PAGE_SIZE), total]) });
         if (name === "kanban") expect(columns.some(([, total]) => total > KANBAN_PAGE_SIZE)).toBe(true);
       }
+      // My work's Activity carries the frame's first page (seven) and "Show more" for the rest (#4636).
+      expect(result.activity).toEqual([MY_WORK_ACTIVITY_PAGE, true]);
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,
       // filtered or not, automatic columns included.

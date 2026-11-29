@@ -233,6 +233,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
   setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
   const originalFetch = globalThis.fetch;
   const pages: string[] = [];
+  const limits: string[] = [];
   let failNext = true;
   const entry = (id: string, title: string) => ({
     id,
@@ -250,6 +251,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
       const url = new URL(String(input), "http://localhost");
       if (!url.pathname.endsWith("/overview/activity")) throw new Error(`Unexpected request: ${url.pathname}`);
       pages.push(url.searchParams.get("cursor") ?? "");
+      limits.push(url.searchParams.get("limit") ?? "");
       if (failNext) {
         failNext = false;
         return Response.json({ message: "Older activity is unavailable" }, { status: 503 });
@@ -284,6 +286,8 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     button("Show more")!.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
+    // the next page is as long as the first one the frame shows (seven)
+    expect(limits).toEqual(["7"]);
     // The failure stands where "Load more" was, once; the loaded rows stay.
     expect(failed()).toHaveLength(1);
     expect(failed()[0]!.textContent).toContain("Older activity is unavailable");

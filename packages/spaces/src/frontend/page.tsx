@@ -2,6 +2,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
+import { MY_WORK_ACTIVITY_PAGE } from "@/overview-contracts";
 import { spacesService } from "@/service";
 import { loadOverviewWork, loadSpacesSidebar } from "@/service/overview";
 import { listReachableSpaceIds } from "@/service/reach";
@@ -44,7 +45,7 @@ export default ssr<AuthContext>(async (c) => {
     }),
     work,
     spaceIds
-      .then((ids) => spacesService.activity.list({ subject, limit: 30, spaceIds: ids }))
+      .then((ids) => spacesService.activity.list({ subject, limit: MY_WORK_ACTIVITY_PAGE, spaceIds: ids }))
       .then((page) => ({ page, error: null }))
       .catch((error: unknown) => {
         log.warn("Failed to load Spaces activity", { error: error instanceof Error ? error.message : "Unknown error" });
