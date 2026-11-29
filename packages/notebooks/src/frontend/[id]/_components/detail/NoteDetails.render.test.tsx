@@ -112,14 +112,15 @@ describe("the note's details on v2", () => {
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("sections in the order of use", () => {
+  test("sections in the mockup's order: what the note holds and links first, then who talks and is here, then the rest", () => {
     inspect({ accessVisible: true }, (document) => {
-      expect(sectionTitles(document).filter((title) => title !== "Kommentare")).toEqual([
-        "Gerade hier",
-        "Aufgaben",
+      expect(sectionTitles(document)).toEqual([
         "Inhalt",
-        "Tags",
+        "Aufgaben",
         "Verknüpfungen",
+        "Tags",
+        "Kommentare",
+        "Gerade hier",
         "Zugriff",
         "Eigenschaften",
         "Aktivität",
