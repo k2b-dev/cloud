@@ -1256,10 +1256,13 @@ export const RecordHead = (props: RecordHeadProps) => (
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>
-          <Show when={id.label}>{id.label} </Show>
-          <Show when={id.label} fallback={id.value}>
-            <b>{id.value}</b>
-          </Show>
+          {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
+          <span class="k2-record-id-text">
+            <Show when={id.label}>{id.label} </Show>
+            <Show when={id.label} fallback={id.value}>
+              <b>{id.value}</b>
+            </Show>
+          </span>
           <Show when={id.copy}>
             <Icon name="copy" />
           </Show>
