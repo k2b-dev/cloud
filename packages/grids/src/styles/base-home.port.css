@@ -269,6 +269,13 @@
   color: var(--k2-bad);
   font-weight: 500;
 }
+/* a long group's last row, quiet as the sidebar's "N weitere" (#4772): the next page of its places */
+.gp-more .gp-mark {
+  --c: var(--k2-n600);
+}
+.gp-more .gp-open {
+  color: var(--k2-muted);
+}
 .gp-new {
   color: var(--k2-text);
   font-weight: 500;
@@ -485,6 +492,10 @@
     min-height: 58px;
     padding: 9px 16px 9px 60px;
     border-top: 1px solid var(--k2-line-subtle);
+  }
+  /* "N weitere" is one line in its row: its words stand in the middle of the place's two lines */
+  .gp-tbl tbody tr.gp-more {
+    grid-template-areas: "place place place";
   }
   .gp-tbl td {
     display: block;
