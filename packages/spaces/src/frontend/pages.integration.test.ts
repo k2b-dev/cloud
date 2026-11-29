@@ -232,8 +232,8 @@ const STATEMENTS = {
  * them: exact, because the clock is frozen at NOW and every seeded date is unique, so a change of the payload shows
  * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
  * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
- * and each Space's colour once, for the port of the mockup, #4711), and a Space's settings what
- * deleting it takes away.
+ * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
+ * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut).
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -242,8 +242,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 10_681,
     list: 67_196,
     table: 66_621,
-    kanban: 83_707,
-    "kanban filtered": 38_882,
+    kanban: 55_128,
+    "kanban filtered": 34_269,
     "kanban one column": 8_870,
     "kanban one column filtered": 5_985,
     month: 45_975,
@@ -260,8 +260,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 20_044,
     list: 86_139,
     table: 89_550,
-    kanban: 344_550,
-    "kanban filtered": 213_304,
+    kanban: 78_057,
+    "kanban filtered": 63_593,
     "kanban one column": 12_669,
     "kanban one column filtered": 9_481,
     month: 717_710,
