@@ -1,7 +1,7 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Canvas, Empty, Inline, Notice, Pane, Prose, RecordHead, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Band, Button, Canvas, Empty, Icon, Notice, Pane, Prose, Text, useToast } from "@k2b/ui/v2";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
 import ToolsScreen from "../ToolsScreen";
@@ -47,19 +47,14 @@ const markOf = (format: string) => {
   return { icon: "file-text", color: "#52525b" };
 };
 
-/**
- * How it reads, at the size of a preview: a heading of the document stands two levels lower (# as ###, ## as ####), so
- * it reads as a quiet heading of this column (16 px) instead of the page's own lead (18 px). Fenced code stays as it is.
- */
-export const quietHeadings = (markdown: string): string => {
-  let fenced = false;
-  return markdown
-    .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^(#{1,2})(?=\s)/, (marks) => `${marks}##`);
-    })
-    .join("\n");
+/** The name a person knows a document's kind by, such as "Word" for .docx. */
+const formatName = (format: string) => {
+  const kind = format.toLowerCase();
+  if (["doc", "docx"].includes(kind)) return "Word";
+  if (["ppt", "pptx"].includes(kind)) return "PowerPoint";
+  if (kind === "xlsx") return "Excel";
+  if (["odt", "ods", "odp"].includes(kind)) return "OpenDocument";
+  return kind.toUpperCase();
 };
 
 export const markdownDownloadName = (filename: string): string => {
@@ -261,44 +256,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         </>
       }
     >
-      <Pane
-        label={t().previewTitle}
-        scrollKey="tools-document-markdown"
-        head={
-          // the converted document names itself: its kind, its name, what it was and what it became; its two deeds
-          <Show when={result()}>
-            {(resolved) => (
-              <Bar
-                start={
-                  <>
-                    <RecordHead
-                      name={resolved().filename}
-                      mark={{ ...markOf(resolved().format), kind: resolved().format.toUpperCase().slice(0, 4) }}
-                    />
-                    {/* k2b-ui gap: RecordHead ids are cut without "…" where the head has no room; the facts stand as meta text, which is */}
-                    <Text type="meta" muted>
-                      {t().resultFacts({
-                        input: formatBytes(resolved().inputBytes),
-                        output: formatBytes(resolved().outputBytes),
-                      })}
-                    </Text>
-                  </>
-                }
-                end={
-                  <>
-                    <Button icon="copy" onClick={() => copy(resolved().markdown)}>
-                      {t().copyMarkdown}
-                    </Button>
-                    <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
-                      {t().downloadMd}
-                    </Button>
-                  </>
-                }
-              />
-            )}
-          </Show>
-        }
-      >
+      <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
         <Show when={refusal()}>
           {(refused) => (
             <Notice tone="warn" title={refused().title} actions={[{ label: t().hide, onClick: () => setRefusal(null) }]}>
@@ -328,67 +286,83 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
                   {t().truncatedBody}
                 </Notice>
               </Show>
-              {/* the source and how it reads, side by side; on the phone only the source (how it reads is a second long page) */}
-              <Pane.Split>
-                <Pane
-                  label={t().sourceTitle}
-                  width={{ min: 320, default: 520 }}
-                  head={
-                    <Bar
-                      start={
-                        <Inline>
-                          <Text type="row" weight="strong">
-                            {t().sourceTitle}
-                          </Text>
-                          <Text type="meta" muted>
-                            {t().lines({ count: resolved().markdown.split("\n").length })}
-                          </Text>
-                        </Inline>
-                      }
-                    />
-                  }
-                >
-                  {/* The Markdown is drawn text: it scrolls inside its column. */}
-                  {/* k2b-ui gap: no v2 code block yet (#4244); the Markdown stands in a Canvas until it lands. */}
-                  <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={640}>
-                    <pre
-                      tabIndex={0}
-                      style={{
-                        margin: 0,
-                        // the text stands on the pane's 20 px edge, as every row and field does
-                        padding: "16px 20px",
-                        "box-sizing": "border-box",
-                        height: "100%",
-                        overflow: "auto",
-                        "white-space": "pre-wrap",
-                        "overflow-wrap": "anywhere",
-                        font: "13px/20px var(--k2-font-mono)",
-                      }}
-                    >
-                      {resolved().markdown}
-                    </pre>
-                  </Canvas>
-                </Pane>
-                <Pane
-                  label={t().renderedTitle}
-                  head={
-                    <Bar
-                      start={
-                        <Text type="row" weight="strong">
-                          {t().renderedTitle}
-                        </Text>
-                      }
-                    />
-                  }
-                >
-                  {/* How it reads, on the same 640 px as its source and with the same 16 px above the first line */}
-                  <Canvas label={t().renderedTitle} height={640}>
-                    <div style={{ height: "100%", overflow: "auto", padding: "16px 20px", "box-sizing": "border-box" }}>
-                      <Prose markdown={quietHeadings(resolved().markdown)} />
+              {/* MOCKUP PORT (cloud-dev/u2-tools-mockup v1, screen document-markdown; styles/document-markdown.port.css):
+                  the file's tinted head over the Markdown as written and how it reads, nearly 1:1. @k2b/ui gives the
+                  frame, the buttons, the icons and the reading text (Prose); the drawing is the mockup's. */}
+              <Canvas label={t().previewTitle} height="fill">
+                <div class="dm">
+                  <header class="dm-head">
+                    <span class="dm-mark" style={{ "--c": markOf(resolved().format).color }}>
+                      <Icon name={markOf(resolved().format).icon} />
+                    </span>
+                    <div class="dm-title">
+                      <h1>{resolved().filename}</h1>
+                      <p class="dm-meta">
+                        {t().resultFacts({
+                          format: formatName(resolved().format),
+                          input: formatBytes(resolved().inputBytes),
+                          output: formatBytes(resolved().outputBytes),
+                        })}
+                      </p>
                     </div>
-                  </Canvas>
-                </Pane>
-              </Pane.Split>
+                    <div class="dm-deeds">
+                      <span class="dm-copy">
+                        <Button icon="copy" onClick={() => copy(resolved().markdown)}>
+                          {t().copyMarkdown}
+                        </Button>
+                      </span>
+                      <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
+                        {t().downloadMd}
+                      </Button>
+                    </div>
+                  </header>
+                  <div class="dm-split">
+                    <section class="dm-col" aria-label={t().sourceTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().sourceTitle}</b>
+                        <span>{t().lines({ count: resolved().markdown.split("\n").length })}</span>
+                      </div>
+                      {/* the Markdown as written scrolls by keyboard too: a named region; its headings stand out, a quote is quiet */}
+                      <div
+                        class="dm-scroll"
+                        role="region"
+                        tabIndex={0}
+                        aria-label={t().extractedFromAria({ filename: resolved().filename })}
+                      >
+                        <pre class="dm-src">
+                          <For each={resolved().markdown.split("\n")}>
+                            {(line) => (
+                              <>
+                                <Show
+                                  when={/^#{1,6}\s/.test(line)}
+                                  fallback={
+                                    <Show when={line.startsWith(">")} fallback={line}>
+                                      <span class="dm-q">{line}</span>
+                                    </Show>
+                                  }
+                                >
+                                  <span class="dm-h">{line}</span>
+                                </Show>
+                                {"\n"}
+                              </>
+                            )}
+                          </For>
+                        </pre>
+                      </div>
+                    </section>
+                    <section class="dm-col" aria-label={t().renderedTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().renderedTitle}</b>
+                      </div>
+                      <div class="dm-scroll">
+                        <div class="dm-read">
+                          <Prose markdown={resolved().markdown} />
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </Canvas>
             </>
           )}
         </Show>
