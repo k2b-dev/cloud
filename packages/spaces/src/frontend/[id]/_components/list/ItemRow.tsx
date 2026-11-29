@@ -1,8 +1,8 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Row } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { Avatar, Button, Chip, Row } from "@k2b/ui/v2";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { formatDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
@@ -36,8 +36,6 @@ type ItemRowProps = {
   retryToast: RetryToast;
 };
 
-const priorityIcon = { urgent: "alert-circle", high: "arrow-up", medium: "minus", low: "arrow-down" } as const;
-
 export const formatEstimate = (minutes: number) => {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
@@ -56,10 +54,6 @@ export const itemPeople = (item: SpaceItem, onIt?: (values: { name: string }) =>
   ...(item.claim ? [onIt ? onIt({ name: item.claim.displayName }) : item.claim.displayName] : []),
   ...(item.assignees ?? []).filter((assignee) => assignee.id !== item.claim?.actor.id).map((assignee) => assignee.displayName),
 ];
-
-/** People in a row's quiet line: the first and "+n" for the rest, never a run of names across the row. */
-export const peopleSummary = (names: string[]) =>
-  names.length === 0 ? undefined : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`;
 
 /**
  * One task or event of the list: its status, when, how urgent, and who; the row opens the item beside the list. A
@@ -152,19 +146,16 @@ export default function ItemRow(props: ItemRowProps) {
     }
     return props.item.deadline && !props.agenda ? formatDeadline(props.item.deadline, props.dateConfig) : undefined;
   };
-  /** The second line: everything the row says about the item besides its title, in one quiet sentence. */
+  /** The second line: what the row says about the item besides its title, who and how urgent, in one quiet sentence. */
   const details = () => {
     const tags = props.item.tags ?? [];
     return [
       status()?.name,
       // Grouped by day, the "Overdue" group already says it.
       !props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig) ? t.overdue : undefined,
-      priorityLabel(),
       props.item.estimatedDurationMinutes !== null ? formatEstimate(props.item.estimatedDurationMinutes) : undefined,
       props.item.activeBlockerCount > 0 ? t.blockedByCount({ count: props.item.activeBlockerCount }) : undefined,
       isInactiveTask(props.item) ? t.inactiveFor({ days: INACTIVE_ITEM_DAYS }) : undefined,
-      // The first person and "+n": the faces lead the row, all names stand in the detail.
-      peopleSummary(itemPeople(props.item, t.onIt)),
       tags.length
         ? `${tags
             .slice(0, 2)
@@ -176,54 +167,52 @@ export default function ItemRow(props: ItemRowProps) {
       .join(" · ");
   };
   const blocked = () => !isCompleted() && props.item.activeBlockerCount > 0;
-  const person = () => {
+  /** Who has it, as faces: whoever works on it first, then the others assigned; the label names all, the first as on it. */
+  const people = () => {
     const claim = props.item.claim;
-    const first = props.item.assignees?.[0];
-    const who = claim
-      ? { name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }
-      : first
-        ? { name: first.displayName, id: first.kind === "user" ? first.id : null, hash: first.avatarHash }
-        : null;
-    return who ? { name: who.name, image: who.id && who.hash ? cloudAvatarSource(who.id, who.hash) : undefined } : undefined;
+    const faces = [
+      ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
+      ...(props.item.assignees ?? [])
+        .filter((assignee) => assignee.id !== claim?.actor.id)
+        .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
+    ];
+    return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
   };
+  const urgent = () => (props.item.priority === "urgent" || props.item.priority === "high" ? props.item.priority : undefined);
   return (
     <Row
-      // The person who works on the task, else the first one assigned, leads the row; without one, its kind in the status colour.
-      avatar={person()}
-      mark={
-        person()
-          ? undefined
-          : {
-              icon: isEvent()
-                ? "calendar-event"
-                : props.item.priority
-                  ? priorityIcon[props.item.priority]
-                  : isCompleted()
-                    ? "circle-check"
-                    : "circle",
-              color: status() ? statusColor(status()!) : undefined,
-            }
-      }
+      // One row form with My work (approved mockup v6): the kind's mark in the status colour leads, who and how urgent
+      // stand at the end. k2b-ui gap (UP): task tick – the round "complete" control leads a task row in the mockup.
+      mark={{
+        icon: isEvent() ? "calendar-event" : isCompleted() ? "circle-check" : "checkbox",
+        color: status() ? statusColor(status()!) : undefined,
+      }}
       lines={details() ? [props.item.title, details()] : [props.item.title]}
       time={when()}
       current={props.isSelected}
       href={itemUrl()}
       onNavigate={() => requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" })}
       end={
-        isEvent() ? undefined : (
-          // k2b-ui gap: a Row has no task check in its lead (`select` means selection); a toggle with the round symbol
-          // of a task stands at the end, named for assistive technology only, so the title keeps the row's width.
-          <Button
-            variant="ghost"
-            icon={isCompleted() ? "circle-check" : "circle"}
-            // A reader who cannot change the task hears its title and whether it is done.
-            label={props.canWrite ? `${t.markComplete}: ${props.item.title}` : props.item.title}
-            pressed={isCompleted()}
-            busy={busy()}
-            disabled={!props.canWrite || blocked()}
-            onClick={() => void toggleCompleted(!isCompleted())}
-          />
-        )
+        <>
+          <Show when={people().length > 0}>
+            <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
+          </Show>
+          <Show when={urgent()}>{(priority) => <Chip status={priority() === "urgent" ? "bad" : "warn"}>{priorityLabel()}</Chip>}</Show>
+          <Show when={!isEvent()}>
+            {/* k2b-ui gap (UP): task tick. A Row has no task check in its lead (`select` means selection); a toggle with
+                the round symbol of a task stands at the end, named for assistive technology only. */}
+            <Button
+              variant="ghost"
+              icon={isCompleted() ? "circle-check" : "circle"}
+              // A reader who cannot change the task hears its title and whether it is done.
+              label={props.canWrite ? `${t.markComplete}: ${props.item.title}` : props.item.title}
+              pressed={isCompleted()}
+              busy={busy()}
+              disabled={!props.canWrite || blocked()}
+              onClick={() => void toggleCompleted(!isCompleted())}
+            />
+          </Show>
+        </>
       }
     />
   );

@@ -91,7 +91,8 @@ describe("a Space on v2", () => {
   test("40 members show as four faces and +36, and a Space's count past a thousand reads with its separator", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list", "worst");
     try {
-      const stack = tab.locator('[data-k2-workspace] [data-k2-part="Avatar.Stack"]');
+      // The head's stack of the Space's people (rows have stacks of their own).
+      const stack = tab.locator('[data-slot="head"] [data-k2-part="Avatar.Stack"]').first();
       expect(await stack.locator('[data-k2-part="Avatar"]').count()).toBe(4);
       expect(await stack.locator(".k2-avs-rest").filter({ visible: true }).textContent()).toBe("+36");
       expect(await tab.getByRole("link", { name: /Kundenservice Nord/ }).textContent()).toContain("12,840");
@@ -159,6 +160,31 @@ describe("a Space on v2", () => {
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
         await detail.getByRole("button", { name: /Task/ }).first().waitFor();
         expect(await detail.locator('[data-k2-part="Section"] [data-k2-part="Bar"]').count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // Approved mockup v6 (frame "list"): ONE head – views, filter, count, order, grouping, people, search, menu and New task
+  // – as one block with one line; the filters stand in no status row of their own under it.
+  // k2b-ui gap (UP): the block puts the toolbar in the head's row only where the pane is 1200 px wide (v2.css
+  // `@container k2-pane (min-width: 1200px)`); at 1440 beside the sidebar the pane is about 1130 px, so it is a second row
+  // of the same block.
+  for (const address of ["view=list", "view=table", "view=kanban"])
+    test(`1440 ${address}: the head is one block with the views and the list's toolbar`, async () => {
+      const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
+      try {
+        const main = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first();
+        expect(await main.locator(':scope > [data-slot="status"]').count()).toBe(0);
+        const bar = main.locator(':scope > [data-slot="head"] > [data-k2-part="Bar"]');
+        const box = await bar.boundingBox();
+        const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
+        const toolbar = await bar.locator('[data-k2-part="FilterBar"]').boundingBox();
+        // The toolbar stands in the head's bar: one box, its one line under both, the toolbar right under the views.
+        expect(box && views && toolbar && toolbar.y >= views.y && toolbar.y + toolbar.height <= box.y + box.height + 1).toBe(true);
+        // Two rows close together at most (48 + 52 px and the line), never a third.
+        expect(box && box.height <= 104).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -299,7 +325,8 @@ describe("a Space on v2", () => {
     test(`390 worst ?view=${view}: the open view's tab stands whole in the head`, async () => {
       const { context, tab } = await open(phone, `/app/spaces/Space1?view=${view}`, "worst");
       try {
-        const head = tab.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]');
+        // The head that holds the views: the work pane's in list, table and board, the workspace's in the calendar.
+        const head = tab.locator('[data-slot="head"]:has([data-k2-part="Tabs"][aria-label="Views"])').first();
         const open = await head.locator('[data-k2-part="Tabs"]').evaluate((tabs) => {
           const current = tabs.querySelector<HTMLElement>('.k2-tab[aria-current="page"]:not([data-k2-more])');
           if (!current) return null;

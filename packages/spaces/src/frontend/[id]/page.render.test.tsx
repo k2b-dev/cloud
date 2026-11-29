@@ -197,7 +197,8 @@ test("an open task reads its due time against the snapshot's time, so the server
 test("the Space is named once: by its entry in the sidebar and the phone bar, not again in the head", async () => {
   spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
   const html = await (await request()).text();
-  const head = html.slice(html.indexOf('data-slot="head"'), html.indexOf('data-k2-part="Pane.Split"'));
+  // The head that holds the views: the work pane's, with the list's toolbar as one block.
+  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf('class="k2-scroll"'));
   expect(head).toContain('data-k2-part="Tabs"');
   expect(head).not.toContain(">Launch<");
   // The phone bar names it: its menu carries the Space's name.

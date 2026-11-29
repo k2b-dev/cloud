@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Input, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { Avatar, Bar, HeadSearch, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
@@ -248,69 +248,71 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   };
   const viewLabel = (id: View) => ({ list: t.list, table: t.table, kanban: t.kanban, calendar: t.calendar })[id];
 
+  // The head of the Space: its views, its search, its people, its menu and the create action. In the list, the table and
+  // the board it is the head of the work pane, so the pane's toolbar (filters, count, order, grouping) joins it as one
+  // block, in one row where the pane is wide (approved mockup v6, frame "list"); the calendar keeps it over the workspace.
+  const head = () => (
+    <Bar
+      // The Space is named once: by its current entry in the sidebar, and by the shell's bar on the phone (review
+      // 26.11., "say it once"); the head holds its views.
+      start={
+        <Tabs
+          label={t.headViews}
+          items={VIEWS.map((entry) => ({
+            label: viewLabel(entry.id),
+            icon: entry.icon,
+            href: viewHref(entry.id),
+            current: entry.id === view,
+          }))}
+        />
+      }
+      end={
+        <>
+          <Show when={view !== "calendar"}>
+            <HeadSearch
+              label={t.searchItems}
+              value={searchText()}
+              onInput={setSearchText}
+              onKeyDown={(event) => {
+                if (event.isComposing) return;
+                const input = event.currentTarget as HTMLInputElement;
+                if (event.key === "Enter") search()?.(input.value.trim());
+                if (event.key === "Escape" && input.value) {
+                  input.value = "";
+                  setSearchText("");
+                  search()?.("");
+                }
+              }}
+            />
+          </Show>
+          <Show when={props.people.length > 0}>
+            {/* The first people and "+n" for the rest; the Space menu names all of them. */}
+            {/* k2b-ui gap: initials take the first two words ("CA" for "Christopher Alexander Montgomery III") and split an emoji. */}
+            <Avatar.Stack
+              people={props.people.map((person) => ({
+                name: person.displayName,
+                image: person.kind === "user" ? cloudAvatarSource(person.id, person.avatarHash) : undefined,
+              }))}
+              max={4}
+              label={t.headPeople}
+            />
+          </Show>
+          <Menu label={t.headSpaceMenu} items={spaceMenu()} />
+          <Show when={state.canWrite}>
+            <Menu variant="primary" icon="plus" floats disabled={create.pending()} items={createEntries()}>
+              {primaryLabel}
+            </Menu>
+          </Show>
+        </>
+      }
+    />
+  );
+
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} label={state.space.name} />}
       // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
-      head={
-        <Bar
-          // The Space is named once: by its current entry in the sidebar, and by the shell's bar on the phone (review
-          // 26.11., "say it once"); the head holds its views.
-          start={
-            <Tabs
-              label={t.headViews}
-              items={VIEWS.map((entry) => ({
-                label: viewLabel(entry.id),
-                icon: entry.icon,
-                href: viewHref(entry.id),
-                current: entry.id === view,
-              }))}
-            />
-          }
-          end={
-            <>
-              <Show when={view !== "calendar"}>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t.searchItems}
-                  placeholder={t.searchItems}
-                  value={searchText()}
-                  onInput={setSearchText}
-                  onKeyDown={(event) => {
-                    if (event.isComposing) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") search()?.(input.value.trim());
-                    if (event.key === "Escape" && input.value) {
-                      input.value = "";
-                      setSearchText("");
-                      search()?.("");
-                    }
-                  }}
-                />
-              </Show>
-              <Show when={props.people.length > 0}>
-                {/* The first people and "+n" for the rest; the Space menu names all of them. */}
-                {/* k2b-ui gap: initials take the first two words ("CA" for "Christopher Alexander Montgomery III") and split an emoji. */}
-                <Avatar.Stack
-                  people={props.people.map((person) => ({
-                    name: person.displayName,
-                    image: person.kind === "user" ? cloudAvatarSource(person.id, person.avatarHash) : undefined,
-                  }))}
-                  max={4}
-                  label={t.headPeople}
-                />
-              </Show>
-              <Menu label={t.headSpaceMenu} items={spaceMenu()} />
-              <Show when={state.canWrite}>
-                <Menu variant="primary" icon="plus" floats disabled={create.pending()} items={createEntries()}>
-                  {primaryLabel}
-                </Menu>
-              </Show>
-            </>
-          }
-        />
-      }
+      head={view === "calendar" ? head() : undefined}
       primary={
         // The phone's main action belongs to the page in view (coordinator, 26.11.): an open item is its own page with
         // back, its title and its deeds in its head, so the list's "New task" leaves with the list and comes back with it.
@@ -341,6 +343,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
       <Pane.Split>
         <Show when={view === "list" || view === "table"}>
           <ItemsPane
+            head={head()}
             space={state.space}
             onSearchReady={(run) => setSearch(() => run)}
             currentView={view === "table" ? "table" : "list"}
@@ -355,6 +358,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         </Show>
         <Show when={view === "kanban"}>
           <BoardPane
+            head={head()}
             space={state.space}
             onSearchReady={(run) => setSearch(() => run)}
             filter={route.filter}

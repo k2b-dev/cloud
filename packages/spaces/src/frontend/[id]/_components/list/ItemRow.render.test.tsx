@@ -104,6 +104,32 @@ test.each([
   }
 });
 
+// Approved mockup v6 (frame "list"): the row form of My work without the Space – the kind's mark, the title and under
+// it the status and tags, at the end the people and urgency only for High and Urgent, then the tick.
+test("a list row has the row form of My work: mark, status and tags, people and urgency at the end", () => {
+  const html = renderRow(
+    task({
+      priority: "urgent",
+      tags: [{ id: "Tag001", spaceId: "Space1", name: "venue", color: "#6366f1" }],
+      assignees: [
+        { id: "33333333-3333-4333-8333-333333333333", kind: "user" as const, displayName: "Robin Example", avatarHash: null },
+        { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null },
+      ],
+    }),
+  );
+  const lead = html.match(/class="k2-row-lead">(.*?)<\/span><span class="k2-row-l1"/s)?.[1] ?? "";
+  expect(lead).toContain('data-k2-part="Mark"');
+  expect(lead).not.toContain('data-k2-part="Avatar"');
+  const line = html.match(/class="k2-row-l2">([^<]*)</)?.[1] ?? "";
+  expect(line.startsWith("To Do · ")).toBe(true);
+  expect(line.endsWith("venue")).toBe(true);
+  expect(line).not.toMatch(/Urgent|Robin|Kim/);
+  // No source comment ever reaches the row as text.
+  expect(html).not.toMatch(/k2b-ui gap|\/\/ /);
+  expect(html).toContain('data-k2-part="Avatar.Stack"');
+  expect(html).toMatch(/data-k2-part="Chip" data-status="bad"[^>]*>.*?Urgent/s);
+});
+
 test("shows whoever works on the task once, first, as on it, with their picture", () => {
   const mira = { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Mira Beck", avatarHash: null };
   const html = renderRow(
@@ -121,11 +147,12 @@ test("shows whoever works on the task once, first, as on it, with their picture"
       },
     }),
   );
-  expect(html).toContain('data-k2-part="Avatar" data-k2-avatar role="img" aria-label="Mira Beck"');
-  // The quiet line names the first person and counts the rest; all names stand in the detail.
-  expect(html).toContain("Mira Beck is on it +1");
-  expect(html).not.toContain("Valentin Kolb");
-  expect(html.match(/Mira Beck/g)).toHaveLength(2);
+  // The stack at the row's end: whoever works on it first, with their picture, named as on it; then the others.
+  expect(html).toContain('aria-label="Mira Beck is on it, Valentin Kolb"');
+  expect(html).toMatch(/data-place="1" role="img" aria-label="Mira Beck"/);
+  expect(html.match(/aria-label="Mira Beck"/g)).toHaveLength(1);
+  // The quiet line names nobody: the faces do.
+  expect(html.match(/class="k2-row-l2">([^<]*)</)?.[1]).not.toMatch(/Mira|Valentin/);
 });
 
 test("shows a claim holder even when the task has no assignees", () => {

@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Empty, FilterBar, ListOrder, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ItemGroupBy, ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
@@ -14,6 +14,8 @@ import { useSpacesRouteQuery } from "./route-query";
 import { subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
+  /** The Space's head: the pane's toolbar joins it as one block. */
+  head: JSX.Element;
   /** Hands the head its search: it writes `q` into the address of this view and loads it. */
   onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
@@ -99,6 +101,7 @@ export default function ItemsPane(props: Props) {
 
   return (
     <Pane
+      head={props.head}
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={`spaces-${props.currentView}-${props.space.id}`}
       // The one row under the head (rule 9): the filters, then the count, the order and the grouping at its end.

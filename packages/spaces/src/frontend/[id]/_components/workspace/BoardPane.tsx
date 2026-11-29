@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Canvas, FilterBar, ListOrder, Notice, Pane } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import type { SpaceDetail, SpaceWormhole } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
 import { boardStateOf, type SpaceBoardState, spaceBoardQuery } from "../filter/query";
@@ -12,6 +12,8 @@ import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";
 
 type Props = {
+  /** The Space's head: the pane's toolbar joins it as one block. */
+  head: JSX.Element;
   /** Hands the head its search: it writes `q` into the address of this view and loads it. */
   onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
@@ -72,6 +74,7 @@ export default function BoardPane(props: Props) {
 
   return (
     <Pane
+      head={props.head}
       label={t.kanban}
       // The one row under the head (rule 9): the filters, then the count at its end; the board's order is its columns.
       // k2b-ui gap: the bar has no loading mark yet; while a change loads, the columns stay until the new ones arrive.
