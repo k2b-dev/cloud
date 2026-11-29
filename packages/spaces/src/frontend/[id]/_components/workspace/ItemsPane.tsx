@@ -139,8 +139,9 @@ export default function ItemsPane(props: Props) {
               <ListOrder query={query()} state={state()} onChange={change} />
               <Show when={props.currentView === "list"}>
                 {/* k2b-ui gap (DP2): ListOrder group param name, default grouping, head words. A list query has no
-                    default grouping; the Space groups by day unless the address says otherwise, so its own menu stands here (and, with the bar's end, leaves on the phone). It says the
-                    grouping in words, as the order does ("By day", mockup v6). */}
+                    default grouping; the Space groups by day unless the address says otherwise, so its own menu
+                    stands here (and, with the bar's end, leaves on the phone). It says the grouping in words, as the
+                    order does ("By day", mockup v6). */}
                 <Menu
                   icon="stack-2"
                   items={[
