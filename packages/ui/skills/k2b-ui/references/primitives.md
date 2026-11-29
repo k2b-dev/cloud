@@ -812,6 +812,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   into a "…" menu ("Weitere Orte"): the middle ones first, then all. On
   the phone the path gives way and the shell's phone bar names the page; the
   head itself is hidden unless it holds a search, which stays as its symbol.
+  A page with areas of its own (settings: "Allgemein, Ablauf, Zugriff")
+  puts `Path` and `Tabs` in one start: the tabs stand right beside the
+  path's words, one head row. On the phone the path gives way as above and
+  the head stays with its tabs, which fold into "Mehr" without room.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,

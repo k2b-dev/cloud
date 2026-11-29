@@ -5093,6 +5093,13 @@
   min-width: 0;
   overflow: hidden;
 }
+/* A page's name beside its areas (a Path and Tabs in one start, a settings page): the path takes only its own words,
+   so the tabs stand right beside it, at the start's gap, not at the far end of the head. */
+.k2-ui .k2-bar-start:has(> .k2-tabs-nav) > .k2-path {
+  flex: 0 1 auto;
+  /* its least never more than its whole words (short places are narrower than their 12 characters) */
+  min-width: min(var(--k2-path-least, 0px), var(--k2-path-whole, 100%), 100%);
+}
 /* Beside other content of the start, such as a lead title, the path keeps its least (`--k2-path-least`, from its
    words, the same on the server's page and the live one; never more than the start): the title gives way first. */
 .k2-ui .k2-bar-start > .k2-path {
@@ -6743,25 +6750,25 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
     height: 0;
     padding-block: 0;
     border-bottom: 0;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
     grid-template-rows: 0 auto;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
     min-height: 0;
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
     content: none;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
     top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
   }
   /* a head block keeps its own height: its toolbar stands under the tabs (#4537) */
@@ -6834,10 +6841,15 @@
   }
   /* a head that only shows where the page stands gives way to the phone bar of the shell; with a search or any other
      control it keeps its bar and lets only the path go (the main action the floating button repeats does not count) */
-  .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not([data-floats]))) {
+  .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-start > .k2-tabs-nav)):not(:has(> .k2-bar-end > :not([data-floats]))) {
     display: none;
   }
-  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path) {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path):not(:has(> .k2-tabs-nav)) {
+    display: none;
+  }
+  /* a page's name beside its areas (a Path and Tabs in one start): the name gives way to the shell's bar, the tabs stay
+     and take the head's row (they fold into "Mehr" where they have no room) */
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-tabs-nav) > .k2-path {
     display: none;
   }
   /* The end of a status row stays on the phone, in the row's one line: what has no room beside the statement, shortened
