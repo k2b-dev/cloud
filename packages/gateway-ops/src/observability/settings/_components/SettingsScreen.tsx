@@ -405,7 +405,12 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                         <Show when={webhook}>
                           {(open) => (
                             <section class="gw-al-sec" aria-label={t().lastDelivery}>
-                              <h2>{t().lastDelivery}</h2>
+                              <div class="gw-al-sechead">
+                                <h2>{t().lastDelivery}</h2>
+                                <Button icon="plug" busy={f.testing()} disabled={f.form.saving()} onClick={() => void f.test()}>
+                                  {g().test}
+                                </Button>
+                              </div>
                               <dl class="gw-al-kv">
                                 <dt>{t().deliveryState}</dt>
                                 <dd>
@@ -419,11 +424,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                                 <dt>{g().method}</dt>
                                 <dd class="gw-mono">{open().method === "POST" ? "POST JSON" : "GET ping"}</dd>
                               </dl>
-                              <div class="gw-al-test">
-                                <Button icon="plug" busy={f.testing()} disabled={f.form.saving()} onClick={() => void f.test()}>
-                                  {g().test}
-                                </Button>
-                              </div>
                             </section>
                           )}
                         </Show>
