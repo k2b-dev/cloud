@@ -104,7 +104,7 @@ type Found = { folded: HTMLElement[]; host: HTMLElement | undefined };
  */
 const least = (start: HTMLElement | null, more: number, control: number) => {
   if (!start) return 0;
-  const nav = start.querySelector<HTMLElement>(":scope > .k2-tabs-nav");
+  const nav = start.querySelector<HTMLElement>(".k2-tabs-nav");
   const open = nav?.querySelector<HTMLElement>(':scope > .k2-tabs > .k2-tab[aria-current="page"]');
   if (!nav || !open) return start.getBoundingClientRect().width;
   const width = open.getBoundingClientRect().width;

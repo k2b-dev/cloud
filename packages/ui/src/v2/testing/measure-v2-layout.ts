@@ -700,6 +700,30 @@ function measureInPage(options: InPage): DomResult {
       if (box.width < 1 || seen < 1)
         sticksOut.push(`control ${name(control)} "${labelOf(control)}" has no room: it shows ${round(Math.max(0, seen))} px of itself`);
     }
+    // 4f. Two things in sight that lie over each other: a control over another control, or over a part of a filter
+    // bar's end, such as its count (W3 #4671: "Ansicht" over "41 offen", 18 px). One inside the other is no overlap; a
+    // panel that opens over the page, and a head's search open over its neighbours, lie over others on purpose.
+    const overlays =
+      "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .k2-bar-end[data-k2-open-search]";
+    const inSight = Array.from(root.querySelectorAll(`${options.controls}, .k2-fbar-tail > *`)).filter(
+      (element) =>
+        !element.parentElement?.closest(options.skip) &&
+        !element.closest(overlays) &&
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        element.getBoundingClientRect().width >= 1,
+    );
+    for (const [index, one] of inSight.entries())
+      for (const other of inSight.slice(index + 1)) {
+        if (one.contains(other) || other.contains(one)) continue;
+        const a = one.getBoundingClientRect();
+        const b = other.getBoundingClientRect();
+        const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (across > 1 && down > 1)
+          sticksOut.push(
+            `${name(one)} "${labelOf(one)}" and ${name(other)} "${labelOf(other)}" lie over each other by ${round(across)} px`,
+          );
+      }
     // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
     // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
     // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside

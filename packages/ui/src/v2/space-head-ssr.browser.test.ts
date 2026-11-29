@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-space-head.client";
+import { measureV2Layout } from "./testing";
 
 // A space's list head (W3, #4671; test/v2-space-head.fixture.tsx): tabs of views, a search, people, the space's "…" and
 // the primary. In a head the open tab and the primary never give way, and the page the server sends is the page the
@@ -141,6 +142,11 @@ for (const { width, which, extra, pane } of cases)
           if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
         }
         expect(live.current).toBe(true);
+        // one "Filter" in sight on every width (W3: two side by side at 390), and beside an item at 1024 the filter
+        // stays, as the tabs still give way there (W3: it went into "…" with 60 px free)
+        expect(live.shown.filter((shown) => shown === "Filter").length).toBe(width === 1024 && pane === 400 ? 0 : 1);
+        // nothing lies over anything, no control is cut (W3: "Ansicht" over the count at 1440 beside an item)
+        expect((await measureV2Layout(page, { root: `[data-case="${which}"]` })).problems).toEqual([]);
         // The order of giving way: "+ Filter" to its symbol, the end of the bar, the head's buttons and people, the
         // other tabs into "Mehr"; the filter goes into "…" only where the open tab or the primary would fall otherwise
         // (coordinator 29.11.). Beside an open item at 1440 (594 px) the filter stays beside "Liste, Tabelle, Mehr+2";
