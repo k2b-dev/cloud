@@ -113,7 +113,6 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Don't
 
-- Keep a head that only says where the page stands, or put a search field in a head.
 - Put views or filters in the sidebar: a tag filters, it is no place.
 - Open an entry with `onClick` when it has an address.
 - Give the open entry a second way back on the phone.
