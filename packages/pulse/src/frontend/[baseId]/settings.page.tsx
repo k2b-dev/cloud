@@ -2,6 +2,7 @@ import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { pulseMessages } from "../../messages";
+import { baseError } from "../base-error";
 import SettingsScreen from "../screens/SettingsScreen.island";
 import { PULSE_SETTINGS_TABS } from "../workspace/routes";
 import { loadPulseSettingsPageData } from "./page-data";
@@ -14,7 +15,7 @@ export default ssr<AuthContext>(async (c) => {
   if (requested !== undefined && (!tab || tab === "general")) return c.redirect(`/app/pulse/${baseId}/settings`);
   const data = await loadPulseSettingsPageData(c, tab ?? "general");
   const { t } = pulseMessages.resolve([getLocale(c)]);
-  if (data.kind === "error") return ssr.error(c, data.status, { action: { label: t.backToPulse, href: "/app/pulse" } });
+  if (data.kind === "error") return baseError(c, data.status);
   return () => (
     <Layout
       c={c}

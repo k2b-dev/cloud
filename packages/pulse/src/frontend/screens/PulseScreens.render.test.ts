@@ -91,6 +91,16 @@ describe("Pulse pages on the server", () => {
     expect(page.text).not.toContain("Braucht Aufmerksamkeit");
   });
 
+  test("someone who only reads the base sees no deed they cannot take, and the line that says why", () => {
+    const props = sourcesProps({ open: "s7Ee8Ff9" });
+    const page = render(() => createComponent(SourcesScreen, { ...props, initialPermissions: { write: false, admin: false } }));
+    expect(page.text).toContain("Du kannst diese Basis lesen.");
+    expect(page.text).not.toContain("Neue Quelle");
+    expect(page.text).not.toContain("Jetzt abrufen");
+    // what the source is and why it fails still stand
+    expect(page.text).toContain("Liefert seit 10:40 keine Werte");
+  });
+
   test("a base without sources says so in its head and offers the ways to its first data", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps({ sources: [], alerts: [] })));
     expect(page.text).toContain("Noch keine Daten in „Betrieb Werkstatt Nord“");

@@ -140,4 +140,40 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       open: server,
     });
   }, 60_000);
+
+  test("someone without access to the base gets 403 from every page of it, and nothing that names the base or its people", async () => {
+    const [stranger] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users(uid, provider, profile, display_name)
+      VALUES (${`page-stranger-${crypto.randomUUID()}`}, 'local', 'user', 'Page stranger') RETURNING id`;
+    try {
+      const identity = adminFixtureIdentity(stranger!.id, false);
+      const load = async (pattern: string, path: string, loader: (c: Context<AuthContext>) => Promise<unknown>) => {
+        let result: unknown;
+        await new Hono<AuthContext>()
+          .use("*", async (c, next) => {
+            c.set("actor", identity.actor);
+            c.set("accessSubject", identity.accessSubject);
+            await next();
+          })
+          .get(pattern, async (c) => {
+            result = await loader(c);
+            return c.text("ok");
+          })
+          .request(`https://cloud.example.test${path}`);
+        return result;
+      };
+      const pages = [
+        await load("/app/pulse/:baseId", `/app/pulse/${base}`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${server}`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
+      ];
+      // the error is all a page gets: no base name, no members, no admins
+      for (const page of pages) expect(page).toEqual({ kind: "error", status: 403 });
+      expect(JSON.stringify(pages)).not.toContain("Werkstatt");
+      expect(JSON.stringify(pages)).not.toContain("Page member");
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${stranger!.id}::uuid`;
+    }
+  }, 60_000);
 });

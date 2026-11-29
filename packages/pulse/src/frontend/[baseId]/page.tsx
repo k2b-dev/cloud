@@ -2,6 +2,7 @@ import { type AuthContext, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTi
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { pulseMessages } from "../../messages";
+import { baseError } from "../base-error";
 import SourcesScreen from "../screens/SourcesScreen.island";
 import SqlScreen from "../screens/SqlScreen.island";
 import { PULSE_SETTINGS_TABS } from "../workspace/routes";
@@ -26,7 +27,7 @@ export default ssr<AuthContext>(async (c) => {
     setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
   }
   const { t } = pulseMessages.resolve([getLocale(c)]);
-  if (data.kind === "error") return ssr.error(c, data.status, { action: { label: t.backToPulse, href: "/app/pulse" } });
+  if (data.kind === "error") return baseError(c, data.status);
 
   const props = data.workspaceProps;
   return () => (

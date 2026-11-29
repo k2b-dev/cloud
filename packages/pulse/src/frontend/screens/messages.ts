@@ -185,6 +185,7 @@ export const screenMessages = i18n.define({
       firstBaseLead: "Create your first base",
       startLabel: "Start with Pulse",
       savedQueriesEmpty: "No saved queries yet. Save a query to find it here.",
+      readOnlyNote: "You can read this base. People with “Edit” add sources and manage keys.",
     },
     de: {
       bases: "Basen",
@@ -363,6 +364,7 @@ export const screenMessages = i18n.define({
       firstBaseLead: "Leg deine erste Basis an",
       startLabel: "Mit Pulse beginnen",
       savedQueriesEmpty: "Noch keine gespeicherten Abfragen. Speichere eine Abfrage, dann steht sie hier.",
+      readOnlyNote: "Du kannst diese Basis lesen. Quellen anlegen und Schlüssel verwalten dürfen Personen mit „Bearbeiten“.",
     },
   },
 });

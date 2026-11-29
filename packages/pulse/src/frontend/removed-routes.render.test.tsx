@@ -97,6 +97,39 @@ test("old dashboard and overview paths open the base", async () => {
   expect(overview.headers.get("location")).toBe("/app/pulse/Base01");
 });
 
+test("a base without access answers 403 on the shared error page, with the way back, and names no one", async () => {
+  const { baseError } = await import("./base-error");
+  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+    .use("*", async (c, next) => {
+      c.set("runtime", { apps: [] });
+      await next();
+    })
+    .get("/app/pulse/:baseId", (c) => baseError(c, 403));
+  for (const [language, expected] of [
+    [
+      "de",
+      "403 Kein Zugriff auf diese Basis Diese Basis ist nicht mit dir geteilt. Zugriff gibt eine Person, die sie verwaltet; schick ihr den Link, den du geöffnet hast. Zurück zu Pulse",
+    ],
+    [
+      "en",
+      "403 No access to this base This base is not shared with you. A person who manages it can give you access; send them the link you opened. Back to Pulse",
+    ],
+  ]) {
+    const response = await app.request("/app/pulse/Base01", { headers: { "Accept-Language": language! } });
+    expect(response.status).toBe(403);
+    const html = await response.text();
+    expect(html).toContain('href="/app/pulse"');
+    // the page says these words and nothing else: no admin, owner or member is named
+    const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(html)?.[1] ?? "";
+    expect(
+      main
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    ).toBe(expected!);
+  }
+});
+
 test("the old saved queries page opens SQL, where they stand beside the console, on the same page of them", async () => {
   const app = new Hono<AuthContext>().get("/app/pulse/:baseId/queries", redirectSavedQueries);
   const first = await app.request("/app/pulse/Base01/queries");

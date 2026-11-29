@@ -116,6 +116,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const toast = useToast();
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
+  // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
+  const canWrite = () => props.initialPermissions?.write ?? false;
   // the phone's second line: the kind, and today's values (the state stands as a chip at its end)
   // the phone's second line (study B): a problem first, in its colour ("● Fehler seit 10:40"), then the kind and
   // today's values; a source that delivers starts with its kind
@@ -335,7 +337,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       detail={selected() ? 420 : undefined}
       more={[{ label: t().sqlAskAssistant, icon: "sparkles", disabled: assistantPending(), onClick: () => void askAssistant() }]}
       // an open source is its own page on the phone, without the list's floating "Neue Quelle"
-      primary={selected() ? undefined : { label: t().newSource, icon: "plus", onClick: () => openAdd(), disabled: loading() }}
+      primary={
+        selected() || !canWrite() ? undefined : { label: t().newSource, icon: "plus", onClick: () => openAdd(), disabled: loading() }
+      }
       end={
         <>
           <Input
@@ -352,9 +356,11 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               }
             }}
           />
-          <Button variant="primary" icon="plus" disabled={loading()} onClick={() => openAdd()}>
-            {t().newSource}
-          </Button>
+          <Show when={canWrite()}>
+            <Button variant="primary" icon="plus" disabled={loading()} onClick={() => openAdd()}>
+              {t().newSource}
+            </Button>
+          </Show>
         </>
       }
     >
@@ -444,7 +450,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
             <Band>
               <Text>{words().emptyLead}</Text>
             </Band>
-            <SourceWays push={() => openAdd("http_ingest")} pull={() => openAdd("metrics")} disabled={loading()} />
+            <Show when={canWrite()}>
+              <SourceWays push={() => openAdd("http_ingest")} pull={() => openAdd("metrics")} disabled={loading()} />
+            </Show>
           </Show>
           {/* k2b-ui gap: v2 Table does not virtualize yet (lane MW); a base holds at most a few hundred sources. */}
           <Show when={!empty()}>
@@ -530,6 +538,14 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               }
             />
           </Show>
+          {/* someone who only reads the base: why there is nothing to add or change (concept v3, image 09) */}
+          <Show when={!canWrite()}>
+            <Band>
+              <Text type="meta" muted>
+                {words().readOnlyNote}
+              </Text>
+            </Band>
+          </Show>
         </Pane>
         <Show when={selected()} keyed>
           {(source) => (
@@ -546,6 +562,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               alertHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
               now={props.initialNow}
               timeZone={dateContext().timeZone}
+              canWrite={canWrite()}
               apiKeys={queries.currentDetail()?.apiKeys ?? []}
               closeHref={listHref()}
               edit={() => {
@@ -615,6 +632,8 @@ function SourceDetail(props: {
   createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"];
   revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"];
   copy: (text: string) => void;
+  /** The person may change the base: fetch, connect, edit, pause and remove. */
+  canWrite: boolean;
 }) {
   const t = usePulseMessages();
   const words = useScreenMessages();
@@ -698,13 +717,17 @@ function SourceDetail(props: {
           ? `HTTP ${/returned HTTP (\d{3})/.exec(message)![1]}`
           : words().failedShort;
   const deeds = (): MenuEntry[] => [
-    { label: t().edit, icon: "pencil", disabled: props.loading, onClick: props.edit },
-    {
-      label: source().enabled ? t().pause : t().resume,
-      icon: source().enabled ? "player-pause" : "player-play",
-      disabled: props.loading,
-      onClick: props.toggle,
-    },
+    ...(props.canWrite
+      ? [
+          { label: t().edit, icon: "pencil", disabled: props.loading, onClick: props.edit },
+          {
+            label: source().enabled ? t().pause : t().resume,
+            icon: source().enabled ? "player-pause" : "player-play",
+            disabled: props.loading,
+            onClick: props.toggle,
+          },
+        ]
+      : []),
     ...(cloudId.available()
       ? [
           {
@@ -714,7 +737,7 @@ function SourceDetail(props: {
           },
         ]
       : []),
-    { label: t().removeSource, icon: "trash", danger: true, disabled: props.loading, onClick: props.remove },
+    ...(props.canWrite ? [{ label: t().removeSource, icon: "trash", danger: true, disabled: props.loading, onClick: props.remove }] : []),
   ];
   // the keys the connect dialog creates or revokes count in the settings fact at once
   const [keys, setKeys] = createSignal(props.apiKeys);
@@ -801,17 +824,19 @@ function SourceDetail(props: {
           }
           end={
             <>
-              <Show when={source().kind === "metrics"}>
+              <Show when={props.canWrite && source().kind === "metrics"}>
                 <Button icon="refresh" keep disabled={props.loading || !source().enabled} onClick={props.scrape}>
                   {words().fetchNow}
                 </Button>
               </Show>
-              <Show when={source().kind === "http_ingest"}>
+              <Show when={props.canWrite && source().kind === "http_ingest"}>
                 <Button icon="plug-connected" keep onClick={() => setConnecting(true)}>
                   {words().connect}
                 </Button>
               </Show>
-              <Menu label={t().moreSourceActions} items={deeds()} />
+              <Show when={deeds().length > 0}>
+                <Menu label={t().moreSourceActions} items={deeds()} />
+              </Show>
               <Button variant="ghost" icon="x" label={t().closeSourceDetails} href={props.closeHref} />
             </>
           }
