@@ -350,7 +350,7 @@ describe("the dashboard on v2 in a browser", () => {
         expect(await failed.textContent()).toContain("Notebooks is not responding right now.");
         const before = await layout(page);
         const asked = requests.count;
-        await tile(page, "notebooks/recent").getByRole("button", { name: "Try again" }).click();
+        await tile(page, "notebooks/recent").getByRole("button", { name: "Retry" }).click();
         expect(await requests.next(asked)).toEqual([{ id: "notebooks/recent", key: "notebooks/recent", size: "medium" }]);
         retried.open();
         await answered(page, "notebooks/recent");
@@ -512,7 +512,8 @@ describe("the dashboard on v2 in a browser", () => {
       expect(await requests.next(asked)).toEqual([
         { id: "weather/current", key: "weather/current", size: "small", settings: { place: "berlin" } },
       ]);
-      await tile(page, "weather/current").getByText("Weather berlin").waitFor({ state: "attached" });
+      // the tile names the entry with what was chosen
+      await page.locator('[data-k2-board-tile="weather/current"][aria-label="Weather · Berlin, Weather"]').waitFor();
     } finally {
       await close();
     }
@@ -575,7 +576,10 @@ describe("the dashboard on v2 in a browser", () => {
       await page.getByText("Ziehen oder mit ← → verschieben").first().waitFor();
       await tile(page, "weather/current").getByRole("radio", { name: "Mittel" }).waitFor();
       await tile(page, "weather/current").getByRole("button", { name: "Einstellen: Weather" }).waitFor();
-      await page.getByRole("button", { name: "Abbrechen", exact: true }).first().click();
+      // on the phone Fertig floats as the main action; the head keeps the quieter deeds
+      await page.getByRole("button", { name: "Fertig" }).first().waitFor();
+      await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
     } finally {
       await close();
     }

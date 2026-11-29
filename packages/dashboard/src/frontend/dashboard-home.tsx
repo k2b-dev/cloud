@@ -317,43 +317,43 @@ export default function DashboardHome(props: DashboardHomeProps) {
     });
 
   return (
-    <Workspace
-      head={
-        <Bar
-          start={
-            <Inline>
-              <Text type="lead">{props.greeting}</Text>
-              <Text type="meta">{editing() ? t().editHint : props.today}</Text>
-            </Inline>
-          }
-          end={
-            <Show
-              when={editing()}
-              fallback={
-                <Button icon="adjustments-horizontal" onClick={startEdit}>
-                  {t().edit}
+    <Workspace primary={editing() ? { label: t().done, icon: "check", onClick: () => void done() } : undefined}>
+      <Pane
+        label={t().title}
+        head={
+          <Bar
+            start={<Text type="lead">{props.greeting}</Text>}
+            end={
+              <Show
+                when={editing()}
+                fallback={
+                  <Button icon="adjustments-horizontal" onClick={startEdit}>
+                    {t().edit}
+                  </Button>
+                }
+              >
+                <Button variant="ghost" icon="arrow-back-up" label={t().resetToDefaultLabel} disabled={saving()} onClick={resetToDefault}>
+                  {t().resetToDefault}
                 </Button>
-              }
-            >
-              <Button variant="ghost" icon="arrow-back-up" label={t().resetToDefaultLabel} disabled={saving()} onClick={resetToDefault}>
-                {t().resetToDefault}
-              </Button>
-              <Button variant="ghost" disabled={saving()} onClick={cancel}>
-                {t().cancel}
-              </Button>
-              <Button icon="plus" label={t().addWidget} disabled={saving()} onClick={openGallery}>
-                {t().addWidgetShort}
-              </Button>
-              <Button variant="primary" icon="check" busy={saving()} floats onClick={() => void done()}>
-                {t().done}
-              </Button>
-            </Show>
-          }
-        />
-      }
-      primary={editing() ? { label: t().done, icon: "check", onClick: () => void done() } : undefined}
-    >
-      <Pane label={t().title}>
+                <Button variant="ghost" disabled={saving()} onClick={cancel}>
+                  {t().cancel}
+                </Button>
+                <Button icon="plus" label={t().addWidget} disabled={saving()} onClick={openGallery}>
+                  {t().addWidgetShort}
+                </Button>
+                <Button variant="primary" icon="check" busy={saving()} floats onClick={() => void done()}>
+                  {t().done}
+                </Button>
+              </Show>
+            }
+          />
+        }
+        status={
+          // one line under the greeting: the date, or how arranging works, in place of each other, so the head keeps
+          // its height
+          <Bar start={<Text type="meta">{editing() ? t().editHint : props.today}</Text>} />
+        }
+      >
         <Band label={t().dashboardShortcuts}>
           <DashboardShortcuts
             shortcuts={shortcuts()}
