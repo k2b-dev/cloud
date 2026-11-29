@@ -1231,6 +1231,15 @@
   > .k2-bar {
   min-height: var(--k2-h-status);
 }
+/* beside a list whose head holds its quiet toolbar in one row (`data-block="line"`, a space's tasks), the detail's
+   head takes that row's height and its line, so the two lines meet across the seam (#4633's rule) */
+.k2-ui
+  .k2-split:has(> .k2-pane > [data-slot="head"][data-block="line"])
+  > .k2-pane[data-detail]
+  > [data-slot="head"]
+  > .k2-bar {
+  min-height: calc(var(--k2-h-block) + 1px);
+}
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
