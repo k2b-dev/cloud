@@ -352,39 +352,80 @@
 }
 
 /* ── the phone: the head and the thread on the 16 px edge, the text under the face ── */
+/* ── deeds by width: the wide head's deeds, the phone's one row, the phone's foot ── */
+.mail-rp .hacts > :is(.wide, .narrow, .close) {
+  display: contents;
+}
+.mail-rp .hacts > .narrow,
+.mail-rp.rfoot {
+  display: none;
+}
+
+/* ── the phone: one head row (the name, Erledigt, "…"), one row of facts, the thread on the 16 px edge, the text under
+   the face, and the reply from the foot ── */
 @media not all and (min-width: 768px) {
   .mail-rp.mhero {
     padding: 12px 16px 10px;
   }
   .mail-rp.ohead {
-    padding: 12px 16px;
+    padding: 10px 16px 12px;
   }
-  /* the deeds stand in their own row above the name, which then takes the whole width; the way back of the pane
-     takes the close's place */
   .mail-rp .orow {
-    flex-wrap: wrap;
     gap: 8px;
   }
-  .mail-rp .hacts {
-    order: -1;
-    margin-left: auto;
-  }
-  .mail-rp .oname {
-    flex-basis: 100%;
-  }
   .mail-rp .oname h1 {
-    white-space: normal;
+    font-size: 16px;
+    line-height: 22px;
   }
-  .mail-rp .hacts > .close {
+  .mail-rp .hacts > :is(.wide, .close),
+  .mail-rp .facts > .wide,
+  .mail-rp .reply.resting {
     display: none;
+  }
+  .mail-rp .hacts > .narrow {
+    display: contents;
+  }
+  /* one row of facts, as the mockup's: a long value ends with "…" instead of breaking the row */
+  .mail-rp .facts {
+    flex-wrap: nowrap;
+    gap: 14px;
+    margin-top: 10px;
+  }
+  .mail-rp .facts > div {
+    min-width: 0;
+  }
+  .mail-rp .facts dd {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .mail-rp .brief .bh {
     flex-wrap: wrap;
   }
   .mail-rp.thread {
-    padding: 0 16px 16px;
+    padding: 0 16px;
   }
   .mail-rp :is(.body, .att, .mnotes) {
     margin-left: 0;
+  }
+  /* the foot stands at the bottom of the window while the thread scrolls (the mockup's "Antworten · Später · Archiv");
+     the reader is the page there, and the thread keeps the foot's room below its last entry */
+  .mail-rp.rfoot {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--k2-surface);
+    border-top: 1px solid var(--k2-line);
+  }
+  .mail-rp.thread.with-foot {
+    padding-bottom: 72px;
+  }
+  .mail-rp.rfoot > :first-child {
+    flex: 1;
   }
 }

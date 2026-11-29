@@ -408,6 +408,30 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // The mockup's phone: an open conversation answers from its foot, not from a composer on top, and has no floating New.
+  test("on the phone an open conversation answers from its foot; a wide screen keeps its reply in the thread", async () => {
+    const phone = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      const foot = phone.getByRole("toolbar", { name: "Antworten" });
+      await foot.waitFor({ state: "visible" });
+      // the resting composer gives way to the foot, and the floating New belongs to the list
+      expect(await phone.locator('[data-k2-part="Composer"]').isVisible()).toBe(false);
+      expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
+      await foot.getByRole("button", { name: "Antworten" }).click();
+      await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
+      expect(errorsOf.get(phone)).toEqual([]);
+    } finally {
+      await phone.close();
+    }
+    const wide = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    try {
+      await wide.locator('[data-k2-part="Composer"]').first().waitFor({ state: "visible" });
+      expect(await wide.getByRole("toolbar", { name: "Antworten" }).isVisible()).toBe(false);
+    } finally {
+      await wide.close();
+    }
+  }, 60_000);
+
   test("the reader names what other apps linked to the conversation, and one link opens it", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {

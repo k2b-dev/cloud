@@ -501,7 +501,12 @@ export default function MailWorkspaceV2(props: {
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
         detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
-        primary={c().canWrite() && !c().assignedOnly() ? { label: text().newShort, icon: "pencil", href: composeHref() } : undefined}
+        // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
+        primary={
+          c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId
+            ? { label: text().newShort, icon: "pencil", href: composeHref() }
+            : undefined
+        }
         sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar

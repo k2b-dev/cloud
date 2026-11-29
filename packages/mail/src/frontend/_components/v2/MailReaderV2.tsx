@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Chip, Dialog, Icon, Input, Menu, Notice, Pane, Text, type TwoActions } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
@@ -24,7 +24,7 @@ import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { showsConversationSummary } from "../mail-summary-presentation";
-import { type ReaderFact, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
+import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
@@ -286,6 +286,12 @@ export default function MailReaderV2(props: {
   const item = () => c().selectedListItem();
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
   const [replyRequest, setReplyRequest] = createSignal(0);
+  // the reply's place in the thread: on the phone the foot's "Antworten" opens it and brings it into view
+  let replyPlace: HTMLDivElement | undefined;
+  const answer = () => {
+    setReplyRequest((count) => count + 1);
+    requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "start" }));
+  };
   /** Names why no verified sender can send, and lets a mailbox admin open the setting that fixes it (v1's reader). */
   const explainSenderUnavailable = async () => {
     const mailboxId = data().mailbox.id;
@@ -423,6 +429,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factLinked,
+              wide: true,
               value: (
                 // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
                 <Show
@@ -474,6 +481,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factReading,
+              wide: true,
               value: (
                 <>
                   <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
@@ -518,6 +526,21 @@ export default function MailReaderV2(props: {
                 <Menu items={menus.more()} />
               </>
             }
+            // the phone's one head row: Erledigt as its sign, and "…", which holds archive, delete and Later there
+            phoneActions={
+              <>
+                <Show when={c().canWrite() && workStatus()}>
+                  <Button
+                    variant="ghost"
+                    icon={workStatus() === "done" ? "arrow-back-up" : "check"}
+                    label={workStatus() === "done" ? props.text.reopen : props.text.done_}
+                    onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
+                    disabled={c().completion.loading()}
+                  />
+                </Show>
+                <Menu items={menus.more()} />
+              </>
+            }
             close={
               <Button
                 variant="ghost"
@@ -534,7 +557,7 @@ export default function MailReaderV2(props: {
     >
       {/* the thread as the mockup draws it: the summary, the reply, then messages and notes, newest first */}
       <Canvas label={props.text.messageText}>
-        <div class="mail-rp thread">
+        <div class={c().canWrite() && reply()?.shown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
           {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
           <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
             {(summary) => (
@@ -554,7 +577,8 @@ export default function MailReaderV2(props: {
           <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
-              <div class="reply" role="group" aria-label={open().label()}>
+              // on the phone the resting composer gives way to the foot's "Antworten"; the open reply stands here
+              <div ref={replyPlace} class={open().writing() ? "reply" : "reply resting"} role="group" aria-label={open().label()}>
                 {/* Mail's own reply box keeps the place of the resting composer */}
                 <Show when={open().writing()} fallback={open().rest()}>
                   <div class="open">{open().box()}</div>
@@ -609,6 +633,16 @@ export default function MailReaderV2(props: {
             <button type="button" class="earlier" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
               {readerText().earlierNotes}
             </button>
+          </Show>
+          {/* the phone's foot: the reply opens from here, Later and Archive beside it */}
+          <Show when={c().canWrite() && reply()?.shown()}>
+            <ReaderFoot label={props.text.reply}>
+              <Button icon="arrow-back-up" onClick={answer}>
+                {props.text.reply}
+              </Button>
+              <Menu icon="clock" label={props.text.later} items={menus.later()} />
+              <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
+            </ReaderFoot>
           </Show>
         </div>
       </Canvas>

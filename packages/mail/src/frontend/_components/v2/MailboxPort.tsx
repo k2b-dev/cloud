@@ -31,10 +31,24 @@ export function ListHero(props: { figure: string; title: string; line?: string |
 }
 
 /** A fact of the head; `dot` puts a state's dot before its words, as the mockup's "Stand". */
-export type ReaderFact = { label: string; value: JSX.Element; dot?: "ok" | "warn" };
+/**
+ * A fact of the head; `dot` puts a state's dot before its words, as the mockup's "Stand"; `wide` keeps it off the phone,
+ * whose head shows one row of facts (the mockup's Stand, Zuständig, Tags).
+ */
+export type ReaderFact = { label: string; value: JSX.Element; dot?: "ok" | "warn"; wide?: boolean };
 
-/** The head: the conversation's name and where it stands, its deeds at the end, its facts under them. */
-export function ReaderHead(props: { title: string; meta: string; actions: JSX.Element; close: JSX.Element; facts: ReaderFact[] }) {
+/**
+ * The head: the conversation's name and where it stands, its deeds at the end, its facts under them. On the phone it is
+ * one row: the name, then `phoneActions` (Erledigt as its sign, and "…", which holds the rest there).
+ */
+export function ReaderHead(props: {
+  title: string;
+  meta: string;
+  actions: JSX.Element;
+  phoneActions: JSX.Element;
+  close: JSX.Element;
+  facts: ReaderFact[];
+}) {
   return (
     <div class="mail-rp ohead">
       <div class="orow">
@@ -43,7 +57,8 @@ export function ReaderHead(props: { title: string; meta: string; actions: JSX.El
           <p class="ometa">{props.meta}</p>
         </div>
         <div class="hacts">
-          {props.actions}
+          <span class="wide">{props.actions}</span>
+          <span class="narrow">{props.phoneActions}</span>
           {/* on the phone the way back of the pane takes the close's place */}
           <span class="close">{props.close}</span>
         </div>
@@ -52,7 +67,7 @@ export function ReaderHead(props: { title: string; meta: string; actions: JSX.El
         <dl class="facts">
           <For each={props.facts}>
             {(fact) => (
-              <div>
+              <div class={fact.wide ? "wide" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.dot}>{(dot) => <span class={`dot ${dot()}`} aria-hidden="true" />}</Show>
@@ -63,6 +78,19 @@ export function ReaderHead(props: { title: string; meta: string; actions: JSX.El
           </For>
         </dl>
       </Show>
+    </div>
+  );
+}
+
+/**
+ * The phone's bar at the foot of an open conversation (the mockup's "Antworten · Später · Archivieren"): it stays at the
+ * bottom while the thread scrolls, and the reply opens from it. Only the phone shows it; a wide screen keeps its reply
+ * in the thread.
+ */
+export function ReaderFoot(props: { label: string; children: JSX.Element }) {
+  return (
+    <div class="mail-rp rfoot" role="toolbar" aria-label={props.label}>
+      {props.children}
     </div>
   );
 }
