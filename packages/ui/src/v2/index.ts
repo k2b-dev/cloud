@@ -103,6 +103,8 @@ export {
   TagsInput,
   type TagsInputProps,
 } from "./controls";
+// The deeds of a page that cannot be taken back, framed at its end.
+export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
