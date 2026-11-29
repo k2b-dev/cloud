@@ -6,12 +6,15 @@
  * - `describeV2Page(page)`: the text outline of `describeV2` from a laid-out page, with hidden parts and dropped
  *   columns at the page's width.
  * - `settled(page)`: waits for fonts, layout and finite animations before anything is read.
+ * - `axeViolations(page)`: the WCAG 2.1 A and AA violations axe-core finds, one line each; empty when the page passes.
  *
- * Needs Playwright in the consumer (an optional peer dependency); nothing here is part of the main export.
+ * Needs Playwright in the consumer, and axe-core for `axeViolations` (optional peer dependencies); nothing here is part
+ * of the main export.
  */
 import type { Page } from "playwright";
 import { describeV2 } from "../describe";
 
+export { type AxeOptions, axeViolations } from "./axe";
 export { measureV2Layout, type V2GripMeasure, type V2Layout, type V2LayoutOptions } from "./measure-v2-layout";
 export { settled } from "./settled";
 

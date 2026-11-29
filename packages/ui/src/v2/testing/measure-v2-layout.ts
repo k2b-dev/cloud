@@ -23,7 +23,8 @@
  *
  * The DOM contract of v2 marks what the rules need: `data-k2-column` (a column), `data-k2-grip` (a grip whose box is
  * its pill), `data-k2-prose` (reading text; its own lines, such as the rows of a table in it, belong to the text and
- * are no dividers), `data-k2-figure` (a drawn mark such as the track of steps; its lines are no dividers), `data-k2-canvas` (free drawing: never measured inside, only the line it draws itself) and
+ * are no dividers), `data-k2-figure` (a drawn mark such as the track of steps; its lines are no dividers), `data-k2-canvas` (free drawing: never measured inside, only the line it draws itself; markup
+ * ported from a mockup into it marks its root `data-port` and is measured like the page) and
  * `data-k2-avatar` (initials, no type role). The options take other selectors, for the mockup's classes for example.
  *
  * - **inside:** a band or a group is one thing (rule 9): a horizontal hairline inside it separates its parts and is a
@@ -67,6 +68,11 @@ export type V2LayoutOptions = {
   prose?: string;
   /** Subtrees whose inside is never measured: free drawing in `Canvas`. The line such a surface draws itself counts. */
   skip?: string;
+  /**
+   * Markup ported from a mockup into a skipped surface (`<Canvas>` around a screen's own HTML and CSS): measured like the
+   * page, by every rule. A surface inside it (a chart in its own `Canvas`) stays free.
+   */
+  port?: string;
   /** One thing in one frame or band (rule 9): spacing alone separates its parts, so any line inside is a finding. */
   unbroken?: string;
   /** Controls whose label must never be cut: a text that leaves the control's box or is clipped by it. */
@@ -158,6 +164,17 @@ function measureInPage(options: InPage): DomResult {
   };
   const root = document.querySelector(options.root);
   if (!root) return { ...empty, edge: [`no element matches ${options.root}`] };
+  /**
+   * Whether what stands in `context` (an element's parent, or the element of a text) is inside a skipped surface (free
+   * drawing), unless it is markup ported into that surface (`port`): `element`, or `context`, lies in a port root that
+   * stands inside the surface. The port root counts itself, and a surface inside the port stays free.
+   */
+  const skipped = (context: Element | null | undefined, element?: Element) => {
+    const surface = context?.closest(options.skip);
+    if (!context || !surface) return false;
+    const port = (element ?? context).closest(options.port);
+    return !(port && surface.contains(port));
+  };
   const round = (value: number) => Math.round(value * 100) / 100;
   const clear = (color: string) => !color || color === "transparent" || /rgba\(.*,\s*0\)$/.test(color) || /\/\s*0\)$/.test(color);
   const name = (element: Element) => {
@@ -191,7 +208,7 @@ function measureInPage(options: InPage): DomResult {
     }
   };
   for (const owner of [root, ...Array.from(root.querySelectorAll("*"))]) {
-    if (owner.parentElement?.closest(options.skip)) continue;
+    if (skipped(owner.parentElement, owner)) continue;
     for (const which of ["before", "after"] as const) {
       const style = getComputedStyle(owner, `::${which}`);
       if (style.content === "none" || style.content === "normal" || style.display === "none" || !draws(style)) continue;
@@ -290,7 +307,7 @@ function measureInPage(options: InPage): DomResult {
       // when a pseudo-element draws it (its stand-in stands inside the surface and counts as the surface).
       (element) => {
         const host = element.localName === "k2-stand-in" ? element.parentElement : element;
-        return !host?.parentElement?.closest(options.skip) && visible(element);
+        return !skipped(host?.parentElement, host ?? undefined) && visible(element);
       },
     );
     // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand
@@ -614,7 +631,7 @@ function measureInPage(options: InPage): DomResult {
       return style.textOverflow === "ellipsis" && style.overflowX !== "visible" && style.whiteSpace.startsWith("nowrap");
     };
     for (const control of Array.from(root.querySelectorAll(options.controls))) {
-      if (!visible(control) || control.parentElement?.closest(options.skip)) continue;
+      if (!visible(control) || skipped(control.parentElement, control)) continue;
       const box = control.getBoundingClientRect();
       let clipped = false;
       const shortened = [control, ...Array.from(control.querySelectorAll("*"))].filter(endsInEllipsis);
@@ -663,7 +680,7 @@ function measureInPage(options: InPage): DomResult {
     // layer of its own (a menu, a popover, a dialog) stands above the page, so the search stops at either.
     const sticksOut: string[] = [];
     for (const control of Array.from(root.querySelectorAll(options.controls))) {
-      if (!visible(control) || control.parentElement?.closest(options.skip)) continue;
+      if (!visible(control) || skipped(control.parentElement, control)) continue;
       const box = control.getBoundingClientRect();
       for (let node = control.parentElement; node; node = node.parentElement) {
         const style = getComputedStyle(node);
@@ -728,7 +745,7 @@ function measureInPage(options: InPage): DomResult {
         );
     }
     for (const element of Array.from(root.querySelectorAll(options.oneLine))) {
-      if (!visible(element) || element.parentElement?.closest(options.skip)) continue;
+      if (!visible(element) || skipped(element.parentElement, element)) continue;
       // Count line boxes, not the element's height: a control in the line makes it taller without a second line.
       const boxes = textBoxes(element).sort((a, b) => a.top - b.top);
       let lines = 0;
@@ -752,9 +769,7 @@ function measureInPage(options: InPage): DomResult {
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
     };
-    const panes = Array.from(root.querySelectorAll(".k2-pane")).filter(
-      (pane) => visible(pane) && !pane.parentElement?.closest(options.skip),
-    );
+    const panes = Array.from(root.querySelectorAll(".k2-pane")).filter((pane) => visible(pane) && !skipped(pane.parentElement, pane));
     const paneName = (pane: Element) => `pane "${pane.getAttribute("aria-label") ?? name(pane)}"`;
     for (const [index, pane] of panes.entries())
       for (const other of panes.slice(index + 1)) {
@@ -775,8 +790,7 @@ function measureInPage(options: InPage): DomResult {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || !node.textContent?.trim() || parent.closest(options.skip) || parent.closest(options.untyped) || !visible(parent))
-        continue;
+      if (!parent || !node.textContent?.trim() || skipped(parent) || parent.closest(options.untyped) || !visible(parent)) continue;
       if (parent.closest("script, style, template")) continue;
       texts += 1;
       const style = getComputedStyle(parent);
@@ -915,6 +929,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
     grips: options.grips ?? "[data-k2-grip]",
     prose: options.prose ?? "[data-k2-prose]",
     skip: options.skip ?? "[data-k2-canvas]",
+    port: options.port ?? "[data-port]",
     figure: options.figure ?? "[data-k2-figure]",
     untyped: options.untyped ?? "[data-k2-avatar], [data-k2-glyph]",
     unbroken: options.unbroken ?? "[data-k2-part='Band'], [data-k2-part='Group']",
