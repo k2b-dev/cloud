@@ -1,12 +1,14 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { dialogCore, useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Dialog, Menu, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Button, Canvas, Dialog, Icon, Menu, Nav, Notice, useToast, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createContext, createSignal, type JSX, onCleanup, onMount, Show, useContext } from "solid-js";
 import type { WorkspaceRevision } from "../../../service/workspace-revision";
 import type { NavigationState } from "../workspace/navigation-catalog";
 import { workspaceLiveStatus } from "../workspace/workspace-live-state";
 import { startWorkspaceMetadataRefresh } from "../workspace/workspace-metadata-refresh";
+import { baseSign } from "./base-sign";
+import { createBaseSwitch } from "./base-switch";
 import { createGridsNav, type GridsNav } from "./grids-nav";
 import { frameMessages } from "./messages";
 
@@ -54,6 +56,8 @@ export default function GridsFrame(props: GridsFrameProps) {
   const t = () => frameMessages.resolve([locale()]).t;
   const toast = useToast();
   const nav = createGridsNav(props.state);
+  const switcher = createBaseSwitch(props.state.base);
+  const sign = baseSign(props.state.base);
   const [changed, setChanged] = createSignal(false);
   const reload = async () => {
     if (await Dialog.confirm({ title: t().reloadTitle, description: t().reloadDescription, confirm: t().reload, cancel: t().cancel }))
@@ -87,11 +91,12 @@ export default function GridsFrame(props: GridsFrameProps) {
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().sidebar, icon: "ti ti-table" } });
   return (
     <GridsLiveContext.Provider value={live}>
-      <V2WorkspaceNavigation label={props.state.base.name} groups={nav.groups()} />
+      <V2WorkspaceNavigation label={props.state.base.name} groups={nav.menuGroups()} switcher={switcher.phone} />
       <Workspace
         sidebar={
-          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name: a drawing of
-          // its own with no height (styles/grids-frame.css), first in the markup, so the keyboard reaches them first
+          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name, and under it the
+          // base switcher (mockup p-home, "Werkstatt ⇅") over the base's group: a drawing of its own with no height
+          // (styles/grids-frame.css), first in the markup, so the keyboard reaches them first
           <>
             <Canvas label={t().navActions}>
               <div class="gp-navtop">
@@ -123,6 +128,21 @@ export default function GridsFrame(props: GridsFrameProps) {
                     </Show>
                   )}
                 </Show>
+              </div>
+              {/* the others are read when a pointer or the focus first reaches the switcher, not with the page */}
+              <div class="gp-switch" onPointerEnter={() => void switcher.load()} onFocusIn={() => void switcher.load()}>
+                <Menu items={switcher.entries(nav.baseWays())}>
+                  <span class="gp-sw">
+                    <span class="gp-mark gp-m24" style={sign.color ? { "--c": sign.color } : undefined}>
+                      <Icon name={sign.icon} />
+                    </span>
+                    {/* k2b-ui gap: a Menu with words takes no other name (`label`), so the name is written out here */}
+                    <span class="gp-sr">{t().switchBase({ name: props.state.base.name })}</span>
+                    <span class="gp-sw-nm" aria-hidden="true">
+                      {props.state.base.name}
+                    </span>
+                  </span>
+                </Menu>
               </div>
             </Canvas>
             <Nav title={t().sidebar} icon="table" groups={nav.groups()} />
