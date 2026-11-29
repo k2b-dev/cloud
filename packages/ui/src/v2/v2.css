@@ -235,7 +235,7 @@
   font-family: var(--k2-font-mono);
 }
 .k2-ui > .k2-text,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-dialog-body, .k2-pop-body) > .k2-text {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-pop-body) > .k2-text {
   display: block;
   padding-inline: var(--k2-edge);
 }
@@ -1084,6 +1084,10 @@
 .k2-ui .k2-band > :is(.k2-bar, .k2-notice, .k2-cells, .k2-sec, .k2-facts-line, .k2-table-scroll) {
   border-block: 0;
 }
+/* a notice that ends a band closes it: its tint meets the band's line, with no white strip between them */
+.k2-ui .k2-band:has(> .k2-notice:last-child) {
+  padding-bottom: 0;
+}
 
 /* ── Cells: two to four equal cells with a line between them ────────────────────────────────────────────────── */
 .k2-ui .k2-cells {
@@ -1554,6 +1558,19 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row,
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list > .k2-row {
   border-bottom: 0;
+}
+/* A section owns exactly one line, as a band does: a bar (a filter, an add at its end), a notice or cells in it draw
+   none. A bar at its end drew its line 8 px above the section's own, two lines at one edge. */
+.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-bar, .k2-notice, .k2-cells, .k2-facts-line, .k2-table-scroll) {
+  border-block: 0;
+}
+/* a grid table in a section ends without its own line: the section's line closes it */
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll {
+  --k2-table-end: 0;
+}
+/* a notice that ends a section closes it: its tint meets the section's line */
+.k2-ui .k2-sec:has(> .k2-notice:last-child, > .k2-sec-body > .k2-notice:last-child) {
+  padding-bottom: 0;
 }
 .k2-ui .k2-sec-summary {
   padding: 0 var(--k2-edge) 12px;
@@ -2824,7 +2841,7 @@
 .k2-ui .k2-inline > * {
   flex: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-inline {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-inline {
   padding: 0 var(--k2-edge);
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
@@ -5489,6 +5506,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* a timeline (Digest timeline): 28 px faces, joined by a line from under one face to just above the next; none after
+   the last. The line stands in the middle of the face's column, from the row's top padding and the face's height. */
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] {
+  position: relative;
+  column-gap: 10px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead {
+  width: 28px;
+  height: 28px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity] > .k2-row-lead > .k2-av {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+.k2-ui .k2-digest[data-timeline] > .k2-row[data-activity]:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--k2-edge) + 13.5px);
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
 
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
@@ -7945,6 +7986,295 @@
   html[data-k2-print] .k2-ui [data-print-region] .k2-row,
   html[data-k2-print] .k2-ui [data-print-region] .k2-notice {
     break-inside: avoid;
+  }
+}
+
+/* ── Board: the tiles of an overview in a grid; a row 172 px, four columns from 960 px, two below (w8-rest) ──── */
+.k2-ui .k2-board {
+  container: k2-board / inline-size;
+  min-width: 0;
+  /* it fills the rest of its pane, so its ground reaches the foot of the page */
+  flex: 1 0 auto;
+  background: var(--k2-canvas);
+  outline: none;
+}
+/* arranged: the board on a quiet dotted ground */
+.k2-ui .k2-board[data-arranged] {
+  background-image: radial-gradient(var(--k2-n200) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.k2-ui .k2-board > :is(.k2-board-grid, .k2-board-empty) {
+  margin: 24px 32px 32px;
+}
+.k2-ui .k2-board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 172px;
+  gap: 16px;
+}
+@container k2-board (min-width: 960px) {
+  .k2-ui .k2-board-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.k2-ui .k2-board-tile,
+.k2-ui.k2-board-tile[data-drag-preview] {
+  /* the text edge of the tile's content: its rows, facts and states start under its name */
+  --k2-edge: 14px;
+  --k2-edge-icon: 38px;
+  container: k2-board-tile / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--k2-surface);
+  border: 1px solid var(--k2-line);
+  border-radius: 12px;
+  overflow: hidden;
+  outline: none;
+}
+.k2-ui .k2-board-tile[data-size="medium"] {
+  grid-column: span 2;
+}
+.k2-ui .k2-board-tile[data-size="large"] {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.k2-ui .k2-board-tile:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* lifted by the keyboard: a ring in the accent; dragged by a pointer: the place it would drop, its copy follows */
+.k2-ui .k2-board-tile[data-grabbed] {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--k2-app, var(--k2-blue));
+}
+.k2-ui .k2-board-tile[data-dragging] {
+  border: 1.5px dashed color-mix(in srgb, var(--k2-app, var(--k2-blue)) 45%, var(--k2-surface));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 4%, transparent);
+  box-shadow: none;
+}
+.k2-ui .k2-board-tile[data-dragging] > * {
+  visibility: hidden;
+}
+.k2-ui.k2-board-tile[data-drag-preview] {
+  box-shadow: var(--k2-float-large);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.k2-ui .k2-board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex: none;
+  padding: 0 10px 0 14px;
+  min-width: 0;
+}
+.k2-ui .k2-board-head > .k2-mk {
+  width: 22px;
+  height: 22px;
+}
+.k2-ui .k2-board-head > .k2-mk > .k2-icon {
+  font-size: 14px;
+}
+.k2-ui .k2-board-title {
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.k2-ui .k2-board-source {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+.k2-ui .k2-board-go {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--k2-n400);
+  font-size: 16px;
+}
+.k2-ui .k2-board-go:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.k2-ui .k2-board-go:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui .k2-board-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  margin-left: -6px;
+  flex: none;
+  color: var(--k2-n400);
+  font-size: 16px;
+  cursor: grab;
+  /* a finger on the grip drags the tile instead of scrolling the page */
+  touch-action: none;
+}
+.k2-ui .k2-board-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  /* content longer than its tile (a long list) scrolls inside it; the tile keeps its size */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* arranged: the tools stand over the foot of the tile, its content rests under them */
+.k2-ui .k2-board-tools {
+  position: absolute;
+  inset: auto 0 0;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: var(--k2-surface);
+  border-top: 1px solid var(--k2-line);
+}
+.k2-ui .k2-board-tools .k2-btn {
+  height: 26px;
+}
+.k2-ui .k2-board-tools .k2-btn[data-icon-only] {
+  width: 26px;
+}
+.k2-ui .k2-board-moves {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+/* a tile too narrow for every tool (a small one on the phone) keeps its sizes, settings and ×; it moves by its grip */
+@container k2-board-tile (max-width: 239px) {
+  .k2-ui .k2-board-moves > .k2-btn:not(:last-child) {
+    display: none;
+  }
+}
+.k2-ui .k2-board-sizes {
+  display: inline-flex;
+  height: 26px;
+  flex: none;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  overflow: hidden;
+}
+.k2-ui .k2-board-size {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-left: 1px solid var(--k2-line-control);
+  background: none;
+  color: var(--k2-muted);
+  font: 500 12px/16px var(--k2-font);
+  cursor: pointer;
+}
+.k2-ui .k2-board-size:first-child {
+  border-left: 0;
+}
+.k2-ui .k2-board-size[data-checked] {
+  background: var(--k2-app-tint);
+  color: var(--k2-app-ink, var(--k2-blue-ink));
+}
+.k2-ui .k2-board-size:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui .k2-board-sizes[data-disabled] .k2-board-size {
+  cursor: default;
+  opacity: 0.6;
+}
+/* nothing on the board: sign, title, one sentence and the way to add, inside the dashed room of two rows */
+.k2-ui .k2-board-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 360px;
+  padding: 32px 16px;
+  text-align: center;
+  background: var(--k2-surface);
+  border: 1.5px dashed var(--k2-n200);
+  border-radius: 12px;
+}
+.k2-ui .k2-board-empty > .k2-sign {
+  border-radius: 10px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-ink, var(--k2-blue-ink));
+}
+.k2-ui .k2-board-empty-title {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-board-empty-text {
+  max-width: 44ch;
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-board-empty > .k2-btn {
+  margin-top: 4px;
+}
+/* quiet things under the tiles (legal links), on the board's ground at its edge */
+.k2-ui .k2-board-foot {
+  margin: -4px 32px 24px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-board-foot a {
+  color: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-board-foot a:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+/* the phone: 16 px around, a medium or large tile the whole width, two small ones side by side, each as high as
+   its content */
+@container k2-board (max-width: 559px) {
+  .k2-ui .k2-board > :is(.k2-board-grid, .k2-board-empty) {
+    margin: 16px;
+  }
+  .k2-ui .k2-board-foot {
+    margin: 0 16px 16px;
+  }
+  .k2-ui .k2-board-grid {
+    grid-auto-rows: auto;
+    gap: 12px;
+  }
+  .k2-ui .k2-board-tile:is([data-size="medium"], [data-size="large"]) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .k2-ui .k2-board-tile[data-size="small"] {
+    min-height: 150px;
+  }
+  .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
+    display: none;
+  }
+  .k2-ui .k2-board-empty {
+    min-height: 0;
+  }
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-board-size[data-checked] {
+    background: Highlight;
+    color: HighlightText;
   }
 }
 /* A split button that floats on the phone: the floating button stands for its main way, so the head keeps the other

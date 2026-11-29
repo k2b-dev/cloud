@@ -18,6 +18,9 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+// An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
+// board loads none of its drag and drop.
+export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {

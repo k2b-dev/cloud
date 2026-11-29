@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
@@ -328,6 +328,35 @@ describe("Mail on the v2 pilot", () => {
       expect(await boxes.first().isChecked()).toBe(false);
       expect(await status.textContent()).toContain(`${count - 1}`);
       expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A right click and Shift+F10 on a row offer v1's row menu (mailConversationRowMenuItems); a deed acts on that row's
+  // conversation and leaves the list where it is.
+  test("a row's right click and Shift+F10 offer the conversation's menu, and a deed acts on that row without opening it", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
+      // the deed reaches the server for this row's conversation
+      const acted = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" && new URL(request.url()).pathname.endsWith("/mailboxes/Box001/conversations/Demo01/actions"),
+      );
+      await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).click();
+      await acted;
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+      expect(errorsOf.get(page)).toEqual([]);
+      // the same menu from the keyboard, for another row: Shift+F10 on its link. Safari (WebKit) fires no context menu
+      // event for Shift+F10, a key macOS does not know (as the ui's own menu test says); there the row's "…" is the
+      // way with the keys, which comes with the Row's end (see the PR).
+      if (browserName === "webkit") return;
+      await rowLink(page, "Jonas Hartwig").focus();
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
     } finally {
       await page.close();
     }
