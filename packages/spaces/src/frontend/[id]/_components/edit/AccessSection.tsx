@@ -2,11 +2,12 @@ import { accessMemberEntries, type GrantableLevel, openAccessDialog, type Resour
 import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
-import { Row, Section, useToast } from "@k2b/ui/v2";
+import { Button, Row, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, For, on, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { AccessEntry } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 /** Object keys have their own tab; every other grant, agents included, belongs to who may use the space. */
@@ -93,11 +94,15 @@ export function PermissionsSection(props: {
       });
   };
   return (
-    <Section
+    <PortSection
       id="access"
       title={m.peopleAndGroups}
-      summary={m.accessDescription}
-      actions={[{ label: m.editAccess, icon: "lock-access", onClick: run }]}
+      description={m.accessDescription}
+      action={
+        <Button icon="lock-access" onClick={run}>
+          {m.editAccess}
+        </Button>
+      }
     >
       <For each={accessMemberEntries(entries(), { locale: locale() })}>
         {(entry) =>
@@ -108,7 +113,7 @@ export function PermissionsSection(props: {
           )
         }
       </For>
-    </Section>
+    </PortSection>
   );
 }
 

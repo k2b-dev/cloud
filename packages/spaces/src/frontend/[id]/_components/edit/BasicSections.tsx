@@ -2,22 +2,7 @@ import { navigateTo } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Choice,
-  ColorInput,
-  confirm,
-  createDraft,
-  DangerZone,
-  Facts,
-  Field,
-  Input,
-  Mark,
-  Section,
-  Select,
-  Setting,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
+import { Button, Chip, Choice, ColorInput, confirm, createDraft, DangerZone, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
@@ -34,6 +19,7 @@ import {
   writeSpaceSettings,
   writeWidgetSettings,
 } from "../settings/SpaceSettingsStore";
+import { PortNote, PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 /** The Space's name, description and colour as the form shows and stores them. */
@@ -94,18 +80,26 @@ export function GeneralSection(props: { form: IdentityForm }) {
   const locale = useLocale();
   const draft = props.form.draft;
   const value = () => draft.value();
+  const was = (before: string | undefined) => (before === undefined ? undefined : <Chip yours>{m.changedFrom({ value: before })}</Chip>);
   return (
-    <Section id="identity" title={m.identity} summary={m.identityDescription}>
+    <PortSection id="identity" title={m.identity} description={m.identityDescription}>
       {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
           change says what it was until it is saved. */}
-      <Setting
+      <PortRow
         label={m.name}
-        name="space-name"
         hint={m.spaceNameDescription}
-        error={!value().name.trim() ? m.nameRequired : undefined}
-        was={draft.changed("name") ? draft.stored().name : undefined}
+        note={
+          <>
+            <Show when={!value().name.trim()}>
+              <PortNote error>{m.nameRequired}</PortNote>
+            </Show>
+            {was(draft.changed("name") ? draft.stored().name : undefined)}
+          </>
+        }
       >
         <Input
+          name="space-name"
+          label={m.name}
           value={value().name}
           placeholder={m.spaceNamePlaceholder}
           onInput={(next) => draft.set("name", next)}
@@ -113,29 +107,35 @@ export function GeneralSection(props: { form: IdentityForm }) {
             if (event.key === "Enter" && !event.isComposing) void props.form.saveNow();
           }}
         />
-      </Setting>
-      <Setting label={m.description} name="space-description" hint={m.optional}>
-        <Input multiline value={value().description} onInput={(next) => draft.set("description", next)} />
-      </Setting>
-      <Setting
+      </PortRow>
+      <PortRow label={m.description} hint={m.optional}>
+        <Input
+          name="space-description"
+          label={m.description}
+          multiline
+          value={value().description}
+          onInput={(next) => draft.set("description", next)}
+        />
+      </PortRow>
+      <PortRow
         label={m.color}
-        name="space-color"
         hint={m.colorHint}
-        was={
+        note={was(
           draft.changed("color")
             ? spaceColorOptions(locale(), draft.stored().color).find((option) => option.value === draft.stored().color)?.label
-            : undefined
-        }
+            : undefined,
+        )}
       >
         <ColorInput
+          label={m.color}
           value={value().color}
           onChange={(next) => draft.set("color", next)}
           swatches={SPACE_SWATCHES}
           custom={false}
           preview={<Mark icon={SPACE_MARK_ICON} color={value().color} />}
         />
-      </Setting>
-    </Section>
+      </PortRow>
+    </PortSection>
   );
 }
 
@@ -165,9 +165,11 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
   };
   return (
     <>
-      <Section id="defaults" title={m.thisSpace} summary={m.localSettingsDescription}>
-        <Field label={m.defaultView} name="default-view" hint={m.defaultViewDescription}>
+      <PortSection id="defaults" title={m.thisSpace} description={m.localSettingsDescription}>
+        <PortRow label={m.defaultView} hint={m.defaultViewDescription}>
           <Select
+            name="default-view"
+            label={m.defaultView}
             value={view()}
             options={views}
             onChange={(value) => {
@@ -178,12 +180,13 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               writeSpaceSettings(props.spaceId, { view: next });
             }}
           />
-        </Field>
-      </Section>
-      <Section title={m.homeWidgets} summary={m.homeWidgetsDescription}>
-        <Field label={m.eventRange} name="event-range" hint={m.eventRangeDescription}>
+        </PortRow>
+      </PortSection>
+      <PortSection title={m.homeWidgets} description={m.homeWidgetsDescription}>
+        <PortRow label={m.eventRange} hint={m.eventRangeDescription}>
           <Choice
             name="event-range"
+            label={m.eventRange}
             value={String(widgets().eventsDaysAhead)}
             options={[
               { value: "1", label: m.today },
@@ -196,9 +199,11 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               if (days) updateWidgets("eventsDaysAhead", days satisfies EventsDaysAhead);
             }}
           />
-        </Field>
-        <Field label={m.taskPriority} name="task-priority" hint={m.taskPriorityDescription}>
+        </PortRow>
+        <PortRow label={m.taskPriority} hint={m.taskPriorityDescription}>
           <Select
+            name="task-priority"
+            label={m.taskPriority}
             value={widgets().tasksMinPriority ?? ""}
             options={[
               { value: "", label: m.all },
@@ -212,8 +217,8 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               updateWidgets("tasksMinPriority", priority ?? null);
             }}
           />
-        </Field>
-      </Section>
+        </PortRow>
+      </PortSection>
     </>
   );
 }
@@ -251,21 +256,23 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
   const icalUrl = () => (token() ? `${props.baseUrl}/api/spaces/calendar/ical/${token()}.ics` : null);
   return (
     <>
-      <Section
+      <PortSection
         id="calendar"
         title={m.calendarFeed}
-        summary={m.calendarFeedDescription}
-        actions={
-          props.isAdmin && icalUrl()
-            ? [{ label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() }]
-            : undefined
+        description={m.calendarFeedDescription}
+        action={
+          props.isAdmin && icalUrl() ? (
+            <Button icon="refresh" disabled={regenerate.loading()} onClick={() => void ask()}>
+              {m.regenerateUrl}
+            </Button>
+          ) : undefined
         }
       >
         <Show when={icalUrl()} fallback={<Text>{m.noCalendarUrl}</Text>}>
           {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
         </Show>
-      </Section>
-      <Section title={m.calendarApps} summary={m.calendarAppsDescription}>
+      </PortSection>
+      <PortSection title={m.calendarApps} description={m.calendarAppsDescription}>
         <Facts
           items={[
             { label: "Thunderbird", value: m.thunderbirdInstructions },
@@ -274,7 +281,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
             { label: "Outlook", value: m.outlookInstructions },
           ]}
         />
-      </Section>
+      </PortSection>
     </>
   );
 }
@@ -316,7 +323,7 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
   // The end of the General tab, a section of its own, so an address can lead to it (`#danger`); its deeds stand in the
   // one danger zone, a row each with its sentence and its button (#4679).
   return (
-    <Section id="danger" icon="alert-triangle" color="#dc2626" title={m.dangerZone} summary={m.dangerZoneDescription}>
+    <PortSection id="danger" danger title={m.dangerZone} description={m.dangerZoneDescription}>
       <DangerZone
         label={m.dangerZone}
         items={[
@@ -328,6 +335,6 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
           },
         ]}
       />
-    </Section>
+    </PortSection>
   );
 }

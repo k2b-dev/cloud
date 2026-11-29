@@ -22,9 +22,13 @@ describe("a Space's settings on v2", () => {
       test(`${view.name}${state ? " worst case" : ""}: the four tabs stand whole in the one head row and the v2 rules hold`, async () => {
         const { context, tab } = await open(view, state);
         try {
-          const head = tab.locator('[data-slot="head"] > [data-k2-part="Bar"]').first();
-          const links = head.locator('[data-k2-part="Tabs"] a');
+          // The mockup's head row (spaces-v2-mockup v6, frame "settings"): the Space's mark and the page's name, then the
+          // four tabs as links; the phone keeps the tabs and leaves the name to the shell's bar.
+          const head = tab.locator('[data-slot="head"] .sp-shead1').first();
+          const links = head.getByRole("navigation", { name: "Space settings" }).getByRole("link");
           expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
+          expect(await head.locator('a[aria-current="page"]').textContent()).toBe("General");
+          expect(await head.getByRole("heading", { name: "Space settings" }).isVisible()).toBe(view !== phone);
           // Every tab stands whole on the screen, in the head's one row.
           const box = await head.boundingBox();
           for (const name of TABS) {
@@ -32,10 +36,10 @@ describe("a Space's settings on v2", () => {
             expect(link && box && link.width > 0 && link.x >= 0 && link.x + link.width <= view.width && link.y >= box.y).toBe(true);
           }
           // The pane carries no head of its own: the tabs are not a second row.
-          expect(await tab.locator('[data-k2-part="Pane"] [data-k2-part="Tabs"]').count()).toBe(0);
-          // The tabs lead the head, on its text edge, as a Space's views do.
+          expect(await tab.locator('[data-k2-part="Pane"] nav').count()).toBe(0);
+          // On the phone the tabs lead the head, on its text edge.
           const first = await links.first().boundingBox();
-          expect(first && box && first.x - box.x <= 24).toBe(true);
+          if (view === phone) expect(first && box && first.x - box.x <= 24).toBe(true);
           expect(await layoutProblems(tab)).toEqual([]);
         } finally {
           await context.close();
