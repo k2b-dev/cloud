@@ -1958,6 +1958,12 @@
 .k2-ui .k2-row > * {
   min-width: 0;
 }
+/* A Row placed directly in markup ported from a mockup (`data-port`, a screen's own HTML in a Canvas): the port's
+   column is its edge, so its text and its line start there, as the mockups draw rows in a column; a row at a level
+   keeps its steps. In a v2 List, Section, Band or Group inside the port it keeps that primitive's edge. */
+.k2-ui [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-digest) > .k2-row {
+  --k2-edge: 0px;
+}
 /* a row at a level (Row level): one step further in per level, five steps at the sixth; its line stays edge to
    edge, and nothing folds */
 .k2-ui .k2-row[data-level] {

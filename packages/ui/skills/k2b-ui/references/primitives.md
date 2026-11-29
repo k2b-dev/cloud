@@ -409,7 +409,12 @@ content, a list and its detail, one section and the next. A `Row`:
   `aria-level`. Nothing folds: places that open and close are a `Nav`
   group's `tree` or a `Table tree`.
 
-Rows may also stand directly in a `Section` or `Band`.
+Rows may also stand directly in a `Section` or `Band`. In a screen ported
+from its mockup (its own markup in a `Canvas`, the root marked
+`data-port`), a `Row` placed directly in the port's own column starts at
+that column's edge, text and line, as the mockups draw rows in a column; in
+a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
+primitive's edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
