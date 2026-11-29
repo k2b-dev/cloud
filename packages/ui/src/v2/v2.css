@@ -2195,6 +2195,11 @@
 .k2-ui .k2-list > .k2-row:last-child {
   border-bottom: 0;
 }
+/* a column ends without a line too: the last section, band or row of a pane draws none under it, on a wide screen as
+   on the phone; a line parts two things and never stands under the last one */
+.k2-ui .k2-scroll > :is(.k2-sec, .k2-band, .k2-row):last-child {
+  border-bottom: 0;
+}
 /* A small table (in a group, on a record) wraps its text like the mockup; a table with column widths keeps one line
    and cuts with "…" (variant a): cut text never widens its column. */
 .k2-ui .k2-table td > .k2-cell-line {
