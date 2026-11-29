@@ -101,10 +101,10 @@ export function ReaderMessage(props: {
       </Show>
       <div class="body">{props.body}</div>
       <Show when={props.attachments.length > 0}>
-        <div class="att" role="list" aria-label={props.attachmentsLabel}>
+        <div class="att" role="group" aria-label={props.attachmentsLabel}>
           <For each={props.attachments}>
             {(file) => (
-              <a class="file" role="listitem" href={file.href}>
+              <a class="file" href={file.href}>
                 <i class={`ti ti-${file.icon}${file.icon === "file-type-pdf" ? " pdf" : ""}`} aria-hidden="true" />
                 <span>
                   {file.name}

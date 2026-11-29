@@ -101,7 +101,8 @@
 .mail-rp .facts dt {
   font-size: 12px;
   line-height: 16px;
-  color: var(--k2-n500);
+  /* n600, not the mockup's n500: the labels keep 4.5:1 on the tinted head */
+  color: var(--k2-n600);
 }
 .mail-rp .facts dd {
   margin-top: 2px;
@@ -161,7 +162,7 @@
 .mail-rp .brief .bm {
   min-width: 0;
   font-size: 12px;
-  color: var(--k2-n500);
+  color: var(--k2-n600);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -192,7 +193,7 @@
 }
 .mail-rp .brief .sub {
   font-size: 12px;
-  color: var(--k2-n500);
+  color: var(--k2-n600);
 }
 .mail-rp .brief .sub.bad {
   color: var(--k2-bad);

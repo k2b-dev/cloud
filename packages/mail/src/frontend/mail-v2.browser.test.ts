@@ -89,7 +89,7 @@ describe("Mail on the v2 pilot", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
-        expect((await layoutProblems(page))).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
           return Object.fromEntries(
@@ -441,7 +441,7 @@ describe("Mail on the v2 pilot", () => {
         await settled(page);
         expect(await place()).toEqual(before);
         expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
-        expect((await layoutProblems(page))).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
         await settled(page);
@@ -1004,8 +1004,8 @@ describe("Mail on the v2 pilot in its live states", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
       await settled(page);
-      expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="list"]').count()).toBe(1);
-      expect((await layoutProblems(page))).toEqual([]);
+      expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="group"]').count()).toBe(1);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1036,7 +1036,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
       const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
       expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
-      expect((await layoutProblems(page))).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1049,7 +1049,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       await page.locator('[data-k2-part="StatusRow"]').getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
       await settled(page);
-      expect((await layoutProblems(page))).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
     } finally {
       await page.close();
     }
