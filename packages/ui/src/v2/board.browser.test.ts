@@ -155,14 +155,15 @@ test("arranged: grip, sizes S M L with the current one chosen, Einstellen where 
   });
 });
 
-test("arranging moves nothing: every tile keeps its box when the tools come", async () => {
-  await withPage({ width: 1440 }, async (page) => {
-    const before = await boxes(page);
-    await page.getByRole("button", { name: "Anpassen" }).click();
-    await settled(page);
-    expect(await boxes(page)).toEqual(before);
+for (const width of [1440, 390])
+  test(`${width}: arranging moves nothing: every tile keeps its box when the tools come`, async () => {
+    await withPage({ width }, async (page) => {
+      const before = await boxes(page);
+      await page.getByRole("button", { name: "Anpassen" }).click();
+      await settled(page);
+      expect(await boxes(page)).toEqual(before);
+    });
   });
-});
 
 test("sizes, settings, ← → and × report to the page; the focus stays on the board after ×", async () => {
   await withPage({ width: 1440, arrange: true }, async (page) => {

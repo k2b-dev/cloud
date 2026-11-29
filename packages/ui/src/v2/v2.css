@@ -7763,7 +7763,10 @@
   display: flex;
   flex-direction: column;
   padding-bottom: 8px;
-  overflow: hidden;
+  /* content longer than its tile (a long list) scrolls inside it; the tile keeps its size */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 /* arranged: the tools stand over the foot of the tile, its content rests under them */
 .k2-ui .k2-board-tools {
@@ -7901,9 +7904,6 @@
   }
   .k2-ui .k2-board-empty {
     min-height: 0;
-  }
-  .k2-ui .k2-board-tile:has(.k2-board-tools) > .k2-board-body {
-    padding-bottom: 50px;
   }
 }
 @media (forced-colors: active) {
