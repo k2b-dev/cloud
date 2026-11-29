@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, rule, workflowSchema } from "./ci-gate";
+import { gateStep, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
@@ -73,7 +73,9 @@ test("draft events run only the light jobs; ready PRs, merge groups, and dispatc
     const isDraft = evaluateCondition(step?.env?.IS_DRAFT?.slice(3, -2) ?? "false", eventName, draft);
     expect(isDraft).toBe(eventName === "pull_request" && draft === true);
     for (const changed of [true, false]) {
+      // A stop job depends on another job's result, not on the event; its own test covers it.
       const selected = Object.entries(workflow.jobs)
+        .filter(([id]) => !stoppedJobs.map(stopJobId).includes(id))
         .filter(
           ([id, job]) =>
             id === "gate" || job.if === undefined || (typeof job.if === "string" && evaluateCondition(job.if, eventName, draft, changed)),
@@ -152,6 +154,32 @@ test("a .github file that a ci.yml step runs is a shared input, so changing it r
   expect([...files].filter((file) => !new RegExp(shared).test(file))).toEqual([]);
 });
 
+test("a failed merge group stops its run; a pull request and a passing merge group run every job", () => {
+  const stops = (eventName: string, failed: boolean) =>
+    new Function("failure", "github", `return (${stopCondition})`)(() => failed, { event_name: eventName }) === true;
+  expect(stops("merge_group", true)).toBeTrue();
+  expect(stops("merge_group", false)).toBeFalse();
+  expect(stops("pull_request", true)).toBeFalse();
+  expect(stops("workflow_dispatch", true)).toBeFalse();
+  expect(stoppedJobs).toEqual(["check", "docs"]);
+  for (const target of stoppedJobs) {
+    const job = workflow.jobs[stopJobId(target)];
+    expect(job?.needs).toEqual([target]);
+    expect(job?.if).toBe(stopCondition);
+    expect(job?.steps.map((step) => [step.uses, step.run])).toEqual([[undefined, stopCommand]]);
+    // The gate never waits for a stop job, so a green run reports as soon as its jobs end.
+    expect(jobs).not.toContain(stopJobId(target));
+  }
+});
+
+test("only the stop jobs may write actions; every other job keeps a read-only token for actions", () => {
+  const writers = Object.entries(workflow.jobs)
+    .filter(([, job]) => (job.permissions ?? workflow.permissions)?.actions === "write")
+    .map(([id]) => id);
+  expect(writers).toEqual(stoppedJobs.map(stopJobId));
+  expect(workflow.permissions).toEqual({ contents: "read" });
+});
+
 test("ci.yml passes the rule", async () => {
   expect(await rule.run({ workspaceRoot, fix: false, flags: new Set() })).toEqual([]);
 });
@@ -181,6 +209,34 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
         "IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}",
         "IS_DRAFT: ${{ github.event.pull_request.draft == true }}",
         "the gate step must restrict IS_DRAFT to an actual draft pull_request event",
+      ],
+      ["  stop-after-docs:\n", "  stop-docs-later:\n", "stop-after-docs must stop a failed merge group run after docs"],
+      [`if: ${stopCondition}`, "if: failure()", `stop-after-check must run only with \`if: ${stopCondition}\``],
+      ["    needs: check\n", "    needs: [check, setup]\n", "stop-after-check must need only check"],
+      [
+        "    steps:\n      - env:\n          GH_TOKEN",
+        "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - env:\n          GH_TOKEN",
+        `stop-after-check must run one step, \`${stopCommand}\` with GH_TOKEN, and check out nothing`,
+      ],
+      [
+        "    permissions:\n      actions: write\n",
+        "    permissions:\n      actions: write\n      contents: read\n",
+        "stop-after-check must have only `actions: write`",
+      ],
+      [
+        "permissions:\n  contents: read\n\n",
+        "permissions:\n  contents: read\n  actions: write\n\n",
+        "ci.yml may grant `actions: write` only to its stop jobs, not to the workflow",
+      ],
+      [
+        "      pull-requests: read\n",
+        "      pull-requests: read\n      actions: write\n",
+        "check may not have `actions: write`; only the stop jobs may",
+      ],
+      [
+        "    needs: [changes, mirror, setup, check,",
+        "    needs: [changes, mirror, setup, check, stop-after-check,",
+        "jobs.gate.needs lists stop-after-check, which it must not",
       ],
     ]) {
       expect(sourceText).toContain(before);
@@ -230,6 +286,8 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
       "MAY_SKIP lists lint, which it must not",
       "MAY_SKIP lists setup, which it must not",
       "site needs ui, which may be skipped; a cascading skip would hide in the gate",
+      "stop-after-check must stop a failed merge group run after check",
+      "stop-after-docs must stop a failed merge group run after docs",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });
