@@ -1,4 +1,4 @@
-import { Cover, Empty, Pane, useLocale, Workspace } from "@k2b/ui/v2";
+import { Cover, Empty, Pane, pageAccent, useLocale, Workspace } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { PublicStatus } from "../../../../contracts";
 import { venueMessages } from "../../../../messages";
@@ -17,7 +17,7 @@ export const GuestFeedbackPage = (props: { status: PublicStatus | null; backUrl:
       {(status) => {
         const name = () => status().venue.name;
         return (
-          <Workspace accent={status().venue.accentColor} head={<Head status={status()} t={t()} />}>
+          <Workspace accent={pageAccent(status().venue.accentColor)} head={<Head status={status()} t={t()} />}>
             <Pane label={t().feedback}>
               {/* the slim banner says where the guest is; without one nothing stands here */}
               <Cover src={status().venue.bannerBase64 ?? undefined} alt="" slim />

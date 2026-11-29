@@ -6,7 +6,8 @@ import "../../ssr-test-plugin";
 import type { PublicSection, PublicStatus } from "../../../contracts";
 import { cafe, guestStates, saturdayAt, statusAt } from "./guest-page.browser-fixture";
 
-const { GuestPage, GuestUnavailable, guestMeasure, linkIcon, linkTarget, venueIconName } = await import("./guest-page");
+const { GuestPage, GuestUnavailable, guestMeasure, venueIconName } = await import("./guest-page");
+const { linkIcon, linkTarget } = await import("./guest-page.port");
 const { formatPhone } = await import("../../../phone-format");
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
 
@@ -97,8 +98,9 @@ describe("Venue guest page: content and facts", () => {
   test("the changed hours start tomorrow: today stands in the hero only", () => {
     const words = text(guest(guestStates.worst()));
     expect(words.split("Lange Nacht der Wissenschaften").length - 1).toBe(1);
-    expect(words).toContain("Mo., 30. Nov. Geschlossen Grundreinigung");
-    expect(words).toContain("Mi., 9. Dez. 08:00–10:00 Frühstück für Erstsemester");
+    // the reason follows the state on its line
+    expect(words).toContain("Mo., 30. Nov. Geschlossen · Grundreinigung");
+    expect(words).toContain("Mi., 9. Dez. 08:00–10:00 · Frühstück für Erstsemester");
     // today's row shows the special opening instead of the regular Saturday
     expect(words).toContain("Samstag 18:00–23:00");
     expect(words).toContain("Montag Mittagstisch 11:30–14:00 17:00–22:00");
@@ -106,14 +108,14 @@ describe("Venue guest page: content and facts", () => {
 
   test("a day with a break draws both windows on its track, a closed day none", () => {
     const html = guest(guestStates.breaks());
-    const bars = (html.match(/data-k2-part="RangeBar"[^>]*>([\s\S]*?)<\/span>/g) ?? []).map((bar) => bar.match(/<i /g)?.length ?? 0);
+    const bars = (html.match(/class="vg-range"[^>]*>([\s\S]*?)<\/span>/g) ?? []).map((bar) => bar.match(/<i /g)?.length ?? 0);
     // Monday to Thursday with a break, Friday and Saturday whole, Sunday closed
     expect(bars).toEqual([2, 2, 2, 2, 1, 1, 0]);
   });
 
   test("a closure today marks today's row in warn", () => {
     const html = guest(guestStates.exception());
-    expect(html).toMatch(/aria-current="true"[\s\S]*?Samstag[\s\S]*?data-tone="warn"[^>]*>Geschlossen</);
+    expect(html).toMatch(/aria-current="date"[\s\S]*?Samstag[\s\S]*?class="vg-v vg-warn"[^>]*>Geschlossen</);
   });
 
   test("links lead only where visitors can follow them, each with the sign of its kind", () => {
@@ -189,19 +191,21 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
   });
 
   test("the state takes the venue's ink while open, and stays neutral while closed", () => {
-    const figure = (html: string) => html.match(/<[^>]*data-k2-part="Text"[^>]*>Geöffnet</)?.[0] ?? "";
-    expect(figure(guest(guestStates.open()))).toContain('data-tone="app"');
-    expect(guest(guestStates.closed())).not.toMatch(/data-tone="app"[^>]*>(Geschlossen|Öffnet)/);
-    // a special opening today is said in the venue's colour, a closure in warn
-    expect(guest(guestStates.worst())).toMatch(/data-tone="app"[^>]*>Sonderöffnung 18:00–23:00/);
-    expect(guest(guestStates.exception())).toMatch(/data-tone="warn"[^>]*>Statt 10:00–15:00/);
+    expect(guest(guestStates.open())).toMatch(/class="vg-figure"[^>]*>Geöffnet</);
+    expect(guest(guestStates.closed())).toMatch(/class="vg-figure vg-neutral"[^>]*>Geschlossen</);
+    expect(guest(guestStates.later())).toMatch(/class="vg-figure vg-neutral"[^>]*>Öffnet um 10:00</);
+    // a special opening today is said in the venue's colour, a closure in warn, each after its dot
+    expect(guest(guestStates.worst())).toMatch(
+      /class="vg-why vg-app"[^>]*><span class="vg-dot vg-app"[^>]*><\/span>Sonderöffnung 18:00–23:00/,
+    );
+    expect(guest(guestStates.exception())).toMatch(/class="vg-why"[^>]*><span class="vg-dot vg-warn"[^>]*><\/span>Statt 10:00–15:00/);
   });
 
   test("the hero takes a tint of the venue's colour only where no banner stands above it", () => {
-    const hero = (html: string) => html.match(/<section[^>]*data-k2-part="Band"[^>]*>/)?.[0] ?? "";
-    expect(hero(guest(guestStates.open()))).not.toContain("data-tone");
-    expect(hero(guest(guestStates.nobrand()))).toContain('data-tone="app"');
-    expect(hero(guest(guestStates.bar()))).toContain('data-tone="app"');
+    const hero = (html: string) => html.match(/<div class="vg-hero[^"]*"/)?.[0] ?? "";
+    expect(hero(guest(guestStates.open()))).toBe('<div class="vg-hero"');
+    expect(hero(guest(guestStates.nobrand()))).toBe('<div class="vg-hero vg-tinted"');
+    expect(hero(guest(guestStates.bar()))).toBe('<div class="vg-hero vg-tinted"');
   });
 
   test("the head leads with the venue's square mark: its logo, or its icon on its colour", () => {
@@ -230,33 +234,45 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
 });
 
 describe("Venue guest page: menu rows and links as the mockup draws them", () => {
-  /** The opening tag of each row with `title` as its first line. */
+  /** The row (`<li>`) whose first line is `title`. */
   const rowOf = (html: string, title: string) => {
     const at = html.indexOf(`>${title}<`);
-    const start = html.lastIndexOf('data-k2-part="Row"', at);
-    return html.slice(html.lastIndexOf("<", start), html.indexOf(">", start) + 1);
+    return html.slice(html.lastIndexOf("<li", at), html.indexOf("</li>", at));
   };
+  const lines = (row: string) => ["vg-t1", "vg-t2", "vg-t3"].filter((line) => row.includes(`class="${line}"`));
 
-  test("a dish: its name strong, its description, then its info on the quiet third line; the menu in the reading measure", () => {
+  test("a dish: its name, its description, then its info on the quiet third line; menus and links in the reading measure", () => {
     const html = guest(guestStates.open());
-    const dal = rowOf(html, "Linsen-Dal mit Basmatireis");
-    expect(dal).toContain('data-lines="3"');
-    expect(dal).toContain("data-strong");
-    // a dish with only a price keeps one line
-    expect(rowOf(html, "Espresso")).toContain('data-lines="1"');
-    expect(rowOf(html, "Cappuccino")).toContain('data-lines="2"');
-    for (const title of ["Heute auf der Karte", "Kaffee und Getränke", "Über uns", "Kontakt und Wege"])
-      expect(html).toMatch(new RegExp(`<section[^>]*aria-label="${title}"[^>]*data-measure=""`));
+    expect(lines(rowOf(html, "Linsen-Dal mit Basmatireis"))).toEqual(["vg-t1", "vg-t2", "vg-t3"]);
+    // a dish with only a price keeps one line, its price at the end
+    expect(lines(rowOf(html, "Espresso"))).toEqual(["vg-t1"]);
+    expect(rowOf(html, "Espresso")).toContain('<div class="vg-end">1,60 €</div>');
+    expect(lines(rowOf(html, "Cappuccino"))).toEqual(["vg-t1", "vg-t2"]);
+    for (const title of ["Heute auf der Karte", "Kaffee und Getränke", "Kontakt und Wege"])
+      expect(html).toMatch(new RegExp(`<section class="vg-sec" aria-label="${title}"[^>]*><div class="vg-measure">`));
+    // the count stands in the head, on the title's line
+    expect(html).toMatch(/<h2>Heute auf der Karte <em>4<\/em><\/h2>/);
   });
 
   test("each link leads with its sign on a quiet square and ends with a chevron", () => {
     const html = guest(guestStates.open());
     const links = html.slice(html.indexOf(">Kontakt und Wege<"));
-    expect(links.match(/data-k2-part="Mark"/g)?.length).toBe(4);
-    expect(links.match(/data-name="chevron-right"/g)?.length).toBe(4);
-    for (const sign of ["map-pin", "phone", "mail", "world"]) expect(links).toContain(`data-name="${sign}"`);
-    // the label strong, as a dish's name
-    expect(links.match(/data-k2-part="Row"[^>]*data-strong/g)?.length).toBe(4);
+    expect(links.match(/class="vg-mark vg-n"/g)?.length).toBe(4);
+    expect(links.match(/ti-chevron-right/g)?.length).toBe(4);
+    for (const sign of ["map-pin", "phone", "mail", "world"]) expect(links).toContain(`ti ti-${sign}`);
+    expect(links.match(/<a class="vg-r vg-link" href=/g)?.length).toBe(4);
+  });
+
+  test("the week has no head row and an axis under its bars; the changed hours say their window in their head", () => {
+    const html = guest(guestStates.open());
+    const week = html.slice(html.indexOf('aria-label="Öffnungszeiten"'), html.indexOf('aria-label="Geänderte Zeiten"'));
+    expect(week).not.toContain("<th");
+    expect(week).not.toContain('role="columnheader"');
+    expect(text(week.slice(week.indexOf('class="vg-axis"')))).toContain("6 12 18 24");
+    expect(html).toMatch(/<h2>Geänderte Zeiten <em>3<\/em><\/h2><span class="vg-note">nächste 30 Tage<\/span>/);
+    // a special opening carries the neutral grey dot, a closure the warn dot
+    expect(html).toMatch(/<span class="vg-dot"[^>]*><\/span><span class="vg-why-text"><b>18:00–23:00<\/b>/);
+    expect(html).toMatch(/<span class="vg-dot vg-warn"[^>]*><\/span><span class="vg-why-text"><b>Geschlossen<\/b>/);
   });
 
   test("a link's sign follows its kind, and a site plan or map by its label or its address", () => {

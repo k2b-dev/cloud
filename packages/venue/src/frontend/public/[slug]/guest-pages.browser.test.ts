@@ -160,7 +160,7 @@ type Opened = { context: BrowserContext; tab: Page; errors: string[]; sends: unk
 const open = async (
   view: View,
   rendered: Promise<{ html: string; style: string }>,
-  options: { island?: object; answers?: Feedback[]; theme?: "light" | "dark" } = {},
+  options: { island?: object; answers?: Feedback[]; theme?: "light" | "dark"; textFont?: "plex" | "fallback" } = {},
 ) => {
   const page = await rendered;
   const theme = options.theme ?? "light";
@@ -188,6 +188,9 @@ const open = async (
     const url = new URL(route.request().url());
     if (url.pathname === "/island.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: island });
     // the fonts and the Tabler preset with every one of its font faces, as @k2b/ui builds them
+    // Core serves Plex with `font-display: optional` and preloads it, so a page never swaps its text font; this
+    // harness serves @k2b/ui's `swap` preset, so a test that measures layout shifts keeps the fallback instead
+    if (url.pathname === "/ui/plex.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/venue/public/") && url.pathname.endsWith("/feedback")) {
       sends.push(JSON.parse(route.request().postData() ?? "null"));
@@ -203,7 +206,8 @@ const open = async (
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
       body:
-        `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+        // the document's title, as the route sets it (`c.get("page").title`)
+        `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Venue</title>` +
         `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
         `<body class="k2b-ui k2-ui" style="${page.style}">${page.html}${script}</body></html>`,
     });
@@ -238,6 +242,16 @@ const box = (tab: Page, selector: string) =>
       (element) => element.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number; width: number },
     );
 
+type Locator = ReturnType<Page["locator"]>;
+
+/** The box of the first element a locator finds. */
+const rect = (locator: Locator) =>
+  locator
+    .first()
+    .evaluate(
+      (element) => element.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number; width: number },
+    );
+
 describe("Venue guest page on v2", () => {
   const states: GuestState[] = ["open", "later", "closed", "exception", "nosections", "nobrand", "nofeedback", "bar", "worst", "breaks"];
   for (const state of states)
@@ -266,7 +280,7 @@ describe("Venue guest page on v2", () => {
     const status = guestStates.open();
     const { context, tab } = await open(desktop, guestHtml(status));
     try {
-      const main = tab.locator('[data-k2-part="Pane"]').first();
+      const main = tab.locator(".vg-main");
       const text = (await main.innerText()).replace(/\s+/g, " ");
       expect(text.indexOf("Geöffnet")).toBeLessThan(text.indexOf("Ab 1. Dezember nur noch Pfandbecher"));
       expect(text).toContain("bis 15:00");
@@ -276,19 +290,19 @@ describe("Venue guest page on v2", () => {
       expect(places.every((place) => place >= 0)).toBe(true);
       expect(places).toEqual(places.toSorted((a, b) => a - b));
       // the week stands beside the sections, at its fixed width
-      const side = await box(tab, '[data-k2-part="Pane"][data-side]');
-      const first = await box(tab, '[data-k2-part="Pane"][aria-label="Heute"]');
+      const side = await box(tab, ".vg-side");
+      const first = await box(tab, ".vg-main");
       expect(side.left).toBeGreaterThan(first.left);
       expect(Math.round(side.width)).toBe(360);
-      expect(await tab.locator('[data-k2-part="Pane"][data-side]').innerText()).toContain("Öffnungszeiten");
+      expect(await tab.locator(".vg-side").innerText()).toContain("Öffnungszeiten");
       // today's row stands out; the changes start tomorrow and name their reason
-      expect(await tab.locator('[data-k2-part="Pane"][data-side] [aria-current="true"]').count()).toBeGreaterThan(0);
-      const side_text = await tab.locator('[data-k2-part="Pane"][data-side]').innerText();
+      expect(await tab.locator('.vg-side [aria-current="date"]').count()).toBe(1);
+      const side_text = await tab.locator(".vg-side").innerText();
       expect(side_text).toContain("Geänderte Zeiten");
       expect(side_text).toContain("Personalversammlung");
       // each change's reason wraps whole in the narrow column: nothing is cut
       const cut = await tab
-        .locator('[data-k2-part="Pane"][data-side] [data-k2-part="Facts"] dd')
+        .locator(".vg-side .vg-cr .vg-v")
         .evaluateAll((values) => values.filter((value) => value.scrollWidth > value.clientWidth + 1).length);
       expect(cut).toBe(0);
     } finally {
@@ -300,7 +314,7 @@ describe("Venue guest page on v2", () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
-        const column = await box(tab, '[data-k2-part="Pane"][aria-label="Heute"]');
+        const column = await box(tab, ".vg-main");
         const prices = await tab
           .getByText(/^\d+,\d{2} €$/)
           .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().right));
@@ -325,7 +339,7 @@ describe("Venue guest page on v2", () => {
         expect(Math.round(cover.width)).toBe(Math.round(outer.width));
         expect(cover.bottom - cover.top).toBeGreaterThanOrEqual(120);
         expect(cover.bottom - cover.top).toBeLessThanOrEqual(180);
-        const hero = await box(tab, '[data-k2-part="Pane"][aria-label="Heute"]');
+        const hero = await box(tab, ".vg-hero");
         expect(hero.top).toBeGreaterThanOrEqual(cover.bottom - 1);
       } finally {
         await context.close();
@@ -354,8 +368,8 @@ describe("Venue guest page on v2", () => {
   test("on the phone the week follows the sections, under the hero and the content", async () => {
     const { context, tab } = await open(phone, guestHtml(guestStates.open()));
     try {
-      const side = await box(tab, '[data-k2-part="Pane"][data-side]');
-      const first = await box(tab, '[data-k2-part="Pane"][aria-label="Heute"]');
+      const side = await box(tab, ".vg-side");
+      const first = await box(tab, ".vg-main");
       expect(side.top).toBeGreaterThanOrEqual(first.bottom - 1);
     } finally {
       await context.close();
@@ -365,11 +379,11 @@ describe("Venue guest page on v2", () => {
   test("a closure today says so in the hero and in today's row, in warn", async () => {
     const { context, tab } = await open(desktop, guestHtml(guestStates.exception()));
     try {
-      const main = (await tab.locator('[data-k2-part="Pane"]').first().innerText()).replace(/\s+/g, " ");
+      const main = (await tab.locator(".vg-main").innerText()).replace(/\s+/g, " ");
       expect(main).toContain("Heute geschlossen");
       expect(main).toContain("Statt 10:00–15:00 · Inventur");
       expect(main).toContain("Öffnet Montag, 30. Nov. um 08:00");
-      expect(await tab.locator('[data-k2-part="Pane"][data-side] [data-k2-part="Text"][data-tone="warn"]').innerText()).toBe("Geschlossen");
+      expect(await tab.locator('.vg-side [aria-current="date"] .vg-v.vg-warn').innerText()).toBe("Geschlossen");
     } finally {
       await context.close();
     }
@@ -384,7 +398,7 @@ describe("Venue guest page on v2", () => {
       expect(text).toContain("bis 23:00");
       expect(text).toContain("Morgen 10:00–13:00");
       expect(await tab.getByRole("heading", { level: 1 }).innerText()).toContain("Erdgeschoss");
-      expect(await tab.locator('[data-k2-part="Section"], [data-k2-part="Notice"]').count()).toBeGreaterThanOrEqual(10);
+      expect(await tab.locator(".vg-sec, .vg-ntc").count()).toBeGreaterThanOrEqual(10);
     } finally {
       await context.close();
     }
@@ -401,6 +415,229 @@ describe("Venue guest page on v2", () => {
       } finally {
         await context.close();
       }
+    }
+  }, 60_000);
+});
+
+/** axe-core as @k2b/ui's browser tests load it (resolved from there, so Venue takes on no dependency). */
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+
+/** The rule violations axe finds on the page as it stands (WCAG 2.0/2.1 A and AA, and best practice). */
+const violations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    type Found = { id: string; nodes: { target: string[] }[] };
+    const axe = (window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Found[] }> } }).axe;
+    const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } });
+    // the page's one landmark is the layout's main; its parts are named regions, not landmarks of their own
+    return result.violations
+      .filter((found) => found.id !== "region")
+      .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
+
+/** The elements the page moved while it loaded, where the browser reports layout shifts (Chromium); none elsewhere. */
+const layoutShifts = (tab: Page) =>
+  tab.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift")) return done([]);
+        type Shift = PerformanceEntry & { sources?: { node?: Node | null }[] };
+        const named = (node: Node | null | undefined) =>
+          node instanceof Element
+            ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${node.textContent?.slice(0, 24) ?? ""}`
+            : "?";
+        new PerformanceObserver((list, observer) => {
+          observer.disconnect();
+          done(list.getEntries().flatMap((entry) => ((entry as Shift).sources ?? []).map((source) => named(source.node))));
+        }).observe({ type: "layout-shift", buffered: true });
+        // no entry at all is no shift: the observer stays silent, so the next frame answers
+        requestAnimationFrame(() => requestAnimationFrame(() => done([])));
+      }),
+  );
+
+describe("Venue guest page: what the port of the approved mockup brings back", () => {
+  test("long names wrap whole: a dish, a notice title and the reason of a change are never cut", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab } = await open(view, guestHtml(guestStates.worst()));
+      try {
+        const lines = (locator: Locator) =>
+          locator.first().evaluate((element) => ({
+            lines: Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
+            cut: element.scrollWidth > element.clientWidth + 1,
+          }));
+        const dish = await lines(tab.locator(".vg-t1").filter({ hasText: /^Vegane Rote-Bete-Lasagne/ }));
+        expect(dish.lines).toBeGreaterThanOrEqual(2);
+        expect(dish.cut).toBe(false);
+        const notice = await lines(tab.locator(".vg-ntc b").filter({ hasText: /^Aufzug außer Betrieb/ }));
+        expect(notice.lines).toBeGreaterThanOrEqual(2);
+        expect(notice.cut).toBe(false);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a section's rows have a quiet line between them, none above the first and none after the last", async () => {
+    const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
+    try {
+      const lists = await tab.locator(".vg-rows, .vg-chg").evaluateAll((elements) =>
+        elements.map((list) =>
+          [...list.children].map((row) => {
+            const style = getComputedStyle(row);
+            return [Number.parseFloat(style.borderTopWidth), Number.parseFloat(style.borderBottomWidth)];
+          }),
+        ),
+      );
+      expect(lists.length).toBe(4);
+      for (const rows of lists) {
+        expect(rows.length).toBeGreaterThan(1);
+        expect(rows[0]).toEqual([0, 0]);
+        for (const row of rows.slice(1)) expect(row).toEqual([1, 0]);
+      }
+      // the line is the quiet one, a step lighter than the line between sections
+      const [row, section] = await Promise.all([
+        tab
+          .locator(".vg-rows > li + li")
+          .first()
+          .evaluate((element) => getComputedStyle(element).borderTopColor),
+        tab
+          .locator(".vg-main > .vg-sec + .vg-sec")
+          .first()
+          .evaluate((element) => getComputedStyle(element).borderTopColor),
+      ]);
+      expect(row).not.toBe(section);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("“nächste 30 Tage” sits at the end of the changed hours' head, on the title's line", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab } = await open(view, guestHtml(guestStates.open()));
+      try {
+        const head = tab.locator(".vg-shead", { hasText: "Geänderte Zeiten" });
+        const [title, note, row] = await Promise.all([rect(head.locator("h2")), rect(head.locator(".vg-note")), rect(head)]);
+        expect(await head.locator(".vg-note").innerText()).toBe("nächste 30 Tage");
+        expect(Math.abs((title.top + title.bottom) / 2 - (note.top + note.bottom) / 2)).toBeLessThanOrEqual(3);
+        expect(Math.abs(note.right - row.right)).toBeLessThanOrEqual(1);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the week has no head row, starts with Monday and has the scale's axis under its bars", async () => {
+    const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
+    try {
+      const week = tab.getByRole("region", { name: "Öffnungszeiten" });
+      expect(await week.locator('th, [role="columnheader"]').count()).toBe(0);
+      expect((await week.locator(".vg-hr").first().innerText()).replace(/\s+/g, " ")).toBe("Montag 08:00–18:00");
+      expect(await week.locator(".vg-axis .vg-sc > span").allInnerTexts()).toEqual(["6", "12", "18", "24"]);
+      const [last, axis, track] = await Promise.all([
+        rect(week.locator(".vg-hr").last()),
+        rect(week.locator(".vg-axis .vg-sc")),
+        rect(week.locator(".vg-range").first()),
+      ]);
+      expect(axis.top).toBeGreaterThanOrEqual(last.bottom - 1);
+      // the axis spans exactly the bars' track
+      expect(Math.abs(axis.left - track.left)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(axis.right - track.right)).toBeLessThanOrEqual(0.5);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a change's reason follows its state on the same line, and a special opening carries a grey dot", async () => {
+    const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
+    try {
+      const rows = tab.locator(".vg-cr");
+      expect((await rows.nth(0).innerText()).replace(/\s+/g, " ")).toBe("Do., 3. Dez. Geschlossen · Personalversammlung");
+      const state = await rect(rows.nth(0).locator("b"));
+      const words = await rect(rows.nth(0).locator(".vg-why-text"));
+      // the reason starts on the state's line, after it
+      expect(Math.abs(words.top - state.top)).toBeLessThanOrEqual(2);
+      const dots = await rows
+        .locator(".vg-dot")
+        .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).backgroundColor));
+      const grey = await tab.evaluate(() => {
+        const probe = document.createElement("i");
+        probe.style.backgroundColor = "var(--k2-n400)";
+        document.querySelector(".venue-guest")!.append(probe);
+        const painted = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return painted;
+      });
+      // closed, special opening, closed
+      expect(dots[1]).toBe(grey);
+      expect(dots[0]).not.toBe(grey);
+      expect(dots[2]).toBe(dots[0]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the hero's statement is large (30/34) with its time beside it (18/24)", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab } = await open(view, guestHtml(guestStates.open()));
+      try {
+        const type = (selector: string) =>
+          tab.locator(selector).evaluate((element) => {
+            const style = getComputedStyle(element);
+            return [style.fontSize, style.lineHeight, style.fontWeight];
+          });
+        expect(await type(".vg-figure")).toEqual(["30px", "34px", "600"]);
+        expect(await type(".vg-until")).toEqual(["18px", "24px", "500"]);
+        const [figure, until] = await Promise.all([box(tab, ".vg-figure"), box(tab, ".vg-until")]);
+        expect(until.left).toBeGreaterThan(figure.right);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  for (const view of [desktop, tablet, phone])
+    test(`axe finds nothing at ${view.name} px, light and dark, and the page does not shift`, async () => {
+      for (const [state, theme] of [
+        ["open", "light"],
+        ["worst", "light"],
+        ["exception", "light"],
+        ["nosections", "light"],
+        ["nobrand", "dark"],
+      ] as const) {
+        const { context, tab } = await open(view, guestHtml(guestStates[state]()), { theme, textFont: "fallback" });
+        try {
+          expect({ state, moved: await layoutShifts(tab) }).toEqual({ state, moved: [] });
+          expect({ state, theme, found: await violations(tab) }).toEqual({ state, theme, found: [] });
+        } finally {
+          await context.close();
+        }
+      }
+    }, 120_000);
+
+  test("the keyboard reaches “Bewerten” and then every link in reading order, each with a visible focus", async () => {
+    const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
+    try {
+      const expected = await tab.locator("main a[href]").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      const reached: (string | null)[] = [];
+      for (let step = 0; step < expected.length; step += 1) {
+        await tab.keyboard.press("Tab");
+        await settled(tab);
+        const focus = await tab.evaluate(() => {
+          const element = document.activeElement as HTMLElement;
+          const style = getComputedStyle(element);
+          // a ring of its own: an outline (the page's links) or v2's focus ring ("Bewerten")
+          return { href: element.getAttribute("href"), ring: style.outlineStyle !== "none" || style.boxShadow !== "none" };
+        });
+        expect(focus.ring).toBe(true);
+        reached.push(focus.href);
+      }
+      expect(reached).toEqual(expected);
+      expect(reached[0]).toBe("/app/venue/public/Cafe01/feedback");
+      expect(reached).toContain("tel:+493012345678");
+    } finally {
+      await context.close();
     }
   }, 60_000);
 });
@@ -423,8 +660,8 @@ const colours = (tab: Page) =>
     };
     const workspace = document.querySelector("[data-k2-workspace]")!;
     const primary = document.querySelector('[data-k2-part="Button"][data-variant="primary"]');
-    const state = document.querySelector('[data-k2-part="Band"] [data-k2-part="Text"][data-tone="app"]');
-    const today = document.querySelector('tr[aria-current] [data-k2-part="RangeBar"] > i');
+    const state = document.querySelector(".vg-figure:not(.vg-neutral)");
+    const today = document.querySelector('.vg-hr[aria-current="date"] .vg-range > i');
     // what the app's own colour paints on this page, outside the Workspace and its accent
     const probe = (property: "color" | "backgroundColor", value: string) => {
       const element = document.createElement("i");
