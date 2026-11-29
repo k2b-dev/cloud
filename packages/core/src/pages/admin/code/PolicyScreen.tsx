@@ -430,15 +430,6 @@ export default function PolicyScreen(props: PolicyScreenProps) {
       nav={props.nav}
       detail={props.section === "groups" && props.query.id ? 520 : undefined}
       detailEmpty={{ icon: "users-group", text: t().chooseGroup }}
-      primary={
-        pick
-          ? {
-              label: pick === "group" ? t().addGroup : t().choosePersonTitle,
-              icon: pick === "group" ? "plus" : "search",
-              onClick: () => setPicking(true),
-            }
-          : undefined
-      }
       // only the policy keeps a head: its path with the way to its history; the other places are named by the admin bar
       // (head rule), and the deed of groups and effective rights ends their status row
       head={

@@ -97,7 +97,6 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
     <AdminWorkspace
       nav={props.nav}
       detail={open() ? 520 : undefined}
-      primary={open() ? undefined : { label: t().addRule, icon: "plus", href: aiAreaHref({ sec: "budgets", rule: "new" }) }}
     >
       <Pane.Split>
         <Pane

@@ -413,7 +413,6 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={data().open.p ? 560 : undefined}
-      primary={data().open.p ? undefined : { label: t().addProvider, icon: "plus", onClick: () => setAdding("provider") }}
     >
       <Pane.Split>
         <Show
