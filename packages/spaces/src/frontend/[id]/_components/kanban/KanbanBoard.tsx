@@ -1481,6 +1481,7 @@ export default function KanbanBoard(props: Props) {
                         <ColumnMark />
                         <span class="sp-v" aria-hidden="true">
                           <span class="sp-vn">{bucket().label}</span>
+                          {/* a space between name and count, so the strip reads "Done 318" as its name starts */}{" "}
                           <em>{countText(bucket())}</em>
                         </span>
                       </button>
