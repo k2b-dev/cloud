@@ -79,9 +79,7 @@ packages/pulse/src/frontend/PulseWorkspace.browser.test.ts | 10
 packages/pulse/src/frontend/SqlConsole.browser.test.ts | 10
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
-packages/spaces/src/frontend/[id]/_components/detail/item-detail.browser-suite.ts | 2
-packages/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 2
-packages/spaces/src/frontend/[id]/_components/workspace/space-head.browser-suite.ts | 1
+packages/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 1
 packages/spaces/src/frontend/calendar/cloud-calendar.browser-suite.ts | 1
 packages/ui/src/actions/command-menu.browser.test.ts | 8
 packages/ui/src/actions/dropdown-search.browser.test.ts | 7
