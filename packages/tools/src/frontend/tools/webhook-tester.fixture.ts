@@ -23,10 +23,11 @@ const endpoint = (index: number, name: string, token: string, requestCount: numb
   createdAt: minutesAgo(60 * 24 * (10 - index)),
 });
 
+// each count matches the requests the fixture logs for its endpoint, so the tab, the strip and the list agree
 export const fixtureEndpoints = (): Endpoint[] => [
-  endpoint(1, "Stripe Zahlungen", "wh_7Kq2fZbX9rT4", 12, 4),
-  endpoint(2, "Shopify Bestellungen", "wh_Lm3pQ8sV1nY6", 8, 37),
-  endpoint(3, "GitHub Deploy", "wh_Rt5wE2uI7oP0", 5, 60 * 26),
+  endpoint(1, "Stripe Zahlungen", "wh_7Kq2fZbX9rT4", 10, 4),
+  endpoint(2, "Shopify Bestellungen", "wh_Lm3pQ8sV1nY6", 7, 37),
+  endpoint(3, "GitHub Deploy", "wh_Rt5wE2uI7oP0", 7, 60 * 26),
   endpoint(4, "Paperless Eingang", "wh_Zx9cV4bN6mA1", 0, null),
 ];
 
@@ -211,7 +212,7 @@ export const fixtureStore = (fixture: WebhookFixture): { endpoints: Endpoint[]; 
 export const fixtureData = (search: string, fixture: WebhookFixture, locale = "de"): WebhookTesterData => {
   const mode = new URLSearchParams(search).get("mode") === "send" ? "send" : "receive";
   const base = { mode, address: search, origin: FIXTURE_ORIGIN, timeZone: "Europe/Berlin", now: FIXTURE_NOW } as const;
-  if (fixture === "error") return { ...base, endpoints: [], logs: [], failed: true };
+  if (fixture === "error") return { ...base, endpoints: [], logs: [], sentCount: 0, failed: true };
   const store = fixtureStore(fixture);
   const t = webhookMessages.resolve([locale]).t;
   const filters = logFilters(mode === "send" ? sentQuery(t).parse(search).state : receivedQuery(t, store.endpoints).parse(search).state);
@@ -219,6 +220,7 @@ export const fixtureData = (search: string, fixture: WebhookFixture, locale = "d
     ...base,
     endpoints: store.endpoints,
     logs: selectLogs(store.logs, mode === "send" ? "outgoing" : "incoming", filters, store.limit),
+    sentCount: store.logs.filter((log) => log.direction === "outgoing").length,
     failed: false,
   };
 };

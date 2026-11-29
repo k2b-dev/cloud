@@ -20,6 +20,7 @@ dbTest("refuses mapped loopback without storing an outgoing log", async () => {
       }),
     ).rejects.toMatchObject({ code: "BLOCKED_TARGET" });
     expect(await webhookTesterService.listOutgoingLogs(owner)).toEqual([]);
+    expect(await webhookTesterService.countOutgoingLogs(owner)).toBe(0);
   } finally {
     await sql`DELETE FROM auth.users WHERE id=${owner}::uuid`;
   }

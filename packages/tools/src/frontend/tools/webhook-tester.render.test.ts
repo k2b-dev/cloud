@@ -66,6 +66,8 @@ afterEach(() => {
 const load = async (address: string, actor: RequestActor = { kind: "user", user }) => {
   setSystemTime(new Date(FIXTURE_NOW));
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
+  // the count on the "Senden" tab, read once per page
+  spies.push(spyOn(webhookTesterService, "countOutgoingLogs").mockResolvedValue(6));
   const app = new Hono<AuthContext & { Variables: { settings: { app: { locale: string; timezone: string } } } }>();
   app.use("*", async (c, next) => {
     c.set("actor", actor);
@@ -103,6 +105,7 @@ test("the loader reads the view, the filters and the open request from the addre
   const received = await load(`/tools/webhooks?endpoint=${endpoints[0]!.id}&method=POST&q=stripe&request=${request}`);
   expect(received.mode).toBe("receive");
   expect(received.failed).toBe(false);
+  expect(received.sentCount).toBe(6);
   expect(received.address).toBe(`?endpoint=${endpoints[0]!.id}&method=POST&q=stripe&request=${request}`);
   expect(incoming).toHaveBeenCalledWith(user.id, { endpointId: endpoints[0]!.id, method: "POST", query: "stripe" });
   expect(outgoing).not.toHaveBeenCalled();

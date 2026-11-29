@@ -83,15 +83,19 @@ const useTester = (data: WebhookTesterData) => {
   return { t, locale, when, rowWhen, request, setRequest, show, copy, toast };
 };
 
-const views = (t: WebhookMessages, mode: "receive" | "send") => (
+/** The two views with their counts: what arrived at the person's endpoints, and what the person sent. */
+const views = (t: WebhookMessages, mode: "receive" | "send", counts: { received: number; sent: number }) => (
   <Tabs
     label={t.views}
     items={[
-      { label: t.modeReceive, icon: "inbox", href: BASE, current: mode === "receive" },
-      { label: t.modeSend, icon: "send", href: `${BASE}?mode=send`, current: mode === "send" },
+      { label: t.modeReceive, icon: "inbox", href: BASE, current: mode === "receive", count: counts.received },
+      { label: t.modeSend, icon: "send", href: `${BASE}?mode=send`, current: mode === "send", count: counts.sent },
     ]}
   />
 );
+
+/** What arrived: the requests each endpoint keeps, summed (the endpoints are loaded in both views). */
+const receivedCount = (endpoints: readonly Endpoint[]) => endpoints.reduce((sum, endpoint) => sum + endpoint.requestCount, 0);
 
 /** The search of the head (its symbol, "/" and its words): Enter applies it to the address, Escape clears it. */
 const SearchInput = (props: { t: WebhookMessages; value: string; onSearch: (text: string) => void }) => (
@@ -260,8 +264,8 @@ function Received(props: { data: WebhookTesterData }) {
   const deeds = (endpoint: Endpoint): MenuEntry[] => {
     const filtered = filterTo(endpoint);
     return [
-      ...(filtered ? [{ label: t().showRequests, icon: "filter", href: addressOf("receive", query().serialize(filtered), null) }] : []),
       { label: t().copyUrl, icon: "copy", onClick: () => copy(urlOf(endpoint)) },
+      ...(filtered ? [{ label: t().showRequests, icon: "filter", href: addressOf("receive", query().serialize(filtered), null) }] : []),
       { label: t().deleteEndpoint({ name: endpoint.name }), icon: "trash", danger: true, onClick: () => void deleteEndpoint(endpoint) },
     ];
   };
@@ -273,7 +277,7 @@ function Received(props: { data: WebhookTesterData }) {
   return (
     <ToolsScreen
       tool="webhooks"
-      views={views(t(), "receive")}
+      views={views(t(), "receive", { received: receivedCount(endpoints()), sent: props.data.sentCount })}
       detail={request() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
       end={
@@ -374,19 +378,20 @@ function Received(props: { data: WebhookTesterData }) {
                       color={endpointMarkOf(endpoint.name).color}
                       label={endpoint.name}
                       href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
-                      // the path in one line, cut with "…" by the cell where it has no room; its copy stands below
-                      value={<Text mono>{shortUrlOf(endpoint)}</Text>}
-                      meta={
-                        <>
-                          {`${t().requestCount({ count: endpoint.requestCount })} · ${
-                            endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
-                          }`}
-                          <Inline>
-                            <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
-                            <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
-                          </Inline>
-                        </>
+                      // the token and the endpoint's "…" (copy first) beside it on one line.
+                      // k2b-ui gap: text in an Inline does not give way, and an app may not add a width rule, so the
+                      // copy cannot stand beside the path only where there is room; it is the first deed of the "…"
+                      value={
+                        <Inline>
+                          <Text type="meta" mono>
+                            {endpoint.token}
+                          </Text>
+                          <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
+                        </Inline>
                       }
+                      meta={`${t().requestCount({ count: endpoint.requestCount })} · ${
+                        endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
+                      }`}
                     />
                   )}
                 </For>
@@ -585,6 +590,8 @@ function Sent(props: { data: WebhookTesterData }) {
     },
   });
   onCleanup(() => send.abort());
+  // the requests sent on this page count on the tab at once; the server's count comes with the next page
+  const [sentHere, setSentHere] = createSignal(0);
   const parseHeaders = (): Record<string, string> | undefined => {
     const text = headers().trim();
     if (!text) return {};
@@ -611,6 +618,7 @@ function Sent(props: { data: WebhookTesterData }) {
     if (outcome !== "success") return;
     const log = send.data()!;
     setComposing(false);
+    setSentHere((count) => count + 1);
     toast(t().requestSent, { status: "ok" });
     try {
       await queries.logs.invalidate();
@@ -630,7 +638,7 @@ function Sent(props: { data: WebhookTesterData }) {
   return (
     <ToolsScreen
       tool="webhooks"
-      views={views(t(), "send")}
+      views={views(t(), "send", { received: receivedCount(props.data.endpoints), sent: props.data.sentCount + sentHere() })}
       detail={request() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().sendRequestTitle, icon: "send", onClick: () => setComposing(true) }}
       end={

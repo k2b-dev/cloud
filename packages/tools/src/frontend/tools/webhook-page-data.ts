@@ -14,6 +14,8 @@ export type WebhookTesterData = {
   address: string;
   endpoints: Endpoint[];
   logs: WebhookLog[];
+  /** How many sent requests the person keeps, for the count on the "Senden" tab. */
+  sentCount: number;
   /** Reading the endpoints or the requests failed; the island offers to try again. */
   failed: boolean;
   /** No person acts (a service account without one): the tester has nothing of its own to show and reads nothing. */
@@ -33,9 +35,13 @@ export const loadWebhookTester = async <T extends AuthContext>(c: Context<T>, ur
     .catch(() => url.origin);
   const base = { mode, address: url.search, origin, timeZone: getTimeZone(c), now: new Date().toISOString() };
   const user = getUserBackedActor(c);
-  if (!user) return { ...base, endpoints: [], logs: [], failed: false, needsPerson: true };
+  if (!user) return { ...base, endpoints: [], logs: [], sentCount: 0, failed: false, needsPerson: true };
   try {
-    const endpoints = (await webhookTesterService.listEndpoints(user.id)).map(normalizeEndpoint);
+    const [rows, sentCount] = await Promise.all([
+      webhookTesterService.listEndpoints(user.id),
+      webhookTesterService.countOutgoingLogs(user.id),
+    ]);
+    const endpoints = rows.map(normalizeEndpoint);
     const filters = logFilters(
       mode === "send" ? sentQuery(t).parse(url.searchParams).state : receivedQuery(t, endpoints).parse(url.searchParams).state,
     );
@@ -47,9 +53,9 @@ export const loadWebhookTester = async <T extends AuthContext>(c: Context<T>, ur
             method: filters.method,
             query: filters.q,
           });
-    return { ...base, endpoints, logs: logs.map(normalizeLog), failed: false };
+    return { ...base, endpoints, logs: logs.map(normalizeLog), sentCount, failed: false };
   } catch {
     // The page still opens: the list says it could not be read and offers to try again.
-    return { ...base, endpoints: [], logs: [], failed: true };
+    return { ...base, endpoints: [], logs: [], sentCount: 0, failed: true };
   }
 };

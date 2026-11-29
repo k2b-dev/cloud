@@ -406,6 +406,17 @@ export const webhookTesterService = {
     return webhookTesterService.listIncomingLogs(ownerUserId, { ...filters, endpointId });
   },
 
+  /** How many sent requests the person keeps (at most MAX_OUTGOING_LOGS_PER_USER): the count on the "Senden" tab. */
+  async countOutgoingLogs(ownerUserId: string): Promise<number> {
+    const [row]: { count: number }[] = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM tools.webhook_logs
+      WHERE owner_user_id = ${ownerUserId}::uuid
+        AND direction = 'outgoing'
+    `;
+    return Number(row?.count ?? 0);
+  },
+
   async listOutgoingLogs(ownerUserId: string, filters: WebhookLogFilters = {}): Promise<WebhookLog[]> {
     const clean = normalizeLogFilters(filters);
     const rows: LogRow[] = await sql`
