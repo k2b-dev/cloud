@@ -14,6 +14,30 @@ export type ItemListGroup = {
 /** Events use their start, tasks use their deadline. */
 export const getEffectiveSchedule = (item: SpaceItem): string | null => (item.startsAt && item.endsAt ? item.startsAt : item.deadline);
 
+/** The next seven days have a group each (mockup v6, frame "list"); every day after them stands in one "Later". */
+const DAYS_OWN_GROUP = 7;
+
+/** The first day of "Later", as a day key (YYYY-MM-DD) in the reader's zone. */
+export const laterFromKey = (dateConfig?: DateContext) =>
+  dates.formatDateKey(dates.addDays(dates.today(dateConfig), DAYS_OWN_GROUP, dateConfig), dateConfig);
+
+/** Whether an item falls in "Later": its day comes after the next seven. */
+export const isLaterItem = (item: SpaceItem, dateConfig?: DateContext) => {
+  const schedule = getEffectiveSchedule(item);
+  return !!schedule && deadlineDayKey(schedule, dateConfig) >= laterFromKey(dateConfig);
+};
+
+/**
+ * How many items a group holds, by the server's counts per group key (a page shows only some): "Later" adds up the
+ * days it holds.
+ */
+export const groupCount = (key: string, groupCounts: Record<string, number> | undefined, dateConfig?: DateContext) => {
+  if (!groupCounts) return undefined;
+  if (key !== "later") return groupCounts[key];
+  const from = `date:${laterFromKey(dateConfig)}`;
+  return Object.entries(groupCounts).reduce((sum, [day, count]) => (day.startsWith("date:") && day >= from ? sum + count : sum), 0);
+};
+
 const scheduleGroup = (item: SpaceItem, dateConfig?: DateContext): ItemListGroup => {
   const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
   const schedule = getEffectiveSchedule(item);
@@ -44,6 +68,7 @@ const scheduleGroup = (item: SpaceItem, dateConfig?: DateContext): ItemListGroup
   if (scheduleKey === tomorrowKey) {
     return { key: `date:${scheduleKey}`, label: t.tomorrow, icon: "ti-sunrise", meta: formatDeadline(scheduleKey, dateConfig) };
   }
+  if (scheduleKey >= laterFromKey(dateConfig)) return { key: "later", label: t.later, icon: "ti-calendar" };
   return {
     key: `date:${scheduleKey}`,
     label: dates.formatWeekdayLong(date, displayContext),
@@ -65,7 +90,7 @@ const groupBySchedule = (items: SpaceItem[], dateConfig?: DateContext) => {
     itemsByGroup[group.key]?.push(item);
   }
 
-  const groupOrder = (key: string) => (key === "overdue" ? 0 : key === "past-events" ? 1 : key === "none" ? 3 : 2);
+  const groupOrder = (key: string) => (key === "overdue" ? 0 : key === "past-events" ? 1 : key === "later" ? 3 : key === "none" ? 4 : 2);
   groups.sort((a, b) => groupOrder(a.key) - groupOrder(b.key) || a.key.localeCompare(b.key));
   return { groups, itemsByGroup };
 };

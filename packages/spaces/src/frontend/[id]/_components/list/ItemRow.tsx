@@ -1,7 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Button, Chip, Row } from "@k2b/ui/v2";
+import { Avatar, Button, Chip, Row, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
@@ -13,6 +13,7 @@ import { setItemCompleted, showCompletion } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import { isLaterItem } from "./item-list-groups";
 
 type ItemRowProps = {
   item: SpaceItem;
@@ -142,13 +143,17 @@ export default function ItemRow(props: ItemRowProps) {
       const time = props.item.allDay
         ? t.allDay
         : `${dates.formatTime(props.item.startsAt!, props.dateConfig)}–${dates.formatTime(props.item.endsAt!, props.dateConfig)}`;
-      return props.agenda ? time : `${dates.formatDateRelative(props.item.startsAt!, props.dateConfig)}, ${time}`;
+      // "Later" holds many days, so its rows say their day too.
+      return props.agenda && !isLaterItem(props.item, props.dateConfig)
+        ? time
+        : `${dates.formatDateRelative(props.item.startsAt!, props.dateConfig)}, ${time}`;
     }
     const deadline = props.item.deadline;
     if (!deadline) return undefined;
     // Grouped by day, the group names the day: a timed task shows its time of day, a date-only one nothing. The Overdue
-    // group holds many days, so an overdue row says its day.
+    // and Later groups hold many days, so their rows say their day.
     if (props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig)) return formatDeadline(deadline, props.dateConfig);
+    if (props.agenda && isLaterItem(props.item, props.dateConfig)) return formatDeadline(deadline, props.dateConfig);
     if (props.agenda) return isDateOnlyDeadline(deadline) ? undefined : dates.formatTime(deadline, props.dateConfig);
     return formatDeadline(deadline, props.dateConfig);
   };
@@ -200,7 +205,10 @@ export default function ItemRow(props: ItemRowProps) {
       onNavigate={() => requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" })}
       end={
         <>
-          <Show when={people().length > 0}>
+          {/* Nobody on it reads "Nobody", quiet, where the people stand (mockup v6). k2b-ui gap (UP): row hover actions –
+              the mockup's row swaps its people and urgency for "I'm on it", "Due" and "…" on hover; Row's `endOnHover`
+              hides the whole end instead. The phone drops "Nobody" with the people column of #4655. */}
+          <Show when={people().length > 0} fallback={<Text type="meta">{t.nobodyAssigned}</Text>}>
             <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
           </Show>
           <Show when={urgent()}>{(priority) => <Chip status={priority() === "urgent" ? "bad" : "warn"}>{priorityLabel()}</Chip>}</Show>

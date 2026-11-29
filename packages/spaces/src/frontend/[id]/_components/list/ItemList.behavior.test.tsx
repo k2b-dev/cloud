@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
@@ -335,6 +335,34 @@ domTest("keeps a ticked task in its group while it leaves, also among the overdu
   jest.advanceTimersByTime(LEAVE_DELAY_MS + COLLAPSE_MS);
   expect(groups()).toEqual([{ group: "Overdue", titles: ["Draft agenda", "Book room", "Send invites"] }]);
 });
+
+// Mockup v6 (frame "list"): a day of its own for each of the next seven days, then one "Later" whose rows say their date
+// and whose count adds up the server's counts of those days; nobody on a task reads "Nobody" where the people stand.
+domTest(
+  "the days after the next seven stand in Later with their dates and its count adds up theirs; nobody assigned reads Nobody",
+  async () => {
+    setSystemTime(new Date("2026-11-30T09:40:00.000Z"));
+    try {
+      const days = { TaskA: "2026-12-02T11:00:00.000Z", TaskB: "2026-12-07T11:00:00.000Z", TaskC: "2026-12-10T11:00:00.000Z" };
+      for (const item of server.values()) server.set(item.id, { ...item, deadline: days[item.id as keyof typeof days] });
+      await mount("active", {
+        groupBy: "deadline",
+        groupCounts: { "date:2026-12-02": 1, "date:2026-12-07": 1, "date:2026-12-10": 4 },
+      });
+      const sections = [...dom.root.querySelectorAll('section[data-k2-part="Section"]')];
+      expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual(["Wednesday · Dec 2", "Later"]);
+      const later = sections[1]!;
+      expect(later.querySelector("h3")?.nextElementSibling?.textContent).toBe("5");
+      const rows = [...later.querySelectorAll('[data-k2-part="Row"]')].map((row) => row.textContent ?? "");
+      expect(rows.length).toBe(2);
+      expect(rows[0]).toContain("Dec 7");
+      expect(rows[1]).toContain("Dec 10");
+      expect(rows.every((row) => row.includes("Nobody"))).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+  },
+);
 
 domTest("collapses a group with its last task, header and gap included, then lets it go", async () => {
   await mount("active", { groupBy: "column" });

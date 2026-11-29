@@ -7,7 +7,7 @@ import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { keepHeld, type LeavingItems } from "../shared/leaving";
 import ItemRow from "./ItemRow";
-import { groupItems } from "./item-list-groups";
+import { groupCount, groupItems } from "./item-list-groups";
 
 type ItemListProps = {
   items: SpaceItem[];
@@ -80,7 +80,7 @@ export default function ItemList(props: ItemListProps) {
           {(group) => (
             <Section
               title={group.meta ? `${group.label} · ${group.meta}` : group.label}
-              count={props.groupCounts?.[group.key] ?? (grouped().itemsByGroup[group.key] ?? []).length}
+              count={groupCount(group.key, props.groupCounts, props.dateConfig) ?? (grouped().itemsByGroup[group.key] ?? []).length}
             >
               <Rows items={grouped().itemsByGroup[group.key] ?? []} />
             </Section>
