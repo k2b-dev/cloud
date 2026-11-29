@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
-import { deadlineDayKey, isDateOnlyDeadline } from "@/presentation/deadline";
+import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
 import { spaceMessages } from "../../messages";
 
 export type ItemListGroup = {
@@ -37,17 +37,18 @@ const scheduleGroup = (item: SpaceItem, dateConfig?: DateContext): ItemListGroup
   const [year = 1970, month = 1, day = 1] = scheduleKey.split("-").map(Number);
   const date = isDateOnlyDeadline(schedule) ? new Date(Date.UTC(year, month - 1, day, 12)) : new Date(schedule);
   const displayContext = isDateOnlyDeadline(schedule) ? { ...dateConfig, timeZone: "UTC" } : dateConfig;
+  // The day once, as the reader writes it: "Today · Mon, Nov 30", "Wednesday · Dec 2"; a year only for another year.
   if (scheduleKey === todayKey) {
-    return { key: `date:${scheduleKey}`, label: t.today, icon: "ti-sun", meta: dates.formatDate(date, displayContext) };
+    return { key: `date:${scheduleKey}`, label: t.today, icon: "ti-sun", meta: formatDeadline(scheduleKey, dateConfig) };
   }
   if (scheduleKey === tomorrowKey) {
-    return { key: `date:${scheduleKey}`, label: t.tomorrow, icon: "ti-sunrise", meta: dates.formatDate(date, displayContext) };
+    return { key: `date:${scheduleKey}`, label: t.tomorrow, icon: "ti-sunrise", meta: formatDeadline(scheduleKey, dateConfig) };
   }
   return {
     key: `date:${scheduleKey}`,
     label: dates.formatWeekdayLong(date, displayContext),
     icon: "ti-calendar",
-    meta: dates.formatDate(date, displayContext),
+    meta: formatDeadline(scheduleKey, dateConfig, { weekday: false }),
   };
 };
 

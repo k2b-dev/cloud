@@ -6,7 +6,7 @@ export const deadlineDayKey = (deadline: string, dateConfig?: DateContext): stri
   isDateOnlyDeadline(deadline) ? deadline : dates.formatDateKey(deadline, { weekStartsOn: 1, ...dateConfig });
 
 /** Calendar dates are formatted on a neutral clock built from their parts, never interpreted as instants. */
-export const formatDeadline = (deadline: string, dateConfig?: DateContext): string => {
+export const formatDeadline = (deadline: string, dateConfig?: DateContext, options: { weekday?: boolean } = {}): string => {
   const context: DateContext = { weekStartsOn: 1, ...dateConfig };
   const allDay = isDateOnlyDeadline(deadline);
   const key = deadlineDayKey(deadline, context);
@@ -14,7 +14,7 @@ export const formatDeadline = (deadline: string, dateConfig?: DateContext): stri
   const currentYear = dates.formatDateKey(dates.today(context), context).slice(0, 4);
   const date = allDay ? new Date(Date.UTC(year, month - 1, day, 12)) : new Date(deadline);
   const label = new Intl.DateTimeFormat(context.locale ?? "en", {
-    weekday: "short",
+    ...(options.weekday === false ? {} : { weekday: "short" as const }),
     day: "numeric",
     month: "short",
     ...(key.slice(0, 4) !== currentYear ? { year: "numeric" as const } : {}),
