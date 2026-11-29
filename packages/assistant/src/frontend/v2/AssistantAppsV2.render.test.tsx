@@ -26,6 +26,7 @@ const apps = (state: import("../code-overview.fixture").AppsState, locale: Local
       locale,
       get children() {
         return createComponent(AppsV2, {
+          onCreateInChat: () => undefined,
           userId: "fixture",
           timeZone: fixtures.FIXTURE_TIME_ZONE,
           ...fixtures.myAppsFixture(state),
@@ -96,10 +97,11 @@ describe("My apps & automations on v2", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>[\s\S]*?pausiert/);
   });
 
-  test("empty says so without a table; the page's head offers to create in the chat, once", () => {
+  test("empty says so without a table and offers to create in the chat, once", () => {
     const html = apps("leer");
     expect(html).toContain('data-k2-part="Empty"');
-    expect(visible(html)).not.toContain("Im Chat erstellen");
+    // HEAD RULE: no head holds it; the empty state's action is the one way, beside no other.
+    expect(visible(html).split("Im Chat erstellen").length - 1).toBe(1);
     // The empty state explains what Code is here.
     expect(visible(html)).toContain("Dein Code läuft als du, mit deinen Rechten und nicht mehr.");
     expect(html).not.toContain('class="ga-tbl"');

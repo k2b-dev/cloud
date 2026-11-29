@@ -40,8 +40,8 @@ const markIcon = (item: CodeOverviewItem) => {
  * Deviation from the mockup: "Last 14 days" needs runs by day, which Core does not read per app; the column shows the
  * app's last runs (at most `CODE_CARD_RUNS`, its card's read) instead.
  */
-// Creating in the chat is the page head's action (AssistantPageFrame), so the view takes no callback for it.
-export default function AssistantAppsV2(props: Omit<CodeOverviewProps, "onCreateInChat">) {
+// HEAD RULE: no head holds "Im Chat erstellen"; it stands beside the exceptions, and in the empty state as its action.
+export default function AssistantAppsV2(props: CodeOverviewProps) {
   const locale = useLocale();
   const t = () => viewText(locale());
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
@@ -111,13 +111,25 @@ export default function AssistantAppsV2(props: Omit<CodeOverviewProps, "onCreate
                       {t().appsExceptionPaused({ count: o.counts().paused })}
                     </button>
                   </Show>
+                  <Show when={!o.empty()}>
+                    <button type="button" class="ga-btn" onClick={() => props.onCreateInChat()}>
+                      <i class="ti ti-sparkles" aria-hidden="true" />
+                      {t().codeCreateInChat}
+                    </button>
+                  </Show>
                 </div>
               </div>
             </Show>
             <Show
               when={!o.empty()}
               // The explanations belong to the empty state, not to every day (B: only what counts).
-              fallback={<Empty icon="code" text={`${t().codeEmpty} ${t().codeEmptyHint} ${t().codeRunsAsYou}`} />}
+              fallback={
+                <Empty
+                  icon="code"
+                  text={`${t().codeEmpty} ${t().codeEmptyHint} ${t().codeRunsAsYou}`}
+                  action={{ label: t().codeCreateInChat, icon: "sparkles", onClick: () => props.onCreateInChat() }}
+                />
+              }
             >
               <div class="ga-day">
                 <CodeDay
