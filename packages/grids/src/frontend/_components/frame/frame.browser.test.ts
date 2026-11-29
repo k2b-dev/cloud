@@ -386,6 +386,14 @@ describe("a base home on v2", () => {
       ]);
       expect(Math.abs((searchBox?.y ?? 0) - (createBox?.y ?? 0))).toBeLessThan(1);
       expect((searchBox?.x ?? 0) < (createBox?.x ?? 0)).toBe(true);
+      // seen, not clipped by the drawing they stand in: a press at their middle reaches them
+      for (const button of [search, create])
+        expect(
+          await button.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          }),
+        ).toBe(true);
       expect(Math.abs((searchBox?.y ?? 0) + (searchBox?.height ?? 0) / 2 - ((title?.y ?? 0) + (title?.height ?? 0) / 2))).toBeLessThan(3);
       // the keyboard: search, then New, which opens what can be created
       await search.focus();

@@ -580,6 +580,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* a row of Auswertung says what it is in its second line, as the mockup's phone does ("Workflow · 4 fehlgeschlagen") */
+  .gp-tbl tr[data-summary] :is(td.gp-num:nth-child(2), td.gp-last),
   .gp-tbl td.gp-none,
   .gp-tbl td.gp-acts {
     display: none;

@@ -462,7 +462,7 @@ function HomeBody(props: HomeProps) {
                           </tr>
                           <For each={group.rows}>
                             {(row) => (
-                              <tr>
+                              <tr data-summary={row.summary ? "" : undefined}>
                                 <td class="gp-place">
                                   <span class="gp-mark" style={{ "--c": row.mark.color }}>
                                     <Icon name={row.mark.icon} />

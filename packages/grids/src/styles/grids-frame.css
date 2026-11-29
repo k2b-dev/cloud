@@ -3,8 +3,9 @@
    Z2), they are a drawing of their own: a Canvas first in the sidebar, without a height of its own, from which they
    stand over the end of the name's row. It only reads tokens and never names a v2 class. */
 
-/* the drawing takes no room: the sidebar's places start where they always did */
-[data-k2-canvas]:has(> .gp-navtop) {
+/* the drawing takes no room: the sidebar's places start where they always did (the scope written twice outweighs the
+   Canvas's own clip, whichever stylesheet comes last) */
+[data-k2-canvas][data-k2-canvas]:has(> .gp-navtop) {
   height: 0;
   overflow: visible;
   z-index: 1;
