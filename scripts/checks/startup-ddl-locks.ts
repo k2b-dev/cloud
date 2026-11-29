@@ -18,8 +18,9 @@ export const FILES = /\.(?:ts|tsx|sql)$/;
 const STATEMENT =
   /ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS|CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS|DROP\s+(?:COLUMN|CONSTRAINT)\s+IF\s+EXISTS/gi;
 /**
- * A column change has no IF NOT EXISTS form to tell it apart, so it counts where an SQL template starts with ALTER TABLE:
- * there nothing reads the catalog first. Inside a DO block or `withTableLock` behind a condition it does not count.
+ * A column change has no IF NOT EXISTS form to tell it apart, so it counts wherever an SQL template starts with ALTER
+ * TABLE, also behind a condition in code. In a DO block that checks the catalog first, or in a statement built as a plain
+ * string, it does not count.
  */
 const UNGATED_ALTER = /(?:\b(?:sql|tx|db)|\.unsafe\()\s*`(\s*ALTER\s+TABLE\b[^`]*)`/gi;
 const COLUMN_CHANGE = /ALTER\s+COLUMN\s+\w+\s+(?:(?:SET|DROP)\s+NOT\s+NULL|(?:SET\s+DATA\s+)?TYPE\b)/gi;
@@ -66,7 +67,7 @@ const writeBaseline = (path: string, baseline: ReadonlyMap<string, number>) =>
 
 export const rule: Rule = {
   name: "startup-ddl-locks",
-  description: "Startup migrations add columns and indexes through the catalog-first helpers, not IF NOT EXISTS DDL",
+  description: "Startup migrations change tables through the catalog-first helpers, not DDL that locks on every start",
   run: async ({ workspaceRoot, fix }) => {
     const packages = join(workspaceRoot, "packages");
     if (!isDirectory(packages)) return [];
@@ -90,7 +91,7 @@ export const rule: Rule = {
         findings.push({
           file,
           line: lines[allowed],
-          message: `${lines.length} IF NOT EXISTS column or index statements, ${allowed} allowed; use addColumns or createIndexes from @k2b/cloud/services/migration-ddl`,
+          message: `${lines.length} statements that lock the table on every start, ${allowed} allowed; use addColumns, createIndexes or a catalog check with withTableLock from @k2b/cloud/services/migration-ddl`,
         });
       }
     }

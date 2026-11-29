@@ -138,7 +138,8 @@ names no session, another migration's advisory lock was in the way, or the
 session ended meanwhile. The next start tries again. Let the backup or the
 build finish, or end the long transaction, and start the application again.
 
-Starts that change nothing take no table lock and do not wait. This holds for
+Starts that change nothing take no lock that waits behind a backup or an index
+build, and do not wait. This holds for
 Core's log, audit, workflow and event tables, for AI conversations, and for
 Spaces. A Spaces start used to lock every Spaces table on each start, so it
 waited behind a backup; it no longer does. The first Spaces start after the

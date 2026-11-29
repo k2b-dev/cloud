@@ -25,11 +25,13 @@ const constraintState = async (db: SQL, table: string, name: string): Promise<Co
 
 /**
  * Runs the ALTER statements that `plan` derives from the catalog. A start whose plan is empty takes no table lock; a
- * change runs under {@link withTableLock}, which reads the plan again, so a replica that changed it meanwhile wins.
+ * change locks the table under {@link withTableLock} first and then reads the plan again, so a replica that changed it
+ * meanwhile wins.
  */
 const alterWhenNeeded = async (table: string, plan: (db: SQL) => Promise<string[]>): Promise<void> => {
   if ((await plan(sql)).length === 0) return;
   await withTableLock(sql, table, async (tx) => {
+    await tx.unsafe(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`).simple();
     for (const statement of await plan(tx)) await tx.unsafe(statement).simple();
   });
 };
@@ -77,38 +79,40 @@ export const migrateAssigneePrincipals = async ({
   // Manual revert: delete service-account rows; drop the principal check, both unique constraints and
   // service_account_id column; set user_id NOT NULL and restore PRIMARY KEY (item_id/template_id, user_id).
   await addColumns(db, relation, { service_account_id: "UUID REFERENCES auth.service_accounts(id) ON DELETE CASCADE" });
-  await db
-    .unsafe(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_user_key'
-      ) THEN
-        ALTER TABLE ${relation} ADD CONSTRAINT ${table}_user_key UNIQUE (${ownerColumn}, user_id);
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_service_account_key'
-      ) THEN
-        ALTER TABLE ${relation} ADD CONSTRAINT ${table}_service_account_key UNIQUE (${ownerColumn}, service_account_id);
-      END IF;
-      IF EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_pkey'
-      ) THEN
-        ALTER TABLE ${relation} DROP CONSTRAINT ${table}_pkey;
-      END IF;
-      IF EXISTS (
-        SELECT 1 FROM pg_attribute WHERE attrelid = '${relation}'::regclass AND attname = 'user_id' AND attnotnull
-      ) THEN
-        ALTER TABLE ${relation} ALTER COLUMN user_id DROP NOT NULL;
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_principal_check'
-      ) THEN
-        ALTER TABLE ${relation} ADD CONSTRAINT ${table}_principal_check CHECK (num_nonnulls(user_id, service_account_id) = 1);
-      END IF;
-    END $$
+  await withTableLock(db, relation, (tx) =>
+    tx
+      .unsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_user_key'
+        ) THEN
+          ALTER TABLE ${relation} ADD CONSTRAINT ${table}_user_key UNIQUE (${ownerColumn}, user_id);
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_service_account_key'
+        ) THEN
+          ALTER TABLE ${relation} ADD CONSTRAINT ${table}_service_account_key UNIQUE (${ownerColumn}, service_account_id);
+        END IF;
+        IF EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_pkey'
+        ) THEN
+          ALTER TABLE ${relation} DROP CONSTRAINT ${table}_pkey;
+        END IF;
+        IF EXISTS (
+          SELECT 1 FROM pg_attribute WHERE attrelid = '${relation}'::regclass AND attname = 'user_id' AND attnotnull
+        ) THEN
+          ALTER TABLE ${relation} ALTER COLUMN user_id DROP NOT NULL;
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid = '${relation}'::regclass AND conname = '${table}_principal_check'
+        ) THEN
+          ALTER TABLE ${relation} ADD CONSTRAINT ${table}_principal_check CHECK (num_nonnulls(user_id, service_account_id) = 1);
+        END IF;
+      END $$
   `)
-    .simple();
+      .simple(),
+  );
   await createIndexes(db, relation, [{ name: `idx_${table}_service_account`, definition: "(service_account_id)" }]);
 };
 
@@ -307,16 +311,18 @@ export const migrate = async (): Promise<void> => {
   await createIndexes(sql, "spaces.item_create_requests", [{ name: "item_create_requests_expiry", definition: "(expires_at)" }]);
 
   await addColumns(sql, "spaces.items", { deadline_date: "DATE NULL" });
-  await sql`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid = 'spaces.items'::regclass AND conname = 'items_deadline_one_kind'
-      ) THEN
-        ALTER TABLE spaces.items ADD CONSTRAINT items_deadline_one_kind CHECK (deadline IS NULL OR deadline_date IS NULL);
-      END IF;
-    END $$
-  `.simple();
+  await withTableLock(sql, "spaces.items", (tx) =>
+    tx`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid = 'spaces.items'::regclass AND conname = 'items_deadline_one_kind'
+        ) THEN
+          ALTER TABLE spaces.items ADD CONSTRAINT items_deadline_one_kind CHECK (deadline IS NULL OR deadline_date IS NULL);
+        END IF;
+      END $$
+  `.simple(),
+  );
 
   await alterWhenNeeded("spaces.items", async (db) =>
     (await columnState(db, "spaces.items", "email_thread_id")) ? ["ALTER TABLE spaces.items DROP COLUMN email_thread_id"] : [],
@@ -398,25 +404,27 @@ export const migrate = async (): Promise<void> => {
     all_day: "BOOLEAN NOT NULL DEFAULT false",
     estimated_duration_minutes: "INTEGER",
   });
-  await sql`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'items_estimated_duration_check'
-          AND conrelid = 'spaces.items'::regclass
-      ) THEN
-        ALTER TABLE spaces.items
-        ADD CONSTRAINT items_estimated_duration_check CHECK (
-          estimated_duration_minutes IS NULL OR (
-            estimated_duration_minutes > 0
-            AND starts_at IS NULL
-            AND ends_at IS NULL
-          )
-        );
-      END IF;
-    END $$
-  `.simple();
+  await withTableLock(sql, "spaces.items", (tx) =>
+    tx`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'items_estimated_duration_check'
+            AND conrelid = 'spaces.items'::regclass
+        ) THEN
+          ALTER TABLE spaces.items
+          ADD CONSTRAINT items_estimated_duration_check CHECK (
+            estimated_duration_minutes IS NULL OR (
+              estimated_duration_minutes > 0
+              AND starts_at IS NULL
+              AND ends_at IS NULL
+            )
+          );
+        END IF;
+      END $$
+  `.simple(),
+  );
   await addColumns(sql, "spaces.items", {
     location: "TEXT",
     url: "TEXT",
@@ -552,27 +560,29 @@ export const migrate = async (): Promise<void> => {
     )
   `.simple();
   await textColumns("spaces.calendar_invitation_sources", ["mailbox_id", "message_id"]);
-  await sql`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_sources_mailbox_id_short_check'
-          AND conrelid = 'spaces.calendar_invitation_sources'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_sources
-        ADD CONSTRAINT calendar_invitation_sources_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_sources_message_id_short_check'
-          AND conrelid = 'spaces.calendar_invitation_sources'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_sources
-        ADD CONSTRAINT calendar_invitation_sources_message_id_short_check CHECK (message_id ~ '^[0-9A-Za-z]{6}$');
-      END IF;
-    END $$
-  `.simple();
+  await withTableLock(sql, "spaces.calendar_invitation_sources", (tx) =>
+    tx`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_sources_mailbox_id_short_check'
+            AND conrelid = 'spaces.calendar_invitation_sources'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_sources
+          ADD CONSTRAINT calendar_invitation_sources_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_sources_message_id_short_check'
+            AND conrelid = 'spaces.calendar_invitation_sources'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_sources
+          ADD CONSTRAINT calendar_invitation_sources_message_id_short_check CHECK (message_id ~ '^[0-9A-Za-z]{6}$');
+        END IF;
+      END $$
+  `.simple(),
+  );
   await alterWhenNeeded("spaces.calendar_invitation_sources", async (db) =>
     (await columnState(db, "spaces.calendar_invitation_sources", "message_id"))?.notNull
       ? ["ALTER TABLE spaces.calendar_invitation_sources ALTER COLUMN message_id DROP NOT NULL"]
@@ -600,62 +610,66 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await addColumns(sql, "spaces.calendar_invitation_deliveries", { sender_identity_id: "TEXT" });
   await textColumns("spaces.calendar_invitation_deliveries", ["mailbox_id", "sender_identity_id", "draft_id"]);
-  await sql`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_deliveries_mailbox_id_short_check'
-          AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_deliveries
-        ADD CONSTRAINT calendar_invitation_deliveries_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_deliveries_sender_identity_id_short_check'
-          AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_deliveries
-        ADD CONSTRAINT calendar_invitation_deliveries_sender_identity_id_short_check CHECK (sender_identity_id ~ '^[0-9A-Za-z]{6}$');
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_deliveries_draft_id_short_check'
-          AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_deliveries
-        ADD CONSTRAINT calendar_invitation_deliveries_draft_id_short_check CHECK (draft_id ~ '^[0-9A-Za-z]{6}$');
-      END IF;
-    END $$
-  `.simple();
+  await withTableLock(sql, "spaces.calendar_invitation_deliveries", (tx) =>
+    tx`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_deliveries_mailbox_id_short_check'
+            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_deliveries
+          ADD CONSTRAINT calendar_invitation_deliveries_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_deliveries_sender_identity_id_short_check'
+            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_deliveries
+          ADD CONSTRAINT calendar_invitation_deliveries_sender_identity_id_short_check CHECK (sender_identity_id ~ '^[0-9A-Za-z]{6}$');
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_deliveries_draft_id_short_check'
+            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_deliveries
+          ADD CONSTRAINT calendar_invitation_deliveries_draft_id_short_check CHECK (draft_id ~ '^[0-9A-Za-z]{6}$');
+        END IF;
+      END $$
+  `.simple(),
+  );
   await addColumns(sql, "spaces.calendar_invitation_deliveries", {
     request_fingerprint: "TEXT",
     calendar_payload: "TEXT",
     attachment_filename: "TEXT",
   });
-  await sql`
-    DO $$
-    BEGIN
-      IF EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_deliveries_state_check'
-          AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_deliveries
-        DROP CONSTRAINT calendar_invitation_deliveries_state_check;
-      END IF;
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'calendar_invitation_deliveries_state_v2_check'
-          AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-      ) THEN
-        ALTER TABLE spaces.calendar_invitation_deliveries
-        ADD CONSTRAINT calendar_invitation_deliveries_state_v2_check
-        CHECK (state IN ('preparing', 'prepared', 'drafted', 'failed'));
-      END IF;
-    END $$
-  `.simple();
+  await withTableLock(sql, "spaces.calendar_invitation_deliveries", (tx) =>
+    tx`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_deliveries_state_check'
+            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_deliveries
+          DROP CONSTRAINT calendar_invitation_deliveries_state_check;
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'calendar_invitation_deliveries_state_v2_check'
+            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
+        ) THEN
+          ALTER TABLE spaces.calendar_invitation_deliveries
+          ADD CONSTRAINT calendar_invitation_deliveries_state_v2_check
+          CHECK (state IN ('preparing', 'prepared', 'drafted', 'failed'));
+        END IF;
+      END $$
+  `.simple(),
+  );
   await createIndexes(sql, "spaces.calendar_invitation_deliveries", [
     { name: "idx_calendar_invitation_deliveries_item", definition: "(item_id, created_at DESC)" },
   ]);
