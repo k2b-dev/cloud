@@ -2,7 +2,7 @@
    `.tick`, `.evm`, `.now`, `.nob`, `.state`; taste.css: `.dot`), nearly 1:1. Values map to @k2b/ui v2 tokens as in
    my-work.css (the port of the same mockup's My work); the mockup's own numbers stay where no token exists: the column
    widths 48/18/88/68/36 px, the tick 18 px with a 1.5 px ring, 12 and 12.5 px type, the now line 1.5 px. It reads tokens
-   only and names no v2 class. Scope: `.sl-port`, the list body under the Space's head (FilterBar and ListOrder stay
+   only and names no v2 class; the Space's colour comes as `--sl-c` on the root (the mockup's `--app`). Scope: `.sl-port`, the list body under the Space's head (FilterBar and ListOrder stay
    @k2b/ui). Not in the mockup (#4636 behaviour): a closed tick for a reader or a blocked task, and a tick whose change is
    on its way. */
 
@@ -73,7 +73,7 @@
 }
 /* the open one, in the tint of the app with its edge (the mockup's `.sel`) */
 .sl-it.sl-sel {
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 7%, var(--k2-surface));
+  background: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 7%, var(--k2-surface));
 }
 .sl-it.sl-sel::before {
   content: "";
@@ -82,7 +82,7 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--k2-app, var(--k2-blue));
+  background: var(--sl-c, var(--k2-app, var(--k2-blue)));
 }
 .sl-when {
   font-variant-numeric: tabular-nums;
@@ -132,6 +132,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* an event that has ended reads quiet (the frame's `.it.past`) */
+.sl-past .sl-t {
+  color: var(--k2-n600);
+  font-weight: 400;
 }
 .sl-done .sl-t {
   color: var(--k2-n500);
@@ -258,8 +263,8 @@
   display: grid;
   place-items: center;
   font-size: 12px;
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 14%, var(--k2-surface));
-  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 85%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 14%, var(--k2-surface));
+  color: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
 }
 
 /* the now line in today's group */
@@ -267,7 +272,7 @@
   position: relative;
   height: 0;
   margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 58px);
-  border-top: 1.5px solid var(--k2-app, var(--k2-blue));
+  border-top: 1.5px solid var(--sl-c, var(--k2-app, var(--k2-blue)));
   z-index: 2;
 }
 .sl-now::before {
@@ -278,7 +283,7 @@
   width: 7px;
   height: 7px;
   border-radius: var(--k2-r-round);
-  background: var(--k2-app, var(--k2-blue));
+  background: var(--sl-c, var(--k2-app, var(--k2-blue)));
 }
 .sl-now b {
   position: absolute;
@@ -287,7 +292,7 @@
   font-size: 11.5px;
   line-height: 16px;
   font-weight: 600;
-  color: var(--k2-app-text, var(--k2-blue-ink));
+  color: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
   background: var(--k2-surface);
   padding: 0 4px;
   border-radius: var(--k2-r-mark);

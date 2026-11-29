@@ -387,7 +387,12 @@ describe("a Space on v2", () => {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       const section = detail.locator(".it-sec").first();
       await section.waitFor();
-      expect(await section.locator("h3").first().evaluate((head) => head.firstChild?.textContent)).toBe("Properties");
+      expect(
+        await section
+          .locator("h3")
+          .first()
+          .evaluate((head) => head.firstChild?.textContent),
+      ).toBe("Properties");
       expect(await section.locator("h3").getByRole("button", { name: "Edit item" }).count()).toBe(1);
       expect(await section.locator(".it-fl > dt").allTextContents()).toEqual(expect.arrayContaining(["Tags", "Priority", "Estimate"]));
       expect(await detail.locator('[data-k2-part="Section"][aria-label="Properties"]').count()).toBe(0);
@@ -484,6 +489,23 @@ describe("a Space on v2", () => {
       const section = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
       await section.waitFor();
       expect(await section.locator("h3 .it-sh-act").getByRole("button", { name: "Prepare invitation" }).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // The frame's list in the Space's colour: an event's mark and today's now line take the colour of the Space.
+  test("the list's event marks and now line take the Space's colour", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
+    try {
+      const port = tab.locator(".sl-port");
+      await port.waitFor();
+      expect(await port.evaluate((root) => getComputedStyle(root).getPropertyValue("--sl-c").trim())).toBe("#6366f1");
+      const mark = tab.locator(".sl-evm").first();
+      expect(await mark.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(
+        await tab.evaluate(() => getComputedStyle(document.body).getPropertyValue("--k2-blue")),
+      );
       expect(errors).toEqual([]);
     } finally {
       await context.close();

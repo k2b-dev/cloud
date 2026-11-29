@@ -198,6 +198,7 @@ export default function ItemsPane(props: Props) {
                 currentUserId={props.currentUserId}
                 leaving={leaving}
                 host={pane}
+                color={props.space.color}
               />
             </Canvas>
           </Show>

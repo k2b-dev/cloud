@@ -1,8 +1,9 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Button, Menu } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, DateInput, Field, Menu, Popover } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { deadlineDayKey, isDateOnlyDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
@@ -130,6 +131,15 @@ export default function ItemRow(props: ItemRowProps) {
         ? deadlineDayKey(props.item.deadline, props.dateConfig)
         : null;
   const isLate = () => !isCompleted() && isTaskOverdue(props.item, props.dateConfig);
+  /** An event that has ended reads quiet, as the frame's past row. */
+  const isPast = () => isEvent() && Date.parse(props.item.endsAt!) <= Date.now();
+  /** How many days a late task is late, for the phone's note ("4 days late") where the wide row says its day. */
+  const daysLate = () => {
+    const key = dayKey();
+    if (!key) return 0;
+    const number = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
+    return Math.round((number(dates.formatDateKey(new Date(), props.dateConfig)) - number(key)) / 86_400_000);
+  };
   /** "Thu 26" for a day within two weeks, else "14 Dec" (with the year when it is another one), as the mockup's column. */
   const shortDay = (key: string) => {
     const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
@@ -209,8 +219,34 @@ export default function ItemRow(props: ItemRowProps) {
     }
   };
   const canTick = () => !isEvent() && props.canWrite && !blocked();
+  /** The day picked in the row's Due panel, before it is saved. */
+  const [dueDay, setDueDay] = createSignal("");
+  /** Saves the task's due day (none with null); a task due at a time of day keeps that time on the new day. */
+  const saveDue = async (day: string | null | undefined) => {
+    if (day === undefined) return;
+    const deadline = props.item.deadline;
+    const time =
+      deadline && !isDateOnlyDeadline(deadline) && !props.item.deadlineAllDay ? dates.formatTime(deadline, props.dateConfig) : null;
+    const next =
+      day === null
+        ? null
+        : time
+          ? dates.zonedDateTimeToInstant(`${day}T${time}`, props.dateConfig?.timeZone ?? "UTC", { disambiguation: "earlier" })
+          : day;
+    try {
+      const response = await apiClient[":id"].items[":itemId"].$patch({
+        param: { id: props.spaceId, itemId: props.item.id },
+        json: { deadline: next },
+      });
+      if (!response.ok) throw new Error(t.updateItemFailed);
+      setDueDay("");
+      await invalidateSpacesData();
+    } catch (error) {
+      props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, t.retry, () => void saveDue(day));
+    }
+  };
   return (
-    <li class="sl-it" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected }}>
+    <li class="sl-it" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected, "sl-past": isPast() }}>
       <span class="sl-when" classList={{ "sl-bad": isLate() }}>
         {when()}
       </span>
@@ -262,7 +298,7 @@ export default function ItemRow(props: ItemRowProps) {
         </a>
         <span class="sl-meta">
           <Show when={when()}>
-            <span class="sl-show-p">{`${when()}${details() ? " · " : ""}`}</span>
+            <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : when()}${details() ? " · " : ""}`}</span>
           </Show>
           {details()}
         </span>
@@ -285,6 +321,30 @@ export default function ItemRow(props: ItemRowProps) {
       </span>
       {/* the row's deeds show on hover and focus in the place of the people and the urgency (the mockup's hover row) */}
       <span class="sl-acts">
+        {/* "Due": the day the task is due, picked in a panel; a timed task keeps its time of day */}
+        <Show when={canTick() && !isCompleted()}>
+          <Popover
+            icon="calendar"
+            title={t.due}
+            content={
+              <>
+                <Field label={t.date} name={`due-${props.item.id}`}>
+                  <DateInput value={dueDay() || (dayKey() ?? "")} onInput={setDueDay} />
+                </Field>
+                <Bar
+                  end={
+                    <>
+                      <Button onClick={() => void saveDue(null)}>{t.clear}</Button>
+                      <Button onClick={() => void saveDue(dueDay() || dayKey())}>{t.save}</Button>
+                    </>
+                  }
+                />
+              </>
+            }
+          >
+            {t.due}
+          </Popover>
+        </Show>
         <Show when={canTick() && !isCompleted() && !props.item.claim}>
           <Button icon="player-play" onClick={() => void claim()}>
             {t.imOnIt}

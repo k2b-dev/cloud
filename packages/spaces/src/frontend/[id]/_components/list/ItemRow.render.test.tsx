@@ -187,6 +187,24 @@ test("a list row is the mockup's row: when, tick, title and note, people or Nobo
   }
 });
 
+// The frame's list in its details: an event that has ended reads quiet ("past"), a late task's phone note says how late
+// ("4 days late", where the wide row says its day in its column), and a writer's row offers "Due" among its deeds.
+test("a past event reads quiet, a late task says how late on the phone, and a writer's task row offers Due", () => {
+  setSystemTime(new Date("2026-11-30T09:40:00Z"));
+  try {
+    const past = renderRow(task({ startsAt: "2026-11-30T08:30:00.000Z", endsAt: "2026-11-30T09:00:00.000Z" }), true, "en", null, true);
+    expect(past).toMatch(/<li class="sl-it[^"]*\bsl-past\b/);
+    const coming = renderRow(task({ startsAt: "2026-11-30T13:00:00.000Z", endsAt: "2026-11-30T14:00:00.000Z" }), true, "en", null, true);
+    expect(coming).not.toMatch(/\bsl-past\b/);
+    const late = renderRow(task({ deadline: "2026-11-26", deadlineAllDay: true }), true, "en", null, true);
+    expect(late).toMatch(/class="sl-show-p"[^>]*>4 days late/);
+    expect(late).toMatch(/class="sl-acts"[\s\S]*?>Due</);
+    expect(renderRow(task({ deadline: "2026-11-26", deadlineAllDay: true }), false, "en", null, true)).not.toMatch(/>Due</);
+  } finally {
+    setSystemTime();
+  }
+});
+
 // Grouped by day, the group names the day and a timed task shows its time of day, as an event does (mockup v6, "12:00").
 test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
   const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
