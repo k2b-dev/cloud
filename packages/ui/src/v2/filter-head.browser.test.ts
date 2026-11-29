@@ -147,13 +147,20 @@ for (const width of [1440, 1024, 390])
           [...document.querySelectorAll<HTMLElement>(selector)].some(
             (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0,
           );
+        const order = document.querySelector('.k2-fbar[data-quiet] [data-slot="end"] [data-k2-part="ListOrder"]')?.getBoundingClientRect();
         return {
           inside: quiet.top >= bar.top - 0.5 && quiet.bottom <= bar.bottom + 0.5,
           filter: shown(".k2-fbar-add .k2-btn") || shown(".k2-fbar > .k2-btn"),
           count: shown(".k2-fbar-results"),
+          // the order and the grouping stand as their own controls in the row while the pane has room (Spaces mockup
+          // v6 at 1440: "41 offen | Fällig ↑ | Nach Tag"); a narrower pane folds them into one menu
+          order: order !== undefined && order.width > 0 && order.top >= bar.top - 0.5 && order.bottom <= bar.bottom + 0.5,
+          more: shown(".k2-fbar-more"),
+          folded: document.querySelectorAll('.k2-pane > [data-slot="head"] [data-k2-folded]').length,
         };
       });
-      expect(found).toEqual({ inside: true, filter: true, count: true });
+      expect(found).toEqual({ inside: true, filter: true, count: true, order: width === 1440, more: width !== 1440, folded: found.folded });
+      if (width === 1440) expect(found.folded).toBe(0);
       const block = await page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"]')!.getAttribute("data-block"));
       expect(block).toBe("line");
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
