@@ -83,10 +83,10 @@ for (const width of [1440, 1024, 390])
 test("assistive technology finds only the words the place shows", async () => {
   await withPage(1440, async (page) => {
     const bar = page.locator("[data-slot='head']").last();
-    await expect(bar.getByText("4 von 12").isVisible()).resolves.toBe(true);
-    await expect(bar.getByText("Agenda für den Partnertag entwerfen und mit allen Partnern abstimmen").isVisible()).resolves.toBe(false);
+    expect(await bar.getByText("4 von 12").isVisible()).toBe(true);
+    expect(await bar.getByText("Agenda für den Partnertag entwerfen und mit allen Partnern abstimmen").isVisible()).toBe(false);
     await scroll(page, 400);
     await page.waitForFunction(() => document.querySelector(".k2-pane-name")?.hasAttribute("data-away"));
-    await expect(bar.getByText("4 von 12").isVisible()).resolves.toBe(false);
+    expect(await bar.getByText("4 von 12").isVisible()).toBe(false);
   });
 });
