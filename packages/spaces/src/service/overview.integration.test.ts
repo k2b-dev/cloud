@@ -41,6 +41,13 @@ testFor("database")("selected overview views preserve counts, filters and access
     for (const view of ["mine", "today", "upcoming"] as const) {
       const selected = await loadOverviewWork({ ...params, view });
       expect(OverviewWorkSchema.safeParse(selected).success).toBe(true);
+      // Each row says its status and who has it, read in the row's own statement (the meter below pins the count).
+      for (const row of selected.items) {
+        expect(row.status).toBe("Open");
+        expect(row.assignedCount).toBe(row.assigned?.length);
+      }
+      if (view === "mine")
+        expect(selected.items.every((row) => row.assigned?.some((person) => person.name === "Overview test fixture"))).toBe(true);
       expect(selected.items.filter((item) => item.spaceName === "Private overview fixture")).toEqual([]);
       expect(selected.counts).toEqual({ mine: full.assignedToMeCount, today: full.todayCount, upcoming: full.upcomingCount });
       if (view !== "mine")

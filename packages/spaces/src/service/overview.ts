@@ -58,11 +58,14 @@ export async function loadOverviewWork(params: {
     spaceColor: item.spaceColor,
     title: item.title,
     priority: item.priority,
-    startsAt: "startsAt" in item ? item.startsAt : null,
-    endsAt: "endsAt" in item ? item.endsAt : null,
+    startsAt: item.startsAt,
+    endsAt: item.endsAt,
     deadline: item.deadline,
     deadlineAllDay: item.deadlineAllDay,
     canWrite: writable.has(item.spaceId),
+    status: item.status,
+    assigned: item.people,
+    assignedCount: item.peopleCount,
   });
   const counts = { mine: dashboard.assignedToMeCount, today: dashboard.todayCount, upcoming: dashboard.upcomingCount };
   const end = offset + items.length;

@@ -933,6 +933,28 @@ const assignedOpenTaskMatch = (userId: string) =>
  * - "Next deadlines" = open items (not in is_done columns and not
  *   completed) ordered by deadline ASC NULLS LAST, then created_at.
  */
+/** Up to three people assigned to a row, by name, read in the row's own statement. */
+export type RowPerson = { id: string; name: string; avatarHash: string | null };
+/** How many people a row shows in its stack before "+n" counts the rest. */
+const ROW_PEOPLE = 3;
+/**
+ * A row's status (its column's name), its first people and how many there are, as columns of the row's own statement:
+ * bounded correlated reads on the assignees' primary key, never a statement per row. Needs `i` and `c` in scope.
+ */
+const rowFacts = () => sql`
+  c.name AS status_name,
+  (
+    SELECT COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name, 'avatarHash', p.avatar_hash) ORDER BY p.name, p.id), '[]'::json)
+    FROM (
+      SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name, u.avatar_hash
+      FROM spaces.item_assignees ia JOIN auth.users u ON u.id = ia.user_id
+      WHERE ia.item_id = i.id
+      ORDER BY 2, u.id
+      LIMIT ${ROW_PEOPLE}
+    ) p
+  ) AS people,
+  (SELECT COUNT(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count`;
+
 export type DashboardItem = {
   id: string;
   shortId: string;
@@ -947,6 +969,9 @@ export type DashboardItem = {
   endsAt: string | null;
   deadline: string | null;
   deadlineAllDay: boolean;
+  status: string;
+  people: RowPerson[];
+  peopleCount: number;
 };
 
 export const dashboardSnapshot = async (params: {
@@ -1036,6 +1061,9 @@ export const dashboardSnapshot = async (params: {
     ends_at: string | null;
     deadline: string | null;
     deadline_date: string | null;
+    status_name: string;
+    people: RowPerson[];
+    people_count: number;
   };
 
   // Today's events: starts_at within today's window OR deadline within today.
@@ -1045,8 +1073,10 @@ export const dashboardSnapshot = async (params: {
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           ${rowFacts()}
     FROM spaces.items i
+    JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
     WHERE i.completed_at IS NULL
       ${spaceFilter}
@@ -1066,7 +1096,8 @@ export const dashboardSnapshot = async (params: {
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           ${rowFacts()}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
@@ -1093,6 +1124,9 @@ export const dashboardSnapshot = async (params: {
     endsAt: r.ends_at,
     deadline: r.deadline_date ?? (r.deadline ? new Date(r.deadline).toISOString() : null),
     deadlineAllDay: r.deadline_date != null,
+    status: r.status_name,
+    people: r.people,
+    peopleCount: r.people_count,
   });
 
   return {
@@ -3236,6 +3270,12 @@ export type TaskItem = {
   deadline: string | null;
   deadlineAllDay: boolean;
   priority: Priority | null;
+  /** When the item runs: an event has both ends, a task neither. */
+  startsAt: string | null;
+  endsAt: string | null;
+  status: string;
+  people: RowPerson[];
+  peopleCount: number;
 };
 
 /**
@@ -3278,10 +3318,16 @@ export const listMyTasks = async (params: {
       deadline: Date | null;
       deadline_date: string | null;
       priority: string | null;
+      starts_at: Date | null;
+      ends_at: Date | null;
+      status_name: string;
+      people: RowPerson[];
+      people_count: number;
     }[]
   >`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
-           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority
+           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at,
+           ${rowFacts()}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
@@ -3313,6 +3359,11 @@ export const listMyTasks = async (params: {
     deadline: r.deadline_date ?? r.deadline?.toISOString() ?? null,
     deadlineAllDay: r.deadline_date != null,
     priority: (r.priority as Priority) ?? null,
+    startsAt: r.starts_at?.toISOString() ?? null,
+    endsAt: r.ends_at?.toISOString() ?? null,
+    status: r.status_name,
+    people: r.people,
+    peopleCount: r.people_count,
   }));
 };
 

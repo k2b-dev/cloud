@@ -203,7 +203,16 @@ describe("Spaces overview", () => {
       day: { at: "2026-08-20T12:00:00.000Z", overdue: 2 },
       items: [
         // The server's order is not the order of time: each group reads in time order, an entry without a date last.
-        item("Late02", "Send the guest list", { deadline: "2026-08-19T08:00:00.000Z" }),
+        item("Late02", "Send the guest list", {
+          deadline: "2026-08-19T08:00:00.000Z",
+          status: "Waiting",
+          assigned: [
+            { id: "00000000-0000-4000-8000-00000000000a", name: "Alex Example", avatarHash: null },
+            { id: "00000000-0000-4000-8000-00000000000b", name: "Kim Example", avatarHash: null },
+            { id: "00000000-0000-4000-8000-00000000000c", name: "Sam Example", avatarHash: null },
+          ],
+          assignedCount: 5,
+        }),
         item("Late01", "Sign the venue contract", { deadline: "2026-08-17", deadlineAllDay: true }, "urgent"),
         item("Today1", "Weekly planning", { startsAt: "2026-08-20T07:30:00.000Z", endsAt: "2026-08-20T08:00:00.000Z" }),
         item("Today2", "Order name badges", { deadline: "2026-08-20T15:00:00.000Z" }, "medium"),
@@ -226,12 +235,16 @@ describe("Spaces overview", () => {
     // Today's rows carry their time of day; urgency shows only for High and Urgent.
     expect(textOf(groups[1]?.[2] ?? "")).toContain("09:30–10:00");
     // A date-only deadline shows its day only, never a time of its own (such as the day's end, 23:59).
-    expect(textOf(groups[2]?.[2] ?? "")).toContain("Sat, Aug 22");
+    expect(textOf(groups[2]?.[2] ?? "")).toContain("Sat 22");
     expect(textOf(groups[2]?.[2] ?? "")).not.toMatch(/\d{2}:\d{2}/);
-    expect(textOf(groups[0]?.[2] ?? "")).toMatch(/Mon, Aug 17(?!,)/);
+    expect(textOf(groups[0]?.[2] ?? "")).toContain("Mon 17");
     expect(textOf(html)).toContain("Urgent");
     expect(textOf(html)).toContain("High");
     expect(textOf(html)).not.toContain("Medium");
+    // The status stands quiet after the title; the stack shows the first people and "+n" for the rest the count holds.
+    expect(textOf(groups[0]?.[2] ?? "")).toContain("Send the guest listWaiting");
+    expect(groups[0]?.[2]).toContain('aria-label="Alex Example, Kim Example, Sam Example"');
+    expect(textOf(groups[0]?.[2] ?? "")).toContain("+2");
   });
 });
 

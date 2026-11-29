@@ -14,6 +14,12 @@ const OverviewWorkItemSchema = z.object({
   deadline: DeadlineInputSchema.nullable(),
   deadlineAllDay: DeadlineAllDaySchema,
   canWrite: z.boolean().describe("The reader may change the item, such as check it off"),
+  status: z.string().optional().describe("The name of the item's status (its column)"),
+  assigned: z
+    .array(z.object({ id: z.string(), name: z.string(), avatarHash: z.string().nullable() }))
+    .optional()
+    .describe("The first three people assigned, by name"),
+  assignedCount: z.number().int().min(0).optional().describe("How many people are assigned; the stack shows +n for the rest"),
 });
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,

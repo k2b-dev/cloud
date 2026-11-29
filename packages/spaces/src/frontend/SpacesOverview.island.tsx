@@ -5,6 +5,7 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Bar,
   Button,
   Chip,
@@ -25,7 +26,6 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { formatEntryTime } from "@/presentation/deadline";
 import { spaceCommandMessages } from "../commands";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
@@ -273,6 +273,35 @@ export default function SpacesOverview(props: Props) {
   const groupTitle = (id: "overdue" | "today" | "week" | "later") =>
     ({ overdue: t().overdueGroup, today: t().today, week: t().thisWeek, later: t().later })[id];
   /** Today's rows show their time of day (a span for an event); the other groups their day. */
+  /** When, as a row says it in its group: today its time, this week and overdue its weekday ("Thu 26"), later its date. */
+  const whenLabel = (group: "overdue" | "today" | "week" | "later", item: WorkItem) => {
+    if (group === "today") return timeOfDay(item);
+    const key = dayOf(item);
+    if (!key) return undefined;
+    // A calendar day, formatted on a neutral clock from its parts, never as an instant.
+    const [year = 1970, month = 1, date = 1] = key.split("-").map(Number);
+    const noon = new Date(Date.UTC(year, month - 1, date, 12));
+    const thisYear = String(new Date(day()?.at ?? props.now).getUTCFullYear());
+    const parts = new Intl.DateTimeFormat(locale(), {
+      timeZone: "UTC",
+      ...(group === "later" ? { day: "numeric", month: "short" } : { weekday: "short", day: "numeric" }),
+      ...(key.slice(0, 4) !== thisYear ? { year: "numeric" as const } : {}),
+    }).formatToParts(noon);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((each) => each.type === type)?.value.replace(/\.$/, "");
+    // The weekday leads ("Thu 26", "Do 26"); a later day reads as its date ("14 Dec").
+    return [group === "later" ? undefined : part("weekday"), part("day"), part("month"), part("year")].filter(Boolean).join(" ");
+  };
+  /** The faces the row shows and "+n" for the rest: the server sends the first three and how many there are. */
+  const stackOf = (item: WorkItem) => {
+    const faces = (item.assigned ?? []).map((person) => ({
+      name: person.name,
+      image: person.avatarHash
+        ? `/api/accounts/users/${encodeURIComponent(person.id)}/avatar?rev=${encodeURIComponent(person.avatarHash)}`
+        : undefined,
+    }));
+    const rest = Math.max(0, (item.assignedCount ?? faces.length) - faces.length);
+    return [...faces, ...Array.from({ length: rest }, () => ({ name: "" }))];
+  };
   const timeOfDay = (item: WorkItem) =>
     item.startsAt
       ? `${dates.formatTime(item.startsAt, props.dateConfig)}${item.endsAt ? `–${dates.formatTime(item.endsAt, props.dateConfig)}` : ""}`
@@ -384,12 +413,22 @@ export default function SpacesOverview(props: Props) {
                               // The item's kind on the colour of its Space.
                               mark={{ icon: item.startsAt ? "calendar-event" : "checkbox", color: item.spaceColor ?? undefined }}
                               lines={[item.title, item.spaceName]}
-                              time={group.id === "today" ? timeOfDay(item) : formatEntryTime(item, props.dateConfig)}
-                              // Urgency only where it asks for attention: High and Urgent, as dot and word.
+                              // Its status, quiet after the title.
+                              meta={item.status}
+                              time={whenLabel(group.id, item)}
+                              // Who has it, and urgency only where it asks for attention: High and Urgent, as dot and word.
                               end={
-                                item.priority === "urgent" || item.priority === "high" ? (
-                                  <Chip status={priorityStatus[item.priority]}>{priorityLabel(item.priority)}</Chip>
-                                ) : undefined
+                                <>
+                                  <Show when={item.assigned?.length}>
+                                    <Avatar.Stack
+                                      people={stackOf(item)}
+                                      label={(item.assigned ?? []).map((person) => person.name).join(", ")}
+                                    />
+                                  </Show>
+                                  <Show when={item.priority === "urgent" || item.priority === "high" ? item.priority : undefined}>
+                                    {(priority) => <Chip status={priorityStatus[priority()]}>{priorityLabel(priority())}</Chip>}
+                                  </Show>
+                                </>
                               }
                               href={`/app/spaces/${item.spaceShortId}?item=${item.shortId}`}
                             />
