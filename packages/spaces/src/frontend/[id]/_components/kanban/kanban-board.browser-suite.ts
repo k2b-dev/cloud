@@ -1041,9 +1041,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the bar and the board share the one hairline between them
         expect(client.board.top).toBeGreaterThanOrEqual(client.toolbar.top + client.toolbar.height - 1);
         expect(client.documentScroll.width).toBe(client.documentScroll.client);
-        // The folded column is a narrow strip; open columns keep their width (224 px, the approved board of mockup v6) and
-        // scroll sideways on a phone.
-        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [224, 224, 40, 224]);
+        // The folded column is a narrow strip; open columns keep their width and scroll sideways on a phone.
+        expect(client.columns.map((column) => column.width)).toEqual(view === phone ? [318, 318, 40, 318] : [280, 280, 40, 280]);
         if (view === phone) expect(client.boardScroll.width).toBeGreaterThan(client.boardScroll.client);
         expect(await page.locator('[role="region"]').getAttribute("aria-describedby")).toBe("spaces-kanban-shortcuts-Space1");
         expect(await page.locator("#spaces-kanban-shortcuts-Space1").textContent()).toContain("Pfeiltasten");
@@ -2882,9 +2881,13 @@ describePart("cards", "Spaces Kanban reactions", () => {
         const footer = card.querySelector<HTMLElement>("[data-spaces-kanban-card-footer]")!;
         const style = getComputedStyle(card);
         const link = card.querySelector("a[data-spaces-kanban-card]")!;
+        const facts = footer.querySelector<HTMLElement>('[id^="spaces-kanban-card-meta-"]')!;
         return {
           minHeight: getComputedStyle(footer).minHeight,
           footerHeight: footer.getBoundingClientRect().height,
+          // Nobody is assigned: the line holds the empty dashed face (mockup v6) and nothing else.
+          factsHeight: facts.getBoundingClientRect().height,
+          nobody: facts.querySelectorAll(".spaces-kanban-card-nobody").length,
           // The old reader card had the same text, padding, borders, and empty footer margin.
           expectedHeight:
             link.getBoundingClientRect().height +
@@ -2897,8 +2900,11 @@ describePart("cards", "Spaces Kanban reactions", () => {
         };
       });
       expect(geometry.minHeight).toBe("0px");
-      expect(geometry.footerHeight).toBe(0);
-      expect(geometry.height).toBe(geometry.expectedHeight);
+      // No reserved empty row: the footer is exactly the one line of facts, which holds the nobody face (mockup v6:
+      // every card shows its people or the dashed face, so cards keep one height).
+      expect(geometry.nobody).toBe(1);
+      expect(geometry.footerHeight).toBe(geometry.factsHeight);
+      expect(geometry.height).toBe(geometry.expectedHeight + geometry.footerHeight);
       const link = reactionCard(page).locator("a[data-spaces-kanban-card]");
       await link.focus();
       await page.keyboard.press("Tab");
