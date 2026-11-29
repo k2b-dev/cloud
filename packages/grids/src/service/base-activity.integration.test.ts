@@ -138,6 +138,11 @@ describe("the activity of a base", () => {
         user: { id: fixture.userId, name: "Mira Solberg", avatarHash: null },
       });
       expect(activity?.recent.some((change) => change.tableId === fixture.secret)).toBe(false);
+      // who changed each readable table last, for the base home's column, from the same statement
+      expect(activity?.last).toEqual({
+        [fixture.orders]: { updatedAt: "2026-10-26T09:50:00.000Z", user: { id: fixture.userId, name: "Mira Solberg", avatarHash: null } },
+        [fixture.parts]: { updatedAt: "2026-10-25T12:00:00.000Z", user: { id: fixture.userId, name: "Mira Solberg", avatarHash: null } },
+      });
     },
   );
 

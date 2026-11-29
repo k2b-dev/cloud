@@ -19,12 +19,25 @@ export type HomeActivity = {
   pendingFinalizations: number;
   failedRuns24h: number;
   recent: HomeRecentChange[];
+  /** Per public table id with records: who changed its newest record, and when. */
+  last: Record<string, { updatedAt: string; person: HomeRecentChange["person"] }>;
 };
 
 /**
  * The server's activity for the browser: internal table ids become their public ones (a table the map does not name
  * leaves), a person becomes a name and a picture address.
  */
+/** A person as the home shows them: a name and the address of their picture; no name, no person. */
+const personOf = (user: BaseActivity["recent"][number]["user"]): HomeRecentChange["person"] =>
+  user?.name
+    ? {
+        name: user.name,
+        ...(user.avatarHash
+          ? { image: `/api/accounts/users/${encodeURIComponent(user.id)}/avatar?rev=${encodeURIComponent(user.avatarHash)}` }
+          : {}),
+      }
+    : null;
+
 export const toHomeActivity = (activity: BaseActivity, publicTableIds: ReadonlyMap<string, string>): HomeActivity => ({
   total: activity.total,
   points: activity.points,
@@ -46,15 +59,14 @@ export const toHomeActivity = (activity: BaseActivity, publicTableIds: ReadonlyM
         recordShortId: change.recordShortId,
         title: change.title,
         updatedAt: change.updatedAt,
-        person: user?.name
-          ? {
-              name: user.name,
-              ...(user.avatarHash
-                ? { image: `/api/accounts/users/${encodeURIComponent(user.id)}/avatar?rev=${encodeURIComponent(user.avatarHash)}` }
-                : {}),
-            }
-          : null,
+        person: personOf(user),
       },
     ];
   }),
+  last: Object.fromEntries(
+    Object.entries(activity.last).flatMap(([id, change]) => {
+      const publicId = publicTableIds.get(id);
+      return publicId ? [[publicId, { updatedAt: change.updatedAt, person: personOf(change.user) }]] : [];
+    }),
+  ),
 });

@@ -65,6 +65,7 @@ export const loadCatalog = async (baseId: string, user: AuthUser, includeCustomA
     tableShortIds: Object.fromEntries([...tables, ...formTables, ...documentTemplateTables].map((table) => [table.id, table.shortId])),
     sidebarForms,
     sidebarDocumentTemplates,
+    recordCounts: catalogRaw.recordCounts,
   };
 };
 

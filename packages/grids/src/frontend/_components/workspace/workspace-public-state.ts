@@ -107,6 +107,7 @@ const projectCatalog = async (catalog: WorkspaceCatalog): Promise<PublicWorkspac
     formsByTable: groupByTable(publicForms),
     documentTemplatesByTable: groupByTable(publicTemplates),
     documentTemplateLevels: rekey(catalog.documentTemplateLevels, templateIds),
+    recordCounts: rekey(catalog.recordCounts, tableIds),
     sidebarForms: catalog.sidebarForms.map(({ form, table }) => ({
       form: required(formById.get(form.shortId), `form ${form.id}`),
       table: required(tableById.get(required(tableIds.get(table.id), `table ${table.id}`)), `table ${table.id}`),

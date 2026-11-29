@@ -234,6 +234,13 @@ export const baseHomeFixture = (variant: FixtureVariant, options: { edit: boolea
       workflowLevels: {},
       tables,
       tableLevels: Object.fromEntries(tables.map((each) => [each.id, "admin"])),
+      // the catalog counts each table up to one past 10,000; the worst base holds more than that in its first table
+      recordCounts: Object.fromEntries(
+        tables.map((each, index) => [
+          each.id,
+          (variant === "worst" && index === 0 ? 10_001 : [128, 642, 342, 38, 214][index]) ?? (index * 37) % 400,
+        ]),
+      ),
       fieldsByTable: {},
       viewsByTable: {
         [first.id]: [
@@ -285,6 +292,10 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
       pendingFinalizations: 0,
       failedRuns24h: 0,
       recent: [],
+      // who changed each table last: every table of the base, so the home's column is full
+      last: Object.fromEntries(
+        tables.map((table, index) => [table.id, { updatedAt: minutesAgo(index * 7 + 3), person: { name: `Person ${index % 50}` } }]),
+      ),
     };
   const orders = fortnight(variant === "worst" ? 3_400 : 9);
   const parts = fortnight(variant === "worst" ? 40 : 3, 2);
@@ -297,7 +308,18 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
     ...(tables[4] ? { [tables[4].id]: { total: 46, points: fortnight(0.4, 1) } } : {}),
   };
   const series = Object.values(perTable);
+  // who changed each table last, as the last changes beside the table say: a person, or an import in the worst case
+  const last: HomeActivity["last"] = Object.fromEntries(
+    Object.keys(perTable).map((id, index) => [
+      id,
+      {
+        updatedAt: minutesAgo([4, 18, 2_880, 40, 17_280][index] ?? 60),
+        person: variant === "worst" && index === 1 ? null : { name: people[index % people.length]! },
+      },
+    ]),
+  );
   return {
+    last,
     // the base's figures are the sum of its tables, as the server counts them
     total: series.reduce((sum, each) => sum + each.total, 0),
     points: Array.from({ length: 14 }, (_, day) => series.reduce((sum, each) => sum + (each.points?.[day] ?? 0), 0)),

@@ -33,7 +33,12 @@ export type BaseActivity = {
   /** Runs of the readable workflows that failed or need attention in the last 24 hours. */
   failedRuns24h: number;
   recent: BaseRecentChange[];
+  /** Per readable table (internal id) with records: who changed its newest record, and when. */
+  last: Record<string, { updatedAt: string; user: BaseRecentChange["user"] }>;
 };
+
+const userOf = (row: { user_id: string | null; user_name: string | null; user_avatar_hash: string | null }) =>
+  row.user_id ? { id: row.user_id, name: row.user_name, avatarHash: row.user_avatar_hash } : null;
 
 /** The SQLSTATE of a Postgres error: Bun's driver carries it in `errno`. */
 const sqlState = (error: unknown): unknown => (typeof error === "object" && error !== null && "errno" in error ? error.errno : undefined);
@@ -47,6 +52,10 @@ type RecentRow = {
   user_id: string | null;
   user_name: string | null;
   user_avatar_hash: string | null;
+  /** 1 for the table's newest record. */
+  in_table: number | string;
+  /** The place among the newest of the base. */
+  overall: number | string;
 };
 
 /**
@@ -67,6 +76,7 @@ export const getBaseActivity = async (
     pendingFinalizations: 0,
     failedRuns24h: 0,
     recent: [],
+    last: {},
   };
   if (tableIds.length === 0 && workflowIds.length === 0) return empty;
   const tables = toPgUuidArray([...tableIds]);
@@ -136,9 +146,12 @@ export const getBaseActivity = async (
     tableIds.length === 0
       ? []
       : await sql<RecentRow[]>`
+          SELECT * FROM (
           SELECT r.table_id::text AS table_id, r.short_id, r.updated_at, r.updated_by::text AS user_id,
                  u.display_name AS user_name, u.avatar_hash AS user_avatar_hash,
-                 CASE WHEN pf.id IS NULL THEN NULL ELSE left(r.data->>(pf.id::text), 200) END AS title
+                 CASE WHEN pf.id IS NULL THEN NULL ELSE left(r.data->>(pf.id::text), 200) END AS title,
+                 row_number() OVER (PARTITION BY r.table_id ORDER BY r.updated_at DESC) AS in_table,
+                 row_number() OVER (ORDER BY r.updated_at DESC) AS overall
           FROM unnest(${tables}::uuid[]) AS s(table_id)
           CROSS JOIN LATERAL (
             SELECT id, table_id, short_id, updated_at, updated_by, data FROM grids.records
@@ -153,8 +166,10 @@ export const getBaseActivity = async (
             ORDER BY f.position
             LIMIT 1
           ) pf ON TRUE
-          ORDER BY r.updated_at DESC
-          LIMIT ${BASE_RECENT_CHANGES}
+          ) ranked
+          -- the newest of the base, and each table's newest for its place on the home: at most tables + 6 rows
+          WHERE in_table = 1 OR overall <= ${BASE_RECENT_CHANGES}
+          ORDER BY updated_at DESC
         `;
   const perTable = parseJsonbRow<BaseActivity["tables"]>(row?.tables, {});
   const points = parseJsonbRow<number[]>(row?.points, empty.points);
@@ -164,12 +179,19 @@ export const getBaseActivity = async (
     tables: perTable,
     pendingFinalizations: row?.pending ?? 0,
     failedRuns24h: row?.failed ?? 0,
-    recent: recent.map((each) => ({
-      tableId: each.table_id,
-      recordShortId: each.short_id,
-      title: each.title,
-      updatedAt: each.updated_at.toISOString(),
-      user: each.user_id ? { id: each.user_id, name: each.user_name, avatarHash: each.user_avatar_hash } : null,
-    })),
+    recent: recent
+      .filter((each) => Number(each.overall) <= BASE_RECENT_CHANGES)
+      .map((each) => ({
+        tableId: each.table_id,
+        recordShortId: each.short_id,
+        title: each.title,
+        updatedAt: each.updated_at.toISOString(),
+        user: userOf(each),
+      })),
+    last: Object.fromEntries(
+      recent
+        .filter((each) => Number(each.in_table) === 1)
+        .map((each) => [each.table_id, { updatedAt: each.updated_at.toISOString(), user: userOf(each) }]),
+    ),
   };
 };

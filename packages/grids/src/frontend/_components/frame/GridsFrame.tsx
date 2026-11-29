@@ -32,7 +32,8 @@ export type GridsFrameProps = {
   activeKeys: string[];
   revision?: WorkspaceRevision;
   head: JSX.Element;
-  primary?: Action;
+  /** The page's main action from the base's places ("New" with what can be created): it floats on the phone. */
+  primary?: (nav: GridsNav) => Action | undefined;
   detail?: true | number;
   detailEmpty?: { icon: string; text: string };
   children: JSX.Element;
@@ -82,7 +83,7 @@ export default function GridsFrame(props: GridsFrameProps) {
         sidebar={<Nav title={t().sidebar} icon="table" groups={nav.groups()} foot={nav.foot()} />}
         sidebarLabel={t().sidebarWidth}
         head={props.head}
-        primary={props.primary}
+        primary={props.primary?.(nav)}
         detail={props.detail}
         detailEmpty={props.detailEmpty}
       >

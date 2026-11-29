@@ -9,19 +9,48 @@ export const frameMessages = i18n.define({
       sidebarWidth: "Width of the sidebar",
       baseActions: "Base actions",
       overview: "Overview",
-      newRecords: "New records",
-      newToday: ({ count, formatted }: { count: number; formatted: string }) => (count === 1 ? "1 new today" : `${formatted} new today`),
-      recordsInTables: ({ records, tables }: { records: string; tables: string }) =>
-        `${records} ${records === "1" ? "record" : "records"} in ${tables} ${tables === "1" ? "table" : "tables"}`,
-      newPerDayTrend: ({ days, total }: { days: number; total: string }) => `New records per day over ${days} days, ${total} in all`,
-      tableTrend: ({ name, days, total }: { name: string; days: number; total: string }) => `${name}: ${total} new records in ${days} days`,
-      pendingFinalizations: ({ count, formatted }: { count: number; formatted: string }) =>
-        count === 1 ? "1 finalization waiting" : `${formatted} finalizations waiting`,
-      failedRuns: ({ count, formatted }: { count: number; formatted: string }) =>
-        count === 1 ? "1 run failed (24 h)" : `${formatted} runs failed (24 h)`,
       recentlyChanged: "Recently changed",
+      place: "Place",
+      entries: "Entries",
+      newSinceMonday: "New since Mon.",
+      lastChanged: "Last changed",
+      // "<b>2 runs failed</b> in the last 24 hours": the bold part, then the rest of the sentence
+      failedRunsLead: ({ count, formatted }: { count: number; formatted: string }) =>
+        count === 1 ? "1 run failed" : `${formatted} runs failed`,
+      failedRunsRest: "in the last 24 hours",
+      pendingLead: ({ count, formatted }: { count: number; formatted: string }) =>
+        count === 1 ? "1 record waits for its finalization" : `${formatted} records wait for their finalization`,
+      places: "Places of this base",
+      countOf: ({
+        type,
+        count,
+        formatted,
+      }: {
+        type: "table" | "view" | "form" | "documentTemplate" | "workflow" | "customApp";
+        count: number;
+        formatted: string;
+      }) =>
+        `${formatted} ${
+          {
+            table: count === 1 ? "table" : "tables",
+            view: count === 1 ? "view" : "views",
+            form: count === 1 ? "form" : "forms",
+            documentTemplate: count === 1 ? "template" : "templates",
+            workflow: count === 1 ? "workflow" : "workflows",
+            customApp: count === 1 ? "app" : "apps",
+          }[type]
+        }`,
+      noTableYet: "No table yet",
+      noTableText: "A table holds your entries. Start with an empty one.",
+      seeRuns: "See runs",
+      system: "Cloud",
+      arrange: "Arrange",
+      byGroups: "By groups",
+      byKind: "By kind",
+      // "Jonas changed A-0418": the words around the record's name in a sentence of the activity
+      changedVerb: "changed",
+      changedEnd: "",
       recordNumbered: ({ id }: { id: string }) => `Record ${id}`,
-      recordCount: ({ count, formatted }: { count: number; formatted: string }) => (count === 1 ? "1 record" : `${formatted} records`),
       query: "Query",
       tables: "Tables",
       forms: "Forms",
@@ -85,18 +114,37 @@ export const frameMessages = i18n.define({
       sidebarWidth: "Breite der Seitenleiste",
       baseActions: "Aktionen für die Base",
       overview: "Übersicht",
-      newRecords: "Neue Datensätze",
-      newToday: ({ count, formatted }) => (count === 1 ? "1 neu heute" : `${formatted} neu heute`),
-      recordsInTables: ({ records, tables }) =>
-        `${records} ${records === "1" ? "Datensatz" : "Datensätze"} in ${tables} ${tables === "1" ? "Tabelle" : "Tabellen"}`,
-      newPerDayTrend: ({ days, total }) => `Neue Datensätze pro Tag in ${days} Tagen, zusammen ${total}`,
-      tableTrend: ({ name, days, total }) => `${name}: ${total} neue Datensätze in ${days} Tagen`,
-      pendingFinalizations: ({ count, formatted }) => (count === 1 ? "1 Freigabe offen" : `${formatted} Freigaben offen`),
-      failedRuns: ({ count, formatted }) =>
-        count === 1 ? "1 Lauf fehlgeschlagen (24 Std.)" : `${formatted} Läufe fehlgeschlagen (24 Std.)`,
       recentlyChanged: "Zuletzt geändert",
+      place: "Ort",
+      entries: "Einträge",
+      newSinceMonday: "Neu seit Mo.",
+      lastChanged: "Zuletzt geändert",
+      failedRunsLead: ({ count, formatted }) => (count === 1 ? "1 Lauf fehlgeschlagen" : `${formatted} Läufe fehlgeschlagen`),
+      failedRunsRest: "in den letzten 24 Stunden",
+      pendingLead: ({ count, formatted }) =>
+        count === 1 ? "1 Datensatz wartet auf Freigabe" : `${formatted} Datensätze warten auf Freigabe`,
+      places: "Orte dieser Base",
+      countOf: ({ type, count, formatted }) =>
+        `${formatted} ${
+          {
+            table: count === 1 ? "Tabelle" : "Tabellen",
+            view: count === 1 ? "Ansicht" : "Ansichten",
+            form: count === 1 ? "Formular" : "Formulare",
+            documentTemplate: count === 1 ? "Vorlage" : "Vorlagen",
+            workflow: count === 1 ? "Workflow" : "Workflows",
+            customApp: count === 1 ? "App" : "Apps",
+          }[type]
+        }`,
+      noTableYet: "Noch keine Tabelle",
+      noTableText: "Eine Tabelle hält deine Einträge. Fang mit einer leeren an.",
+      seeRuns: "Läufe ansehen",
+      system: "Cloud",
+      arrange: "Ordnen",
+      byGroups: "Nach Gruppen",
+      byKind: "Nach Art",
+      changedVerb: "hat",
+      changedEnd: "geändert",
       recordNumbered: ({ id }) => `Datensatz ${id}`,
-      recordCount: ({ count, formatted }) => (count === 1 ? "1 Datensatz" : `${formatted} Datensätze`),
       query: "Abfrage",
       tables: "Tabellen",
       forms: "Formulare",

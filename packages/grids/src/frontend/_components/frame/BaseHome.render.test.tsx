@@ -64,14 +64,15 @@ const fixture = (options: { edit?: boolean; groups?: boolean; route?: "overview"
       tables,
       tableLevels: Object.fromEntries(tables.map((each) => [each.id, "admin"])),
       fieldsByTable: {},
-      viewsByTable: {
-        TABLE1: [{ id: "VIEW01", tableId: "TABLE1", name: "Open loans", icon: null }],
-      },
+      viewsByTable: tables.some((each) => each.id === "TABLE1")
+        ? { TABLE1: [{ id: "VIEW01", tableId: "TABLE1", name: "Open loans", icon: null }] }
+        : {},
       formsByTable: {},
       documentTemplatesByTable: {},
       documentTemplateLevels: {},
       sidebarForms: [],
       sidebarDocumentTemplates: [],
+      recordCounts: Object.fromEntries(tables.map((each, index) => [each.id, index === 1 ? 1_284 : 12])),
     },
   } as unknown as PublicOkWorkspaceState;
   return state;
@@ -95,6 +96,8 @@ const renderHome = (
           query: resourcesQuery(locale).parse(options.address ?? "").state,
           tab: options.tab ?? "resources",
           activity: options.activity,
+          // a Saturday, as the server rendered it: "since Monday" counts six days, whatever day the test runs
+          now: "2026-11-28T10:00:00.000Z",
         });
       },
     }),
@@ -107,31 +110,38 @@ const activity: HomeActivity = {
   tables: { TABLE2: { total: 1_284, points: [2, 4, 3, 5, 1, 0, 6, 8, 5, 7, 4, 1, 0, 20] } },
   pendingFinalizations: 3,
   failedRuns24h: 2,
+  last: { TABLE2: { updatedAt: "2026-11-28T09:48:00.000Z", person: { name: "Jonas Kern" } } },
   recent: [
     {
       tableId: "TABLE2",
       recordShortId: "REC001",
       title: "Kitchen front oak",
-      updatedAt: "2026-08-20T10:00:00.000Z",
+      updatedAt: "2026-11-28T09:48:00.000Z",
       person: { name: "Mira Solberg" },
     },
-    { tableId: "TABLE2", recordShortId: "REC002", title: null, updatedAt: "2026-08-20T09:00:00.000Z", person: null },
+    { tableId: "TABLE2", recordShortId: "REC002", title: null, updatedAt: "2026-11-28T08:00:00.000Z", person: null },
   ],
 };
 
-describe("Grids base home on v2", () => {
-  test("leads with new records today, their trend and the exceptions, and names who changed what last", () => {
+describe("Grids base home on v2 (mockup w4-grids-home v3, p-home)", () => {
+  test("says what is stuck as sentences with a way out, each place with its entries and new ones, and who changed what last", () => {
     const html = renderHome({ activity });
-    // the hero: the figure with its real trend, the records of the base, what waits and what failed
-    expect(html).toContain("23 new today");
-    expect(html).toContain("1,654 records in 1 table");
-    expect(html).toContain("3 finalizations waiting");
-    expect(html).toContain("2 runs failed (24 h)");
-    expect(html).toContain("New records per day over 14 days, 78 in all");
-    // a table row carries its records and its days
-    expect(html).toContain("Table · 1,284 records");
-    expect(html).toContain("new records in 14 days");
-    // the last changes: a person's face and name, a change without a person, the record's table
+    // what is stuck: errors before what waits, each one sentence; no chart, no figure of its own
+    expect(html).toContain('<b>2 runs failed</b><span class="gp-rest"> in the last 24 hours</span>');
+    expect(html).toContain('href="/app/grids/BASE01/workflows"');
+    expect(html).toContain("<b>3 records wait for their finalization</b>");
+    expect(html.indexOf("runs failed")).toBeLessThan(html.indexOf("wait for their finalization"));
+    expect(html).not.toContain('data-k2-part="Spark"');
+    // the places: one table, the table's entries from the catalog and its new records since Monday (now is a
+    // Saturday: the last six days of its series, 5 + 7 + 4 + 1 + 0 + 20 = 37), who changed it last and when
+    expect(html).toContain('<table class="gp-tbl" aria-label="Places of this base">');
+    expect(html).toContain(">1,284<");
+    expect(html).toMatch(/<span class="gp-new ?"><span class="gp-plus" aria-hidden="true">\+<\/span>37<\/span>/);
+    expect(html).toContain("Entries");
+    expect(html).toContain("New since Mon.");
+    expect(html).toContain("Jonas Kern");
+    expect(html).toContain("12 minutes ago");
+    // the last changes as sentences: a person, a change without a person, the record's table
     expect(html).toContain("Recently changed");
     expect(html).toContain("Kitchen front oak");
     expect(html).toContain("Record REC002");
@@ -140,19 +150,23 @@ describe("Grids base home on v2", () => {
 
   test("writes large exception counts with the locale's separators", () => {
     const html = renderHome({ activity: { ...activity, pendingFinalizations: 1_204, failedRuns24h: 1_087 } });
-    expect(html).toContain("1,204 finalizations waiting");
-    expect(html).toContain("1,087 runs failed (24 h)");
+    expect(html).toContain("1,204 records wait for their finalization");
+    expect(html).toContain("1,087 runs failed");
   });
 
-  test("a base without a readable table shows no hero", () => {
-    const html = renderHome({ activity: { ...activity, total: 0, tables: {}, pendingFinalizations: 0, failedRuns24h: 0, recent: [] } });
-    expect(html).not.toContain("new today");
+  test("nothing stuck and nothing changed: no sentence and no column of changes", () => {
+    const html = renderHome({
+      activity: { ...activity, total: 0, tables: {}, pendingFinalizations: 0, failedRuns24h: 0, recent: [], last: {} },
+    });
+    expect(html).not.toContain("gp-attn");
     expect(html).not.toContain("Recently changed");
+    // a table without its series of new records says so with a dash, not a 0
+    expect(html).toContain('<td class="gp-num gp-none">–</td>');
   });
 
   test("says nothing of activity it was not given", () => {
     const html = renderHome();
-    expect(html).not.toContain("new today");
+    expect(html).not.toContain("gp-attn");
     expect(html).not.toContain("Recently changed");
   });
 
@@ -166,34 +180,34 @@ describe("Grids base home on v2", () => {
     expect(html).toContain('href="/app/grids/BASE01/table/TABLE1/view/VIEW01"');
     expect(html).toContain("Edit mode");
     expect(html).toContain("Settings");
-    // the list: one section per kind, every row opens its page
-    expect(html).toContain('data-k2-part="Section"');
-    expect(html).toContain('href="/app/grids/BASE01/table/TABLE2"');
+    // the head names the base as its record: its sign, its name and one line of what it holds
+    expect(html).toContain('data-k2-part="RecordHead"');
+    expect(html).toContain("2 tables · 1 view");
+    // the places: one table in the Canvas, a group row per kind, every row opens its page
+    expect(html).toContain('data-k2-part="Canvas"');
+    expect(html).toContain('<th scope="rowgroup" colspan="5"><b>Tables</b>2</th>');
+    expect(html).toContain('class="gp-open" href="/app/grids/BASE01/table/TABLE2"');
     expect(html).toContain("Open loans");
-    // each row carries the mark of its kind; the count stands once, in the filter bar, not as a status row of its own
-    expect(html).toContain('data-k2-part="Mark"');
-    expect(html).not.toContain('data-k2-part="StatusRow"');
-    // the base's purpose lives in its settings, not as a band of its own on the home
+    expect(html).toContain("View · Loans");
     // outside edit mode nothing is created from here; nothing loads on the first picture
     expect(html).not.toContain(">New<");
     expect(html).not.toContain('data-k2-part="Loading"');
-    expect(html).not.toMatch(/\bclass="(?!k2-|ti )[^"]*"/);
   });
 
   test("narrows the entries by kind and search from the address", () => {
     const html = renderHome({ address: "type=view&q=open" });
     expect(html).toContain("Open loans");
-    expect(html).not.toContain('href="/app/grids/BASE01/table/TABLE2"><');
+    expect(html).not.toContain('class="gp-open" href="/app/grids/BASE01/table/TABLE2"');
     const none = renderHome({ address: "q=zzz" });
     expect(none).toContain("Nothing in this base matches.");
     expect(none).toContain("Show everything");
   });
 
-  test("offers curated groups as tabs and shows the open group", () => {
+  test("stands the places in the base's own groups, and offers the order by kind in the head", () => {
     const html = renderHome({ groups: true, tab: "groups" });
-    expect(html).toContain('data-k2-part="Tabs"');
-    expect(html).toContain("Loan desk");
-    expect(html).toContain("All resources");
+    expect(html).not.toContain('data-k2-part="Tabs"');
+    expect(html).toContain("<b>Loan desk</b>1");
+    expect(html).toContain('aria-label="Arrange"');
   });
 
   test("edit mode keeps edit in every link and offers New", () => {
@@ -203,15 +217,22 @@ describe("Grids base home on v2", () => {
     expect(html).toContain("New");
   });
 
-  test("a base without tables says what to do next", () => {
+  test("a new base says what a table is for and how to make one", () => {
     const html = renderHome({ route: "empty", tables: [] });
+    expect(html).toContain("No table yet");
     expect(html).toContain("No tables yet. Turn on Edit mode to create one.");
+    const editing = renderHome({ route: "empty", tables: [], edit: true });
+    expect(editing).toContain("A table holds your entries. Start with an empty one.");
+    expect(editing).toContain(">Table<");
   });
 
   test("German copy", () => {
-    const html = renderHome({ locale: "de" });
+    const html = renderHome({ locale: "de", activity });
     expect(html).toContain("Übersicht");
     expect(html).toContain("Tabellen");
-    expect(html).toContain("Übersicht");
+    expect(html).toContain("Neu seit Mo.");
+    expect(html).toContain('<b>2 Läufe fehlgeschlagen</b><span class="gp-rest"> in den letzten 24 Stunden</span>');
+    expect(html).toContain("hat");
+    expect(html).toContain("1.284");
   });
 });

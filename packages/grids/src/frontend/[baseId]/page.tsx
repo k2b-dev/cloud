@@ -92,19 +92,27 @@ export default ssr<AuthContext>(async (c) => {
     const { catalog } = loadedState;
     const readable = catalog.tables.filter((table) => table.kind === "stored" && (catalog.tableLevels[table.id] ?? "none") !== "none");
     const workflows = catalog.workflows.filter((workflow) => (catalog.workflowLevels[workflow.id] ?? "none") !== "none");
+    // one "now" for the server's page and the first render, so "since Monday" and "12 min ago" read the same on both
+    const now = new Date();
     const activity = toHomeActivity(
       await getBaseActivity(
         loadedState.base.id,
         readable.map((table) => table.id),
         workflows.map((workflow) => workflow.id),
-        { timeZone: (await getDateConfig(c)).timeZone },
+        { timeZone: (await getDateConfig(c)).timeZone, now },
       ),
       new Map(readable.map((table) => [table.id, table.shortId])),
     );
     return () => (
       <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
         <RememberGridsPath />
-        <BaseHome state={state} query={query} tab={homeTab(params, (state.navigation?.groups.length ?? 0) > 0)} activity={activity} />
+        <BaseHome
+          state={state}
+          query={query}
+          tab={homeTab(params, (state.navigation?.groups.length ?? 0) > 0)}
+          activity={activity}
+          now={now.toISOString()}
+        />
       </Layout>
     );
   }

@@ -9,7 +9,7 @@ import { createWorkflow } from "./workflow-definitions";
 import { deleteTestWorkflowScope } from "./workflow-test-fixture";
 
 // What a base's navigation lists costs two statements, whatever the base holds: the person's grant and one catalog
-// statement for all seven kinds. Every page of a base reads it. Measured with sql-meter, alone in this file (#4494).
+// statement for all seven kinds and each table's live records (counted up to one past the cap). Every page of a base reads it. Measured with sql-meter, alone in this file (#4494).
 const fixture = { admin: testUuid(), baseId: testUuid(), accessId: "" };
 
 beforeAll(async () => {
@@ -22,6 +22,11 @@ beforeAll(async () => {
     const tableId = testUuid();
     await sql`INSERT INTO grids.tables (id, short_id, base_id, name, position)
       VALUES (${tableId}::uuid, ${testShortId()}, ${fixture.baseId}::uuid, ${`Tabelle ${position}`}, ${position})`;
+    // the first table holds two live records and one in the bin, which the catalog does not count
+    if (position === 0)
+      for (const deleted of [false, false, true])
+        await sql`INSERT INTO grids.records (id, short_id, table_id, data, deleted_at)
+          VALUES (${testUuid()}::uuid, ${testShortId()}, ${tableId}::uuid, '{}'::jsonb, ${deleted ? new Date() : null})`;
     await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, position)
       VALUES (${testUuid()}::uuid, ${testShortId()}, ${tableId}::uuid, 'Name', 'text', '{}'::jsonb, 0)`;
     await sql`INSERT INTO grids.views (id, short_id, table_id, name, source, position)
@@ -48,6 +53,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!testInfra.database) return;
   await deleteTestWorkflowScope(fixture.baseId);
+  await sql`DELETE FROM grids.records WHERE table_id IN (SELECT id FROM grids.tables WHERE base_id = ${fixture.baseId}::uuid)`;
   await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
   await sql`DELETE FROM auth.access WHERE id = ${fixture.accessId}::uuid`;
   await sql`DELETE FROM auth.users WHERE id = ${fixture.admin}::uuid`;
@@ -64,6 +70,8 @@ describe("the catalog of a base", () => {
       expect(catalog?.tables).toHaveLength(3);
       expect(catalog?.workflows).toHaveLength(1);
       expect(catalog?.customApps).toHaveLength(1);
+      // each table's live records, counted in the same statement (up to one past RECORD_COUNT_CAP)
+      expect(catalog?.tables.map((table) => catalog?.recordCounts[table.id])).toEqual([2, 0, 0]);
       expect(statements).toHaveLength(2);
     } finally {
       await meter.close();

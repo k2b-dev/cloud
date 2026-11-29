@@ -3,6 +3,7 @@ import { useLocale } from "@k2b/ui";
 import { type MenuItem, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { type Accessor, createMemo } from "solid-js";
 import { NavigationResourceTypeSchema, navigationReferenceKey } from "../../../navigation-contracts";
+import { recordCountLabel } from "../../../record-count-cap";
 import { openDocumentTemplateEditorDialog } from "../dialogs/DocumentTemplateEditorDialog";
 import { createForm, openFormEditorDialog } from "../forms/FormsManager";
 import { openFormModal } from "../records/FormSubmitModal";
@@ -92,6 +93,10 @@ export function createGridsNav(state: NavigationState): GridsNav {
       ...common,
       href: resource.href,
       ...(status ? { count: status } : {}),
+      // a table counts its records, as the base home does
+      ...(resource.type === "table" && state.catalog.recordCounts?.[resource.id] !== undefined
+        ? { count: recordCountLabel(state.catalog.recordCounts[resource.id] ?? 0, locale()) }
+        : {}),
       ...(resource.type === "customApp" && common.current
         ? {
             menu: [

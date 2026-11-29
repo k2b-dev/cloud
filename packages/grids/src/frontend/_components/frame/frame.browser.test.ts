@@ -192,6 +192,29 @@ const expectClean = async (tab: Page) => {
 
 const elements = (tab: Page) => tab.evaluate(() => document.querySelectorAll("#root *").length);
 
+/** The places of a base home: the rows of its ported table (mockup w4-grids-home v3, p-home), without group heads. */
+const PLACE_ROWS = "[data-k2-canvas] .gp-tbl tbody tr:not(.gp-grp)";
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+/** What axe finds in the screen's own body, the Canvas the mockup's markup stands in. */
+const axeViolations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    const axe = (
+      window as unknown as {
+        axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+      }
+    ).axe;
+    const result = await axe.run(
+      { include: ["[data-k2-canvas]"] },
+      { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } },
+    );
+    return result.violations
+      .filter((found) => found.id !== "region" && found.id !== "page-has-heading-one")
+      .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
+
 describe("the bases overview on v2", () => {
   for (const variant of ["plain", "worst"] as const)
     test(`keeps the v2 rules at 1920, 1440, 1024 and 390 px (${variant})`, async () => {
@@ -296,10 +319,57 @@ describe("a base home on v2", () => {
       }
     }, 90_000);
 
+  test("the ported body passes axe at 1440, 1024 and 390 px, also with the worst data", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const view of [wide, narrow, phone]) {
+        const { context, tab, errors } = await open(view, "/app/grids/Bas001?groups=1&edit=true", variant);
+        try {
+          expect(await axeViolations(tab)).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 90_000);
+
+  test("the keyboard goes from the search through the way out of what is stuck to each place, and Enter opens it", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001?groups=1");
+    try {
+      // "/" opens the head's search; Tab leaves the head for the body: the way out of what failed, then the places
+      await tab.keyboard.press("/");
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("In dieser Base suchen");
+      const focused = () =>
+        tab.evaluate(() => {
+          const element = document.activeElement;
+          return element?.closest("[data-k2-canvas]") ? `${element.tagName.toLowerCase()} ${element.textContent?.trim()}` : null;
+        });
+      let seen = await focused();
+      for (let step = 0; step < 8 && !seen; step++) {
+        await tab.keyboard.press("Tab");
+        seen = await focused();
+      }
+      expect(seen).toBe("a Läufe ansehen");
+      const order: (string | null)[] = [];
+      for (let step = 0; step < 3; step++) {
+        await tab.keyboard.press("Tab");
+        order.push(await focused());
+      }
+      // the places in the base's own groups: a table opens its page, a form opens to be filled out
+      expect(order).toEqual(["a Aufträge", "button Auftrag annehmen", "a Kunden"]);
+      await tab.keyboard.press("Shift+Tab");
+      await tab.keyboard.press("Shift+Tab");
+      await tab.keyboard.press("Enter");
+      await tab.waitForURL(/\/app\/grids\/Bas001\/table\/T1$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("search and kind narrow the entries in the address; Back returns", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/Bas001");
     try {
-      const rows = () => tab.locator("[data-k2-part=Pane] [data-k2-part=Row]").count();
+      const rows = () => tab.locator(PLACE_ROWS).count();
       const all = await rows();
       expect(all).toBeGreaterThan(5);
       const search = tab.getByRole("searchbox", { name: "In dieser Base suchen" });
@@ -309,7 +379,10 @@ describe("a base home on v2", () => {
       expect(await rows()).toBeLessThan(all);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
-      await tab.waitForFunction((count) => document.querySelectorAll("[data-k2-part=Pane] [data-k2-part=Row]").length === count, all);
+      await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector as string).length === count, [
+        PLACE_ROWS,
+        all,
+      ] as const);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

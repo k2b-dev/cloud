@@ -61,6 +61,8 @@ export type PublicWorkspaceCatalog = {
   documentTemplateLevels: Record<string, "none" | "read" | "write" | "admin">;
   sidebarForms: Array<{ form: PublicForm; table: PublicTable }>;
   sidebarDocumentTemplates: Array<{ template: PublicDocumentTemplateSummary; table: PublicTable }>;
+  /** Live records per public table id, counted up to one past the cap ("10.000+"); without it a page shows no counts. */
+  recordCounts?: Record<string, number>;
 };
 
 type PublicRuntimeView = PublicView & { query: RecordQuery; displayConfig: RecordDisplayConfig };
