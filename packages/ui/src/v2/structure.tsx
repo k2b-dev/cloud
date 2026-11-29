@@ -65,7 +65,7 @@ export type SectionProps = {
 /**
  * A section: a calm head (title, a quiet count, the summary under it, at most two framed buttons at the end) and its
  * content. In a pane of 960 px and more its head takes a column of its own and the section keeps the measure of
- * 1040 px; a section of a large table, tiles, groups or a drawing keeps its full width. Rule 9: no line under the head, a hair
+ * 1040 px; a section of a table, tiles, groups or a drawing keeps its full width. Rule 9: no line under the head, a hair
  * between the entries, one line at the end and none under the last section. A section that can fold keeps the same
  * head, rhythm and lines; the server and the first render show it as `open` says.
  */

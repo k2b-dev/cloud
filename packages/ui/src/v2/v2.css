@@ -1553,7 +1553,7 @@
    section that holds a table, tiles, groups or a drawing keeps A and its full width: lists and tables use the room. A narrower
    pane is A; the pane decides, not the window. The head floats, so the content keeps its own children as they are. */
 @container k2-pane (min-width: 960px) {
-  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) {
+  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) {
     /* the section's own padding is the head column and its gap: every child, a primitive or an app's own part, stands
        in the content column without a rule of its own, and its text edge is that column's start */
     display: flow-root;
@@ -1566,7 +1566,7 @@
     /* B is the measure itself: a section's own `measure` reaches the end of the content column */
     --k2-measure: 760px;
   }
-  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh {
+  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh {
     float: left;
     box-sizing: border-box;
     width: 232px;
@@ -1577,17 +1577,17 @@
     grid-template-areas: "title" "summary" "end";
     align-content: start;
   }
-  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh > .k2-sh-end {
+  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh > .k2-sh-end {
     justify-self: start;
     height: auto;
     margin-top: 14px;
   }
   /* a head with only its fold keeps the chevron on the title's line, so folding does not make the column taller */
-  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh:not([data-actions]) {
+  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh:not([data-actions]) {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "title end" "summary summary";
   }
-  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll[data-grid], .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh:not([data-actions]) > .k2-sh-end {
+  .k2-ui .k2-pane:not([data-side]) .k2-sec:not(:has(> :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group)), :has(> .k2-sec-body > :is(.k2-table-scroll, .k2-tiles, .k2-canvas, .k2-cells, .k2-group))) > .k2-sh:not([data-actions]) > .k2-sh-end {
     justify-self: end;
     height: 22px;
     margin-top: 0;
