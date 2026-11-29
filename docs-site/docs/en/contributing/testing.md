@@ -814,13 +814,18 @@ branch:
   or fit uses text that is clearly too long or clearly short enough.
 - Core's `fonts.css` serves every face with `font-display: optional`: a face
   that misses the first frame never replaces the fallback on that page. A
-  fixture that builds it (`buildFontAssets`) and measures Plex text uses
-  `plexPreloads(fonts)` from `packages/ui/test/plex-preloads.ts`, with `fonts`
-  the address it serves the font files at. It puts `links` in its head before
-  the stylesheet, as Cloud's page head does, answers its routes with `fulfill`,
-  which holds `fonts.css` until the preloaded faces are served, and brings the
-  page with `show`, by navigation. After `setContent`, some runs set the page
-  in the fallback font.
+  fixture that builds it (`buildFontAssets`) uses `plexPreloads(fonts)` from
+  `packages/ui/test/plex-preloads.ts`, with `fonts` the address it serves the
+  font files at. It puts `links` in its head before the stylesheet, as Cloud's
+  page head does, answers its routes with `fulfill`, which holds `fonts.css`
+  until the preloaded faces are served, and brings the page with `show`, by
+  navigation. A fixture with its own server awaits `ready` before it answers
+  `fonts.css` and reports each served face to `served`. After `setContent`,
+  some runs set the page in the fallback font. Without the preloads, a late
+  face stays out of the server's page, but WebKit draws text laid out later
+  with it, such as an island's first render. The `core-font-preloads` rule
+  reports a test or fixture that builds `fonts.css` without `plexPreloads`;
+  its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
   during a seek or right as it ends. The video reports `playing`, often then
   `waiting` and `stalled`, and its time no longer advances, although the whole
@@ -1348,7 +1353,11 @@ handle to the database directly again. A pool that a module creates while a
 meter is open keeps the proxy and still works after `close()`.
 
 Warm the caches with one event before the measured window. Keep the window to
-the events under test, because timers that fire inside it count too. Pin the
+the events under test, because timers that fire inside it count too. Settings
+and other cache-aside reads live in the Valkey that every integration file of a
+run shares, so another file's write can empty the cache inside your window:
+count such cache fills separately (or leave them out of the pin) and prove in
+their own test that a cold cache adds only those reads. Pin the
 number you measured, and name the issue when it is above the target. A fix
 lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
