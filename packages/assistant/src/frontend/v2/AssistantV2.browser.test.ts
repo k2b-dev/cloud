@@ -892,7 +892,7 @@ describe("Assistant on v2", () => {
         const { context, page, errors, unanswered } = await open(view, "/app/assistant", { state: "worst" });
         try {
           await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
-          await page.getByRole("dialog", { name: "Alle Chats" }).locator('[data-k2-part="Row"]').first().waitFor();
+          await page.getByRole("dialog", { name: "Alle Chats" }).locator(".gc-r").first().waitFor();
           await settled(page);
           await shoot(page, `${view.name}-break-all-chats-worst`);
           const found = [...(await layoutProblems(page)), ...errors, ...unanswered.map((entry) => `unanswered ${entry}`)];
@@ -1174,21 +1174,26 @@ describe("Assistant on v2", () => {
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Alle Chats" });
-        await dialog.locator('[data-k2-part="Row"]').first().waitFor();
+        // Ported from mockup screen 6: the views Offen · Erledigt · Archiv, the search and one filter, chats by day.
+        await dialog.locator(".gc-r").first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-all-chats`);
-        expect(await dialog.locator('[data-k2-part="Row"]').count()).toBe(20);
+        const views = dialog.getByRole("navigation", { name: "Welche Chats" });
+        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\d+/g, "").trim())).toEqual([
+          "Offen",
+          "Erledigt",
+          "Archiv",
+        ]);
+        expect(await views.getByRole("button", { name: /^Offen/ }).getAttribute("aria-current")).toBe("page");
+        expect(await dialog.locator(".gc-r").count()).toBe(20);
+        expect(await dialog.locator(".gc-grp h3").count()).toBeGreaterThan(0);
         // The search narrows the page as the server does.
         await dialog.getByRole("searchbox").fill("Rechnung");
-        await dialog.locator('[data-k2-part="Row"]').nth(1).waitFor({ state: "detached" });
-        expect(await dialog.locator('[data-k2-part="Row"]').first().textContent()).toContain("Rechnung 2026-118 prüfen");
+        await dialog.locator(".gc-r").nth(1).waitFor({ state: "detached" });
+        expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
-        await dialog.getByRole("button", { name: "Alle Chats" }).click();
-        // One choice: the menu marks the chosen filter, and the button names it after the choice.
-        expect(await page.getByRole("menuitemradio", { name: "Alle Chats" }).getAttribute("aria-checked")).toBe("true");
-        await page.getByRole("menuitemradio", { name: "Archiviert" }).click();
-        await dialog.getByRole("button", { name: "Archiviert" }).waitFor();
+        await views.getByRole("button", { name: /^Archiv/ }).click();
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
         await settled(page);
         await shoot(page, `${view.name}-all-chats-archived`);
