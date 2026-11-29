@@ -1,0 +1,122 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-filter-head.client";
+import { measureV2Layout } from "./testing";
+
+// "+ Filter" stands in the head until a filter is set (Valentin 28.11.): a list without a filter gives its bar no row of
+// its own, its scope (a quiet required field at its value) shows no statement and its `results` say it; the first
+// filter brings the bar under the head and pushes the list down once, and nothing in the head moves.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-filter-head.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const withPage = async (search: string, width: number, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  await page.route("http://filter-head.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    }),
+  );
+  try {
+    await page.goto(`http://filter-head.test/karten${search}`);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** Where the head's parts and the list stand, and what the bar shows. */
+const look = (page: Page) =>
+  page.evaluate(() => {
+    const head = document.querySelector<HTMLElement>('[data-slot="head"]')!;
+    const bar = head.querySelector<HTMLElement>(":scope > .k2-bar")!;
+    const box = (element: Element | null) => {
+      const rect = element?.getBoundingClientRect();
+      return rect
+        ? { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), height: Math.round(rect.height) }
+        : null;
+    };
+    const add = document.querySelector<HTMLElement>(".k2-fbar-add .k2-btn, .k2-fbar[data-quiet] > .k2-btn");
+    const shown = (element: HTMLElement | null) => element !== null && element.getClientRects().length > 0;
+    const visibleAdd = [...document.querySelectorAll<HTMLElement>(".k2-fbar-add .k2-btn, .k2-fbar > .k2-btn")].find(shown) ?? add;
+    return {
+      block: head.getAttribute("data-block"),
+      head: box(bar),
+      start: box(bar.querySelector(":scope > .k2-bar-start")),
+      end: box(bar.querySelector(":scope > .k2-bar-end")),
+      filter: box(visibleAdd),
+      statements: [...document.querySelectorAll(".k2-fbar-item")].map((item) => item.textContent?.replace(/\s+/g, " ").trim()),
+      results: document.querySelector(".k2-fbar-results")?.textContent ?? null,
+      quick: shown(document.querySelector<HTMLElement>(".k2-fbar-quick")),
+      list: box(document.querySelector(".k2-list")),
+    };
+  });
+
+for (const width of [1440, 390])
+  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's one row`, async () => {
+    await withPage("", width, async (page) => {
+      const found = await look(page);
+      expect(found.block).toBe("line");
+      expect(found.statements).toEqual([]);
+      expect(found.results).toBe("41 offen");
+      expect(found.quick).toBe(true);
+      // the filter button stands in the head's row, beside its start and its end
+      expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
+      expect(found.head!.height).toBeLessThanOrEqual(52);
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect(layout.problems).toEqual([]);
+    });
+  });
+
+for (const width of [1024, 390])
+  test(`at ${width} px the first filter brings the bar under the head: the list moves down, the head stays`, async () => {
+    let before: Awaited<ReturnType<typeof look>> | undefined;
+    await withPage("", width, async (page) => {
+      before = await look(page);
+    });
+    await withPage("?tag=a", width, async (page) => {
+      const found = await look(page);
+      expect(found.block).toBe("");
+      expect(found.statements.length).toBe(1);
+      expect(found.start!.left).toBe(before!.start!.left);
+      expect(found.end).toEqual(before!.end);
+      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect(layout.problems).toEqual([]);
+    });
+  });
+
+test("a scope left for another value is a filter: removing it returns to the scope, and the focus goes to the filter button", async () => {
+  await withPage("?status=done", 1440, async (page) => {
+    const found = await look(page);
+    expect(found.block).toBe("");
+    expect(found.statements).toEqual([expect.stringContaining("Erledigt")]);
+    await page.locator(".k2-stmt-x").click();
+    await settled(page);
+    const after = await look(page);
+    expect(after.block).toBe("line");
+    expect(after.statements).toEqual([]);
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-fbar-add") !== null)).toBe(true);
+  });
+});

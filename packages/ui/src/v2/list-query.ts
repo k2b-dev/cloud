@@ -108,6 +108,12 @@ type FieldCommon = {
   readonly op?: string;
   /** Shown first when someone adds a filter. */
   readonly common: boolean;
+  /**
+   * With `required`: at that value the field is the list's scope, not a filter someone set (a space shows its active
+   * cards): no statement, and the bar stays in the head while nothing else is set; the list's `results` names the scope
+   * ("41 offen"). A value that differs is a filter like any other, and removing it returns to the scope.
+   */
+  readonly quiet?: boolean;
 };
 
 /** Fixed values declared in code; one or many may be chosen. URL: `status=open,closed`. */
@@ -227,6 +233,8 @@ type FieldSpec<R> = {
   : {
       /** Makes the field mandatory: always active, never removable, and reset to this value. Omitted from the URL. */
       readonly required: R;
+      /** At its `required` value the field is the list's scope: no statement; another value is a removable filter. */
+      readonly quiet?: boolean;
     });
 
 type MultipleSpec<M extends boolean> = [M] extends [false] ? { readonly multiple: false } : { readonly multiple?: M };
@@ -299,10 +307,16 @@ export const field = {
   },
 };
 
-const common = (spec: { readonly label: string; readonly op?: string; readonly common?: boolean }): FieldCommon => ({
+const common = (spec: {
+  readonly label: string;
+  readonly op?: string;
+  readonly common?: boolean;
+  readonly quiet?: boolean;
+}): FieldCommon => ({
   label: spec.label,
   ...(spec.op === undefined ? {} : { op: spec.op }),
   common: spec.common ?? false,
+  ...(spec.quiet ? { quiet: true } : {}),
 });
 
 // ---------------------------------------------------------------------------------------------------------------

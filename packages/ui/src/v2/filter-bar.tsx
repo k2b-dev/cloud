@@ -299,8 +299,16 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   timeZone?: string;
   /** Saved views; without it there is no "Ansicht ▾" and no saving. */
   views?: FilterBarViews;
-  /** What the list shows, such as "9 Artikel": the phone sheet's button reads "9 Artikel zeigen". */
+  /**
+   * What the list shows, such as "9 Artikel": the phone sheet's button reads "9 Artikel zeigen". With a `quiet` field
+   * at its value it names the scope too ("41 offen"), since no statement says it.
+   */
   results?: string;
+  /**
+   * A quick way into a filter that matters now, such as a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip
+   * of a head): it stands at the start of the bar's end, beside the filter button while nothing is set.
+   */
+  quick?: JSX.Element;
   /**
    * At the end of the bar, after `results` in quiet words: how the list shows, such as its `ListOrder` and a choice
    * of list or grid. With it the bar is the one status row of its list (52 px), so the page head keeps at most two
@@ -324,7 +332,6 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
  * tells the app, which loads the list on the server.
  */
 export const FilterBar = <F extends Fields, S extends string, G extends string>(props: FilterBarProps<F, S, G>) => {
-  useStatusToolbar();
   const t = useFilterMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
@@ -354,9 +361,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const namesOf = (field: string): ReadonlyMap<string, LookupItem> =>
     new Map([...names()].flatMap(([key, item]) => (key.startsWith(`${field}\u0000`) ? [[item.value, item] as const] : [])));
 
-  // A field is active when the state holds a value; a required field always is. A field added from "+ Filter" without
-  // a value yet is the draft: a dashed statement that does not apply.
-  const active = createMemo(() => fields().filter(([key]) => filters()[key] !== undefined));
+  const isDefault = (key: string, definition: ListQueryField) =>
+    definition.required !== undefined && encode(definition, filters()[key]) === encode(definition, definition.required);
+  // A field is active when the state holds a value; a required field always is, unless it is `quiet` and at its value
+  // (the list's scope, said by `results`). A field added from "+ Filter" without a value yet is the draft: a dashed
+  // statement that does not apply.
+  const active = createMemo(() =>
+    fields().filter(([key, definition]) => filters()[key] !== undefined && !(definition.quiet && isDefault(key, definition))),
+  );
   const [draft, setDraft] = createSignal<string>();
   const [open, setOpen] = createSignal<string>();
   const [sheet, setSheet] = createSignal<SheetPlace>();
@@ -429,8 +441,6 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
 
   const values = (key: string, definition: ListQueryField) => valueParts(definition, filters()[key], t(), format(), namesOf(key));
   const sentence = (key: string, definition: ListQueryField) => statementParts(definition, values(key, definition), t());
-  const isDefault = (key: string, definition: ListQueryField) =>
-    definition.required !== undefined && encode(definition, filters()[key]) === encode(definition, definition.required);
 
   // Names for lookup codes of the address the server did not name: each code is asked for once in the browser. A code
   // the app cannot name (deleted, or the load failed) stays a code with a warning; opening its editor asks again.
@@ -495,10 +505,17 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     const extra = draft();
     return extra !== undefined && !list.includes(extra) ? [...list, extra] : list;
   });
+  // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
+  // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
+  const quiet = () => shown().length === 0;
+  useStatusToolbar(quiet);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
   const tail = resolveChildren(() => props.end);
+  // the quick filter too: made once, read from here
+  const quick = resolveChildren(() => props.quick);
+  const hasTail = () => tail() !== undefined || quick() !== undefined || Boolean(props.display?.length);
   // The phone's one menu of how the list shows: the sort, the grouping, then the app's own choices (display).
   const viewSections = (): MenuEntry[] => {
     const sort = sortSection(props.query, props.state, t(), apply);
@@ -510,7 +527,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     <div
       class="k2-fbar"
       data-k2-part="FilterBar"
-      data-tail={tail() !== undefined || props.display?.length ? "" : undefined}
+      data-tail={hasTail() ? "" : undefined}
+      data-quiet={quiet() ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
       role="group"
       aria-label={t().filters}
@@ -601,8 +619,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </Menu>
         </span>
       </Show>
-      <Show when={tail() !== undefined || props.display?.length}>
+      <Show when={hasTail()}>
         <div class="k2-fbar-tail">
+          <Show when={quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
           <Show when={props.results}>
             <span class="k2-fbar-results">{props.results}</span>
           </Show>
@@ -777,11 +796,13 @@ const Statement = (props: {
             // the focus goes on to the next statement, else to "+ Filter"
             const item = event.currentTarget.closest(".k2-fbar-item");
             const next = item?.nextElementSibling;
+            // found before the statement goes: a removed statement has no place left to look from
+            const flow = item?.closest(".k2-fbar-flow");
             props.onRemove();
             queueMicrotask(() => {
               const target =
                 (next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null) ??
-                item?.closest(".k2-fbar-flow")?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn");
+                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn");
               target?.focus();
             });
           }}
