@@ -168,6 +168,6 @@ test("a cell takes a colour of meaning from Text tone and keeps the cell's type"
 test("the list and its rows keep their roles, and each row opens by its title alone", async () => {
   await withPage(1440, async (page) => {
     expect(await page.getByRole("list", { name: "Heute" }).getByRole("listitem").count()).toBe(4);
-    await expect(page.getByRole("link", { name: "Wochenplanung", exact: true }).count()).resolves.toBe(1);
+    expect(await page.getByRole("link", { name: "Wochenplanung", exact: true }).count()).toBe(1);
   });
 });
