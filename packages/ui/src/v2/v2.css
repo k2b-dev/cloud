@@ -4742,6 +4742,14 @@
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
 }
+/* a colour that is one of a few (ColorInput custom={false}): smaller swatches, so ten stand in a field's row */
+.k2-ui .k2-color[data-swatches-only] > .k2-color-swatches {
+  gap: 6px;
+}
+.k2-ui .k2-color[data-swatches-only] .k2-color-preset {
+  width: 24px;
+  height: 24px;
+}
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue-ring);
