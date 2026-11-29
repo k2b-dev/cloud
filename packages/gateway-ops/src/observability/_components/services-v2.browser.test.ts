@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { paneStartsAtTop } from "./head-rule.test-fixture";
 
 // The service pages of Observability on v2, from invented fixtures: each keeps the v2 layout rules at desktop, tablet
 // and phone width, and the deeds that change data (dead letters, manual runs, diagnostics access) ask, send once and
@@ -140,6 +141,11 @@ describe("the service pages of Observability on v2", () => {
             const where = `${screen}${worst ? " worst" : ""} @${view.name}`;
             if (problems) findings.push(`${where}: ${problems}`);
             for (const problem of layout.problems) findings.push(`${where}: ${problem}`);
+            // head rule: Sync and Metrics keep their search (and refresh or main deed) in their list's rows, with no head
+            if ((screen === "sync" || screen === "metrics") && view.width !== 1024) {
+              const top = await paneStartsAtTop(tab);
+              if (top !== true) findings.push(`${where}: ${top}`);
+            }
             if (!worst && view === desktop) {
               evidence[screen] = await tab.evaluate(() => ({
                 elements: document.querySelectorAll("#root *").length,

@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { paneStartsAtTop } from "./head-rule.test-fixture";
 
 // An operator opens Betrieb and sees what matters in the window: one statement, the key figures, the signals with a
 // way to each, the error charts and the failing routes. The screen renders invented operations as the page does.
@@ -169,6 +170,9 @@ describe("the operations overview on v2", () => {
         });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, width: view.width, problems: layout.problems }).toEqual({ name, width: view.width, problems: [] });
+        // head rule: the refresh stands beside the verdict it renews; no head above the overview
+        if (view.width !== 1024)
+          expect({ name, width: view.width, top: await paneStartsAtTop(tab) }).toEqual({ name, width: view.width, top: true });
         if (state === "quiet") await tab.getByText("Keine aktiven Störungen").first().waitFor({ state: "visible" });
         await shoot(tab, `overview-${name}-${view.width}`);
         expect(errors).toEqual([]);

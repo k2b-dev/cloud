@@ -1,7 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import {
-  Bar,
   Button,
   Chip,
   Failed,
@@ -62,32 +61,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
   const go = (next: RoutesState) => location.assign(routesHref(query(), next));
   const filtered = () => props.rows.length !== props.total;
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      head={
-        <Bar
-          start={<Text type="body">{t().gatewayRoutesTitle}</Text>}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().filterRoutesLabel}
-                placeholder={t().filterRoutes}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") go({ ...props.state, search: input.value.trim() || undefined });
-                  if (event.key === "Escape" && input.value) go({ ...props.state, search: undefined });
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={routesHref(query(), props.state)} />
-            </>
-          }
-        />
-      }
-    >
+    <AdminWorkspace nav={props.nav}>
       <Pane.Split>
         <Pane
           label={t().gatewayRoutesTitle}
@@ -100,6 +74,33 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                   filtered()
                     ? t().filteredRoutesCount({ count: number(props.rows.length), total: number(props.total) })
                     : t().routesCount({ count: props.total })
+                }
+                // head rule: the admin bar names the place; the list's search and the refresh end the status row,
+                // beside the time of the reading
+                filters={
+                  <>
+                    <Input
+                      type="search"
+                      icon="search"
+                      label={t().filterRoutesLabel}
+                      placeholder={t().filterRoutes}
+                      value={props.state.search ?? ""}
+                      onKeyDown={(event) => {
+                        if (event.isComposing) return;
+                        const input = event.currentTarget as HTMLInputElement;
+                        if (event.key === "Enter") go({ ...props.state, search: input.value.trim() || undefined });
+                        if (event.key === "Escape" && input.value) go({ ...props.state, search: undefined });
+                      }}
+                    />
+
+                    <Button
+                      variant="ghost"
+                      icon="refresh"
+                      label={t().refresh}
+                      title={t().refresh}
+                      href={routesHref(query(), props.state)}
+                    />
+                  </>
                 }
               />
             </>
