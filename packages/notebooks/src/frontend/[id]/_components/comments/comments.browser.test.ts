@@ -41,6 +41,13 @@ const open = async (query: string, width = 1440, height = 900, waitForEditor = t
   return page;
 };
 const close = (page: Page) => page.context().close();
+// On a phone the comments are one entry of the pill's "⋮" while the note has focus (cloud-dev/notebooks-editor-pill v1).
+const openCommentsOnPhone = async (page: Page) => {
+  await page.locator(".cm-content").focus();
+  await settle(page);
+  await page.getByRole("button", { name: "Mehr", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Kommentare/ }).click();
+};
 /** Boxes of the marked passages, by comment, and of the first letter of the note. */
 const marks = (page: Page, scope: string) =>
   page.evaluate((scope) => {
@@ -325,7 +332,7 @@ describe("inline comments", () => {
       await page.getByRole("button", { name: "Schließen" }).first().click();
       await settle(page);
       await settle(page);
-      await page.locator(".notebook-comments-button").click();
+      await openCommentsOnPhone(page);
       await settle(page);
       await settle(page);
       expect(await page.locator(".k2b-bottom-sheet-frame [data-annotation-card]").count()).toBe(5);
@@ -414,7 +421,7 @@ describe("inline comments", () => {
   test("on a phone, a failed load says so in the list with a way to try again", async () => {
     const page = await open("s=error", 390, 844);
     try {
-      await page.locator(".notebook-comments-button").click();
+      await openCommentsOnPhone(page);
       await settle(page);
       await settle(page);
       const sheet = page.locator(".k2b-bottom-sheet-frame");

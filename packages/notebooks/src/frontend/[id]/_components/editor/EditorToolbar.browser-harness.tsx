@@ -126,47 +126,49 @@ function Harness() {
   // `?shell=1` places the frame in a full note page: the workspace with its notebook sidebar and the main column.
   const shell = new URLSearchParams(window.location.search).get("shell") === "1";
   const frame = () => (
-    // The same frame as NoteEditor: the pills float over the note's bottom edge.
-    <div class="notebook-editor-frame relative flex flex-1 min-h-0 min-w-0 flex-col" data-notebook-pills="">
-      <ScrollArea ref={scrollPort} style={{ "scroll-padding-block": pillScrollPadding }} class="flex-1 min-h-0" data-editor-scroller>
-        <div ref={host} />
-        <div class="notebook-editor-endgap" aria-hidden="true" />
-      </ScrollArea>
-      <Show when={toolbarMounted()}>
-        <Show
-          when={sync.ended()}
-          fallback={
-            <EditorToolbar
-              connected={true}
-              editor={editorState}
-              notebookId="Book01"
-              noteId="Note01"
-              format={format()}
-              // as on the note page, which always offers the comments: the page pill stands at the end
-              comments={{ open: 2, onOpen: () => {} }}
-              onUndo={() => {
-                const editor = view();
-                if (editor) undo(editor);
-              }}
-              onRedo={() => {
-                const editor = view();
-                if (editor) redo(editor);
-              }}
-            />
-          }
-        >
-          {(ended) => (
-            <SyncEndedBar
-              notebookId="Book01"
-              ended={ended()}
-              sync={sync}
-              markdown={() => view()?.state.doc.toString() ?? ""}
-              noteHref={() => "/app/notebooks/Book01/Note01"}
-              recovery={deviceCopy() ? { kept: false, canKeep: true, keep: () => undefined, discard: () => undefined } : undefined}
-            />
-          )}
+    // The same surface and frame as the note page (NoteWorkspace, NoteEditor): the pill floats over the note's bottom edge.
+    <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
+      <div class="notebook-editor-frame relative flex flex-1 min-h-0 min-w-0 flex-col" data-notebook-pills="">
+        <ScrollArea ref={scrollPort} style={{ "scroll-padding-block": pillScrollPadding }} class="flex-1 min-h-0" data-editor-scroller>
+          <div ref={host} />
+          <div class="notebook-editor-endgap" aria-hidden="true" />
+        </ScrollArea>
+        <Show when={toolbarMounted()}>
+          <Show
+            when={sync.ended()}
+            fallback={
+              <EditorToolbar
+                connected={true}
+                editor={editorState}
+                notebookId="Book01"
+                noteId="Note01"
+                format={format()}
+                // as on the note page, which always offers the comments: the page pill stands at the end
+                comments={{ open: 2, onOpen: () => {} }}
+                onUndo={() => {
+                  const editor = view();
+                  if (editor) undo(editor);
+                }}
+                onRedo={() => {
+                  const editor = view();
+                  if (editor) redo(editor);
+                }}
+              />
+            }
+          >
+            {(ended) => (
+              <SyncEndedBar
+                notebookId="Book01"
+                ended={ended()}
+                sync={sync}
+                markdown={() => view()?.state.doc.toString() ?? ""}
+                noteHref={() => "/app/notebooks/Book01/Note01"}
+                recovery={deviceCopy() ? { kept: false, canKeep: true, keep: () => undefined, discard: () => undefined } : undefined}
+              />
+            )}
+          </Show>
         </Show>
-      </Show>
+      </div>
     </div>
   );
 

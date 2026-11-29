@@ -20,7 +20,7 @@ import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Button, FileDropTarget, InlineGuidance, NoticeCard, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
-import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -139,6 +139,9 @@ type EditorInstanceProps = {
   canWrite: boolean;
   /** Live dictation is set up and allowed for this person; the toolbar then shows Dictate. */
   liveDictation?: boolean;
+  /** The page half of the tool pill and the phone's round button; the workspace draws them (NotePageControls). */
+  pagePill?: () => JSX.Element;
+  pageSheet?: (comments: { open: number; onOpen: () => void }) => JSX.Element;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
 };
@@ -1440,11 +1443,8 @@ function EditorInstance(
   });
 
   return (
-    // While the note is writable, the formatting and page pills float over its bottom edge (layers and shadows).
-    <div
-      class="notebook-editor-frame relative flex-1 min-w-0 flex flex-col overflow-hidden"
-      data-notebook-pills={props.readOnly ? undefined : ""}
-    >
+    // The tool pill floats over the bottom edge of the note in Write and in Read (layers and shadows).
+    <div class="notebook-editor-frame relative flex-1 min-w-0 flex flex-col overflow-hidden" data-notebook-pills="">
       <article ref={printArticle} class="notebook-book-content notebook-note-print" />
       {/* Once retries stop, the sync-ended bar owns the message; this notice promises retries. */}
       <Show when={storageExhausted() && !syncEnded.ended()}>
@@ -1643,6 +1643,13 @@ function EditorInstance(
                 }}
                 comments={{ open: comments.openCount(), onOpen: comments.ui.requestList }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
+                page={props.pagePill?.()}
+                sheet={props.pageSheet?.({
+                  get open() {
+                    return comments.openCount();
+                  },
+                  onOpen: comments.ui.requestList,
+                })}
               />
             </Show>
           }

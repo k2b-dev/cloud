@@ -922,13 +922,18 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
     expect(shell.panel.context.scope.id).not.toBe(notebook.id);
   });
 
-// Write and Read-only draw the v2 head: the views as tabs and the Details toggle; the graph keeps its own toolbar (v1).
-test.each(["write", "readonly"] as const)("%s: the head holds the views and the Details toggle", async (mode) => {
+// Write and Read-only have no head row: the note's tool pill holds the views, the Details toggle and the note's menu
+// from the server's first frame, and the phone's round button stands beside it (cloud-dev/notebooks-editor-pill v1).
+test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
-  const tabs = await select(html, '[data-k2-part="Tabs"] a');
-  expect(tabs.map((tab) => tab.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
-  expect(await select(html, 'button[aria-label="Detailbereich"][aria-pressed]')).toHaveLength(1);
-  // the view menu stands in the server's frame too, so nothing moves into the head when the browser takes over
-  expect((await select(html, 'button[data-slot="menu-trigger"]')).filter((button) => button.text.trim() === "Ansicht")).toHaveLength(1);
+  const views = await select(html, ".nb-pill .nb-seg a");
+  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
+  expect(views.map((view) => view.attributes["aria-current"])).toEqual(
+    mode === "write" ? ["page", undefined, undefined] : [undefined, "page", undefined],
+  );
+  expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
+  expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
+  expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
+  expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
   expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
 });
