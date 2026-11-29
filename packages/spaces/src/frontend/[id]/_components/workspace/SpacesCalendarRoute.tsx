@@ -368,6 +368,9 @@ export default function SpacesCalendarRoute(props: Props) {
                         ]}
                       >
                         {colorLabel(state().filter.colorBy)}
+                        {/* the name starts with the word it shows and says what it chooses: "Tag (color by)"; the browser puts a
+                            space before the hidden part, so it is a bracket, not a comma */}
+                        <span class="sr-only">{` (${t.calendarColorPurpose})`}</span>
                       </Menu>
                       <For each={COLOR_CHOICES}>
                         {(colorBy) => (

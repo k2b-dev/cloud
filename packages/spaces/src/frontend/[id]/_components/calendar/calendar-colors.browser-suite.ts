@@ -353,7 +353,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       const before = await layout(page);
       // The colour choice shows its colour in words (mockup v7: "Tags ▾"), at the width of its widest word; its name
       // starts with that word and says what it chooses, so a screen reader does not read it as a tag.
-      expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Tag, color by", exact: true }).count()).toBe(1);
+      expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Tag (color by)", exact: true }).count()).toBe(1);
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.
       expect(tagged.Item03).toMatchObject({ accent: "#0ea5e9", marker: false, dots: 1 });
