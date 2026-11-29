@@ -1,16 +1,19 @@
 import { navigateTo } from "@k2b/ssr/nav";
 import { AutocompleteEditor, Chart, highlightSql, useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Canvas, Chip, Dialog, Empty, Field, Inline, Input, Notice, Pane, Section, Table, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { PulseNav } from "../../contracts";
 import { usePulseMessages } from "../use-messages";
 import { buildPulseWorkspaceHref, readWorkspacePathState, type WorkspaceRouteState } from "../workspace/routes";
+import { QUERIES_PER_PAGE } from "../workspace/source-page";
+import { sqlClient } from "../workspace/sql-client";
 import { createSqlConsoleController, type SqlStatusBand, sqlConsoleInitialState } from "../workspace/sql-console-controller";
 import { readSqlDraftHistory, sqlDraftHistoryState } from "../workspace/sql-draft-history";
 import { sqlResultChart } from "../workspace/sql-result-chart";
 import type { PulseWorkspaceProps } from "../workspace/types";
 import BaseFrame from "./BaseFrame";
 import { useScreenMessages } from "./messages";
+import { SavedQueries } from "./SavedQueries";
 import { PulseChartTone } from "./sources-drawings";
 
 export const EXAMPLE_SQL =
@@ -26,6 +29,8 @@ export type SqlScreenProps = {
   sourceCount: number;
   route: WorkspaceRouteState;
   snapshot: PulseWorkspaceProps["initialSql"];
+  /** The page of saved queries beside the console, read with the page. */
+  saved?: PulseWorkspaceProps["initialSaved"];
   canWrite: boolean;
 };
 
@@ -39,6 +44,8 @@ export default function SqlScreen(props: SqlScreenProps) {
   const words = useScreenMessages();
   const locale = useLocale();
   const lifetime = new AbortController();
+  // the console's address as it stands, so a page of the saved queries keeps the draft
+  const [currentRoute, setCurrentRoute] = createSignal<WorkspaceRouteState>(props.route);
   onCleanup(() => lifetime.abort());
   const base = () => ({ id: props.baseId, name: props.baseName });
   const [linkTooLong, setLinkTooLong] = createSignal(false);
@@ -56,7 +63,9 @@ export default function SqlScreen(props: SqlScreenProps) {
     onRouteChange: (state) => {
       // Editing is not navigation: the editor, its caret and a running query stay.
       const settings = readWorkspacePathState(window.location.href, props.baseId).settings;
-      const route = { ...state, settings };
+      // the page of saved queries beside the console stays in the address while the draft changes
+      const route = { ...state, settings, queriesOffset: props.saved?.offset || undefined };
+      setCurrentRoute(route);
       const href = buildPulseWorkspaceHref({ baseId: props.baseId, state: route });
       setLinkTooLong(state.sql !== undefined && !new URL(href, window.location.origin).searchParams.has("sql"));
       window.history.replaceState(sqlDraftHistoryState(window.history.state, props.baseId, route), "", href);
@@ -164,6 +173,22 @@ export default function SqlScreen(props: SqlScreenProps) {
     c.setSql(EXAMPLE_SQL);
     c.setParameter("bucket", "1h");
   };
+  // the saved queries beside the console: the page the server read, read again after a save or a delete
+  const savedOffset = () => props.saved?.offset ?? 0;
+  const [savedPage, setSavedPage] = createSignal(props.saved?.page ?? null);
+  createEffect(
+    on(
+      () => `${c.chosenQuery()?.id ?? ""}:${c.chosenQuery()?.revision ?? ""}`,
+      () => {
+        void sqlClient
+          .list(props.baseId, { limit: QUERIES_PER_PAGE, offset: savedOffset() }, lifetime.signal)
+          .then(setSavedPage)
+          // the list keeps what it showed; the console's own notice says what failed
+          .catch(() => undefined);
+      },
+      { defer: true },
+    ),
+  );
   const askAssistant = {
     label: t().sqlAskAssistant,
     icon: "sparkles",
@@ -185,267 +210,286 @@ export default function SqlScreen(props: SqlScreenProps) {
         </Button>
       }
     >
-      <Pane
-        label={`${c.chosenQuery()?.name ?? t().sqlNewQuery} · ${base().name}`}
-        scrollKey="pulse-sql"
-        status={
+      <Pane.Split>
+        <Pane
+          label={`${c.chosenQuery()?.name ?? t().sqlNewQuery} · ${base().name}`}
+          scrollKey="pulse-sql"
+          status={
+            <Bar
+              start={
+                <Inline>
+                  <Text weight="medium">{c.chosenQuery()?.name ?? t().sqlNewQuery}</Text>
+                  <Show when={c.hasUnsavedChanges() && c.chosenQuery()}>
+                    <Text type="meta" muted>
+                      {words().unsaved}
+                    </Text>
+                  </Show>
+                  <Show when={c.sql() === EXAMPLE_SQL}>
+                    <Chip status="warn">{t().sqlExampleLabel}</Chip>
+                  </Show>
+                </Inline>
+              }
+              end={
+                <Show when={props.canWrite}>
+                  <Show when={c.chosenQuery()}>
+                    <Button variant="ghost" icon="bookmark" disabled={!c.canSave()} onClick={() => void c.save()}>
+                      {t().save}
+                    </Button>
+                  </Show>
+                  <Button
+                    variant="ghost"
+                    icon={c.chosenQuery() ? "bookmark-plus" : "bookmark"}
+                    disabled={!c.canSave()}
+                    onClick={() => setSavingAs(true)}
+                  >
+                    {t().sqlSaveAs}
+                  </Button>
+                  <Show when={c.chosenQuery()}>
+                    <Button variant="ghost" icon="trash" label={t().sqlDeleteQuery} disabled={c.saving()} onClick={() => void remove()} />
+                  </Show>
+                </Show>
+              }
+            />
+          }
+        >
+          {/* k2b-ui gap: no code editor in v2; the Autocomplete editor keeps its behaviour and draws inside a canvas. */}
+          {/* the editor is as tall as its query plus one free line (4 to 18 lines of 20 px), so a short query leaves no
+            empty box and a long one scrolls inside */}
+          <Canvas label="SQL" height={Math.min(18, Math.max(4, c.sql().split("\n").length + 1)) * 20 + 24}>
+            <AutocompleteEditor
+              aria-label="SQL"
+              value={c.sql}
+              onValueChange={c.setSql}
+              highlight={highlightSql}
+              variant="embedded"
+              fill
+              lineNumbers
+              markedLine={(() => {
+                const state = c.state();
+                return state.kind === "error" ? state.details.line : undefined;
+              })()}
+              readOnly={running()}
+              onSubmit={runOrCancel}
+              placeholder="SELECT …"
+            />
+          </Canvas>
+          <Band>
+            <Show
+              when={c.parameterNames().length > 0}
+              fallback={<Text type="meta" muted>{`${t().sqlNoParameters} · ${t().sqlHelperHint}`}</Text>}
+            >
+              <Field.Row>
+                <For each={c.parameterNames()}>
+                  {(name) => {
+                    onCleanup(() => parameterInputs.delete(name));
+                    return (
+                      <Field name={`param-${name}`} label={`:${name}`} error={missing()?.name === name ? missing()?.message : undefined}>
+                        <Input
+                          value={c.parameterValues()[name] ?? ""}
+                          placeholder={t().sqlParameterFocus}
+                          disabled={running()}
+                          ref={(element) => parameterInputs.set(name, element)}
+                          onInput={(value) => c.setParameter(name, value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+                              event.preventDefault();
+                              runOrCancel();
+                            }
+                          }}
+                        />
+                      </Field>
+                    );
+                  }}
+                </For>
+              </Field.Row>
+            </Show>
+          </Band>
           <Bar
             start={
               <Inline>
-                <Text weight="medium">{c.chosenQuery()?.name ?? t().sqlNewQuery}</Text>
-                <Show when={c.hasUnsavedChanges() && c.chosenQuery()}>
-                  <Text type="meta" muted>
-                    {words().unsaved}
-                  </Text>
-                </Show>
-                <Show when={c.sql() === EXAMPLE_SQL}>
-                  <Chip status="warn">{t().sqlExampleLabel}</Chip>
-                </Show>
+                <Button
+                  variant={running() ? "secondary" : "primary"}
+                  icon={running() ? "player-stop" : "player-play"}
+                  disabled={!running() && !c.canRun()}
+                  onClick={runOrCancel}
+                >
+                  {running() ? t().sqlCancel : t().sqlRun}
+                </Button>
+                <Text type="meta" muted>
+                  ⌘/Ctrl + Enter
+                </Text>
               </Inline>
             }
             end={
-              <Show when={props.canWrite}>
-                <Show when={c.chosenQuery()}>
-                  <Button variant="ghost" icon="bookmark" disabled={!c.canSave()} onClick={() => void c.save()}>
-                    {t().save}
-                  </Button>
-                </Show>
-                <Button
-                  variant="ghost"
-                  icon={c.chosenQuery() ? "bookmark-plus" : "bookmark"}
-                  disabled={!c.canSave()}
-                  onClick={() => setSavingAs(true)}
-                >
-                  {t().sqlSaveAs}
-                </Button>
-                <Show when={c.chosenQuery()}>
-                  <Button variant="ghost" icon="trash" label={t().sqlDeleteQuery} disabled={c.saving()} onClick={() => void remove()} />
-                </Show>
-              </Show>
-            }
-          />
-        }
-      >
-        {/* k2b-ui gap: no code editor in v2; the Autocomplete editor keeps its behaviour and draws inside a canvas. */}
-        {/* the editor is as tall as its query plus one free line (4 to 18 lines of 20 px), so a short query leaves no
-            empty box and a long one scrolls inside */}
-        <Canvas label="SQL" height={Math.min(18, Math.max(4, c.sql().split("\n").length + 1)) * 20 + 24}>
-          <AutocompleteEditor
-            aria-label="SQL"
-            value={c.sql}
-            onValueChange={c.setSql}
-            highlight={highlightSql}
-            variant="embedded"
-            fill
-            lineNumbers
-            markedLine={(() => {
-              const state = c.state();
-              return state.kind === "error" ? state.details.line : undefined;
-            })()}
-            readOnly={running()}
-            onSubmit={runOrCancel}
-            placeholder="SELECT …"
-          />
-        </Canvas>
-        <Band>
-          <Show
-            when={c.parameterNames().length > 0}
-            fallback={<Text type="meta" muted>{`${t().sqlNoParameters} · ${t().sqlHelperHint}`}</Text>}
-          >
-            <Field.Row>
-              <For each={c.parameterNames()}>
-                {(name) => {
-                  onCleanup(() => parameterInputs.delete(name));
-                  return (
-                    <Field name={`param-${name}`} label={`:${name}`} error={missing()?.name === name ? missing()?.message : undefined}>
-                      <Input
-                        value={c.parameterValues()[name] ?? ""}
-                        placeholder={t().sqlParameterFocus}
-                        disabled={running()}
-                        ref={(element) => parameterInputs.set(name, element)}
-                        onInput={(value) => c.setParameter(name, value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
-                            event.preventDefault();
-                            runOrCancel();
-                          }
-                        }}
-                      />
-                    </Field>
-                  );
-                }}
-              </For>
-            </Field.Row>
-          </Show>
-        </Band>
-        <Bar
-          start={
-            <Inline>
-              <Button
-                variant={running() ? "secondary" : "primary"}
-                icon={running() ? "player-stop" : "player-play"}
-                disabled={!running() && !c.canRun()}
-                onClick={runOrCancel}
-              >
-                {running() ? t().sqlCancel : t().sqlRun}
-              </Button>
-              <Text type="meta" muted>
-                ⌘/Ctrl + Enter
-              </Text>
-            </Inline>
-          }
-          end={
-            <Inline>
-              <Text type="meta" tone={c.inputBytesOverLimit() ? "bad" : undefined} muted={!c.inputBytesOverLimit()}>
-                {c.inputBytes()}
-              </Text>
-              <Text type="meta" tone={c.inputParametersOverLimit() ? "bad" : undefined} muted={!c.inputParametersOverLimit()}>
-                {c.inputParameters()}
-              </Text>
-            </Inline>
-          }
-        />
-        <Show when={missing()}>
-          {(entry) => (
-            <Notice
-              tone="bad"
-              icon="forms"
-              title={t().sqlNotStarted}
-              actions={[{ label: t().sqlParameterFocus, icon: "forms", onClick: () => focusParameter(entry().name) }]}
-            >
-              {entry().message}
-            </Notice>
-          )}
-        </Show>
-        <For each={diagnoses()}>
-          {(diagnosis) => (
-            <Notice
-              tone={(diagnosis.diagnosis?.kind ?? diagnosis.kind) === "error" ? "bad" : "warn"}
-              icon="alert-circle"
-              title={diagnosis.diagnosis?.title ?? diagnosis.title ?? diagnosis.message}
-              actions={
-                diagnosis.action && !["cancel", "focus-parameter"].includes(diagnosis.action.kind)
-                  ? [
-                      {
-                        label: diagnosis.action.label,
-                        icon: "refresh",
-                        disabled: recoveryDisabled(diagnosis.action),
-                        onClick: () => void diagnosis.action?.run(),
-                      },
-                    ]
-                  : undefined
-              }
-            >
-              {diagnosis.diagnosis?.message ?? (diagnosis.title && diagnosis.message !== diagnosis.title ? diagnosis.message : "")}
-            </Notice>
-          )}
-        </For>
-        <Show when={linkTooLong()}>
-          <Notice tone="warn" icon="link">
-            {t().sqlLinkTooLong}
-          </Notice>
-        </Show>
-        <Show when={drawn()}>
-          {(value) => (
-            <Section
-              icon="chart-line"
-              title={words().chart}
-              summary={
-                value().truncated
-                  ? `${t().sqlChartCut({
-                      seriesShown: count(value().cut.seriesShown),
-                      seriesTotal: count(value().cut.seriesTotal),
-                      pointsShown: count(value().cut.pointsShown),
-                      pointsTotal: count(value().cut.pointsTotal),
-                    })} · ${t().sqlChartCutHint}`
-                  : // a chart that shows everything needs no words about its limits
-                    undefined
-              }
-            >
-              <Canvas label={words().chart} height={240}>
-                {/* the first series in Pulse's colour: the chart belongs to the app that owns the data */}
-                <PulseChartTone>
-                  <Chart {...value().chart} legendPlacement="top-start" style={{ height: "100%" }} />
-                </PulseChartTone>
-              </Canvas>
-            </Section>
-          )}
-        </Show>
-        <Section icon="table" title={words().result} summary={summary()}>
-          <Show
-            when={result() || running()}
-            fallback={
-              <Show when={diagnoses().length === 0 && !missing()}>
-                <Empty
-                  icon="code"
-                  text={t().sqlEmptyHint}
-                  action={{ label: t().sqlInsertExample, icon: "file-code", onClick: () => void example() }}
-                />
-              </Show>
-            }
-          >
-            <Show when={chartNote()}>
-              {(note) => (
-                <Text type="meta" muted>
-                  {note()}
+              <Inline>
+                <Text type="meta" tone={c.inputBytesOverLimit() ? "bad" : undefined} muted={!c.inputBytesOverLimit()}>
+                  {c.inputBytes()}
                 </Text>
-              )}
-            </Show>
-            <Table
-              label={t().sqlResultTable}
-              rows={running() ? [] : (result()?.rows.slice(0, visibleRows()) ?? [])}
-              rowKey={(row) => String((result()?.rows ?? []).indexOf(row))}
-              sticky
-              loading={running() ? { rows: Math.min(8, Math.max(3, result()?.rows.length ?? 5)) } : undefined}
-              empty={{ icon: "table", text: t().sqlNoRows }}
-              phone={(row) => ({
-                lines: [
-                  String(row[0] ?? "NULL"),
-                  columns()
-                    .slice(1, 3)
-                    .map((column) => column.cell(row))
-                    .join(" · "),
-                ],
-              })}
-              columns={columns()}
-            />
-          </Show>
-        </Section>
-        <Show when={result() && (visibleRows() < (result()?.rows.length ?? 0) || result()?.truncated)}>
-          <Bar
-            start={
-              <Text type="meta" muted>
-                {result()?.truncated
-                  ? t().sqlTableCut({ rows: count(result()?.rowCount ?? 0) })
-                  : words().rowsShown({
-                      shown: count(Math.min(visibleRows(), result()?.rows.length ?? 0)),
-                      total: count(result()?.rows.length ?? 0),
-                    })}
-              </Text>
-            }
-            end={
-              <Show when={visibleRows() < (result()?.rows.length ?? 0)}>
-                <Button icon="chevrons-down" onClick={() => setVisibleRows((value) => value + ROWS_STEP)}>
-                  {words().loadMoreRows}
-                </Button>
-              </Show>
+                <Text type="meta" tone={c.inputParametersOverLimit() ? "bad" : undefined} muted={!c.inputParametersOverLimit()}>
+                  {c.inputParameters()}
+                </Text>
+              </Inline>
             }
           />
-        </Show>
-        <Show when={c.limitSegments().length > 0}>
-          <Band>
-            <Inline>
-              <For each={c.limitSegments()}>
-                {(segment) => (
-                  <Text type="meta" muted={!limitTone(segment.kind)} tone={limitTone(segment.kind)}>
-                    {segment.text}
+          <Show when={missing()}>
+            {(entry) => (
+              <Notice
+                tone="bad"
+                icon="forms"
+                title={t().sqlNotStarted}
+                actions={[{ label: t().sqlParameterFocus, icon: "forms", onClick: () => focusParameter(entry().name) }]}
+              >
+                {entry().message}
+              </Notice>
+            )}
+          </Show>
+          <For each={diagnoses()}>
+            {(diagnosis) => (
+              <Notice
+                tone={(diagnosis.diagnosis?.kind ?? diagnosis.kind) === "error" ? "bad" : "warn"}
+                icon="alert-circle"
+                title={diagnosis.diagnosis?.title ?? diagnosis.title ?? diagnosis.message}
+                actions={
+                  diagnosis.action && !["cancel", "focus-parameter"].includes(diagnosis.action.kind)
+                    ? [
+                        {
+                          label: diagnosis.action.label,
+                          icon: "refresh",
+                          disabled: recoveryDisabled(diagnosis.action),
+                          onClick: () => void diagnosis.action?.run(),
+                        },
+                      ]
+                    : undefined
+                }
+              >
+                {diagnosis.diagnosis?.message ?? (diagnosis.title && diagnosis.message !== diagnosis.title ? diagnosis.message : "")}
+              </Notice>
+            )}
+          </For>
+          <Show when={linkTooLong()}>
+            <Notice tone="warn" icon="link">
+              {t().sqlLinkTooLong}
+            </Notice>
+          </Show>
+          <Show when={drawn()}>
+            {(value) => (
+              <Section
+                icon="chart-line"
+                title={words().chart}
+                summary={
+                  value().truncated
+                    ? `${t().sqlChartCut({
+                        seriesShown: count(value().cut.seriesShown),
+                        seriesTotal: count(value().cut.seriesTotal),
+                        pointsShown: count(value().cut.pointsShown),
+                        pointsTotal: count(value().cut.pointsTotal),
+                      })} · ${t().sqlChartCutHint}`
+                    : // a chart that shows everything needs no words about its limits
+                      undefined
+                }
+              >
+                <Canvas label={words().chart} height={240}>
+                  {/* the first series in Pulse's colour: the chart belongs to the app that owns the data */}
+                  <PulseChartTone>
+                    <Chart {...value().chart} legendPlacement="top-start" style={{ height: "100%" }} />
+                  </PulseChartTone>
+                </Canvas>
+              </Section>
+            )}
+          </Show>
+          <Section icon="table" title={words().result} summary={summary()}>
+            <Show
+              when={result() || running()}
+              fallback={
+                <Show when={diagnoses().length === 0 && !missing()}>
+                  <Empty
+                    icon="code"
+                    text={t().sqlEmptyHint}
+                    action={{ label: t().sqlInsertExample, icon: "file-code", onClick: () => void example() }}
+                  />
+                </Show>
+              }
+            >
+              <Show when={chartNote()}>
+                {(note) => (
+                  <Text type="meta" muted>
+                    {note()}
                   </Text>
                 )}
-              </For>
-            </Inline>
-          </Band>
-        </Show>
-      </Pane>
+              </Show>
+              <Table
+                label={t().sqlResultTable}
+                rows={running() ? [] : (result()?.rows.slice(0, visibleRows()) ?? [])}
+                rowKey={(row) => String((result()?.rows ?? []).indexOf(row))}
+                sticky
+                loading={running() ? { rows: Math.min(8, Math.max(3, result()?.rows.length ?? 5)) } : undefined}
+                empty={{ icon: "table", text: t().sqlNoRows }}
+                phone={(row) => ({
+                  lines: [
+                    String(row[0] ?? "NULL"),
+                    columns()
+                      .slice(1, 3)
+                      .map((column) => column.cell(row))
+                      .join(" · "),
+                  ],
+                })}
+                columns={columns()}
+              />
+            </Show>
+          </Section>
+          <Show when={result() && (visibleRows() < (result()?.rows.length ?? 0) || result()?.truncated)}>
+            <Bar
+              start={
+                <Text type="meta" muted>
+                  {result()?.truncated
+                    ? t().sqlTableCut({ rows: count(result()?.rowCount ?? 0) })
+                    : words().rowsShown({
+                        shown: count(Math.min(visibleRows(), result()?.rows.length ?? 0)),
+                        total: count(result()?.rows.length ?? 0),
+                      })}
+                </Text>
+              }
+              end={
+                <Show when={visibleRows() < (result()?.rows.length ?? 0)}>
+                  <Button icon="chevrons-down" onClick={() => setVisibleRows((value) => value + ROWS_STEP)}>
+                    {words().loadMoreRows}
+                  </Button>
+                </Show>
+              }
+            />
+          </Show>
+          <Show when={c.limitSegments().length > 0}>
+            <Band>
+              <Inline>
+                <For each={c.limitSegments()}>
+                  {(segment) => (
+                    <Text type="meta" muted={!limitTone(segment.kind)} tone={limitTone(segment.kind)}>
+                      {segment.text}
+                    </Text>
+                  )}
+                </For>
+              </Inline>
+            </Band>
+          </Show>
+        </Pane>
+        {/* the saved queries (concept v3: the console with its saved queries) beside the console; under it where the
+          room holds only one column, such as on the phone */}
+        <Pane side label={words().queries} scrollKey="pulse-saved-queries">
+          <SavedQueries
+            page={savedPage()}
+            offset={savedOffset()}
+            authors={props.saved?.authors ?? {}}
+            timeZone={props.saved?.timeZone ?? "UTC"}
+            current={c.chosenQuery()?.id}
+            queryHref={(queryId) =>
+              buildPulseWorkspaceHref({ baseId: props.baseId, state: { view: "sql", queryId, queriesOffset: savedOffset() || undefined } })
+            }
+            pageHref={(offset) =>
+              buildPulseWorkspaceHref({ baseId: props.baseId, state: { ...currentRoute(), queriesOffset: offset || undefined } })
+            }
+          />
+        </Pane>
+      </Pane.Split>
       <SaveAsDialog
         open={savingAs()}
         onOpenChange={setSavingAs}

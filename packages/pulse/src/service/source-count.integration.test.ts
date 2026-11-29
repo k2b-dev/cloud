@@ -61,8 +61,11 @@ suite("Pulse source count", () => {
   test("the figures cover every source but the deleted, name the newest failures first and have no today without a store", async () => {
     const figures = await sourceFigures(baseId, scope(memberId), new Date("2026-11-25T10:00:00Z"));
     if (!figures.ok) throw new Error("The figures are not readable");
-    expect(figures.data).toMatchObject({ total: 4, active: 3, failingCount: 2, series: 0, today: null });
-    expect(figures.data.failing.map((source) => source.name)).toEqual(["Printer", "Shop"]);
+    expect(figures.data).toMatchObject({ total: 4, active: 3, failingCount: 2, staleCount: 0, today: null });
+    expect(figures.data.attention.map((source) => [source.name, source.state])).toEqual([
+      ["Printer", "error"],
+      ["Shop", "error"],
+    ]);
     expect((await sourceFigures(baseId, scope(strangerId))).ok).toBe(false);
   });
 

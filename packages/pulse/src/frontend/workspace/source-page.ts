@@ -5,3 +5,6 @@
  * at the 1.5 s budget of the scale test (brief "Scale": ready < 1.5 s). 30 rows keep a margin; more come on request.
  */
 export const SOURCES_PAGE = 30;
+
+/** Saved queries beside the SQL console at a time; the next page replaces them. */
+export const QUERIES_PER_PAGE = 50;

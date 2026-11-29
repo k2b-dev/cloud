@@ -7,7 +7,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../../lib/short-id";
 import { seedActiveBaseStore } from "../../service/base-store.test-fixture";
 import { adminFixtureIdentity } from "../../store/admin-identity.test-fixture";
-import { loadPulseQueriesPageData, loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
+import { loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
 
 /**
  * What each page of a base costs on the server: the statements of its one SSR load and the size of what its island
@@ -87,12 +87,11 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       open: await measure("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${server}`, loadPulseWorkspacePageData),
       push: await measure("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${shop}`, loadPulseWorkspacePageData),
       sql: await measure("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
-      queries: await measure("/app/pulse/:baseId/queries", `/app/pulse/${base}/queries`, (c) => loadPulseQueriesPageData(c, 50)),
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
-    // the statements of one load with warm caches (28.11.2026, without the per-row fetch ticks); a new read per row or a
-    // repeated read shows up here
-    const pinned: Record<keyof typeof pages, number> = { sources: 22, open: 30, push: 31, sql: 11, queries: 12, settings: 10 };
+    // the statements of one load with warm caches (29.11.2026: SQL reads the saved queries beside the console, a page
+    // and its total); a new read per row or a repeated read shows up here
+    const pinned: Record<keyof typeof pages, number> = { sources: 22, open: 30, push: 31, sql: 13, settings: 10 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])

@@ -68,9 +68,6 @@ export const SOURCE_PAGE_MAX = 500;
 /** Bases per page of the base list (API and CLI), at most and by default. */
 export const BASE_PAGE_MAX = 100;
 
-/** The figures of all of a base's sources; `failing` names the first three, `today` is null while the store cannot answer. */
-/** Today's fetches in half-hour slots, 00:00 to 24:00 in the base's zone. */
-export const FETCHES_TODAY_SLOTS = 48;
 /** One minute of a source's fetches: all succeeded, one failed, or none ran. */
 export type FetchSlot = "ok" | "bad" | "none";
 /** Minutes of fetches the open source shows. */
@@ -92,24 +89,39 @@ export type SourceAlert = {
 };
 /** One minute of a source's fetches with the values they brought. */
 export type FetchMinute = { slot: FetchSlot; values: number };
-/**
- * Today's fetches of a base: how many succeeded and failed, and FETCHES_TODAY_SLOTS half-hour slots of the day in its
- * zone: "bad" once one fetch in the slot failed, "ok" when all succeeded, "none" without a fetch (also the hours ahead).
- */
-export type FetchesToday = { ok: number; failed: number; slots: FetchSlot[] };
+/** Sources the Quellen head names as needing attention, at most. */
+export const ATTENTION_SOURCES = 5;
 
+/** A source that needs attention: it fails, or it missed the delivery it is expected to make. */
+export type SourceAttention = {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  state: "error" | "stale";
+  /** Since when it fails, or since when it is overdue. */
+  since: string | null;
+  error: string | null;
+  lastDataAt: string | null;
+  expectEverySeconds: number | null;
+  expectDailyBy: string | null;
+};
+
+/** The figures of all of a base's sources, for the Quellen head; `today` is null while the store cannot answer. */
 export type SourceFigures = {
   total: number;
   active: number;
   failingCount: number;
-  /** The first three failing sources, newest failure first, with since when they fail. */
-  failing: { id: string; name: string; since: string | null }[];
+  /** Enabled sources that do not fail but missed their expected delivery. */
+  staleCount: number;
   /** Enabled sources that have never delivered: new ones waiting for their first values. */
   waiting: number;
-  series: number;
+  /** The first ATTENTION_SOURCES sources that need attention: failing ones first (newest failure first), then stale ones. */
+  attention: SourceAttention[];
+  /** When the newest values of any source came; null before the first. */
+  newestAt: string | null;
   today: number | null;
-  /** Today's fetches of the base's metrics sources; null when they could not be read. */
-  fetchesToday: FetchesToday | null;
+  /** The server's time of this answer: what "overdue" and "vor N Minuten" are measured against, refreshed with the list. */
+  readAt: string;
 };
 
 export type PulseSource = {

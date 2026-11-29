@@ -13,7 +13,7 @@ import { adminFixtureIdentity } from "../../store/admin-identity.test-fixture";
 import { figuresOf, fixtureBase, fixtureNav } from "../screens/fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
 import { sqlTestLimits } from "../workspace/sql-test-fixtures";
-import { loadPulseQueriesPageData, loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
+import { loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
 
 const baseId = "11111111-1111-4111-8111-111111111111";
 const identity = adminFixtureIdentity();
@@ -26,6 +26,8 @@ afterEach(() => {
 const stubBase = () => {
   const list = spyOn(pulseService.source, "list").mockResolvedValue(ok([]));
   const count = spyOn(pulseService.source, "count").mockResolvedValue(ok(4));
+  const saved = spyOn(savedQueries, "list").mockResolvedValue(ok({ items: [], total: 0, nextOffset: null }));
+  spies.push(saved);
   spies.push(spyOn(pulseService.source, "figures").mockResolvedValue(ok(figuresOf([]))));
   spies.push(
     list,
@@ -35,14 +37,13 @@ const stubBase = () => {
     spyOn(pulseService.base, "get").mockResolvedValue(ok(fixtureBase({ id: baseId, name: "Werkstatt" }))),
 
     spyOn(access, "requireBaseAccess").mockResolvedValue(ok("admin")),
-    spyOn(savedQueries, "list").mockResolvedValue(ok({ items: [], total: 0, nextOffset: null })),
     spyOn(sqlService, "baseSqlLimits").mockResolvedValue(ok(sqlTestLimits)),
     spyOn(attention, "readBaseAttention").mockResolvedValue(
       ok({ alerts: [], readAt: "2026-11-25T09:00:00.000Z", store: { unavailable: false, since: null } }),
     ),
     spyOn(services, "get").mockResolvedValue("https://cloud.example.test"),
   );
-  return { list, count };
+  return { list, count, saved };
 };
 
 /** Runs one loader inside a request for `path`, as the page does. */
@@ -62,12 +63,16 @@ const load = async <T>(pattern: string, path: string, loader: (c: Context<AuthCo
   return result;
 };
 
-test("saved queries and settings count the sources for their tab and never read the list with its store figures", async () => {
-  const { list, count } = stubBase();
-  await load("/app/pulse/:baseId/queries", "/app/pulse/Base01/queries", (c) => loadPulseQueriesPageData(c, 50));
+test("SQL and settings count the sources for their tab and never read the list with its store figures", async () => {
+  const { list, count, saved } = stubBase();
+  const sql = await load("/app/pulse/:baseId/sql", "/app/pulse/Base01/sql?queries=50", (c) => loadPulseWorkspacePageData(c));
   await load("/app/pulse/:baseId/settings", "/app/pulse/Base01/settings", (c) => loadPulseSettingsPageData(c, "general"));
   expect(list).not.toHaveBeenCalled();
   expect(count).toHaveBeenCalledTimes(2);
+  // the saved queries beside the console: the page the address names
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(saved.mock.calls[0]?.[0]).toMatchObject({ limit: 50, offset: 50 });
+  expect(sql).toMatchObject({ kind: "ok", workspaceProps: { initialSaved: { offset: 50 } } });
 });
 
 test("the sources view reads one page of sources, and its tab still counts them all", async () => {

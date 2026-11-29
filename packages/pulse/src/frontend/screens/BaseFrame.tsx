@@ -9,7 +9,7 @@ import { iconName } from "./store-state";
 
 export { baseHref, iconName };
 
-export type BaseView = "sources" | "sql" | "queries";
+export type BaseView = "sources" | "sql";
 
 type Props = {
   /** The sidebar's bases, as the page read them. */
@@ -31,8 +31,8 @@ type Props = {
 };
 
 /**
- * The frame of one base: the bases are the places in the sidebar, the base's views (sources, SQL, saved queries)
- * are tabs in the head, and the rare deeds on the base (settings, Gustav) wait behind "…".
+ * The frame of one base: the bases are the places in the sidebar, the base's views (sources, and SQL with its saved
+ * queries) are tabs in the head, and the rare deeds on the base (settings, Gustav) wait behind "…".
  */
 export default function BaseFrame(props: Props) {
   const t = usePulseMessages();
@@ -62,7 +62,6 @@ export default function BaseFrame(props: Props) {
                     current: props.view === "sources",
                   },
                   { label: words().sql, icon: "code", href: baseHref(props.baseId, "sql"), current: props.view === "sql" },
-                  { label: words().queries, icon: "bookmark", href: baseHref(props.baseId, "queries"), current: props.view === "queries" },
                 ]}
               />
             }

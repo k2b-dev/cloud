@@ -14,9 +14,9 @@ import { readBasePolicy } from "../../service/base-policy";
 import { projectSources, resolveBasePublicId, resolvePublicId } from "../../service/public-resources";
 import { savedQueries } from "../../service/saved-queries";
 import { baseSqlLimits } from "../../service/sql-service";
-import type { QueryAuthor } from "../screens/QueriesScreen";
+import type { QueryAuthor } from "../screens/SavedQueries";
 import { readWorkspacePathState } from "../workspace/routes";
-import { SOURCES_PAGE } from "../workspace/source-page";
+import { QUERIES_PER_PAGE, SOURCES_PAGE } from "../workspace/source-page";
 import type { PulseWorkspaceProps } from "../workspace/types";
 
 const publicOrigin = (rawAppUrl: string | null | undefined, requestOrigin: string): string => {
@@ -108,15 +108,23 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
       route.sql = rule.data.sql;
       route.params = rule.data.params;
     }
-    const [limits, query] = await Promise.all([
+    // the console and, beside it, one page of the saved queries with who changed them
+    const [limits, query, saved] = await Promise.all([
       baseSqlLimits(identity),
       route.queryId ? savedQueries.get({ ...identity, queryId: route.queryId }) : Promise.resolve(null),
+      savedQueries.list({ ...identity, limit: QUERIES_PER_PAGE, offset: route.queriesOffset ?? 0 }),
     ]);
     if (query && !query.ok) return { kind: "error", status: query.error.status };
     props.initialSql = {
       limits: limits.ok ? limits.data : null,
       query: query?.ok ? query.data : null,
       error: limits.ok ? null : { code: limits.error.code, details: { ...limits.error } },
+    };
+    props.initialSaved = {
+      page: saved.ok ? saved.data : null,
+      offset: route.queriesOffset ?? 0,
+      authors: saved.ok ? await authorNames(saved.data.items.flatMap((entry) => [entry.updatedBy, entry.createdBy])) : {},
+      timeZone: getDateConfig(c).timeZone ?? "UTC",
     };
   }
   if (route.view === "sources" && route.sourceId) {
@@ -172,18 +180,6 @@ const loadBaseShell = async <T extends AuthContext>(c: Context<T>) => {
   };
 };
 
-/** The saved queries of a base, one page of `QUERIES_PER_PAGE` from `?offset=`; a failed read becomes the page's Failed state. */
-async function loadQueries<T extends AuthContext>(c: Context<T>, perPage: number) {
-  const shell = await loadBaseShell(c);
-  if (shell.kind === "error") return shell;
-  const raw = Number(c.req.query("offset") ?? 0);
-  const offset = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
-  const page = await savedQueries.list({ ...shell.identity, limit: perPage, offset });
-  if (!page.ok && page.error.status !== 500) return { kind: "error" as const, status: page.error.status };
-  const authors = page.ok ? await authorNames(page.data.items.flatMap((query) => [query.updatedBy, query.createdBy])) : {};
-  return { ...shell, offset, page: page.ok ? page.data : null, authors, dateConfig: getDateConfig(c) };
-}
-
 /**
  * Who changed each saved query, by id, named as the access lists name people and agents (display names, code accounts,
  * disabled accounts); an id is a person's or an agent's, so people are tried first. Ids that are gone stay out.
@@ -232,6 +228,4 @@ async function loadSettings<T extends AuthContext>(c: Context<T>, tab: string) {
 
 // every page of a base reads the person's grant once per load (withPageAccess), however many services check it
 export const loadPulseWorkspacePageData = <T extends AuthContext>(c: Context<T>) => withPageAccess(() => loadWorkspace(c));
-export const loadPulseQueriesPageData = <T extends AuthContext>(c: Context<T>, perPage: number) =>
-  withPageAccess(() => loadQueries(c, perPage));
 export const loadPulseSettingsPageData = <T extends AuthContext>(c: Context<T>, tab: string) => withPageAccess(() => loadSettings(c, tab));

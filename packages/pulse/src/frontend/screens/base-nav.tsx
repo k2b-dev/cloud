@@ -7,7 +7,7 @@ import { NewBaseDialog } from "./base-lifecycle";
 import { useScreenMessages } from "./messages";
 import { baseColor, iconName } from "./store-state";
 
-export const baseHref = (baseId: string, view: "sources" | "sql" | "queries" | "settings" = "sources") =>
+export const baseHref = (baseId: string, view: "sources" | "sql" | "settings" = "sources") =>
   `/app/pulse/${encodeURIComponent(baseId)}${view === "sources" ? "" : `/${view}`}`;
 
 const navItem = (base: PulseBaseNav, currentId: string): NavItem => ({
@@ -20,15 +20,13 @@ const navItem = (base: PulseBaseNav, currentId: string): NavItem => ({
   dot: base.state === "failed" ? ("bad" as const) : undefined,
 });
 
-/** The sidebar's groups: all bases first, then the bases with "Neue Basis" as their deed (the open one always among them). */
+/** The sidebar's group: the bases with "Neue Basis" as their deed (the open one always among them); there is no list of all bases. */
 export const baseNavGroups = (
   nav: PulseNav,
   currentId: string,
-  words: { allBases: string; bases: string; newBase: string },
+  words: { bases: string; newBase: string },
   onNew: () => void,
 ): NavGroup[] => [
-  // "" is the list of all bases itself
-  { items: [{ label: words.allBases, icon: "layout-grid", href: "/app/pulse", current: currentId === "" }] },
   {
     label: words.bases,
     action: { label: words.newBase, icon: "plus", onClick: onNew },
@@ -41,13 +39,7 @@ export const createBaseNav = (nav: PulseNav, currentId: Accessor<string>, onNew?
   const t = usePulseMessages();
   const words = useScreenMessages();
   const [creating, setCreating] = createSignal(false);
-  const groups = () =>
-    baseNavGroups(
-      nav,
-      currentId(),
-      { allBases: words().allBases, bases: words().bases, newBase: t().newBase },
-      onNew ?? (() => setCreating(true)),
-    );
+  const groups = () => baseNavGroups(nav, currentId(), { bases: words().bases, newBase: t().newBase }, onNew ?? (() => setCreating(true)));
   const dialog = (): JSX.Element => (
     <NewBaseDialog open={creating()} onOpenChange={setCreating} onCreated={(base) => navigateTo(baseHref(base.id))} />
   );

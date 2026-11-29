@@ -48,6 +48,7 @@ export default ssr<AuthContext>(async (c) => {
           sourceCount={data.sourceCount}
           route={props.initialRouteState}
           snapshot={props.initialSql}
+          saved={props.initialSaved}
           canWrite={props.initialPermissions?.write ?? false}
         />
       ) : (

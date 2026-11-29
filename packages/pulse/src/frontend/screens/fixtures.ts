@@ -1,8 +1,7 @@
 import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import {
-  FETCHES_TODAY_SLOTS,
-  type FetchesToday,
+  ATTENTION_SOURCES,
   type FetchMinute,
   NAV_BASES,
   type PulseBase,
@@ -18,7 +17,7 @@ import type { BaseAttention } from "../../service/base-attention";
 import type { SavedQuery } from "../../service/saved-queries";
 import type { BaseStoreStatus } from "../../store/admin-contracts";
 import { SOURCES_PAGE } from "../workspace/source-page";
-import type { QueryAuthor } from "./QueriesScreen";
+import type { QueryAuthor } from "./SavedQueries";
 import type { SourcesScreenProps } from "./SourcesScreen";
 
 /** Invented data for the v2 screens' tests and previews: no real names, hosts or values. */
@@ -383,50 +382,35 @@ export const fixtureApiKeys: ResourceApiKey[] = [
   },
 ];
 
-/** The figures the server reads for a list of sources: the same sums over all of them. */
-export const figuresOf = (sources: PulseSource[]): SourceFigures => {
+/** The figures the server reads for a list of sources: the same sums over all of them, read at `readAt`. */
+export const figuresOf = (sources: PulseSource[], readAt = FIXTURE_NOW): SourceFigures => {
   const failing = sources.filter((source) => source.enabled && source.status.lastError);
+  const stale = sources.filter((source) => source.enabled && !source.status.lastError && source.staleSince);
+  const newest = sources
+    .map((source) => source.status.newestDataAt ?? source.lastSeenAt)
+    .filter((at): at is string => at !== null)
+    .sort()
+    .at(-1);
   return {
     total: sources.length,
     active: sources.filter((source) => source.enabled).length,
     failingCount: failing.length,
-    failing: failing.slice(0, 3).map((source) => ({ id: source.id, name: source.name, since: source.lastErrorAt })),
+    staleCount: stale.length,
     waiting: sources.filter((source) => source.enabled && !source.lastError && !source.status.newestDataAt && !source.lastSeenAt).length,
-    series: sources.reduce((sum, source) => sum + (source.seriesCount ?? 0), 0),
+    attention: [...failing, ...stale].slice(0, ATTENTION_SOURCES).map((source) => ({
+      id: source.id,
+      name: source.name,
+      kind: source.kind,
+      state: source.status.lastError ? ("error" as const) : ("stale" as const),
+      since: source.status.lastError ? source.lastErrorAt : source.staleSince,
+      error: source.status.lastError,
+      lastDataAt: source.status.newestDataAt ?? source.lastSeenAt,
+      expectEverySeconds: source.expectEverySeconds,
+      expectDailyBy: source.expectDailyBy,
+    })),
+    newestAt: newest ?? null,
     today: sources.reduce((sum, source) => sum + (source.todayCount ?? 0), 0),
-    fetchesToday: fetchesTodayOf(sources),
-  };
-};
-
-/**
- * Today's fetches as the server sums them: every enabled metrics source fetches once per interval since midnight in
- * the base's zone (10:42 now, so 21 full half hours and 13 minutes of the next), failing ones fail every time.
- */
-const fetchesTodayOf = (sources: PulseSource[]): FetchesToday => {
-  const minutes = 10 * 60 + 42;
-  const SLOT = (24 * 60) / FETCHES_TODAY_SLOTS;
-  const counts = Array.from({ length: FETCHES_TODAY_SLOTS }, (_, index) => {
-    // the slot of now counts the minute now too (a fetch at 10:42 is today's), like the minute slots of the list
-    const span = Math.max(0, Math.min(SLOT, minutes + 1 - index * SLOT));
-    const bucket = { ok: 0, failed: 0 };
-    for (const source of sources) {
-      if (source.kind !== "metrics" || !source.enabled) continue;
-      const every = source.scrapeIntervalSeconds ?? 60;
-      // minutes since midnight in Berlin (23:00 UTC the evening before) when the source began to fail
-      const failsFrom = source.lastErrorAt
-        ? (Date.parse(source.lastErrorAt) - Date.parse("2026-11-24T23:00:00.000Z")) / 60_000
-        : Number.POSITIVE_INFINITY;
-      const from = index * SLOT;
-      const failedMinutes = Math.max(0, Math.min(span, from + span - failsFrom));
-      bucket.ok += Math.round(((span - failedMinutes) * 60) / every);
-      bucket.failed += Math.round((failedMinutes * 60) / every);
-    }
-    return bucket;
-  });
-  return {
-    ok: counts.reduce((sum, bucket) => sum + bucket.ok, 0),
-    failed: counts.reduce((sum, bucket) => sum + bucket.failed, 0),
-    slots: counts.map((bucket) => (bucket.failed > 0 ? "bad" : bucket.ok > 0 ? "ok" : "none")),
+    readAt,
   };
 };
 

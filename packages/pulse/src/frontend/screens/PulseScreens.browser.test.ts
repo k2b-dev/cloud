@@ -15,6 +15,7 @@ import {
   fixtureBases,
   fixtureHistoryFor,
   fixtureMinutesFor,
+  fixtureQueries,
   fixtureScrapesFor,
   fixtureSources,
   manySources,
@@ -173,7 +174,9 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
   if (call.path === base && call.method === "GET")
     return route.fulfill({ json: { ...fixtureBases[0], outage: { unavailable: false, since: null } } });
   if (call.path === base && call.method === "PATCH") return route.fulfill({ json: { ...fixtureBases[0], ...(call.body as object) } });
-  if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources()) });
+  if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources(), serverNow) });
+  if (call.path === `${base}/queries` && call.method === "GET")
+    return route.fulfill({ json: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null } });
   // the list endpoint as the server answers it: searched by name, one page from the offset
   if (call.path === `${base}/sources` && call.method === "GET") {
     const words = url.searchParams.get("q")?.toLowerCase() ?? "";
@@ -238,9 +241,12 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
 
 /** The sources the API answers with: the page's variant decides, as the harness does for the first picture. */
 let variant = "normal";
+/** The server's time the figures answer with; a test moves it on to see what a later refresh shows. */
+let serverNow = FIXTURE_NOW;
 const allSources = () => (variant === "huge" ? manySources(1000) : variant === "empty" ? [] : fixtureSources);
 const open = async (view: View, address: string, options: { variant?: string; override?: Parameters<typeof answer>[2] } = {}) => {
   variant = options.variant ?? "normal";
+  serverNow = FIXTURE_NOW;
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -332,13 +338,10 @@ describe("Pulse on v2", () => {
     }
   });
 
-  test("the base list filters as it is typed, keeps the words in the address and creates a base", async () => {
+  test("before the first base Pulse shows only the way to begin and creates a base", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/pulse");
     try {
-      await tab.getByRole("searchbox", { name: "Pulse-Basen durchsuchen" }).fill("web");
-      await tab.waitForFunction(() => location.search === "?q=web");
-      expect(await tab.getByText("1 von 7").isVisible()).toBe(true);
-      expect(await tab.locator('[data-k2-part="Table"]').getByText("Betrieb Werkstatt Nord").count()).toBe(0);
+      expect(await tab.getByText("Leg deine erste Basis an").isVisible()).toBe(true);
       await tab.getByRole("button", { name: "Neue Basis" }).first().click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
@@ -348,6 +351,23 @@ describe("Pulse on v2", () => {
       await dialog.getByRole("button", { name: "Erstellen" }).click();
       await tab.waitForURL(`${origin}/app/pulse/z9Yx8Wv7`);
       expect(writes(calls)).toEqual([{ method: "POST", path: "/api/pulse/bases", body: { name: "Kühlhaus", description: null } }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Letzter Eingang measures against the server time of each refresh: on time first, overdue after the clock moved", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      const row = tab.locator('[data-k2-part="Table"] tbody tr', { hasText: "Switch Halle 1" });
+      // the first render reads the same time the server rendered with: on time, no relative time, nothing red
+      expect(await row.getByText("10:41", { exact: true }).isVisible()).toBe(true);
+      expect(await row.getByText(/10:41 · vor/).count()).toBe(0);
+      // the server's clock moves past two intervals of the source (60 s each); the next refresh brings it along
+      serverNow = "2026-11-25T09:45:00.000Z";
+      await row.getByText("10:41 · vor 4 Minuten").waitFor({ timeout: 15_000 });
+      expect(await row.locator('[data-k2-part="Text"][data-tone="bad"]').count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -484,8 +504,8 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  test("a saved query opens in the console from its row", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/queries`);
+  test("a saved query opens in the console from its row beside the console, and the old queries page leads there", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql`);
     try {
       await tab
         .getByRole("link", { name: /CPU je Stunde/ })
@@ -539,13 +559,13 @@ describe("Pulse on v2", () => {
 
   test("every page keeps the layout rules at 1920, 1440, 1024 and 390 px", async () => {
     const addresses = [
+      // before the first base: the start
       "/app/pulse",
       `/app/pulse/${baseId}`,
       `/app/pulse/${baseId}/sources/s4Cc5Dd6`,
       // the failing source open: its cause, hour and fetches at every width
       `/app/pulse/${baseId}/sources/s7Ee8Ff9`,
       `/app/pulse/${baseId}/sql/q1Ab2Cd3`,
-      `/app/pulse/${baseId}/queries`,
       `/app/pulse/${baseId}/settings`,
       `/app/pulse/${baseId}/settings/members`,
       `/app/pulse/${baseId}/settings/retention`,
@@ -581,7 +601,6 @@ describe("Pulse on v2", () => {
     // the worst names and counts, and a base without any source
     for (const view of [desktop, phone])
       for (const [variant, address] of [
-        ["worst", "/app/pulse"],
         ["worst", `/app/pulse/${baseId}`],
         ["worst", `/app/pulse/${baseId}/sources/w1Aa2Bb3`],
         ["empty", `/app/pulse/${baseId}`],
@@ -601,8 +620,8 @@ describe("Pulse on v2", () => {
     expect(found).toEqual([]);
   }, 180_000);
 
-  test("1,000 bases and 1,000 sources are ready in time and scroll", async () => {
-    for (const address of ["/app/pulse", `/app/pulse/${baseId}`]) {
+  test("1,000 sources are ready in time and scroll", async () => {
+    for (const address of [`/app/pulse/${baseId}`]) {
       const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
       try {
         const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);

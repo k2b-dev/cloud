@@ -1,7 +1,7 @@
 import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema, ServiceAccountCredentialSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { BaseColorSchema, BaseIconSchema, BaseTimezoneSchema } from "../base-settings";
-import { BASE_PAGE_MAX, FETCHES_TODAY_SLOTS, METRIC_TYPES, SOURCE_HOUR_MINUTES, SOURCE_KINDS, SOURCE_PAGE_MAX } from "../contracts";
+import { ATTENTION_SOURCES, BASE_PAGE_MAX, METRIC_TYPES, SOURCE_HOUR_MINUTES, SOURCE_KINDS, SOURCE_PAGE_MAX } from "../contracts";
 
 export { SOURCE_ALERTS_MAX } from "../service/source-alerts";
 export { SOURCE_HISTORY_MAX } from "../service/source-history";
@@ -267,29 +267,32 @@ export const SourceFiguresSchema = z.object({
   total: z.number().int().nonnegative(),
   active: z.number().int().nonnegative(),
   failingCount: z.number().int().nonnegative(),
-  failing: z
-    .array(z.object({ id: z.string(), name: z.string(), since: z.string().nullable() }))
-    .max(3)
-    .describe("The first three failing sources, newest failure first, with since when they fail"),
+  staleCount: z.number().int().nonnegative().describe("Enabled sources that do not fail but missed their expected delivery"),
   waiting: z.number().int().nonnegative().describe("Enabled sources that have never delivered"),
-  series: z.number().int().nonnegative(),
+  attention: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        kind: z.enum(SOURCE_KINDS),
+        state: z.enum(["error", "stale"]),
+        since: z.string().nullable(),
+        error: z.string().nullable(),
+        lastDataAt: z.string().nullable(),
+        expectEverySeconds: z.number().int().nullable(),
+        expectDailyBy: z.string().nullable(),
+      }),
+    )
+    .max(ATTENTION_SOURCES)
+    .describe(`The first ${ATTENTION_SOURCES} sources that need attention: failing ones first, newest failure first, then stale ones`),
+  newestAt: z.string().nullable().describe("When the newest values of any source came; null before the first"),
+  readAt: z.string().describe("The server's time of this answer, the reference for overdue sources"),
   today: z
     .number()
     .int()
     .nonnegative()
     .nullable()
     .describe("Values delivered today in the base's zone; null while the store cannot answer"),
-  fetchesToday: z
-    .object({
-      ok: z.number().int().nonnegative(),
-      failed: z.number().int().nonnegative(),
-      slots: z
-        .array(z.enum(["ok", "bad", "none"]))
-        .length(FETCHES_TODAY_SLOTS)
-        .describe('Half-hour slots from 00:00 in the base\'s zone: "bad" once one fetch failed, "none" without a fetch'),
-    })
-    .nullable()
-    .describe(`Today's fetches of the metrics sources in ${FETCHES_TODAY_SLOTS} half-hour slots of the base's day`),
 });
 
 export const SourceSchema = z.object({

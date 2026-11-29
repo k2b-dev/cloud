@@ -9,21 +9,17 @@ import {
   fixtureAccess,
   fixtureAuthors,
   fixtureBases,
-  fixtureDeletingBases,
   fixtureNav,
   fixtureQueries,
   fixtureSources,
-  manyBases,
   manySources,
   sourcesProps,
-  worstBases,
   worstSources,
 } from "./fixtures";
-import OverviewScreen from "./OverviewScreen";
-import QueriesScreen from "./QueriesScreen";
 import SettingsScreen from "./SettingsScreen";
 import SourcesScreen from "./SourcesScreen";
 import SqlScreen from "./SqlScreen";
+import StartScreen from "./StartScreen";
 
 /**
  * Every Pulse page for the browser tests, rendered from the address as the server would: `data-variant` on the
@@ -32,7 +28,6 @@ import SqlScreen from "./SqlScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const variant = document.documentElement.dataset.variant ?? "normal";
-const bases = variant === "huge" ? manyBases(1000) : variant === "worst" ? [...worstBases, ...fixtureBases] : fixtureBases;
 const sources =
   variant === "huge"
     ? manySources(1000)
@@ -59,15 +54,8 @@ const screen = (): JSX.Element => {
       />
     );
   }
-  if (path === "/app/pulse")
-    return (
-      <OverviewScreen
-        bases={bases}
-        deletingBases={fixtureDeletingBases}
-        initialQuery={params.get("q") ?? ""}
-        initialOffset={Math.max(0, Number(params.get("offset") ?? 0) || 0)}
-      />
-    );
+  // the server opens the newest base; only before the first base it renders the start
+  if (path === "/app/pulse") return <StartScreen />;
   const [, , , , view, id] = path.split("/");
   const frame = {
     nav: fixtureNav(),
@@ -79,18 +67,21 @@ const screen = (): JSX.Element => {
     const route = readWorkspacePathState(`${path}${location.search}`, baseId);
     const query = id ? (fixtureQueries.find((entry) => entry.id === id) ?? null) : null;
     if (query) route.sql = undefined;
-    return <SqlScreen {...frame} route={route} snapshot={{ limits: sqlTestLimits, query, error: null }} canWrite />;
-  }
-  if (view === "queries")
     return (
-      <QueriesScreen
+      <SqlScreen
         {...frame}
-        page={{ items: fixtureQueries, total: fixtureQueries.length, nextOffset: null }}
-        offset={0}
-        authors={fixtureAuthors}
-        dateConfig={{ timeZone: "Europe/Berlin", locale: "de" }}
+        route={route}
+        snapshot={{ limits: sqlTestLimits, query, error: null }}
+        saved={{
+          page: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null },
+          offset: 0,
+          authors: fixtureAuthors,
+          timeZone: "Europe/Berlin",
+        }}
+        canWrite
       />
     );
+  }
   if (view === "settings") {
     const tab = PULSE_SETTINGS_TABS.find((entry) => entry === id) ?? "general";
     return (

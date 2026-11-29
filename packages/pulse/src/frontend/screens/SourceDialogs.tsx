@@ -1,5 +1,5 @@
 import { Button, Choice, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import type { PulseSource } from "../../contracts";
 import { MetricFiltersSchema, parseMetricFilterInput } from "../../metric-filters";
 import { usePulseMessages } from "../use-messages";
@@ -120,6 +120,8 @@ export function NewSourceDialog(props: {
   timezone: string;
   create: (input: CreateSourceInput) => Promise<boolean>;
   inspect: () => void;
+  /** The kind the form opens on, such as the way an empty base offers; else a push source. */
+  kind?: SourceCreateKind;
 }) {
   const t = usePulseMessages();
   const words = useScreenMessages();
@@ -136,6 +138,14 @@ export function NewSourceDialog(props: {
   const [form, setForm] = createSignal(expectation);
   const filtersValid = () => MetricFiltersSchema.safeParse(parseMetricFilterInput(filters())).success;
   const valid = () => (kind() === "metrics" ? Boolean(endpoint().trim()) && intervalOk(interval()) && filtersValid() : form().valid());
+  createEffect(
+    on(
+      () => props.open,
+      (open) => {
+        if (open && props.kind) setKind(props.kind);
+      },
+    ),
+  );
   const reset = () => {
     setKind("http_ingest");
     setName("");
