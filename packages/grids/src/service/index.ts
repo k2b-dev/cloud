@@ -155,6 +155,7 @@ export const gridsService = {
     restore: records.restore,
     listActors: records.listActors,
     aggregate: records.aggregate,
+    countUpTo: records.countUpTo,
     group: records.group,
     listReferencedBy: referencedBy.listReferencedBy,
     durableHistory: {

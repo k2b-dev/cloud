@@ -20,6 +20,8 @@ type FlatRecordsPage = {
   nextCursor: string | null;
   filePreviews: FilePreviews;
   relationLabels: NonNullable<TableQueryResult["relationLabels"]>;
+  /** How many records match a narrowed list, from its first page's read; the next pages keep it. */
+  matchCount?: number;
 };
 
 type GroupedRecordsPage = {
@@ -43,6 +45,7 @@ export const reconcileFlatRecordsPage = (
       nextCursor: nextCursorWithinLimit(response.nextCursor ?? null, items.length, absoluteLimit),
       filePreviews: response.filePreviews ?? {},
       relationLabels: response.relationLabels ?? {},
+      ...(response.matchCount === undefined ? {} : { matchCount: response.matchCount }),
     };
   }
 
@@ -54,6 +57,7 @@ export const reconcileFlatRecordsPage = (
     nextCursor: nextCursorWithinLimit(response.nextCursor ?? null, items.length, absoluteLimit),
     filePreviews: { ...current.filePreviews, ...(response.filePreviews ?? {}) },
     relationLabels: { ...current.relationLabels, ...(response.relationLabels ?? {}) },
+    ...(current.matchCount === undefined ? {} : { matchCount: current.matchCount }),
   };
 };
 
@@ -203,6 +207,7 @@ export const createRecordsDataController = (options: RecordsDataControllerOption
     nextCursor: options.initialData.nextCursor ?? null,
     filePreviews: options.initialData.filePreviews ?? {},
     relationLabels: options.initialData.relationLabels ?? {},
+    ...(options.initialData.matchCount === undefined ? {} : { matchCount: options.initialData.matchCount }),
   });
   const [groupedPage, setGroupedPage] = createSignal<GroupedRecordsPage>({
     buckets: options.initialData.buckets ?? [],
@@ -505,6 +510,8 @@ export const createRecordsDataController = (options: RecordsDataControllerOption
     relationLabels,
     filePreviews: () => flatPage().filePreviews,
     nextCursor: () => (options.isGrouped() ? groupedPage().nextCursor : flatPage().nextCursor),
+    /** How many records match a narrowed list, when its read counted them. */
+    matchCount: () => (options.isGrouped() ? undefined : flatPage().matchCount),
     livePending,
     liveRefreshing,
     busy,

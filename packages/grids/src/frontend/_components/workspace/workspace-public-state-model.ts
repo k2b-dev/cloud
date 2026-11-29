@@ -102,6 +102,8 @@ export type PublicWorkspaceRecordsRoute = {
     buckets?: WorkspaceGroupBucket[];
     aggregates?: Record<string, unknown>;
     nextCursor: string | null;
+    /** How many records match a narrowed list, up to the cap (see `TableQueryResponseSchema.matchCount`). */
+    matchCount?: number;
     explode?: boolean;
     filePreviews?: Record<
       string,

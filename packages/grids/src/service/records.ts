@@ -520,6 +520,49 @@ export const aggregate = async (params: {
 };
 
 /**
+ * How many live records match a filter, a search and record metadata, counted up to `cap + 1` (as the catalog counts a
+ * table's records, `RECORD_COUNT_CAP`): one bounded statement, so a narrowed list can say "N von 128" without reading
+ * every match. More than `cap` reads as `cap + 1`, which the screen shows as "10.000+".
+ */
+export const countUpTo = async (params: {
+  tableId: string;
+  filter?: FilterTree | null;
+  search?: SearchSpec | null;
+  recordMeta?: RecordMetaQuery | null;
+  cap: number;
+  viewer?: ExpansionViewer;
+  dateConfig?: DateContext;
+  signal?: AbortSignal;
+  locale?: string;
+}): Promise<Result<number>> => {
+  const messages = getGridsCrudMessages(params.locale);
+  const fields = await listFields(params.tableId);
+  const filterCompiled = compileFilter(params.filter ?? null, fields, { timeZone: params.dateConfig?.timeZone });
+  if (!filterCompiled.ok) return fail(err.badInput(messages.filterInvalid({ detail: filterCompiled.error })));
+  const searchCompiled = await compileSearchClause({ search: params.search ?? null, fields, alias: "r", viewer: params.viewer });
+  const recordMeta = params.recordMeta ?? null;
+  const queried = await runRecordQuery<{ count: number }>(
+    sql`
+      SELECT count(*)::int AS count FROM (
+        SELECT 1
+        FROM grids.records r
+        JOIN grids.tables t ON t.id = r.table_id AND t.deleted_at IS NULL
+        JOIN grids.bases b ON b.id = t.base_id AND b.deleted_at IS NULL
+        WHERE r.table_id = ${params.tableId}::uuid
+          AND ${recordMetaRequiresDeletedRows(recordMeta) ? sql`r.deleted_at IS NOT NULL` : sql`r.deleted_at IS NULL`}
+          AND ${renderClause(filterCompiled.clause)}
+          AND ${searchCompiled.clause}
+          AND ${compileRecordMetaFilter(recordMeta)}
+        LIMIT ${params.cap + 1}
+      ) capped
+    `,
+    params,
+  );
+  if (!queried.ok) return queried;
+  return ok(queried.data[0]?.count ?? 0);
+};
+
+/**
  * Reads a single record. Live-parent invariant: parent table AND base
  * must be alive. Also enforces `r.deleted_at IS NULL` (a trashed record
  * never resolves through this path; trash listings are explicit).

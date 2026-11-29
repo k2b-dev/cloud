@@ -7,6 +7,7 @@ import type { ClientErrorStatusCode, ServerErrorStatusCode } from "hono/utils/ht
 import { describeRoute } from "hono-openapi";
 import type { infer as ZodInfer } from "zod";
 import type { ComputedColumnSpec, DslQueryPreviewResponse, GridRecord, RecordQuery, TableQueryResponseSchema } from "../contracts";
+import { RECORD_COUNT_CAP } from "../record-count-cap";
 import { gridsService } from "../service";
 import { isBoundedQueryTimeoutError } from "../service/bounded-query";
 import { verifyRevisionScope } from "../service/federated-tables";
@@ -247,9 +248,29 @@ const runFederatedQuery = async (
       throw error;
     }
   }
+  // A table page narrowed by a filter, a search or record metadata, with more pages: how many match, in one bounded
+  // count (up to RECORD_COUNT_CAP + 1), so the list says "N von 128" and never its page size. A saved view's own source
+  // and a federated table keep counting what their pages hold.
+  let matchCount: number | undefined;
+  const narrowed = Boolean(query.filter || query.search?.q?.trim() || query.recordMeta);
+  if (narrowed && nextCursor && !body.cursor && !body.viewId && !body.source && target.table.kind === "stored") {
+    const counted = await deps.service.record.countUpTo({
+      tableId: target.table.id,
+      filter: query.filter ?? null,
+      search: query.search ?? null,
+      recordMeta: query.recordMeta ?? null,
+      cap: RECORD_COUNT_CAP,
+      viewer,
+      dateConfig: await deps.dateConfig(c),
+    });
+    if (counted.ok) matchCount = counted.data;
+  }
   const currentRevision = await deps.verifyFederatedRevision(revisionScope);
   if (!currentRevision.ok) return fail(409, currentRevision.error.message);
-  return { ok: true, data: { items, aggregates, nextCursor, relationLabels, filePreviews } };
+  return {
+    ok: true,
+    data: { items, aggregates, nextCursor, relationLabels, filePreviews, ...(matchCount === undefined ? {} : { matchCount }) },
+  };
 };
 
 const fail = (status: RouteFailure["status"], message: string): RouteFailure => ({ ok: false, status, message });

@@ -559,6 +559,14 @@ export const recordsFixture = (variant: FixtureVariant, params: URLSearchParams)
     // a first page of 100 with more to load; the plain table holds 128 orders
     initialData: (() => {
       const items = ordersOf(variant);
+      // a state statement narrows the orders: the first page of them, and the bounded count of all 37 that match
+      const states = params.get("f-status")?.split(",");
+      if (states)
+        return {
+          items: items.filter((item) => states.includes((item.data.status as string[] | null)?.[0] ?? "")),
+          nextCursor: "cursor-10",
+          matchCount: 37,
+        };
       return variant === "huge"
         ? { items: items.slice(0, 100), nextCursor: "cursor-100" }
         : { items, nextCursor: variant === "plain" ? "cursor-10" : null };

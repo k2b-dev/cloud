@@ -13,6 +13,7 @@ import {
 } from "../../../query-dsl/resolver";
 import { collectDslFieldTableIds } from "../../../query-dsl/source-plan";
 import type { DslQueryAst } from "../../../query-dsl/types";
+import { RECORD_COUNT_CAP } from "../../../record-count-cap";
 import type { Field, GridRecord, Table, View } from "../../../service";
 import { gridsService } from "../../../service";
 import { buildPrincipalLabelCache, principalReferencesFromRecords } from "../../../service/principal-values";
@@ -187,6 +188,7 @@ const emptyInitialRecords = () => ({
   records: { items: [] as GridRecord[], nextCursor: null as string | null } as {
     items: GridRecord[];
     nextCursor: string | null;
+    matchCount?: number;
     aggregates?: Record<string, unknown>;
     filePreviews?: Record<
       string,
@@ -264,6 +266,27 @@ const loadListedInitialRecords = async (
       nextCursor: nextCursorWithinLimit(listResult.data.nextCursor, listResult.data.items.length, query.viewLimit),
     };
     data.aggregates = data.records.aggregates ?? {};
+    // A narrowed list with more pages says how many match: one bounded count (the first page already holds the rest)
+    const narrowed = Boolean(query.effectiveFilter || query.searchSpec?.q?.trim() || query.effectiveRecordMeta);
+    if (
+      narrowed &&
+      !args.trashMode &&
+      !args.activeView &&
+      args.activeTable.kind === "stored" &&
+      data.records.nextCursor &&
+      !args.recordsState.cursor
+    ) {
+      const counted = await gridsService.record.countUpTo({
+        tableId: args.activeTable.id,
+        filter: query.effectiveFilter,
+        search: query.searchSpec,
+        recordMeta: query.effectiveRecordMeta,
+        cap: RECORD_COUNT_CAP,
+        viewer,
+        dateConfig: args.dateConfig,
+      });
+      if (counted.ok) data.records.matchCount = counted.data;
+    }
   } else {
     data.error = listResult.error.message;
   }

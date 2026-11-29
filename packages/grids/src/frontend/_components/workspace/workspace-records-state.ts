@@ -362,6 +362,7 @@ const buildRecordsRoute = async (params: {
       buckets: initial.groupedBuckets,
       aggregates: initial.aggregates,
       nextCursor: initial.records.nextCursor,
+      matchCount: initial.records.matchCount,
       explode: initial.groupedExplode,
       filePreviews: initial.records.filePreviews,
     },

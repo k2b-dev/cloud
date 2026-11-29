@@ -828,6 +828,11 @@ export const TableQueryResponseSchema = z.object({
   aggregates: z.record(z.string(), z.unknown()).optional(),
   buckets: z.array(GroupBucketSchema).optional(),
   nextCursor: z.string().nullable(),
+  /**
+   * How many records match a narrowed list (filter, search, record metadata), counted up to `RECORD_COUNT_CAP + 1`;
+   * only on a first page that has more pages. Without it the list says what its pages hold.
+   */
+  matchCount: z.number().int().nonnegative().optional(),
   /** Group-mode flag (only set when groupBy is non-empty). */
   explode: z.boolean().optional(),
   /** UUID → presentable label for relation-typed bucket keys (group

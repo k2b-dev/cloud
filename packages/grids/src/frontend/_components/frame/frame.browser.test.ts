@@ -564,13 +564,32 @@ describe("a table's records, ported from the mockup", () => {
       ]);
       expect(await first.locator(".gr-overdue").textContent()).toBe("seit 2 Tagen");
       expect(await first.locator(".gr-state").getAttribute("data-tone")).toBe("warn");
-      // the count line says how many of the table's orders show, the order and grouping stand at its end
-      expect(await tab.locator(".gr-count .gr-wide").textContent()).toBe("10+ von 128 Datensätzen");
+      // nothing narrows the list: the count line says the table's count, never the size of its first page
+      expect(await tab.locator(".gr-count .gr-wide").textContent()).toBe("128 Datensätze");
+      // no filter beyond the bar is set: no "Weitere Filter" beside the order
+      expect(await tab.getByRole("button", { name: /^Weitere Filter/ }).count()).toBe(0);
       // the order of three parts names two and counts the third
       expect(await tab.locator(rows).nth(5).locator(".gr-badge").textContent()).toBe("+2");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("a filter says how many of the table's orders match, as the read counted them, also on the phone", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openRecords(view, `${table}?f-status=parts&sort=${DUE_FIRST}`);
+      try {
+        // the statement stands in the bar; the sort is the order ("Fällig ↑"), not a further filter
+        expect(await tab.locator("[data-k2-part=FilterBar]").textContent()).toContain("Wartet auf Teile");
+        expect(await tab.getByRole("button", { name: /^Weitere Filter/ }).count()).toBe(0);
+        expect(await tab.locator(view === phone ? ".gr-count .gr-narrow" : ".gr-count .gr-wide").textContent()).toBe(
+          view === phone ? "37 Datensätze" : "37 von 128 Datensätzen",
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

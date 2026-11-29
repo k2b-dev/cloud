@@ -119,7 +119,7 @@ export const recordsViewMessages = i18n.define({
       noGroups: "No groups",
       oneRecord: "1 record",
       oneGroup: "1 group",
-      recordsCount: ({ count }: { count: number }) => `${count} records`,
+      recordsCount: ({ count }: { count: string }) => `${count} records`,
       recordsOfTotal: ({ count, total }: { count: string; total: string }) => `${count} of ${total} records`,
       groupsCount: ({ count }: { count: number }) => `${count} groups`,
       loaded: "loaded",

@@ -328,6 +328,7 @@ export default function RecordsView(props: Props) {
     relationLabels: liveRelationLabels,
     filePreviews,
     nextCursor,
+    matchCount,
     liveRefreshing,
     busy: recordsBusy,
     needsManualRefresh,
@@ -635,12 +636,28 @@ export default function RecordsView(props: Props) {
 
   /** The table's live records, as the base catalog counted them (absent in the bin and without a catalog count). */
   const tableTotal = () => (props.trashMode ? undefined : props.frame.catalog.recordCounts?.[props.tableId]);
-  /** How many records the list shows, of how many the table holds ("22 von 128 Datensätzen"). */
+  /** What narrows the list (a saved view's own filter too) and how many records match, as the read counted them. */
+  const countNarrowing = () => ({
+    narrowed: resultNarrowed() || (props.viewMode && Boolean(props.activeRecordQuery?.filter || props.activeRecordQuery?.search?.q)),
+    matches: matchCount(),
+  });
+  /**
+   * How many records the list shows: the table's count while nothing narrows it ("128 Datensätze"), else how many of
+   * them match ("22 von 128 Datensätzen"); never the size of a loaded page.
+   */
   const recordCountText = (): string => {
     if (isGrouped()) {
       return formatRecordCount(buckets().length, "group", Boolean(nextCursor()), locale());
     }
-    return formatRecordCount(items().length, "record", Boolean(nextCursor()), locale(), tableTotal());
+    return formatRecordCount(items().length, "record", Boolean(nextCursor()), locale(), tableTotal(), countNarrowing());
+  };
+  /** The phone's shorter count: how many records the list holds ("22 Datensätze"), without the table's total. */
+  const phoneCountText = (): string => {
+    const narrowing = countNarrowing();
+    const known = !narrowing.narrowed ? tableTotal() : nextCursor() ? narrowing.matches : items().length;
+    return known === undefined
+      ? formatRecordCount(items().length, "record", Boolean(nextCursor()), locale())
+      : formatRecordCount(known, "record", false, locale(), known);
   };
 
   const tableAggregationSpecs = (): AggregationSpec[] => {
@@ -884,7 +901,6 @@ export default function RecordsView(props: Props) {
         .map(([key, value]) => [key, (value as string[]).map((id) => ({ value: id, label: labels[id] ?? id }))]),
     );
   };
-  const sortCount = () => toolbarSortRows().length;
   /** Where the search looks: every searchable field, or the chosen ones. */
   const searchScope = (): MenuEntry[] => [
     {
@@ -1105,12 +1121,13 @@ export default function RecordsView(props: Props) {
       ...(activeRecordMetaCount() > 0 ? [words().metadataActive({ count: activeRecordMetaCount() })] : []),
       ...aggregateFacts().map((fact) => `${fact.before} ${fact.value}`),
     ].join(" · ");
-  // One filter path: the bar's own filters. The query's further filters and sorts stand there only while they are
-  // set ("Weitere Filter (2)"); otherwise they wait in "…" beside the other deeds of the records.
+  // One filter path: the bar's own statements. Filters the bar cannot state (another verb, a second leaf) stand here
+  // only while they are set ("Weitere Filter (2)"); the order shows as itself ("Fällig ↑"), so a sort is no filter
+  // here. Further sorts and the dialog wait in "…" beside the other deeds of the records.
   const moreFilters = () => (
-    <Show when={!props.viewMode && !props.trashMode && filterCount() + sortCount() > 0}>
+    <Show when={!props.viewMode && !props.trashMode && filterCount() > 0}>
       <Button variant="ghost" icon="filter" onClick={() => setQueryOpen(true)}>
-        {filterCount() + sortCount() > 0 ? words().filterCount({ count: filterCount() + sortCount() }) : words().moreFilters}
+        {words().filterCount({ count: filterCount() })}
       </Button>
     </Show>
   );
@@ -1311,7 +1328,7 @@ export default function RecordsView(props: Props) {
               </Show>
             }
             count={summary()}
-            phoneCount={formatRecordCount(items().length, "record", Boolean(nextCursor()), locale())}
+            phoneCount={phoneCountText()}
             shape={
               <>
                 {listShape()}
