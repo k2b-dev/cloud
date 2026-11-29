@@ -1,6 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
+import { Avatar, Button, Menu } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { deadlineDayKey, isDateOnlyDeadline } from "@/presentation/deadline";
@@ -13,7 +14,6 @@ import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { isLaterItem } from "./item-list-groups";
-import { RowButton, RowMenu, RowStack } from "./row-parts";
 
 type ItemRowProps = {
   item: SpaceItem;
@@ -288,7 +288,7 @@ export default function ItemRow(props: ItemRowProps) {
       <span class="sl-people">
         {/* nobody on it reads "Nobody", quiet, where the people stand (mockup v6) */}
         <Show when={people().length > 0} fallback={<span class="sl-nob">{t.nobodyAssigned}</span>}>
-          <RowStack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
+          <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
         </Show>
       </span>
       <span class="sl-urg">
@@ -304,11 +304,11 @@ export default function ItemRow(props: ItemRowProps) {
       {/* the row's deeds show on hover and focus in the place of the people and the urgency (the mockup's hover row) */}
       <span class="sl-acts">
         <Show when={canTick() && !isCompleted() && !props.item.claim}>
-          <RowButton icon="player-play" onClick={() => void claim()}>
+          <Button icon="player-play" onClick={() => void claim()}>
             {t.imOnIt}
-          </RowButton>
+          </Button>
         </Show>
-        <RowMenu
+        <Menu
           label={t.rowActions({ title: props.item.title })}
           items={[
             {
