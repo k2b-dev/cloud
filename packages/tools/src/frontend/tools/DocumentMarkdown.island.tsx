@@ -1,6 +1,6 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Canvas, Empty, Notice, Pane, Prose, RecordHead, Section, Text, useToast } from "@k2b/ui/v2";
+import { Band, Bar, Button, Canvas, Empty, Inline, Notice, Pane, Prose, RecordHead, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
@@ -45,6 +45,21 @@ const markOf = (format: string) => {
   if (["ppt", "pptx", "odp"].includes(kind)) return { icon: "file-type-ppt", color: "#c2410c" };
   if (["xlsx", "ods", "csv"].includes(kind)) return { icon: "file-type-xls", color: "#15803d" };
   return { icon: "file-text", color: "#52525b" };
+};
+
+/**
+ * How it reads, at the size of a preview: a heading of the document stands two levels lower (# as ###, ## as ####), so
+ * it reads as a quiet heading of this column (16 px) instead of the page's own lead (18 px). Fenced code stays as it is.
+ */
+export const quietHeadings = (markdown: string): string => {
+  let fenced = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced ? line : line.replace(/^(#{1,2})(?=\s)/, (marks) => `${marks}##`);
+    })
+    .join("\n");
 };
 
 export const markdownDownloadName = (filename: string): string => {
@@ -230,7 +245,8 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   return (
     <ToolsScreen
       tool="document-markdown"
-      item={result()?.filename ?? (busy() ? selectedFilename() : undefined)}
+      // the converted file names itself in the head below; the path names it only while it converts
+      item={!result() && busy() ? selectedFilename() : undefined}
       primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
       end={
         <>
@@ -314,34 +330,63 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
               </Show>
               {/* the source and how it reads, side by side; on the phone only the source (how it reads is a second long page) */}
               <Pane.Split>
-                <Pane label={t().sourceTitle} width={{ min: 320, default: 520 }}>
-                  <Section title={t().sourceTitle} count={t().lines({ count: resolved().markdown.split("\n").length })}>
-                    {/* The Markdown is drawn text: it scrolls inside its column. */}
-                    {/* k2b-ui gap: no v2 code block yet (#4244); the Markdown stands in a Canvas until it lands. */}
-                    <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={640}>
-                      <pre
-                        tabIndex={0}
-                        style={{
-                          margin: 0,
-                          // the text stands on the pane's 20 px edge, as every row and field does
-                          padding: "0 20px 16px",
-                          "box-sizing": "border-box",
-                          height: "100%",
-                          overflow: "auto",
-                          "white-space": "pre-wrap",
-                          "overflow-wrap": "anywhere",
-                          font: "13px/20px var(--k2-font-mono)",
-                        }}
-                      >
-                        {resolved().markdown}
-                      </pre>
-                    </Canvas>
-                  </Section>
+                <Pane
+                  label={t().sourceTitle}
+                  width={{ min: 320, default: 520 }}
+                  head={
+                    <Bar
+                      start={
+                        <Inline>
+                          <Text type="row" weight="strong">
+                            {t().sourceTitle}
+                          </Text>
+                          <Text type="meta" muted>
+                            {t().lines({ count: resolved().markdown.split("\n").length })}
+                          </Text>
+                        </Inline>
+                      }
+                    />
+                  }
+                >
+                  {/* The Markdown is drawn text: it scrolls inside its column. */}
+                  {/* k2b-ui gap: no v2 code block yet (#4244); the Markdown stands in a Canvas until it lands. */}
+                  <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={640}>
+                    <pre
+                      tabIndex={0}
+                      style={{
+                        margin: 0,
+                        // the text stands on the pane's 20 px edge, as every row and field does
+                        padding: "16px 20px",
+                        "box-sizing": "border-box",
+                        height: "100%",
+                        overflow: "auto",
+                        "white-space": "pre-wrap",
+                        "overflow-wrap": "anywhere",
+                        font: "13px/20px var(--k2-font-mono)",
+                      }}
+                    >
+                      {resolved().markdown}
+                    </pre>
+                  </Canvas>
                 </Pane>
-                <Pane label={t().renderedTitle}>
-                  <Section title={t().renderedTitle}>
-                    <Prose markdown={resolved().markdown} />
-                  </Section>
+                <Pane
+                  label={t().renderedTitle}
+                  head={
+                    <Bar
+                      start={
+                        <Text type="row" weight="strong">
+                          {t().renderedTitle}
+                        </Text>
+                      }
+                    />
+                  }
+                >
+                  {/* How it reads, on the same 640 px as its source and with the same 16 px above the first line */}
+                  <Canvas label={t().renderedTitle} height={640}>
+                    <div style={{ height: "100%", overflow: "auto", padding: "16px 20px", "box-sizing": "border-box" }}>
+                      <Prose markdown={quietHeadings(resolved().markdown)} />
+                    </div>
+                  </Canvas>
                 </Pane>
               </Pane.Split>
             </>

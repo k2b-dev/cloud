@@ -11,9 +11,8 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { ACCEPTED_DOCUMENTS, acceptsDocument, DocumentMarkdownView, markdownDownloadName, validateDocumentMarkdownFile } = await import(
-  "./DocumentMarkdown.island.tsx"
-);
+const { ACCEPTED_DOCUMENTS, acceptsDocument, DocumentMarkdownView, markdownDownloadName, quietHeadings, validateDocumentMarkdownFile } =
+  await import("./DocumentMarkdown.island.tsx");
 const { documentMarkdownMessages } = await import("@/api/document-markdown-messages");
 const en = documentMarkdownMessages.resolve(["en"]).t;
 
@@ -69,9 +68,13 @@ describe("Document to Markdown tool", () => {
     expect(html).not.toContain("<script>alert");
     expect(html).toContain(">Copy<");
     expect(html).toContain("Download .md");
-    expect(html.slice(html.indexOf('data-k2-part="Path"'))).toContain("quarterly-report.docx");
-    // the whole name stands with the result, where the path gives way on the phone
-    expect(html).toContain('data-k2-part="RecordHead">quarterly-report.docx</h1>');
+    // the name stands once: in the converted file's head, not again in the path above it
+    const path = html.slice(html.indexOf('data-k2-part="Path"'), html.indexOf("</nav>", html.indexOf('data-k2-part="Path"')));
+    expect(path).not.toContain("quarterly-report.docx");
+    expect(html.match(/quarterly-report\.docx<\/h1>/g)).toHaveLength(1);
+    // the preview's headings are quiet: the document's # reads as a heading of this column (h3), not the page's lead
+    expect(html).toContain("<h3>Report</h3>");
+    expect(html).not.toContain("<h1>Report</h1>");
     expect(html).not.toContain('data-k2-part="StatusRow"');
   });
 
@@ -92,6 +95,12 @@ describe("Document to Markdown tool", () => {
     expect(error).toContain("requires OCR");
     expect(truncated).toContain("Preview shortened");
     expect(truncated).toContain("1 MB output limit");
+  });
+
+  test("the preview sets a document's headings two levels lower and leaves fenced code alone", () => {
+    expect(quietHeadings("# Angebot\n\n## Leistungen\n\n### Hinweise\n\n```\n# kein Titel\n```")).toBe(
+      "### Angebot\n\n#### Leistungen\n\n### Hinweise\n\n```\n# kein Titel\n```",
+    );
   });
 
   test("derives safe Markdown download names", () => {

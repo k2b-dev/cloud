@@ -21,9 +21,11 @@ const documentFixture = [
   "",
   "## Leistungen",
   "",
-  "- Wartung der Heizungsanlage, **zweimal jährlich**",
-  "- Austausch der Thermostatventile im Erdgeschoss",
-  "- Prüfung der Abgaswerte nach 1. BImSchV",
+  "| Pos. | Leistung | Menge | Preis |",
+  "| ---- | -------- | ----: | ----: |",
+  "| 1 | Wartung der Heizungsanlage, **zweimal jährlich** | 2 | 320,00 € |",
+  "| 2 | Austausch der Thermostatventile im Erdgeschoss | 6 | 486,00 € |",
+  "| 3 | Prüfung der Abgaswerte nach 1. BImSchV | 1 | 95,00 € |",
   "",
   "Das Angebot gilt bis zum 31. Dezember 2026. Fragen beantworten wir gern unter https://example.org/kontakt.",
 ].join("\n");
@@ -41,9 +43,7 @@ export const v2Screens: Record<string, () => JSX.Element> = {
   encryption: () => <EncryptionTool />,
   qr: () => <QrCodeGenerator />,
   "document-markdown": () => <DocumentMarkdown />,
-  // a converted document: an invented quote with a heading, a list and a link.
-  // k2b-ui gap: Prose draws a Markdown table with 700 heads, without cell gaps ("2" and "320,00 €" read as
-  // "2320,00 €") and off the text edge; the table returns to this fixture once Prose sets tables.
+  // a converted document: an invented quote with a heading, a table (as a Word table converts) and a link.
   "document-result": () => (
     <DocumentMarkdownView
       initialResult={{
