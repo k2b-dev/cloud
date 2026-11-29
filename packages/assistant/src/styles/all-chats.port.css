@@ -5,6 +5,7 @@
    `Dialog`; v2's dialog is 480 px wide where the mockup's is 720 (k2b-ui gap, reported). Scope: `.gc`. */
 
 .gc {
+  padding: 4px 20px 8px;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }

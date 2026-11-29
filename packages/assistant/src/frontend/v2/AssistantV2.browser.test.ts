@@ -1255,6 +1255,31 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  test("phone: Gustav's settings and a Project's settings keep the v2 rules: one column, the words above the fields", async () => {
+    for (const [name, address, heading] of [
+      ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+      ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+    ] as const) {
+      const { context, page, errors, unanswered } = await open(phone, address, { open: false });
+      try {
+        await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+        await settled(page);
+        await shoot(page, `390-${name}`);
+        // One column on the phone: a section's words stand above its fields, never beside them.
+        const columns = await page
+          .locator(".gs-sec")
+          .first()
+          .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
+        expect(columns).toBe(1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
     try {

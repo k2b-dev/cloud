@@ -73,11 +73,12 @@ export default function AssistantAllChatsDialogV2(props: {
   const busy = () => all.result.loading() || all.result.refreshing();
   const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (chat: AiConversation) => (all.view() === "done" ? chat.lastUsedAt : chat.updatedAt);
-  /** The page's chats by day, in the server's order. */
+  /** The page's chats by day, newest first: a pinned chat stands in its day (the sidebar keeps the pinned on top). */
   const groups = () => {
     const now = new Date();
     const out: { key: string; label: string; items: AiConversation[] }[] = [];
-    for (const chat of all.result.data()?.items ?? []) {
+    const items = (all.result.data()?.items ?? []).toSorted((a, b) => Date.parse(when(b)) - Date.parse(when(a)));
+    for (const chat of items) {
       const key = dayGroup(when(chat), now, timeZone());
       const last = out.at(-1);
       if (last?.key === key) last.items.push(chat);

@@ -573,8 +573,11 @@
   .gp-tabs__end {
     display: none;
   }
+  /* more views than the phone's width: the row scrolls sideways, never wraps or cuts a view */
   .gp-tabs {
     gap: 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .gp-body {
     padding: 0 16px 24px;
