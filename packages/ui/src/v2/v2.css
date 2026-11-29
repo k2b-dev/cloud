@@ -8347,8 +8347,9 @@
   background: none;
   font: inherit;
 }
-.k2-ui .k2-board-foot :is(a, .k2-btn):hover {
-  color: var(--k2-text);
+/* a link or deed of the foot under the pointer or the keyboard: underlined in the ink of links, its box unchanged */
+.k2-ui .k2-board-foot :is(a, .k2-btn):is(:hover, :focus-visible) {
+  color: var(--k2-blue-ink);
   text-decoration: underline;
 }
 /* the phone: 16 px around, a medium or large tile the whole width, two small ones side by side, each as high as

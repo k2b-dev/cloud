@@ -7,12 +7,12 @@ import type { CloudRuntime, User, WidgetResponse } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as widgetsWithin from "@k2b/cloud/server/widgets-within";
 import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, settled } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { dashboardSettingsService } from "../service";
 
@@ -345,6 +345,30 @@ describe("the start page in the Cloud shell", () => {
             expect(await tab.locator("[data-k2-board-tile] [data-k2-part='Loading']").count()).toBe(0);
           }
           if (shots) await tab.screenshot({ path: join(shots, `${name}-${width}.png`), fullPage: width < 600 });
+          if (width === 1440) {
+            // the foot line reads "Impressum · Datenschutz · Dashboard anpassen"; its dots stay out of every name
+            const foot = tab.locator(".k2-board-foot");
+            expect((await foot.innerText()).replace(/\s+/g, " ").trim()).toBe("Impressum · Datenschutz · Dashboard anpassen");
+            expect(await foot.locator('[aria-hidden="true"]').allTextContents()).toEqual(["·", "·"]);
+            expect(await tab.getByRole("button", { name: "Dashboard anpassen", exact: true }).count()).toBe(1);
+            // under the pointer an item turns link blue and underlined, and keeps its box
+            const item = foot.getByRole("link", { name: "Datenschutz" });
+            await settled(tab);
+            const before = await item.boundingBox();
+            await hoverInPlace(item);
+            await settled(tab);
+            const hovered = await item.evaluate((element) => {
+              const style = getComputedStyle(element);
+              const probe = document.createElement("span");
+              probe.style.color = "var(--k2-blue-ink)";
+              element.append(probe);
+              const ink = getComputedStyle(probe).color;
+              probe.remove();
+              return { underline: style.textDecorationLine, blue: style.color === ink };
+            });
+            expect(hovered).toEqual({ underline: "underline", blue: true });
+            expect(await item.boundingBox()).toEqual(before);
+          }
           expect(errors).toEqual([]);
         } finally {
           await context.close();

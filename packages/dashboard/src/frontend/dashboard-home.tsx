@@ -410,12 +410,16 @@ export default function DashboardHome(props: DashboardHomeProps) {
             action: { label: t().addWidget, icon: "plus", onClick: openGallery },
           }}
           foot={
+            // "Impressum · Datenschutz · Dashboard anpassen": the dots only part the items, so assistive technology skips them
             <Inline>
               <For each={props.legalLinks}>
                 {(link) => (
-                  <Text type="meta" href={link.href}>
-                    {link.label}
-                  </Text>
+                  <>
+                    <Text type="meta" href={link.href}>
+                      {link.label}
+                    </Text>
+                    <span aria-hidden="true">·</span>
+                  </>
                 )}
               </For>
               {/* the way into arranging, as quiet as the legal links beside it (maintainer, 29.11.); arranging, it ends it */}
