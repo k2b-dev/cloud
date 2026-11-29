@@ -286,6 +286,14 @@ function measureInPage(options: InPage): DomResult {
         return !host?.parentElement?.closest(options.skip) && visible(element);
       },
     );
+    // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand
+    // whole) cuts at its border box moved in by those lengths, out where they are negative; null for no such cut.
+    const insetClip = (style: CSSStyleDeclaration, r: DOMRect) => {
+      const inset = /^inset\(([^)]*)\)/.exec(style.clipPath)?.[1];
+      if (!inset) return null;
+      const [top = 0, right = top, bottom = top, left = right] = [...inset.matchAll(/(-?[\d.]+)px/g)].map((match) => Number(match[1]));
+      return { left: r.left + left, right: r.right - right, top: r.top + top, bottom: r.bottom - bottom };
+    };
     // What a person sees of an element: the viewport, cut by every ancestor that clips (a scrolled column, the card).
     const clips = new Map<Element, { left: number; right: number; top: number; bottom: number }>();
     const clipOf = (element: Element): { left: number; right: number; top: number; bottom: number } => {
@@ -301,6 +309,14 @@ function measureInPage(options: InPage): DomResult {
           const r = parent.getBoundingClientRect();
           if (style.overflowX !== "visible") clip = { ...clip, left: Math.max(clip.left, r.left), right: Math.min(clip.right, r.right) };
           if (style.overflowY !== "visible") clip = { ...clip, top: Math.max(clip.top, r.top), bottom: Math.min(clip.bottom, r.bottom) };
+          const cut = insetClip(style, r);
+          if (cut)
+            clip = {
+              left: Math.max(clip.left, cut.left),
+              right: Math.min(clip.right, cut.right),
+              top: Math.max(clip.top, cut.top),
+              bottom: Math.min(clip.bottom, cut.bottom),
+            };
         }
       }
       clips.set(element, clip);
@@ -606,6 +622,11 @@ function measureInPage(options: InPage): DomResult {
           left = Math.max(left, r.left);
           right = Math.min(right, r.right);
         }
+        const cut = node === element ? null : insetClip(nodeStyle, node.getBoundingClientRect());
+        if (cut) {
+          left = Math.max(left, cut.left);
+          right = Math.min(right, cut.right);
+        }
         if (node === root) break;
       }
       return { left, right };
@@ -684,9 +705,10 @@ function measureInPage(options: InPage): DomResult {
         if (node === root) break;
       }
     }
-    // Text that runs out of the box it stands in, where that box does not clip, runs under what stands beside it: a
-    // person sees it cut mid-word with no "…" (a lead under the chips at the end of its row). It belongs cut with "…"
-    // in its own box. A box that is placed on its own (absolute, fixed) may stand outside on purpose.
+    // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
+    // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
+    // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside
+    // on purpose.
     for (const element of elements) {
       if (!(element instanceof HTMLElement) || element.closest(options.controls) || hiddenName(element)) continue;
       if (!Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
@@ -694,7 +716,9 @@ function measureInPage(options: InPage): DomResult {
       if (["absolute", "fixed"].includes(own.position)) continue;
       let parent = element.parentElement;
       while (parent && getComputedStyle(parent).display === "contents") parent = parent.parentElement;
-      if (!parent || !root.contains(parent) || getComputedStyle(parent).overflowX !== "visible") continue;
+      if (!parent || !root.contains(parent)) continue;
+      const parentStyle = getComputedStyle(parent);
+      if (parentStyle.overflowX !== "visible" || insetClip(parentStyle, parent.getBoundingClientRect())) continue;
       const place = parent.getBoundingClientRect();
       // Only what is in sight: a box that clips its own text (with "…") keeps it inside, whatever the text's range says,
       // and a box that scrolls its own text (code, a scrolling bar of words) shows it within its own edges; the box
