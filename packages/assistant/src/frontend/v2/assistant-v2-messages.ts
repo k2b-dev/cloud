@@ -103,6 +103,10 @@ export const assistantV2Messages = i18n.define({
       prefsUnpin: "Unpin",
       prefsDelete: "Delete …",
       prefsSaved: "Personalization settings saved",
+      prefsModel: "Model",
+      prefsModelDefault: "Default",
+      prefsModelOwn: "Own choice",
+      prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("en")} own`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Today", yesterday: "Yesterday", week: "This week", earlier: "Earlier" })[group],
       allChatsFailed: "The list of every chat could not be opened.",
@@ -211,6 +215,10 @@ export const assistantV2Messages = i18n.define({
       prefsUnpin: "Lösen",
       prefsDelete: "Löschen …",
       prefsSaved: "Personalisierung gespeichert",
+      prefsModel: "Modell",
+      prefsModelDefault: "Standard",
+      prefsModelOwn: "Eigene Wahl",
+      prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("de")} eigene`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Heute", yesterday: "Gestern", week: "Diese Woche", earlier: "Früher" })[group],
       allChatsFailed: "Die Liste aller Chats ließ sich nicht öffnen.",

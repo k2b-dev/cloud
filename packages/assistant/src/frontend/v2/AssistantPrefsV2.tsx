@@ -1,3 +1,5 @@
+import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
+import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
@@ -57,6 +59,20 @@ export default function AssistantPrefsV2(props: {
   });
   createEffect(() => setDirty(draft()?.dirty() ?? false));
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
+  // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
+  const [memoryCount, setMemoryCount] = createSignal<number>();
+  createEffect(() => {
+    const items = memory.memories();
+    if (items && !memory.query().trim()) setMemoryCount(items.length);
+  });
+  const [skills] = createResource(async () => {
+    const list = await assistantApi.listSkills().catch(() => null);
+    // Own: written by the person (no app brought it) and theirs to change.
+    return list ? list.filter((skill) => !skill.source && skill.permission === "admin").length : null;
+  });
+  const ownSkills = () => skills() ?? undefined;
+  const modelLabel = (selection: AiModelRequest | null) =>
+    !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
   const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
@@ -92,14 +108,19 @@ export default function AssistantPrefsV2(props: {
                       <p class="gp-ometa">{v2().prefsMeta}</p>
                     </div>
                     <dl class="gp-facts">
-                      <Show when={!memory.query().trim() && memory.memories()}>
-                        {(items) => (
-                          <div>
-                            <dt>{v2().prefsMemories}</dt>
-                            <dd>{items().length.toLocaleString(locale())}</dd>
-                          </div>
-                        )}
-                      </Show>
+                      {/* Always three facts, each "–" until read, so the head never moves (mockup screen 4). */}
+                      <div>
+                        <dt>{v2().prefsMemories}</dt>
+                        <dd>{memoryCount()?.toLocaleString(locale()) ?? "–"}</dd>
+                      </div>
+                      <div>
+                        <dt>{text("Skills")}</dt>
+                        <dd>{ownSkills() === undefined ? "–" : v2().prefsOwnSkills({ count: ownSkills()! })}</dd>
+                      </div>
+                      <div>
+                        <dt>{v2().prefsModel}</dt>
+                        <dd>{modelLabel(loaded().prefs.selection)}</dd>
+                      </div>
                     </dl>
                   </div>
                   <nav class="gp-tabs" aria-label={text("Gustav settings")}>

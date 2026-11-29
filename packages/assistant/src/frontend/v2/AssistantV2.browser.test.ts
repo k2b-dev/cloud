@@ -71,7 +71,7 @@ const PREFS = {
   memoryEnabled: true,
   memoryLearningEnabled: true,
   suggestNextMessage: true,
-  selection: null,
+  selection: { class: "balanced" as const },
   updatedAt: FIXTURE_NOW,
 };
 const PEOPLE_MODELS = {
@@ -321,7 +321,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialPrefsTab: url.searchParams.get("prefs") ? (url.searchParams.get("prefs") as "personalization") : null,
     initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
-    initialPrefs: url.searchParams.get("prefs") ? { prefs: PREFS, access: null } : null,
+    initialPrefs: url.searchParams.get("prefs") ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } } : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
     approvals:
       url.searchParams.get("approvals") === "1"
@@ -462,11 +462,52 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 createdAt: FIXTURE_NOW,
                 updatedAt: FIXTURE_NOW,
               }))
-            : [],
+            : scene.state === "empty"
+              ? []
+              : [
+                  ["Angebote immer mit 14 Tagen Gültigkeit", "agent", "normal"],
+                  ["Lieferant für Granit ist Berger Küchen", "agent", "normal"],
+                  ["Montags keine Außentermine", "user", "pinned"],
+                ].map(([content, source, priority], index) => ({
+                  id: `mem-usual-${index}`,
+                  shortId: `memu${index}`,
+                  userId: "user-mira",
+                  kind: "preference",
+                  content,
+                  priority,
+                  source,
+                  sourceConversationId: null,
+                  sourceMessageId: null,
+                  resourceRef: null,
+                  createdAt: FIXTURE_NOW,
+                  updatedAt: FIXTURE_NOW,
+                })),
       });
     if (url.pathname === "/api/ai/prefs/system-prompt" && method === "GET")
       return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
     if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
+    if (url.pathname === "/api/ai/skills" && method === "GET")
+      return route.fulfill({
+        json: {
+          skills:
+            scene.state === "empty"
+              ? []
+              : ["angebote-pruefen", "rechnung-ablegen", "wochenplan", "lieferanten-rueckfrage"].map((name, index) => ({
+                  source: null,
+                  id: `skill-${index}`,
+                  shortId: `sk${index}`,
+                  name,
+                  description: name,
+                  permission: "admin",
+                  enabled: true,
+                  manualOnly: false,
+                  revision: 1,
+                  referenceCount: 0,
+                  createdAt: FIXTURE_NOW,
+                  updatedAt: FIXTURE_NOW,
+                })),
+        },
+      });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
     // A Project's settings: the models to choose from, who has access, and the save.
     if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
@@ -475,9 +516,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
       return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
     }
-    // The operator offers no OpenAI-compatible API here, so the settings show no API tab.
+    // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
     if (url.pathname === "/api/ai/status" && method === "GET")
-      return route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } });
+      return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
@@ -1236,7 +1277,7 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=chat");
         await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
-        for (const tab of ["Skills", "System-Prompt", "Freigaben", "Personalisierung"]) {
+        for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();
           await settled(page);
           await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);
