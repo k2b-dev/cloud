@@ -554,7 +554,7 @@ export default function MailReaderV2(props: {
               <div class="reply" aria-label={open().label()}>
                 {/* Mail's own reply box keeps the place of the resting composer */}
                 <Show when={open().writing()} fallback={open().rest()}>
-                  {open().box()}
+                  <div class="open">{open().box()}</div>
                 </Show>
               </div>
             )}

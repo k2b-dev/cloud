@@ -232,8 +232,10 @@
 .mail-rp .brief.warn .bh b {
   color: var(--k2-warn-ink);
 }
-.mail-rp .reply {
-  margin-top: 12px;
+/* the reply keeps the place of the resting composer, which brings its own 12 px above and below and 8 px from the edges;
+   the open box takes the same */
+.mail-rp .reply .open {
+  padding: 12px 8px;
 }
 .mail-rp .msg {
   padding: 14px 0;
