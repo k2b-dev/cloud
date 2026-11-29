@@ -179,18 +179,26 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     return report;
   };
 
-  // A cold settings cache adds only these reads: settings are cache-aside in Valkey, which every integration file of a
-  // run shares under the same keys, so another file's write can empty it between the warm-up and a measurement (#4629).
+  // A cold settings cache adds only these reads: settings are cache-aside in Valkey, so the pins below leave cache fills
+  // out (#4629), and this test proves a cold load adds nothing else. It sets the cache's state itself (#4727).
   test("a cold settings cache adds only settings reads to a section, never other statements", async () => {
     const { invalidateSettingsCache } = await import("@k2b/cloud/services/settings/store");
     const { SETTINGS_MAP } = await import("@k2b/cloud/services/settings/defaults");
+    const { requestCacheRedis } = await import("@k2b/cloud/services/request-cache-redis");
+    const keys = [...SETTINGS_MAP.keys()];
+    // What a test file that ended mid-read leaves in a Valkey it shared with this one: a fill lease on each key, which
+    // refuses every fill until it runs out, so the warm-up below caches nothing (#4727).
+    const cache = await requestCacheRedis();
+    for (const key of keys) await cache.send("SET", [`settings:${key}`, "!cloud:cache-fill:v1:left-behind", "EX", "60"]);
+    // The measurement owns its starting state: an empty cache, then one warm-up, whatever the cache held before.
+    await invalidateSettingsCache(keys);
     const catalog = await overview();
     const budgets = sections.find(([name]) => name === "budgets")![1];
     await budgets(catalog);
     const meter = await meterSql();
     try {
       const warm = await meter.during(() => budgets(catalog));
-      await invalidateSettingsCache([...SETTINGS_MAP.keys()]);
+      await invalidateSettingsCache(keys);
       const cold = await meter.during(() => budgets(catalog));
       expect(cold.length).toBeGreaterThan(warm.length);
       // its reads run in parallel, so their order may change; the set and the number of the others stay
