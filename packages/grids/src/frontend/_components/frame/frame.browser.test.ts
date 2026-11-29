@@ -464,10 +464,20 @@ describe("the query of a base on v2", () => {
             // the server rendered the result: no loader on the first view
             expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
             // a long name cuts with "…": the figures of a saved query never leave the pane's width
-            if (name === "query" || name === "query-edit")
-              expect(await tab.locator(".gq-query").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(
-                0,
-              );
+            if (name === "query" || name === "query-edit") {
+              await settled(tab);
+              const wider = await tab.locator("[data-k2-canvas] > .gq-query").evaluate((root) => {
+                const edge = root.getBoundingClientRect().right;
+                return [...root.querySelectorAll("*")]
+                  .filter((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().right > edge + 0.5)
+                  .slice(0, 3)
+                  .map(
+                    (element) =>
+                      `${element.tagName.toLowerCase()}.${element.className} +${Math.round(element.getBoundingClientRect().right - edge)}`,
+                  );
+              });
+              expect({ view: each.name, name, wider }).toEqual({ view: each.name, name, wider: [] });
+            }
             expect(errors).toEqual([]);
           } finally {
             await context.close();
@@ -605,7 +615,7 @@ describe("the query of a base on v2", () => {
     }
   }, 60_000);
 
-  test("on the phone the floating Bearbeiten opens the editor in a sheet", async () => {
+  test("on the phone the head's Bearbeiten opens the editor in a sheet; a new query floats", async () => {
     const { context, tab, errors } = await open(phone, view);
     try {
       // the result reads as rows of two lines: name, what it holds, the share under it, the figure on the right
@@ -613,7 +623,10 @@ describe("the query of a base on v2", () => {
       expect(await first.locator(".gq-nm").textContent()).toBe("Jonas Kern");
       expect(await first.locator(".gq-meta").textContent()).toBe("9 Aufträge · 2 überfällig");
       expect((await first.locator(".gq-amt").textContent())?.replace(/ /g, " ")).toBe("1.486,20 €");
-      await tab.locator(".k2-fab").click();
+      // the place's main action floats (head rule 29.11.); the head keeps the tabs and the query's own Bearbeiten
+      expect(await tab.locator(".k2-fab").textContent()).toBe("Neue Abfrage");
+      expect(await tab.locator(".k2-fab").getAttribute("href")).toBe("/app/grids/Bas001/query");
+      await tab.locator("[data-slot=head]").getByRole("button", { name: "Bearbeiten", exact: true }).click();
       const sheet = tab.getByRole("dialog", { name: "Abfrage bearbeiten" });
       await sheet.getByRole("textbox", { name: "GQL-Abfrage" }).waitFor();
       expect(await sheet.getByRole("textbox", { name: "GQL-Abfrage" }).inputValue()).toContain("group by Monteur");

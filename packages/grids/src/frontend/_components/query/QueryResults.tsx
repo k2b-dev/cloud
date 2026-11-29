@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Empty, Icon, type MarkProps } from "@k2b/ui/v2";
+import type { MarkProps } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { PublicField as Field } from "../../../api/public-dto";
 import { FieldValue } from "../table/FieldValue";
@@ -63,6 +63,9 @@ const ageWords = (ms: number, locale: string) => {
  * figure, the share of each group in what it adds up (unassigned in grey), and a total row; a count of late things
  * reads red above zero. On the phone each row has two lines with its figure on the right and its share under it.
  * Pages of 100 move with Previous and Next under the rows.
+ *
+ * It is a drawing: the screen places it inside its `Canvas` and hands it the v2 parts it shows (a person's face, the
+ * pages' buttons, the empty state), so this file draws freely and imports nothing from `@k2b/ui/v2` but a type.
  */
 export default function QueryResults(props: {
   result: QueryResult;
@@ -77,11 +80,12 @@ export default function QueryResults(props: {
   stale?: boolean;
   /** When the result came (ms); left out for the result the server rendered, which counts from the page's start. */
   ranAt?: number | null;
-  canGoBack?: boolean;
-  /** Back goes to the first page (not one page back) when the history of pages is gone, such as after a reload. */
-  backToFirst?: boolean;
-  onPrevious?: () => void;
-  onNext?: (cursor: string) => void;
+  /** A person's face for the rows of a grouped result by person (the screen's v2 `Avatar`). */
+  face: (name: string) => JSX.Element;
+  /** What stands when the query found no rows (the screen's v2 `Empty`). */
+  empty: JSX.Element;
+  /** The pages under the rows, with the next page's cursor (the screen's v2 buttons); nothing when there is one page. */
+  pages: (next: string | null) => JSX.Element;
 }) {
   const locale = useLocale();
   const t = () => queryMessages.resolve([locale()]).t;
@@ -153,12 +157,7 @@ export default function QueryResults(props: {
   /** What leads a row: a face, the grey "?" of no one, or the source table's mark for a row of records. */
   const lead = (row: ResultRow, size: "s22" | "s32") => {
     const person = personOf(row);
-    if (person)
-      return (
-        <span class={`gq-av gq-${size}`}>
-          <Avatar name={person} decorative />
-        </span>
-      );
+    if (person) return <span class={`gq-av gq-${size}`}>{props.face(person)}</span>;
     if (unassigned(row) && first() && isPerson(first()!))
       return (
         <span class={`gq-ghost gq-${size}`} aria-hidden="true">
@@ -168,7 +167,7 @@ export default function QueryResults(props: {
     if (records())
       return (
         <span class="gq-mark" style={{ "--c": props.mark.color }}>
-          <Icon name={props.mark.icon} />
+          <i class={`ti ti-${props.mark.icon}`} aria-hidden="true" />
         </span>
       );
     return null;
@@ -290,7 +289,7 @@ export default function QueryResults(props: {
           fallback={<span class="gq-count gq-muted">{props.loading ? t().runningQuery : t().staleResult({ ago: age() })}</span>}
         >
           <span class="gq-src" title={props.source}>
-            <Icon name="code" />
+            <i class="ti ti-code" aria-hidden="true" />
             <code>{sourceLine(props.source)}</code>
           </span>
           <span class="gq-stat">
@@ -310,7 +309,7 @@ export default function QueryResults(props: {
                 <>
                   <span class="gq-tsep" />
                   <span class="gq-order" title={t().sortedBy(current())}>
-                    <Icon name="arrows-sort" />
+                    <i class="ti ti-arrows-sort" aria-hidden="true" />
                     {`${current().label} ${current().descending ? "↓" : "↑"}`}
                   </span>
                 </>
@@ -319,7 +318,7 @@ export default function QueryResults(props: {
           </span>
         </Show>
       </div>
-      <Show when={rows().length > 0} fallback={<Empty icon="table-off" text={t().noMatchingRows} />}>
+      <Show when={rows().length > 0} fallback={props.empty}>
         <div class="gq-result" classList={{ "gq-faded": props.stale }}>
           <table class="gq-tbl" aria-label={t().queryResults}>
             <thead>
@@ -341,7 +340,7 @@ export default function QueryResults(props: {
                       >
                         {column.column.label}
                         <Show when={order()?.key === column.column.key}>
-                          <Icon name={order()?.descending ? "arrow-down" : "arrow-up"} />
+                          <i class={`ti ${order()?.descending ? "ti-arrow-down" : "ti-arrow-up"}`} aria-hidden="true" />
                         </Show>
                       </th>
                     )
@@ -381,24 +380,7 @@ export default function QueryResults(props: {
             <For each={rows()}>{phoneRow}</For>
           </ul>
           {/* the pages under the rows: beside a long source line they would fold into its "…" */}
-          <Show when={props.canGoBack || next()}>
-            <div class="gq-pages">
-              <Button icon="chevron-left" disabled={!props.canGoBack} busy={props.loading} onClick={() => props.onPrevious?.()}>
-                {props.backToFirst ? t().firstPage : t().previous}
-              </Button>
-              <Button
-                icon="chevron-right"
-                disabled={!next()}
-                busy={props.loading}
-                onClick={() => {
-                  const cursor = next();
-                  if (cursor) props.onNext?.(cursor);
-                }}
-              >
-                {t().next}
-              </Button>
-            </div>
-          </Show>
+          {props.pages(next())}
         </div>
       </Show>
     </>

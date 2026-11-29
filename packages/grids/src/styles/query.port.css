@@ -86,6 +86,9 @@
 }
 .gq-count.gq-muted {
   color: var(--k2-subtle);
+  /* the line that says the last result stays wraps on the phone instead of running past it */
+  white-space: normal;
+  min-width: 0;
 }
 .gq-tsep {
   width: 1px;

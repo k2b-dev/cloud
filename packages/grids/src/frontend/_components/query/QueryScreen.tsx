@@ -1,7 +1,7 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Dialog, Empty, Icon, Menu, type MenuEntry, Notice, Pane, Tabs } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { Avatar, Bar, Button, Canvas, Dialog, Empty, Menu, type MenuEntry, Notice, Pane, Tabs } from "@k2b/ui/v2";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { PublicDslQueryPreviewResponse } from "../../../api/gql-public";
 import type { PublicField as Field, PublicTable as Table, PublicView as View } from "../../../api/public-dto";
@@ -15,6 +15,7 @@ import { errorMessage } from "../utils/api-helpers";
 import type { NavigationState } from "../workspace/navigation-catalog";
 import { GqlSourceEditor } from "./GqlSourceEditor";
 import { queryMessages } from "./messages";
+import QueryEditorBox, { QueryFindings } from "./QueryEditorBox";
 import QueryResults from "./QueryResults";
 import QuerySaveDialog from "./QuerySaveDialog";
 import { launchQueryAssistant } from "./query-assistant";
@@ -414,46 +415,30 @@ export default function QueryScreen(props: QueryScreenProps) {
     { label: t().referenceLabel, icon: "help", href: REFERENCE_HREF },
   ];
 
-  /** What the run found, at its line: "Zeile 3: …"; a finding without a line names the query. */
-  const findings = () => (
-    <For each={diagnostics()}>
-      {(diagnostic) => (
-        <p class="gq-qerr" role="alert">
-          <Icon name="alert-circle" />
-          <span>
-            <b>{diagnostic.line ? t().lineAt({ line: diagnostic.line }) : `${t().query}:`}</b> {diagnostic.message}
-          </span>
-        </p>
-      )}
-    </For>
-  );
   // the editor in its box with line numbers, what the run found at its line and how to run it; it stands over the
   // result, or in the phone's sheet
   const editorBox = () => (
-    <div class="gq-qed">
-      <GqlSourceEditor
-        baseId={props.baseId}
-        currentSource={apiSource()}
-        value={draft}
-        onValueChange={onInput}
-        onSubmit={() => void run()}
-        textareaRef={(element) => (editor = element)}
-        restoreExpansionOnBackspace={false}
-        variant="embedded"
-        lineNumbers
-        lines={Math.min(12, Math.max(3, draft().split("\n").length))}
-        markedLine={diagnostics()[0]?.line}
-        aria-label={t().gqlQueryLabel}
-      />
-      {findings()}
-      <div class="gq-qhint">
-        <span>
-          <kbd>⌘</kbd>
-          <kbd>↵</kbd> {t().runsWith} · <a href={REFERENCE_HREF}>{t().writingHelp}</a>
-        </span>
-        <Menu icon="database" label={t().sources} items={sourceMenu()} />
-      </div>
-    </div>
+    <QueryEditorBox
+      editor={
+        <GqlSourceEditor
+          baseId={props.baseId}
+          currentSource={apiSource()}
+          value={draft}
+          onValueChange={onInput}
+          onSubmit={() => void run()}
+          textareaRef={(element) => (editor = element)}
+          restoreExpansionOnBackspace={false}
+          variant="embedded"
+          lineNumbers
+          lines={Math.min(12, Math.max(3, draft().split("\n").length))}
+          markedLine={diagnostics()[0]?.line}
+          aria-label={t().gqlQueryLabel}
+        />
+      }
+      sources={<Menu icon="database" label={t().sources} items={sourceMenu()} />}
+      diagnostics={diagnostics()}
+      helpHref={REFERENCE_HREF}
+    />
   );
   const inline = () => editing() && !sheet();
   /** Bearbeiten: the editor opens over the result (on the phone in its sheet) and takes the focus, so typing goes on. */
@@ -477,11 +462,8 @@ export default function QueryScreen(props: QueryScreenProps) {
               fallback={
                 <>
                   <Menu items={more()} />
-                  <Button icon="pencil" onClick={openEditor} floats>
+                  <Button icon="pencil" onClick={openEditor}>
                     {t().edit}
-                  </Button>
-                  <Button variant="primary" icon="plus" href={`/app/grids/${base}/query`} floats>
-                    {t().newQueryAction}
                   </Button>
                 </>
               }
@@ -504,19 +486,18 @@ export default function QueryScreen(props: QueryScreenProps) {
                   </Button>
                 </Show>
               </Show>
-              <Button variant="primary" icon="player-play" disabled={!draft().trim()} busy={loading()} onClick={() => void run()} floats>
+              {/* one primary per page: the frame's new query is it (head rule 29.11.), so running is the head's plain button */}
+              <Button icon="player-play" disabled={!draft().trim()} busy={loading()} onClick={() => void run()}>
                 {t().run}
               </Button>
             </Show>
           }
         />
       }
-      // the phone's one floating deed: run what is being written, else open the editor in its sheet
-      primary={() =>
-        editing()
-          ? { label: t().run, icon: "player-play", onClick: () => void run() }
-          : { label: t().edit, icon: "pencil", onClick: () => setSheet(true) }
-      }
+      // The head keeps what is its own (head rule 29.11.): the saved queries as tabs and the controls of the open query.
+      // The place's main action, a new query, is no head button: it is the frame's primary, at the top of the sidebar
+      // and floating on the phone.
+      primary={() => ({ label: t().newQuery, icon: "plus", href: `/app/grids/${base}/query` })}
     >
       <Pane label={t().query} scrollKey={`grids-query-${props.saved?.view.id ?? "new"}`}>
         <LiveNotice />
@@ -533,7 +514,7 @@ export default function QueryScreen(props: QueryScreenProps) {
             {/* a run that failed while the editor is closed says why, with the way back into the editor */}
             <Show when={!inline() && !sheet() && diagnostics().length > 0}>
               <div class="gq-qfail">
-                {findings()}
+                <QueryFindings diagnostics={diagnostics()} />
                 <Button variant="text" icon="pencil" onClick={openEditor}>
                   {t().edit}
                 </Button>
@@ -567,10 +548,23 @@ export default function QueryScreen(props: QueryScreenProps) {
                   loading={loading()}
                   stale={inline() && current().source !== draft()}
                   ranAt={current().at}
-                  canGoBack={current().history.length > 0 || current().cursor !== null}
-                  backToFirst={current().history.length === 0}
-                  onPrevious={previousPage}
-                  onNext={nextPage}
+                  face={(name) => <Avatar name={name} decorative />}
+                  empty={<Empty icon="table-off" text={t().noMatchingRows} />}
+                  pages={(next) => {
+                    const back = current().history.length > 0 || current().cursor !== null;
+                    return (
+                      <Show when={back || next}>
+                        <div class="gq-pages">
+                          <Button icon="chevron-left" disabled={!back} busy={loading()} onClick={previousPage}>
+                            {current().history.length === 0 ? t().firstPage : t().previous}
+                          </Button>
+                          <Button icon="chevron-right" disabled={!next} busy={loading()} onClick={() => next && nextPage(next)}>
+                            {t().next}
+                          </Button>
+                        </div>
+                      </Show>
+                    );
+                  }}
                 />
               )}
             </Show>
