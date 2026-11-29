@@ -83,14 +83,15 @@ for (const width of [1440, 390])
       expect(found.quick).toBe(true);
       // the filter button stands in the head's row, beside its start and its end
       expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
-      expect(found.head!.height).toBeLessThanOrEqual(52);
+      // one row (48 or 52 px and its line), never the two rows of a set filter
+      expect(found.head!.height).toBeLessThan(60);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });
   });
 
-for (const width of [1024, 390])
-  test(`at ${width} px the first filter brings the bar under the head: the list moves down, the head stays`, async () => {
+for (const width of [1440, 1024, 390])
+  test(`at ${width} px the first filter brings the bar, under the head below 1200 px, and nothing in the head moves`, async () => {
     let before: Awaited<ReturnType<typeof look>> | undefined;
     await withPage("", width, async (page) => {
       before = await look(page);
@@ -99,9 +100,11 @@ for (const width of [1024, 390])
       const found = await look(page);
       expect(found.block).toBe("");
       expect(found.statements.length).toBe(1);
-      expect(found.start!.left).toBe(before!.start!.left);
+      expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
-      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
+      // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)
+      if (width < 1200) expect(found.list!.top).toBeGreaterThan(before!.list!.top);
+      else expect(found.list!.top).toBe(before!.list!.top);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });

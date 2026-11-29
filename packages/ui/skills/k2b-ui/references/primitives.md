@@ -807,7 +807,16 @@ name wraps in a small table and ends with "…" in one with column widths.
   one menu "Ansicht" at the end of the bar. Give every choice that changes
   how the list shows to `display`, never to `end` alone, so the phone keeps
   it. While entries are selected a
-  `StatusRow selection` takes its place at the same height.
+  `StatusRow selection` takes its place at the same height. While no
+  filter is set the bar has no row of its own: in a pane's head it stands
+  in the head's row ("+ Filter", `quick`, `results`, `end`; below 1024 px
+  the filter button is its symbol), and the first filter brings it under
+  the head, which pushes the list down once and moves nothing in the head.
+  `quick` is a quick way into a filter that matters now, a pressable `Chip`
+  such as "● 2 fehlgeschlagen", at the start of the end (also on the
+  phone). A field with `required` and `quiet: true` is the list's scope at
+  that value (a space's active cards): no statement, and `results` names
+  it ("41 offen"); another value is a filter with ×, which returns to it.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
