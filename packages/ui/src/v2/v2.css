@@ -5771,6 +5771,11 @@
   font: var(--k2-t-lead);
   white-space: nowrap;
 }
+/* the name is where a script puts focus once a detail opens (`tabindex="-1"`, never the Tab key): it names the place
+   the focus went to and is no control, so it draws no ring */
+.k2-ui :is(h1.k2-record-name, .k2-record-title):focus {
+  outline: none;
+}
 .k2-ui .k2-record-id {
   display: inline-flex;
   align-items: center;

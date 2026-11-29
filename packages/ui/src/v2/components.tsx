@@ -1281,7 +1281,11 @@ export type RecordHeadProps = {
     }
 );
 
-/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
+/**
+ * The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`.
+ * Its name (`h1[data-k2-part="RecordHead"]`) takes focus from a script, never from the Tab key: once a detail opens
+ * (J/K, Back on the phone) move focus there, so a screen reader names what opened.
+ */
 export const RecordHead = (props: RecordHeadProps) => (
   <>
     {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
@@ -1294,14 +1298,14 @@ export const RecordHead = (props: RecordHeadProps) => (
     <Show
       when={props.meta}
       fallback={
-        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
+        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined} tabindex="-1">
           {props.name}
         </h1>
       }
     >
       {(meta) => (
         <div class="k2-record-name" data-meta="">
-          <h1 class="k2-record-title" data-k2-part="RecordHead">
+          <h1 class="k2-record-title" data-k2-part="RecordHead" tabindex="-1">
             {props.name}
           </h1>
           <span class="k2-record-meta">{meta()}</span>

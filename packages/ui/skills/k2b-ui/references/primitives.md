@@ -874,7 +874,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   page whose name is its whole identity, such as a place's visitor page) a
   name too long for one line takes a second line on the phone before it is
   cut; the head grows from 57 to 73 px, so a rename from one line to two
-  moves the content below by 16 px.
+  moves the content below by 16 px. Its name takes focus from a script,
+  never from the Tab key: once a detail opens by the keyboard (J/K, Back on
+  the phone), move focus to `h1[data-k2-part="RecordHead"]`.
 
 ### SplitButton
 
