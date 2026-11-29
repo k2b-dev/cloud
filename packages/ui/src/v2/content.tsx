@@ -100,11 +100,24 @@ export type ProseProps = {
    * its rows as lines of text. Images show their words as always; links and inline code stay.
    */
   compact?: boolean;
+  /**
+   * The Markdown's images of this site show, such as a file attached to a task (`![Plan](/api/spaces/files/…)`), at
+   * most as wide as the text. An image from any other site shows its words, so no other server learns who read the
+   * text. Off by default; a `compact` text shows every image as its words. Each image's box stands before it arrives, so
+   * the text below never moves: in the ratio of `imageSize`, or else a box of 16:9 at the text's width that the image
+   * fills uncut.
+   */
+  images?: boolean;
+  /**
+   * The size of an image of this site as its file has it (Spaces keeps it with the file), such as
+   * `(src) => files.get(src)?.size`: the server sends it, so the image's box keeps its ratio before it loads.
+   */
+  imageSize?: (src: string) => { width: number; height: number } | undefined;
 } & (
   | {
       /**
        * Text in Markdown, such as a message. Raw HTML in it shows as text; links lead only to web pages and mail
-       * addresses; images show their words, they load nothing.
+       * addresses; images show their words and load nothing, unless `images` lets those of this site show.
        */
       markdown: string;
       children?: never;
@@ -115,6 +128,9 @@ export type ProseProps = {
       children: JSX.Element;
     }
 );
+
+/** Without an app's sizes every image of reading text keeps the box of 16:9 (v2.css). */
+const unknownSize = (): undefined => undefined;
 
 /** Reading text: 14/22, a measure of 720 px, headings at 16 and 18. It carries the text edge itself. */
 export const Prose = (props: ProseProps) => {
@@ -135,7 +151,9 @@ export const Prose = (props: ProseProps) => {
         data-compact={props.compact ? "" : undefined}
         innerHTML={renderSafeMarkdown(props.markdown ?? "", {
           locale: locale(),
-          allowImages: false,
+          allowImages: props.images === true && !props.compact,
+          imageSources: "same-origin",
+          imageSize: props.imageSize ?? unknownSize,
           allowTables: !props.compact,
           linkProtocols: proseLinks,
         })}

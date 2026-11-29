@@ -26,6 +26,40 @@ test("Markdown resource policy suppresses images and limits link navigation with
   expect(isolated).toContain("&lt;img");
 });
 
+// #4546: images of this site only, such as a task's attached file; any other source would tell a stranger's server
+// who read the text, so it shows its words, as do the tricks that turn a path into another site
+test("same-origin images load a path of this site only; any other source shows its words", () => {
+  const html = (source: string) => renderSafeMarkdown(source, { imageSources: "same-origin" });
+  expect(html('![Plan](/api/spaces/files/f1 "Grundriss")')).toContain('<img src="/api/spaces/files/f1" alt="Plan" title="Grundriss">');
+  for (const source of [
+    "https://example.com/pixel.png",
+    "http://example.com/pixel.png",
+    "//example.com/pixel.png",
+    "/\\example.com/pixel.png",
+    "/\t/example.com/pixel.png",
+    "files/f1",
+    "javascript:alert(1)",
+    "data:image/png;base64,AAAA",
+  ]) {
+    const rendered = html(`![Pixel](${source})`);
+    expect(rendered).not.toContain("<img");
+    expect(rendered).toContain("Pixel");
+  }
+  // without the option every safe source loads, as before
+  expect(renderSafeMarkdown("![Pixel](https://example.com/pixel.png)")).toContain("<img");
+});
+
+// an image keeps its box before it loads: the size the caller knows as width and height, else a mark for its box
+test("imageSize gives an image its width and height, or marks it unsized; without it an image has neither", () => {
+  const size = (src: string) =>
+    src === "/plan" ? { width: 1600.4, height: 400 } : src === "/odd" ? { width: Number.NaN, height: 0 } : undefined;
+  const html = (source: string) => renderSafeMarkdown(source, { imageSize: size });
+  expect(html("![Plan](/plan)")).toContain('<img src="/plan" alt="Plan" width="1600" height="400">');
+  for (const source of ["/odd", "/other"]) expect(html(`![X](${source})`)).toContain(`<img src="${source}" alt="X" data-unsized>`);
+  const plain = renderSafeMarkdown("![Plan](/plan)");
+  expect([plain.includes("width="), plain.includes("data-unsized")]).toEqual([false, false]);
+});
+
 test("text after an inline pre, code, kbd or script tag stays escaped", () => {
   for (const tag of ["pre", "code", "kbd", "script"]) {
     const html = renderSafeMarkdown(
