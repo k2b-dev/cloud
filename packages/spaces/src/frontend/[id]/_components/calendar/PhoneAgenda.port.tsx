@@ -153,7 +153,7 @@ export default function PhoneAgenda(props: {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the click only opens the links inside in place
     // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link raises the same click
-    <div class="sp-cal-phone" onClick={open}>
+    <div class="sp-cal-phone" data-port onClick={open}>
       <div class="sp-cal-pm" classList={{ "sp-cal-pwk": props.view === "week" }}>
         <Show when={props.view === "month"}>
           <div class="sp-cal-pmh" aria-hidden="true">

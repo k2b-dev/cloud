@@ -9,7 +9,7 @@ import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import Calendar, { buildCalendarHref, countOfRoute } from "../calendar";
 import { type CalendarColorBy, type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
-import PhoneAgenda from "../calendar/PhoneAgenda";
+import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "../calendar/query";
 import {
   CALENDAR_MAX_DAYS,
