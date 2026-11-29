@@ -131,19 +131,8 @@ export type WorkspaceProps = {
   sidebarCollapsed?: boolean;
   /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
   head?: JSX.Element;
-  /**
-   * The main action, such as "Neuer Chat"; on the phone it floats at the bottom right. A Workspace with a sidebar and
-   * no `head` puts it at the top of the sidebar, an icon button at the end of the app's name row: a head that would
-   * only say where the page stands and hold this action goes (the head rule). A Workspace with a `head` keeps it there,
-   * as a `Button floats`. `onClick` needs the Workspace in an island.
-   */
+  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
   primary?: Action;
-  /**
-   * The app's search: an icon button beside `primary` at the top of the sidebar. It opens the platform's search, in
-   * Cloud `onClick: () => requestGlobalSearch({ scope })` with the app as its scope; never a search field in a head. On
-   * the phone the shell's search stands for it.
-   */
-  search?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
    * 400 px). The workspace keeps its room also while it is closed: the sidebar never moves between column and drawer
@@ -277,9 +266,6 @@ export const Workspace = (props: WorkspaceProps) => {
   const collapsible = () => props.collapsible === true && !!sidebar();
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
-  // the main action stands at the top of the sidebar when no head holds it; the search always does
-  const topPrimary = () => (head() ? undefined : props.primary);
-  const deeds = () => (topPrimary() ? 1 : 0) + (props.search ? 1 : 0);
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
@@ -345,18 +331,7 @@ export const Workspace = (props: WorkspaceProps) => {
       <Show when={sidebar()}>
         <aside id={`${id}-side`} class="k2-ws-side" data-k2-column="">
           {/* one stable box (no box of its own) around the sidebar: the drawer holds it, with what Solid renders in it */}
-          <div class="k2-ws-side-body" style={custom({ "--k2-ws-deeds": deeds() > 0 ? String(deeds()) : undefined })}>
-            {/* the main action and the search at the end of the app's name row; in the stable box, so the drawer takes them */}
-            <Show when={deeds() > 0}>
-              <div class="k2-ws-side-deeds">
-                <Show when={props.search}>
-                  {(search) => <ActionButton action={{ icon: "search", ...search() }} variant="ghost" iconOnly />}
-                </Show>
-                <Show when={topPrimary()}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
-              </div>
-            </Show>
-            {sidebar()}
-          </div>
+          <div class="k2-ws-side-body">{sidebar()}</div>
         </aside>
         <Seam grip={sideGrip()} />
       </Show>

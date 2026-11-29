@@ -8,8 +8,9 @@ import type {} from "../../test/v2-sidebar-deeds.client";
 import { measureV2Layout } from "./testing";
 
 // The head rule (maintainer, 29.11.): a head that would only say where the page stands, with the search and the main
-// action, goes. A Workspace without `head` draws no head row; its `primary` and `search` stand at the top of the sidebar,
-// as two icon buttons at the end of the app's name row. On the phone the main action floats and the shell searches.
+// action, goes. A Workspace without `head` draws no head row; the Nav's `actions` (the app's search) and `primary`
+// stand at the top of the sidebar, icon buttons at the end of the app's name row. On the phone the Workspace's
+// `primary` floats and the shell searches.
 // test/v2-sidebar-deeds.client.tsx draws Gustav's frame, in Chromium and WebKit.
 
 let css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -34,7 +35,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, run: (page: Page) => Promise<void>, withHead = false) => {
+const open = async (width: number, run: (page: Page) => Promise<void>) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 700 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -44,12 +45,11 @@ const open = async (width: number, run: (page: Page) => Promise<void>, withHead 
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    if (withHead) await page.evaluate(() => (window.__sidebarDeedsHead = true));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     await settled(page);
-    if (shots) await page.screenshot({ path: `${shots}/sidebar-deeds-${width}${withHead ? "-head" : ""}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/sidebar-deeds-${width}.png` });
     await run(page);
     expect(errors).toEqual([]);
   } finally {
@@ -82,8 +82,9 @@ test("1440 px: no head row; the search and the main action stand at the end of t
     expect(createBox!.x + createBox!.width).toBeLessThanOrEqual(title!.x + title!.width + 0.5);
     // the name gives the buttons their room: its words end before them
     const words = await page.evaluate(() => {
+      const name = [...document.querySelector(".k2-nav-title")!.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!;
       const range = document.createRange();
-      range.selectNodeContents(document.querySelector(".k2-nav-title")!);
+      range.selectNodeContents(name);
       return range.getBoundingClientRect().right;
     });
     expect(words).toBeLessThanOrEqual(searchBox!.x);
@@ -98,21 +99,7 @@ test("390 px: no empty row above the pane; the main action floats and the sideba
     const { main, pane } = await tops(page);
     expect(pane).toBe(main);
     await page.locator(".k2-fab", { hasText: "Neuer Chat" }).waitFor({ state: "visible" });
-    await page.locator(".k2-ws-side-deeds").waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Gustav durchsuchen" }).waitFor({ state: "hidden" });
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
-}, 30_000);
-
-test("1440 px: a head that holds the main action keeps it; only the search moves up", async () => {
-  await open(
-    1440,
-    async (page) => {
-      const side = page.locator(".k2-ws-side");
-      await side.getByRole("button", { name: "Gustav durchsuchen" }).waitFor({ state: "visible" });
-      expect(await side.getByRole("link", { name: "Neuer Chat" }).count()).toBe(0);
-      await page.locator('[data-slot="head"]').getByRole("link", { name: "Neuer Chat" }).waitFor({ state: "visible" });
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-    },
-    true,
-  );
 }, 30_000);
