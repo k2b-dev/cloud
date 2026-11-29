@@ -286,7 +286,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The full set's 26 shards are fullShards.webkit in scripts/affected-workspaces.ts.
+        # The full set's 30 shards (#4776) are fullShards.webkit in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.webkitshards) }}
     env:
       TEST_BROWSER: webkit

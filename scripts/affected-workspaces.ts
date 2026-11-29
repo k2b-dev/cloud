@@ -41,7 +41,7 @@ export const fullSetWorkspaces = [
 ];
 
 /** The shard counts of the full set; ci.yml's matrix comments explain each budget. */
-export const fullShards = { unit: 14, webkit: 26, integration: 6 } as const;
+export const fullShards = { unit: 14, webkit: 30, integration: 6 } as const;
 
 type Kind = keyof typeof fullShards;
 type PackageJson = { name?: string } & Partial<

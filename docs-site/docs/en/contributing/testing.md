@@ -1463,7 +1463,11 @@ queue, and its result is authoritative.
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in
-them. The workspace root suites under `tests/` and `scripts/` always run.
+them. A workspace whose tests walk every workspace (through `packageIds()`,
+`appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
+help corpus test, runs with every selection. A moved file counts at its old and
+its new path. WebKit also runs when the selection holds a workspace with
+browser tests. The workspace root suites under `tests/` and `scripts/` always run.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
 `packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
 `packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
