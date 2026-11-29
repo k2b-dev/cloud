@@ -411,7 +411,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               />
             ) : store.down() ? (
               <SourcesHead
-                sign={{ icon: "point-filled", tone: "bad", label: words().storeDownSign }}
+                sign={{ icon: "alert-circle", tone: "bad", label: words().storeDownSign }}
                 lead={t().storeDownTitle}
                 facts={[...(storeDownSince() ? [t().storeDownSince({ time: when(storeDownSince()!) })] : []), t().storeDownChecks]}
               />
@@ -543,6 +543,14 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                         cell: (source: PulseSource) => lastValues(source),
                       },
                     ]),
+                {
+                  title: words().dataColumn,
+                  align: "end",
+                  width: { min: 110, default: 124 },
+                  drop: true,
+                  // one figure for every kind of source, so the column compares like with like; none today is a dash
+                  cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
+                },
                 // "Eingang je Stunde" (concept v3): is data arriving, hour by hour over the last day; it steps aside while a
                 // source is open and drops on the phone, as the row's other figures over time did
                 ...(selected()
@@ -565,14 +573,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                           ),
                       },
                     ]),
-                {
-                  title: words().dataColumn,
-                  align: "end",
-                  width: { min: 110, default: 124 },
-                  drop: true,
-                  // one figure for every kind of source, so the column compares like with like; none today is a dash
-                  cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
-                },
               ]}
             />
           </Show>
