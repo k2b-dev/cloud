@@ -67,7 +67,9 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  its collapse (`collapsible`, Mod+Alt+S), the grips of its seams and tables
+  its collapse (`collapsible`: the button at the end of the first `Nav`'s
+  title row hides the sidebar, the head's button at its start brings it
+  back, Mod+Alt+S does both), the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
@@ -204,6 +206,16 @@ as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
+
+### Figures
+
+The head of a page whose question is a number ("311 Serverfehler",
+"192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
+`trend` (56 px bars beside it, `label` between `from` and `to` under
+them, `status`), `figures`
+(up to three `{ label, value, unit?, status?, link? }` at the end, a line
+between; three across on the phone without units). Only where the figure
+answers the page's question, once per screen, at the top; never decoration.
 
 ### Tiles
 
@@ -723,7 +735,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
   pass the same action as `Workspace` `primary`, which floats on the
-  phone. `list` holds the app's own rows after the groups (a `List` of
+  phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
+  that row with the button that hides the sidebar, after `primary`; it is
+  not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text
@@ -822,8 +836,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
   no primary of the page), children (the sentence and its
-  consequence). Use it for errors with a way out instead of "try again"
-  buttons of your own.
+  consequence), `inset` (a card in a reading column: on the text edges,
+  framed in its tone, rounded; such as "Kurz gesagt" or an internal note
+  above a conversation; `icon={false}` drops the sign, its words then start
+  at the inner edge, as the internal note). Use it for errors with a way out instead of
+  "try again" buttons of your own.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`

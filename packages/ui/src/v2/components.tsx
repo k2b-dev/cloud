@@ -15,12 +15,14 @@ import {
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -32,6 +34,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -297,6 +300,12 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
+  const away = useContext(SidebarAwayContext);
+  const release = away?.claim();
+  if (release) onCleanup(release);
+  const awayHere = () => release !== undefined && away?.collapsible() === true;
+  const words = useWorkspaceMessages();
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -308,6 +317,20 @@ export const Nav = (props: NavProps) => {
               <ActionButton action={primary()} variant="ghost" iconOnly />
             </span>
           )}
+        </Show>
+        <Show when={awayHere()}>
+          <button
+            type="button"
+            class="k2-btn k2-nav-away"
+            data-variant="ghost"
+            data-icon-only=""
+            aria-controls={away?.controls}
+            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+            aria-label={words().hideSidebar}
+            title={words().hideSidebar}
+          >
+            <Icon name="layout-sidebar-left-collapse" />
+          </button>
         </Show>
       </div>
       <Show when={props.search}>
@@ -936,14 +959,23 @@ export const StatusRow = (props: StatusRowProps) => {
 type NoticeBase = {
   /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
   tone: "note" | "ai" | "bad" | "warn";
-  /** A symbol other than the one of the tone, such as a pin for a pinned note. */
-  icon?: string;
+  /**
+   * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
+   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   */
+  icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
   title?: string;
   /** Quiet words after the title: who and when. */
   meta?: string;
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
+  /**
+   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
+   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
+   * notice is a band from edge to edge with a line under it.
+   */
+  inset?: boolean;
 };
 
 /** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
@@ -974,9 +1006,13 @@ export const Notice = (props: NoticeProps) => (
     data-k2-part="Notice"
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
+    data-inset={props.inset ? "" : undefined}
+    data-bare={props.icon === false ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
+    <Show when={props.icon !== false}>
+      <Icon name={props.icon || toneIcon[props.tone]} />
+    </Show>
     <Show when={props.title}>
       <span class="k2-notice-title">
         {props.title}
