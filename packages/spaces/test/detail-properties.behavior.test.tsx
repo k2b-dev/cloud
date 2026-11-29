@@ -84,8 +84,7 @@ describe("Spaces detail planning rows", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
-    const titles = () =>
-      Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .it-nm'), (title) => title.textContent);
+    const titles = () => Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .it-nm'), (title) => title.textContent);
 
     expect(titles()).toEqual(["Step 1", "Step 2", "Step 3"]);
     const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Blocked by"] button')).find(
