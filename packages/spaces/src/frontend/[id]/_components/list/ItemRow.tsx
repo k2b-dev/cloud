@@ -146,7 +146,9 @@ export default function ItemRow(props: ItemRowProps) {
     }
     const deadline = props.item.deadline;
     if (!deadline) return undefined;
-    // Grouped by day, the group names the day: a timed task shows its time of day, a date-only one nothing.
+    // Grouped by day, the group names the day: a timed task shows its time of day, a date-only one nothing. The Overdue
+    // group holds many days, so an overdue row says its day.
+    if (props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig)) return formatDeadline(deadline, props.dateConfig);
     if (props.agenda) return isDateOnlyDeadline(deadline) ? undefined : dates.formatTime(deadline, props.dateConfig);
     return formatDeadline(deadline, props.dateConfig);
   };

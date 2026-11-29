@@ -137,6 +137,9 @@ test("in a list grouped by day a timed task shows its time, a date-only one none
   expect(timed).toMatch(/class="k2-row-time">12:00</);
   const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
   expect(dateOnly).not.toContain("k2-row-time");
+  // The Overdue group holds many days: an overdue row says its day.
+  const late = renderRow(task({ deadline: "2026-08-17T15:00:00.000Z" }), true, "en", null, true);
+  expect(late).toMatch(/class="k2-row-time">Mon, Aug 17/);
 });
 
 test("shows whoever works on the task once, first, as on it, with their picture", () => {
