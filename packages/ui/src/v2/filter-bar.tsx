@@ -333,6 +333,14 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    * and grouping in one menu "Ansicht" at the bar's end, so nothing of how the list shows is out of reach.
    */
   display?: readonly MenuSection[];
+  /**
+   * The bar stands inside a host's own toolbar, such as a calendar's header beside "Heute ‹ › November 2026", not
+   * as a row of a pane: it has no edge of its own and no room for statements. It is one line in quiet words, as the
+   * phone's bar is: the quick filter, "Filter" with the number of set fields (it opens the sheet with every field
+   * and its value), `results`, the `display` menus and `end`. On the phone the count leaves and the words of
+   * "Filter" and of the menus give way to their symbols.
+   */
+  inline?: boolean;
 };
 
 /** Whether the FilterBar around a part is quiet (nothing set): its `ListOrder` then stands as quiet words. */
@@ -551,11 +559,13 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
   // made inside the bar's quiet state, so a `ListOrder` in it stands as quiet words while nothing is set (mockup v6)
-  const tail = resolveChildren(() => <QuietBar.Provider value={quiet}>{props.end}</QuietBar.Provider>);
+  // inside a host's toolbar (`inline`) its order and grouping are quiet words whether or not a filter is set
+  const quietWords = () => quiet() || props.inline === true;
+  const tail = resolveChildren(() => <QuietBar.Provider value={quietWords}>{props.end}</QuietBar.Provider>);
   // the quick filter too: made once, read from here
   const quick = resolveChildren(() => props.quick);
   const hasTail = () =>
-    tail() !== undefined || quick() !== undefined || Boolean(props.display?.length) || (quiet() && props.results !== undefined);
+    tail() !== undefined || quick() !== undefined || Boolean(props.display?.length) || (quietWords() && props.results !== undefined);
   // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
   // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
   // tree. Nothing here moves a part.
@@ -617,11 +627,12 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
+      data-inline={props.inline ? "" : undefined}
       role="group"
       aria-label={t().filters}
     >
-      <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
-        {t().filterCount}
+      <Button variant={props.inline ? "text" : "secondary"} icon="adjustments-horizontal" onClick={() => openSheet({})}>
+        <span class="k2-fbar-word">{t().filterCount}</span>
         <Show when={fieldCount() > 0}>
           <span class="k2-fbar-n">{fieldCount()}</span>
         </Show>
@@ -728,7 +739,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               const chosen = () => section.items.find((item) => item.value === section.choice);
               return (
                 <span class="k2-fbar-display">
-                  <Menu icon={chosen()?.icon} label={section.title} items={[section]}>
+                  <Menu variant={props.inline ? "text" : undefined} icon={chosen()?.icon} label={section.title} items={[section]}>
                     {chosen()?.label ?? section.title}
                   </Menu>
                 </span>
