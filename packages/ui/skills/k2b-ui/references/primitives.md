@@ -585,8 +585,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   of the form do nothing), `pressed` (a toggle such as a favourite star:
   `true` is on, its symbol and words in the one colour of pressed, `false`
   is off; not for links or the primary action), `type`, `keep`
-  (deprecated: head actions stay on the phone by default), `floats` (the head's twin of `Workspace primary`:
-  it leaves the head on the phone, where the floating button stands for it), `title` (a hint under the pointer, for a button
+  (deprecated: head actions stay on the phone by default), `floats` (the twin of `Workspace primary`:
+  it leaves its bar on the phone, a head or any other, where the floating button stands for it), `title` (a hint under the pointer, for a button
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
@@ -832,7 +832,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
   two by two on the phone), `problem` (one line in the waiting tone) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
-  on its bottom edge. Put no strip of figures under it.
+  on its bottom edge; `bar`: a `Bar` on the tint above the name (the steps
+  through a list, "‹ ›" and "4 von 12", and the record's deeds), 52 px,
+  no line under it, its controls on the head's edge. Put no strip of
+  figures under it.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
