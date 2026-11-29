@@ -477,7 +477,7 @@ describe("a Space on v2", () => {
         .getByRole("button", { name: "Mark complete" })
         .filter({ visible: true });
       expect(await wideShown.count()).toBe(1);
-      expect(await wideShown.evaluate((button) => button.closest(".it-dhead .it-bar") !== null)).toBe(true);
+      expect(await wideShown.evaluate((button) => button.closest('.it-dhead [data-k2-part="Bar"]') !== null)).toBe(true);
     } finally {
       await wideOpen.context.close();
     }

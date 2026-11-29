@@ -18,14 +18,10 @@
 .it-dhead :where(h2, p, dl, dd) {
   margin: 0;
 }
-/* the head's bar on the same tint (spaces.css: `.dbar`, 52 px): the step through the view – its arrows 4 px before the
-   name's edge, then where the item stands in quiet, even figures – and the deeds at its end */
-.it-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 52px;
-  margin: 0 -8px 4px -4px;
+/* the head's bar (spaces.css: `.dbar`) is a plain v2 Bar on the same tint, which sizes its controls: the step through
+   the view stands at its start, its arrows, then where the item stands in quiet, even figures */
+.it-barrow {
+  margin-inline: calc(-1 * var(--k2-edge));
 }
 .it-step {
   display: flex;
@@ -40,13 +36,6 @@
   color: var(--k2-n500);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.it-acts {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  min-width: 0;
 }
 .it-top {
   display: flex;
@@ -353,15 +342,16 @@
     height: 66px;
   }
   /* the frame's phone has no step and no second Mark complete: the foot's stands for it (`floats`) */
-  /* `:root` outweighs the v2 button's own display, as the hidden h1's canvas does (space-head.port.css) */
+  /* `floats` hides a head button only in a pane's head slot (v2.css: `[data-slot="head"] > … > [data-floats]`), not in a
+     Bar inside port markup, so the port says it here; `:root` outweighs the v2 button's own display */
   .it-step,
-  :root .it-acts > [data-floats] {
+  :root .it-dhead [data-floats] {
     display: none;
   }
 }
 /* on the phone the detail is the page with its way back (Pane `back`), which stands for the close × */
 @media not all and (min-width: 768px) {
-  :root .it-acts > [data-closes] {
+  :root .it-dhead [data-closes] {
     display: none;
   }
 }

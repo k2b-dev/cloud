@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button } from "@k2b/ui/v2";
+import { Bar, Button } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesDetailPosition } from "../workspace/workspace-events";
@@ -31,27 +31,40 @@ export default function ItemHead(props: {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   return (
     <header class="it-dhead" data-port="" style={{ "--it-c": props.color }}>
-      <div class="it-bar">
-        <Show when={props.step}>
-          {(step) => (
-            <span class="it-step">
-              {/* the arrow that leads nowhere is off; until the view answered (the server's page) both lead on */}
-              <Button icon="chevron-up" label={t.previousTask} disabled={step().position?.position === 1} onClick={() => step().go(-1)} />
-              <Button
-                icon="chevron-down"
-                label={t.nextTask}
-                disabled={step().position !== null && step().position?.position === step().position?.count}
-                onClick={() => step().go(1)}
-              />
-              <Show when={step().position}>
-                {(position) => (
-                  <span class="it-pos">{t.stepPosition({ position: number(position().position), count: number(position().count) })}</span>
-                )}
-              </Show>
-            </span>
-          )}
-        </Show>
-        <span class="it-acts">{props.actions}</span>
+      {/* the Bar brings its own edge padding: its row spans the head's width, so its controls stand on the name's edge */}
+      <div class="it-barrow">
+        {/* a plain v2 Bar on the tint (UP, 29.11.): it sizes its buttons and menus and folds what has no room into "…" */}
+        <Bar
+          start={
+            <Show when={props.step}>
+              {(step) => (
+                <span class="it-step">
+                  {/* the arrow that leads nowhere is off; until the view answered (the server's page) both lead on */}
+                  <Button
+                    icon="chevron-up"
+                    label={t.previousTask}
+                    disabled={step().position?.position === 1}
+                    onClick={() => step().go(-1)}
+                  />
+                  <Button
+                    icon="chevron-down"
+                    label={t.nextTask}
+                    disabled={step().position !== null && step().position?.position === step().position?.count}
+                    onClick={() => step().go(1)}
+                  />
+                  <Show when={step().position}>
+                    {(position) => (
+                      <span class="it-pos">
+                        {t.stepPosition({ position: number(position().position), count: number(position().count) })}
+                      </span>
+                    )}
+                  </Show>
+                </span>
+              )}
+            </Show>
+          }
+          end={props.actions}
+        />
       </div>
       <div class="it-top">
         <span class="it-mark">
