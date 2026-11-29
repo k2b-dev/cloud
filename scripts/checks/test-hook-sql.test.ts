@@ -5,7 +5,7 @@ import { findUnguardedHookSql, rule } from "./test-hook-sql";
 const file = (...lines: string[]) => ['import { sql } from "@k2b/cloud";', ...lines].join("\n");
 
 test("a top-level hook that closes or queries the platform sql without a guard is named by its line", () => {
-  // packages/spaces/src/migrate.integration.test.ts before #4757's fix: the close runs although every test skipped.
+  // packages/spaces/src/migrate.integration.test.ts before this rule: the close ran although every test skipped.
   expect(findUnguardedHookSql(file("afterAll(async () => {", "  await sql.close();", "  await database?.drop();", "});"))).toEqual([3]);
   expect(findUnguardedHookSql(file("afterEach(async () => {", "  await sql`DELETE FROM app.items`;", "}, 30_000);"))).toEqual([3]);
   expect(findUnguardedHookSql(file("afterAll(() => sql.close());"))).toEqual([2]);
