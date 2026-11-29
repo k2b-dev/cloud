@@ -1018,6 +1018,8 @@ export type ActivityEntry = {
   time: string;
   /** Where, quiet before the time, such as the base "Werkstatt". */
   place?: string;
+  /** What the person wrote with it, such as a note on a record: in a soft box under the sentence. */
+  note?: string;
   /** The page of the thing that changed: the sentence becomes the link … */
   href?: string;
   /** … which opens in place on a plain click, while it still opens in a new tab (see `OnNavigate`). */
@@ -1080,7 +1082,13 @@ export const Digest = (props: DigestProps) => {
                     {entry.text}
                   </RowOpen>
                 </span>
-                <span class="k2-row-l2">{entry.place ? `${entry.place} · ${entry.time}` : entry.time}</span>
+                <Show when={entry.note}>{(note) => <span class="k2-digest-note">{note()}</span>}</Show>
+                {/* place and time on a quiet line; where the list is wide the time stands at the end of the sentence's
+                    line (the stylesheet moves it), and an entry without a place keeps one line */}
+                <span class="k2-row-l2">
+                  <Show when={entry.place}>{(place) => <span class="k2-digest-place">{place()}</span>}</Show>
+                  <span class="k2-digest-time">{entry.time}</span>
+                </span>
               </div>
             )}
           </For>

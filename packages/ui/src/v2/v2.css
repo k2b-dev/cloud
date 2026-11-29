@@ -5315,6 +5315,58 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* place and time on the quiet line, joined by "·" */
+.k2-ui .k2-digest-place + .k2-digest-time::before {
+  content: " \00b7  ";
+}
+/* what the person wrote (ActivityEntry note): a soft box under the sentence, before place and time */
+.k2-ui .k2-digest > .k2-row[data-activity] > .k2-digest-note {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-note-tint);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-digest > .k2-row[data-activity]:has(> .k2-digest-note) > .k2-row-l2 {
+  grid-row: 3;
+}
+/* Where the list is wide (a whole pane, not a side column), the time stands at the end of the sentence's line: an
+   entry without a place or a note keeps one line, so a long log stays dense. */
+.k2-ui .k2-digest {
+  container: k2-digest / inline-size;
+}
+@container k2-digest (min-width: 480px) {
+  .k2-ui .k2-digest > .k2-row[data-activity] > .k2-row-l2 {
+    display: contents;
+  }
+  .k2-ui .k2-digest > .k2-row[data-activity] .k2-digest-place {
+    grid-area: l2;
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .k2-ui .k2-digest > .k2-row[data-activity] .k2-digest-time {
+    grid-area: time;
+    padding-left: 4px;
+    font: var(--k2-t-meta);
+    /* on the sentence's 20 px line, so both share one baseline */
+    line-height: 20px;
+    color: var(--k2-subtle);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .k2-ui .k2-digest-place + .k2-digest-time::before {
+    content: none;
+  }
+  .k2-ui .k2-digest > .k2-row[data-activity]:not(:has(.k2-digest-place, .k2-digest-note)) {
+    min-height: var(--k2-h-row);
+  }
+}
 
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
