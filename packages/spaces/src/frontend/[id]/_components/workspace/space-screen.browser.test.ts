@@ -321,6 +321,24 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
+  // The page names itself once for assistive technology (axe page-has-heading-one): the head holds only the views and the
+  // sidebar names the Space, so a visually hidden h1 says its name; an open item's name is the heading under it.
+  for (const address of ["view=list", "view=table", "view=kanban", "view=calendar", "view=list&item=Item01"])
+    test(`${address}: the page has exactly one h1, the Space's name, and it takes no place`, async () => {
+      const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
+      try {
+        const heading = tab.locator("h1");
+        await heading.first().waitFor({ state: "attached" });
+        expect(await heading.count()).toBe(1);
+        expect(await heading.textContent()).toBe("Planning");
+        expect(await heading.evaluate((element) => element.getBoundingClientRect().width <= 1)).toBe(true);
+        if (address.includes("item=")) expect(await tab.locator(".it-dhead h2").textContent()).toBe("Clear out shelf B");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // Ported from the approved mockup v6 (frame "task", item.port.css): the open item leads with its identity head on the
   // Space's tint – its kind's mark, its name, one quiet line (kind · Space · state), and Due, Assigned and Status side by
   // side; no status row of its own under the pane's head.
@@ -330,7 +348,7 @@ describe("a Space on v2", () => {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       const head = detail.locator(".it-dhead[data-port]");
       await head.waitFor();
-      expect(await head.locator("h1").textContent()).toBe("Clear out shelf B");
+      expect(await head.locator("h2").textContent()).toBe("Clear out shelf B");
       expect(await head.locator(".it-mark .ti-circle-check").count()).toBe(1);
       expect((await head.locator(".it-ometa").textContent())?.startsWith("Task · ")).toBe(true);
       expect(await head.locator(".it-dfacts dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);

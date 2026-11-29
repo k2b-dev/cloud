@@ -201,7 +201,10 @@ test("the Space is named once: by its entry in the sidebar and the phone bar, no
   // (it ends where the pane's scrolling body begins, which keeps its place by the pane's scroll key)
   const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf("data-scroll-preserve="));
   expect(head).toContain('data-k2-part="Tabs"');
-  expect(head).not.toContain(">Launch<");
+  // Seen, the head never names it again; for assistive technology the page's one h1 says it, visually hidden (axe
+  // page-has-heading-one), and that h1 is the only place in the head with its name.
+  expect(head.match(/>Launch</g)).toHaveLength(1);
+  expect(head).toMatch(/<h1 class="sr-only sp-h1"[^>]*>Launch<\/h1>/);
   // The phone bar names it: its menu carries the Space's name.
   expect(html).toContain('data-cloud-workspace-navigation>{"label":"Launch"');
 });

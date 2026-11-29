@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { type Action, Avatar, Bar, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
@@ -264,17 +264,23 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const head = () => (
     <Bar
       // The Space is named once: by its current entry in the sidebar, and by the shell's bar on the phone (review
-      // 26.11., "say it once"); the head holds its views.
+      // 26.11., "say it once"); the head holds its views. For assistive technology the page still names itself once
+      // (axe page-has-heading-one): a visually hidden h1 with the Space's name, which takes no place (space-head.port.css).
       start={
-        <Tabs
-          label={t.headViews}
-          items={VIEWS.map((entry) => ({
-            label: viewLabel(entry.id),
-            icon: entry.icon,
-            href: viewHref(entry.id),
-            current: entry.id === view,
-          }))}
-        />
+        <>
+          <Canvas label={state.space.name}>
+            <h1 class="sr-only sp-h1">{state.space.name}</h1>
+          </Canvas>
+          <Tabs
+            label={t.headViews}
+            items={VIEWS.map((entry) => ({
+              label: viewLabel(entry.id),
+              icon: entry.icon,
+              href: viewHref(entry.id),
+              current: entry.id === view,
+            }))}
+          />
+        </>
       }
       end={
         <>

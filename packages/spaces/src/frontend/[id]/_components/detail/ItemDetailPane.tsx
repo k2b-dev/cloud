@@ -985,9 +985,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <i class={`ti ti-${isEvent() ? "calendar-event" : "circle-check"}`} aria-hidden="true" />
             </span>
             <div>
-              <h1 class="it-h1" tabIndex={-1}>
+              <h2 class="it-h1" tabIndex={-1}>
                 {item().title}
-              </h1>
+              </h2>
               <p class="it-ometa">
                 {quietLine()}
                 <Show when={recurring()}>

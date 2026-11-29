@@ -15,7 +15,7 @@
   color: var(--k2-text);
   font: var(--k2-t-row);
 }
-.it-dhead :where(h1, p, dl, dd) {
+.it-dhead :where(h2, p, dl, dd) {
   margin: 0;
 }
 .it-top {
