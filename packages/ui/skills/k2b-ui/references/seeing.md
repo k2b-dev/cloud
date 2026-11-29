@@ -10,6 +10,7 @@ and fix what the cheaper one finds before you pay for the next.
 | rule `v2-app-layout-css` | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place |
 | outline (`describeV2`) | ~30 lines of text | the structure, every text, counts, hidden parts, `Problems` |
 | layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line |
+| accessibility (`axeViolations`) | a browser | WCAG 2.1 A and AA: names of controls, contrast, labels, roles, landmarks of a whole page |
 | screenshot | an image per width | everything else; only when in doubt |
 
 ## In the Cloud monorepo
@@ -67,20 +68,33 @@ columns dropped.
 ## Outside the monorepo
 
 `@k2b/ui/v2/testing` brings the same checks to a Playwright test of your
-app (Playwright is an optional peer dependency of `@k2b/ui`):
+app (Playwright, and axe-core for `axeViolations`, are optional peer
+dependencies of `@k2b/ui`):
 
 ```ts
 import { expect, test } from "@playwright/test";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { axeViolations, describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 
-for (const width of [1440, 390])
+for (const width of [1440, 1024, 390])
   test(`the sources screen at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(url);
     expect(await describeV2Page(page)).not.toContain("Problems");
     expect((await measureV2Layout(page)).problems).toEqual([]);
+    expect(await axeViolations(page, { page: true })).toEqual([]);
   });
 ```
+
+`axeViolations` returns one line per WCAG 2.1 A or AA violation
+(`id (impact): help — n× target`). A test page without landmarks leaves
+out `region` and `page-has-heading-one`; pass `page: true` for a whole
+route, `root` to check one part, `disable` for a rule you name with its
+reason.
+
+A screen ported from its mockup puts its own HTML and CSS in a `Canvas`.
+Mark the root of that markup `data-port`: the measurement then checks it
+like the rest of the page (a chart in its own `Canvas` inside it stays
+free drawing). Without the mark, the inside of a `Canvas` is not measured.
 
 Print the outline (`console.log(await describeV2Page(page))`) when you
 need to see the screen. With server markup and no browser (happy-dom,

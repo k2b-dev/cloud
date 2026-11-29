@@ -937,6 +937,55 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // A screen ported from its mockup (the port standard, as lane XP ported Spaces "My work") stands in a Canvas with its own
+  // HTML and CSS. Marked `data-port`, it is measured like the page; the XP port's own values are the defects here: an
+  // activity title at 15/22, a group head's line 1 px under a row's line, and an "I'm on it" button too narrow for its words.
+  const port = (mark: string) =>
+    columns(
+      `<div data-k2-canvas style="height:320px"><div class="xp-mw" ${mark}>` +
+        '<div class="row">Confirm the hall booking</div>' +
+        '<div class="row" style="border-top:var(--k2-hairline)" data-probe="group">This week</div>' +
+        '<h3 data-probe="title" style="margin:0;padding:8px var(--k2-edge);font:600 15px/22px var(--k2-font)">Activity</h3>' +
+        '<button class="k2-btn" data-probe="act" style="width:44px;padding:0 8px;overflow:hidden;white-space:nowrap">I\'m on it</button>' +
+        // a chart inside the port is free drawing again
+        '<div data-k2-canvas style="height:40px"><div class="padded"><div class="row" style="font-size:9px">Drawn</div></div></div>' +
+        "</div></div>",
+    );
+
+  test(
+    "red: markup ported into a Canvas (`data-port`) is measured like the page: type, near lines and a cut label",
+    async () => {
+      const page = await open(port("data-port"));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.type).toEqual([expect.stringContaining('[data-probe="title"]')]);
+        expect(result.double).toEqual([
+          expect.stringMatching(/^double line: div\.row border-bottom and \[data-probe="group"\] border-top/),
+        ]);
+        expect(result.cut).toEqual([expect.stringContaining('[data-probe="act"]')]);
+        // the chart inside the port stays free: its 9 px text and its short line are not reported
+        expect(result.problems.join("\n")).not.toContain("9px");
+        expect(result.edge).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: the same markup in a Canvas without `data-port` stays free drawing",
+    async () => {
+      const page = await open(port(""));
+      try {
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "free drawing in Canvas is never measured",
     async () => {

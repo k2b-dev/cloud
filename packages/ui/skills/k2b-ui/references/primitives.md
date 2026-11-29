@@ -256,6 +256,9 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
+A screen ported from its mockup (its own HTML and CSS in a `Canvas`) marks
+the root of that markup `data-port`, so `measureV2Layout` checks it like
+the page; a `Canvas` inside it stays free drawing.
 
 ### Cover
 

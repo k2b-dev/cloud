@@ -298,7 +298,7 @@ try {
       throw new Error("v2/testing did not resolve inside the packed package: " + resolved);
     }
     const testing = await import("@k2b/ui/v2/testing");
-    for (const name of ["measureV2Layout", "describeV2Page", "settled"])
+    for (const name of ["measureV2Layout", "describeV2Page", "settled", "axeViolations"])
       if (typeof testing[name] !== "function") throw new Error("packed v2/testing misses " + name);
   `;
   run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
