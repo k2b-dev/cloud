@@ -354,7 +354,12 @@ export type SortDeclaration<S extends string = string> =
 export type GroupOption = {
   /** Final display text, such as "Location". */
   readonly label: string;
+  /** The words the head shows while it groups so, such as "Nach Tag"; "Nach {label}" by default. */
+  readonly head?: string;
 };
+
+/** The value of the grouping parameter that chooses no grouping where a list has a default grouping (`groupDefault`). */
+export const LIST_QUERY_NO_GROUP = "none";
 
 /** What {@link defineListQuery} takes. */
 export type ListQueryDeclaration<
@@ -369,8 +374,18 @@ export type ListQueryDeclaration<
   /** Free search as `q`; omit it when the list has none. */
   readonly search?: { readonly label: string };
   readonly sort: SortDeclaration<S>;
-  /** Groupings as `group`; omit it when the list has none. No grouping is the default. */
+  /** Groupings as `group`; omit it when the list has none. No grouping is the default, unless `groupDefault` is set. */
   readonly group?: { readonly [K in G]: GroupOption };
+  /**
+   * The URL parameter of the grouping, `group` by default. An app that had its own name before (`groupBy`) keeps it,
+   * so its saved links, a reload and Back still work.
+   */
+  readonly groupParam?: string;
+  /**
+   * The grouping a list has without a parameter, such as by day. No grouping is then written as
+   * `<groupParam>=none` ({@link LIST_QUERY_NO_GROUP}), and a group key must not be `none`.
+   */
+  readonly groupDefault?: NoInfer<G>;
   /** Other URL parameters the page owns beside the query, such as a selection or a page number. */
   readonly pageParams?: readonly string[];
 };
@@ -731,7 +746,16 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
   }
   for (const key of Object.keys(declaration.group ?? {})) {
     if (!NAME.test(key)) throw new Error(`defineListQuery: group key "${key}" is not a stable code`);
+    if (declaration.groupDefault !== undefined && key === LIST_QUERY_NO_GROUP)
+      throw new Error(`defineListQuery: group key "${key}" stands for no grouping where a list has a default grouping`);
   }
+  const groupParam = declaration.groupParam ?? "group";
+  if (declaration.groupParam !== undefined) {
+    if (!NAME.test(groupParam) || RESERVED.has(groupParam) || Object.hasOwn(declaration.fields, groupParam) || pageParams.has(groupParam))
+      throw new Error(`defineListQuery: group parameter "${groupParam}" is reserved, a field, a page parameter or not a stable code`);
+  }
+  if (declaration.groupDefault !== undefined && !Object.hasOwn(declaration.group ?? {}, declaration.groupDefault))
+    throw new Error(`defineListQuery: default grouping "${declaration.groupDefault}" is not a group`);
   return defaults;
 };
 
@@ -745,7 +769,10 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
   const defaults = checkDeclaration(declaration);
   type State = ListQueryState<F, S, G>;
   const fields: readonly (readonly [string, ListQueryField])[] = Object.entries(declaration.fields);
-  const owned = new Set<string>(["view", ...fields.map(([key]) => key), "q", "sort", "group"]);
+  // the grouping's parameter (an app's own name, such as `groupBy`) and the grouping without one
+  const groupParam = declaration.groupParam ?? "group";
+  const groupDefault: string | undefined = declaration.groupDefault;
+  const owned = new Set<string>(["view", ...fields.map(([key]) => key), "q", "sort", groupParam]);
   const pageParams = new Set(declaration.pageParams ?? []);
   const sortDeclaration: SortDeclaration<string> = declaration.sort;
   const sortOptions: Readonly<Record<string, SortOption>> = sortDeclaration.options ?? {};
@@ -769,7 +796,8 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
     view?: string;
   }): State => state as unknown as State;
 
-  const reset = (): State => asState({ filters: requiredFilters(), sort: defaultSort });
+  const reset = (): State =>
+    asState({ filters: requiredFilters(), sort: defaultSort, ...(groupDefault === undefined ? {} : { group: groupDefault }) });
 
   const ownedLength = (params: URLSearchParams): number =>
     new URLSearchParams([...params].filter(([name]) => owned.has(name))).toString().length;
@@ -816,10 +844,15 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
       if (dot > 0 && match) state.sort = { field: sortField, direction: match };
       else issues.push({ code: "invalid", param: "sort", value: sort });
     }
-    const group = first.get("group");
-    if (group !== undefined && group !== "") {
-      if (Object.hasOwn(groups, group)) state.group = group;
-      else issues.push({ code: "invalid", param: "group", value: group });
+    const group = first.get(groupParam);
+    if (group === undefined || group === "") {
+      if (groupDefault !== undefined) state.group = groupDefault;
+    } else if (groupDefault !== undefined && group === LIST_QUERY_NO_GROUP) {
+      // no grouping, where the list groups by default
+    } else if (Object.hasOwn(groups, group)) state.group = group;
+    else {
+      issues.push({ code: "invalid", param: groupParam, value: group });
+      if (groupDefault !== undefined) state.group = groupDefault;
     }
     const view = first.get("view");
     if (view !== undefined && view !== "") {
@@ -852,9 +885,11 @@ export function defineListQuery<const F extends Record<string, ListQueryField>, 
       }
       params.set("sort", `${state.sort.field}.${state.sort.direction}`);
     }
-    if (state.group !== undefined) {
+    if (state.group === undefined) {
+      if (groupDefault !== undefined) params.set(groupParam, LIST_QUERY_NO_GROUP);
+    } else if (state.group !== groupDefault) {
       if (!Object.hasOwn(groups, state.group)) return new RangeError(`serialize: group "${state.group}" is not an option`);
-      params.set("group", state.group);
+      params.set(groupParam, state.group);
     }
     const length = ownedLength(params);
     if (length > LIST_QUERY_MAX_LENGTH) {

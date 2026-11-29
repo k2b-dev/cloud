@@ -487,3 +487,53 @@ describe("list query declaration", () => {
     expect(() => defineListQuery({ key: "x", fields: {}, sort, pageParams: ["q"] })).toThrow("reserved");
   });
 });
+
+// Spaces (W3, #4671): a list that had its own grouping before keeps its parameter (`groupBy`), groups by day without
+// one, and writes no grouping as `groupBy=none`; its links, a reload and Back read the same.
+describe("a grouping of an app's own", () => {
+  const sort = { fixed: { field: "due", direction: "asc", label: "Fällig" } } as const;
+  const cards = defineListQuery({
+    key: "cards",
+    fields: { tag: field.text({ label: "Tag" }) },
+    sort,
+    group: { day: { label: "Schedule", head: "Nach Tag" }, tag: { label: "Tag" } },
+    groupParam: "groupBy",
+    groupDefault: "day",
+  });
+
+  test("no parameter is the default grouping, `none` is none, and a key is that grouping", () => {
+    expect(cards.parse("").state.group).toBe("day");
+    expect(cards.parse("groupBy=none")).toEqual({ state: { filters: {}, sort: { field: "due", direction: "asc" } }, issues: [] });
+    expect(cards.parse("groupBy=tag").state.group).toBe("tag");
+    expect(cards.reset().group).toBe("day");
+  });
+
+  test("the address holds the grouping under the app's parameter and round-trips; the default is no parameter", () => {
+    for (const search of ["", "groupBy=none", "groupBy=tag", "tag=werkstatt&groupBy=none"]) {
+      const { state, issues } = cards.parse(search);
+      expect(issues).toEqual([]);
+      expect(cards.serialize(state).toString()).toBe(search);
+    }
+    expect(cards.serialize(must(cards.set(cards.reset(), "group", undefined))).toString()).toBe("groupBy=none");
+    expect(cards.serialize(must(cards.set(cards.parse("groupBy=none").state, "group", "day"))).toString()).toBe("");
+  });
+
+  test("the plain `group` parameter is none of its own, and an unknown grouping falls back to the default", () => {
+    expect(cards.parse("group=tag").issues).toEqual([{ code: "unknown", param: "group", value: "tag" }]);
+    const unknown = cards.parse("groupBy=week");
+    expect([unknown.state.group, unknown.issues]).toEqual(["day", [{ code: "invalid", param: "groupBy", value: "week" }]]);
+  });
+
+  test("a wrong declaration is refused: a default that is no grouping, `none` beside a default, a parameter taken", () => {
+    expect(() => defineListQuery({ key: "x", fields: {}, sort, group: { day: { label: "Tag" } }, groupDefault: "week" as "day" })).toThrow(
+      "default grouping",
+    );
+    expect(() => defineListQuery({ key: "x", fields: {}, sort, group: { none: { label: "Keine" } }, groupDefault: "none" })).toThrow(
+      "stands for no grouping",
+    );
+    for (const groupParam of ["sort", "tag"])
+      expect(() =>
+        defineListQuery({ key: "x", fields: { tag: field.text({ label: "Tag" }) }, sort, group: { day: { label: "Tag" } }, groupParam }),
+      ).toThrow("group parameter");
+  });
+});

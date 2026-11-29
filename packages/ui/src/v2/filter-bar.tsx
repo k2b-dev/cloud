@@ -22,16 +22,17 @@ import { Button } from "./button";
 import { Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
-import type {
-  ListQuery,
-  ListQueryField,
-  ListQueryOption,
-  ListQueryState,
-  LookupItem,
-  NumberRange,
-  PeriodValue,
-  SavedListView,
-  ViewStore,
+import {
+  LIST_QUERY_NO_GROUP,
+  type ListQuery,
+  type ListQueryField,
+  type ListQueryOption,
+  type ListQueryState,
+  type LookupItem,
+  type NumberRange,
+  type PeriodValue,
+  type SavedListView,
+  type ViewStore,
 } from "./list-query";
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
@@ -780,7 +781,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         sentence={(key, definition) => plain(values(key, definition))}
         onField={setField}
         onSort={(value) => apply((params) => params.set("sort", value))}
-        onGroup={(value) => apply((params) => (value ? params.set("group", value) : params.delete("group")))}
+        onGroup={(value) => apply(groupEdit(props.query, value ?? ""))}
         onReset={reset}
       />
       <Show when={props.views}>
@@ -1515,7 +1516,21 @@ const TextEditor = (props: { label: string; value: string; onChange: (value: unk
 
 // ── Sort and group ─────────────────────────────────────────────────────────────────────────────────────────────
 
-type OrderWords = { sort?: string; group?: string };
+/** `group`: the chosen grouping's label; `head`: its words in the head ("Nach Tag"), absent for none. */
+type OrderWords = { sort?: string; group?: string; head?: string };
+
+/**
+ * Writes a grouping into the address as the query reads it: under its parameter (`groupParam`), and none as `none`
+ * where the list groups by default (`groupDefault`); `""` is no grouping.
+ */
+const groupEdit =
+  <F extends Fields, S extends string, G extends string>(query: ListQuery<F, S, G>, value: string) =>
+  (params: URLSearchParams) => {
+    const name = query.groupParam ?? "group";
+    if (value) params.set(name, value);
+    else if (query.groupDefault !== undefined) params.set(name, LIST_QUERY_NO_GROUP);
+    else params.delete(name);
+  };
 
 const directionWord = (direction: "asc" | "desc") => (direction === "desc" ? "↓" : "↑");
 
@@ -1526,12 +1541,15 @@ const orderWords = <F extends Fields, S extends string, G extends string>(
   t: FilterMessages,
 ): OrderWords => {
   const sort = query.sort;
-  const groups: Readonly<Record<string, { label: string }>> = query.group ?? {};
+  const groups: Readonly<Record<string, { label: string; head?: string }>> = query.group ?? {};
   const options: Readonly<Record<string, { label: string }>> = sort.fixed ? {} : sort.options;
   const sortLabel = sort.fixed
     ? sort.fixed.label
     : `${options[state.sort.field]?.label ?? state.sort.field} ${directionWord(state.sort.direction)}`;
-  return { sort: sortLabel, group: state.group !== undefined ? (groups[state.group]?.label ?? state.group) : undefined };
+  if (state.group === undefined) return { sort: sortLabel };
+  const group = groups[state.group];
+  const label = group?.label ?? state.group;
+  return { sort: sortLabel, group: label, head: group?.head ?? t.groupBy({ field: label }) };
 };
 
 /** The entries of the sort menu: each field in each of its directions. */
@@ -1584,7 +1602,7 @@ const groupSection = <F extends Fields, S extends string, G extends string>(
 ): MenuSection | undefined => {
   const entries = groupEntries(query, t);
   if (entries.length < 2) return undefined;
-  const edit = (value: string) => (params: URLSearchParams) => (value ? params.set("group", value) : params.delete("group"));
+  const edit = (value: string) => groupEdit(query, value);
   return {
     title: t.group,
     choice: state.group ?? "",
@@ -1643,7 +1661,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
       <Show when={groupSection(props.query, props.state, t(), change)}>
         {(section) => (
           <Menu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
-            {words().group ? t().groupBy({ field: words().group ?? "" }) : t().noGroups}
+            {words().head ?? t().noGroups}
           </Menu>
         )}
       </Show>
@@ -2111,7 +2129,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
               label={t().group}
               options={groupEntries(props.query, t())}
               value={props.state.group ?? ""}
-              possible={(value) => props.canEdit((params) => (value ? params.set("group", value) : params.delete("group")))}
+              possible={(value) => props.canEdit(groupEdit(props.query, value))}
               onChange={props.onGroup}
             />
           </Show>
