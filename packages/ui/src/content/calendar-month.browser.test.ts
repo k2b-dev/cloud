@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
 
 // Uniform weeks, sticky geometry, pinned focus, and edge autoscroll need a real engine and the shipped CSS.
@@ -545,6 +545,7 @@ describe(`first picture of a six-week month in ${browserName}`, () => {
   test("at 390 px the head content takes a row of its own, so nothing covers the arrows", async () => {
     const page = await openFirst({ width: 390, height: 844 });
     try {
+      await settled(page);
       expect((await page.evaluate(layoutProblems, { root: ".k2b-calendar-header" })).problems).toEqual([]);
       const rows = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
