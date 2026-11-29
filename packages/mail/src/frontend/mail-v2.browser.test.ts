@@ -443,6 +443,44 @@ describe("Mail on the v2 pilot", () => {
       }
     }, 60_000);
 
+  // Notes as v1's reader keeps them: one's own note can be edited (a dialog) and deleted (after a question), another's
+  // cannot; earlier notes load on request.
+  test("one's own note is edited in a dialog and deleted after a question; earlier notes load on request", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&notes=more`);
+    try {
+      const sent: string[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", async (route) => {
+        const request = route.request();
+        sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ""}`);
+        if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
+        return route.fallback();
+      });
+      const own = page.locator('[data-k2-part="Notice"]', { hasText: "Ich rufe Brandt morgen früh an" });
+      const other = page.locator('[data-k2-part="Notice"]', { hasText: "zwei Tage zu spät" });
+      expect(await other.getByRole("button").count()).toBe(0);
+      expect(await page.locator('[data-k2-part="Notice"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
+
+      await own.getByRole("button", { name: "Bearbeiten" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
+      const saved = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/comments/DemoNote2"));
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
+
+      await own.getByRole("button", { name: "Löschen" }).click();
+      const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
+      await page.getByRole("button", { name: "Kommentar löschen" }).click();
+      await removed;
+
+      const earlier = page.waitForRequest((request) => request.method() === "GET" && request.url().includes("/comments"));
+      await page.getByRole("button", { name: "Frühere Notizen laden" }).click();
+      expect((await earlier).url()).toContain("notes-earlier");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
   test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
     for (const [state, button, mode] of [
