@@ -1142,9 +1142,7 @@ export default function KanbanBoard(props: Props) {
       setBuckets((current) =>
         current.map((bucket) => ({
           ...bucket,
-          items: bucket.items.map((candidate) =>
-            candidate.id === item.id ? item : candidate,
-          ),
+          items: bucket.items.map((candidate) => (candidate.id === item.id ? item : candidate)),
         })),
       );
       const refocus = () => focusCard(kanbanCards().find((card) => card.dataset.itemId === item.id));
@@ -1921,7 +1919,7 @@ export default function KanbanBoard(props: Props) {
                         </Show>
 
                         <Show when={bucketQuery(key)?.hasMore()}>
-                          {/* What the column holds beyond its loaded cards, as a quiet link under them (mockup v6). */}
+                          {/* The next page, as a quiet link under the cards (mockup v6): it names the cards it loads, at most a page. */}
                           <button
                             type="button"
                             class="sp-colmore"
@@ -1931,7 +1929,7 @@ export default function KanbanBoard(props: Props) {
                             aria-busy={bucketQuery(key)?.loadingMore() ? "true" : undefined}
                           >
                             {bucket().total > bucket().items.length
-                              ? t.showMoreCount({ count: bucket().total - bucket().items.length })
+                              ? t.showMoreCount({ count: Math.min(bucket().total - bucket().items.length, props.pageSize) })
                               : t.loadMore}
                           </button>
                         </Show>

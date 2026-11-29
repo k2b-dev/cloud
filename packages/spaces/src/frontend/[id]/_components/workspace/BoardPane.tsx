@@ -6,6 +6,7 @@ import type { SpaceDetail, SpaceWormhole } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
 import { boardStateOf, type SpaceBoardState, spaceBoardQuery } from "../filter/query";
 import { boardFilter, type FilterState } from "../filter/types";
+import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 import KanbanBoard from "../kanban/KanbanBoard";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
@@ -125,7 +126,7 @@ export default function BoardPane(props: Props) {
               filter={appliedFilter(view.filter())}
               folded={folded()}
               onToggleFolded={toggleFolded}
-              pageSize={30}
+              pageSize={KANBAN_PAGE_SIZE}
               dateConfig={props.dateConfig}
               canWrite={props.canWrite}
               currentUserId={props.currentUserId}
