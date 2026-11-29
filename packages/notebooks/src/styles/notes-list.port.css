@@ -296,16 +296,17 @@
 }
 /* hidden until the row has the pointer or the focus, or its menu is open; a favourite keeps its star. Hidden by
    opacity only, so the keyboard reaches them in the row's order and they show the moment the focus arrives. */
-.nb-notes .nb-acts > * {
+.nb-notes .nb-acts > button {
   opacity: 0;
 }
-.nb-notes .nb-tbl tr.nb-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .nb-acts > *,
+.nb-notes .nb-tbl tr.nb-row:is(:hover, :focus-within) .nb-acts > button,
+.nb-notes .nb-acts > [aria-expanded="true"],
 .nb-notes .nb-acts > [aria-pressed="true"] {
   opacity: 1;
 }
 /* a touch screen has no hover: the actions stand in every row */
 @media (hover: none) {
-  .nb-notes .nb-acts > * {
+  .nb-notes .nb-acts > button {
     opacity: 1;
   }
 }
