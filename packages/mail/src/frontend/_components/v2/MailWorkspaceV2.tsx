@@ -5,7 +5,6 @@ import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
   Bar,
-  Button,
   Canvas,
   Heat,
   Input,
@@ -371,12 +370,16 @@ export default function MailWorkspaceV2(props: {
   /** Drafts and the Outbox: entries of their own, not conversations. */
   const ownList = () => c().data.draftsMode || c().data.scheduledMode;
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
-  const compose = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
+  // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
+  const startComposeHere = () => {
     if (!c().composeStarting()) announce(c().t().preparingMessage);
     void c().startCompose({ fallback: () => window.location.assign(composeHref()), progressToast: false });
   };
+  // the main action at the top of the sidebar (HEAD RULE): a plain click starts it in place, any other opens the page
+  const newMessage = () =>
+    c().canWrite() && !c().assignedOnly()
+      ? { label: c().sidebarText().compose, icon: "pencil", href: composeHref(), onNavigate: () => startComposeHere() }
+      : undefined;
 
   // ── List ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const items = () => c().listView().items;
@@ -499,7 +502,7 @@ export default function MailWorkspaceV2(props: {
         detail
         detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
         primary={c().canWrite() && !c().assignedOnly() ? { label: text().newShort, icon: "pencil", href: composeHref() } : undefined}
-        sidebar={<Nav title="Mail" icon="mail" groups={navGroups()} foot={navFoot()} />}
+        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar
             start={
@@ -526,11 +529,6 @@ export default function MailWorkspaceV2(props: {
                   />
                 </Show>
                 <Menu items={mailboxMenu()} />
-                <Show when={c().canWrite() && !c().assignedOnly()}>
-                  <Button variant="primary" floats icon="pencil" href={composeHref()} onClick={compose}>
-                    {c().sidebarText().compose}
-                  </Button>
-                </Show>
               </>
             }
           />

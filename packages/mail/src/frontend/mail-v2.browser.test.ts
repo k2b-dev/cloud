@@ -606,19 +606,20 @@ describe("Mail on the v2 pilot", () => {
   }, 60_000);
 
   // At 1024 px "Wartet auf Antwort" has no room: it leads "Weitere", which counts it, and opens in place like the tab.
-  test("at 1024 px a tab without room leads the Weitere menu and opens in place", async () => {
+  test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
-      expect(await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).isVisible()).toBe(false);
+      // the main action stands in the sidebar (HEAD RULE), so the head holds the four views and folds the rest
+      expect(await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).isVisible()).toBe(true);
       const more = tabs.getByRole("button", { name: /Weitere/ });
-      expect(await more.textContent()).toContain("+9");
+      expect(await more.textContent()).toContain("+8");
       await more.click();
       const first = page.getByRole("menuitem").first();
-      expect(await first.textContent()).toContain("Wartet auf Antwort");
+      const view = await first.getAttribute("href");
       await first.click();
-      await page.waitForURL(/view=waiting/);
+      await page.waitForURL((url) => url.search.includes(new URL(view ?? "", "http://x").searchParams.get("view") ?? "view="));
       await settled(page);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(errorsOf.get(page)).toEqual([]);
