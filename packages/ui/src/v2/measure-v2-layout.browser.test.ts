@@ -813,6 +813,31 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // A start that cuts its content with a clip path, as `Inline` does so the focus rings of its controls stand whole
+  // (#4609), cuts like one that clips by its overflow: what runs out of it is cut there, not under the chip beside it.
+  test(
+    "green: a text that runs out of a box that cuts with a clip path is cut by that box, like by an overflow clip",
+    async () => {
+      const row = (start: string) =>
+        columns(
+          '<div class="row" style="display:flex; width:300px">' +
+            `<div data-probe="start" style="display:flex; flex:1 1 0; min-width:0; ${start}"><span class="k2-t-row" data-probe="lead" style="flex:none; white-space:nowrap">1 Client ist bis zur Konfiguration gesperrt</span></div>` +
+            '<span class="k2-t-meta" style="flex:none">bis zur Konfiguration gesperrt</span></div>',
+        );
+      const clipPath = await open(row("clip-path: inset(-4px)"));
+      const overflow = await open(row("overflow: hidden"));
+      try {
+        const runs = async (page: Page) => (await measureV2Layout(page)).cut.filter((line) => line.includes(" runs "));
+        expect(await runs(clipPath)).toEqual([]);
+        expect(await runs(overflow)).toEqual([]);
+      } finally {
+        await clipPath.close();
+        await overflow.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "green: text that scrolls in its own box, or stands out of its place on purpose, does not run under a neighbour",
     async () => {
