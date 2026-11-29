@@ -1045,7 +1045,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           }
           actions={
             <>
-              {claimAction()}
+              {/* on the phone the claim stands in the foot (item.port.css), beside Comment and Mark complete */}
+              <span class="it-claim">{claimAction()}</span>
               {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
                   Mark complete stands for it (`floats`). */}
               <Show when={canEditItem()}>
@@ -1433,6 +1434,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 {t.comment}
               </Button>
             </Show>
+            {/* the claim of the head's bar, which the phone's head leaves out (mockup v6, frame "task" at 390) */}
+            {claimAction()}
             <Show when={canEditItem()}>
               {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
               <Button

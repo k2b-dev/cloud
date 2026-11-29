@@ -361,6 +361,27 @@
     display: block;
     height: 66px;
   }
+  /* the frame's phone head is the identity block alone: no row of deeds above the name; its menu "…" stands on the
+     name's row (the claim is in the foot), until the phone bar holds a page's menu (#4760). The bar's own line is
+     clipped (40 px bar, 39 px seen) */
+  .it-dhead {
+    position: relative;
+    padding-top: 14px;
+  }
+  .it-barrow {
+    position: absolute;
+    top: 5px;
+    right: 0;
+    height: 39px;
+    margin: 0;
+    overflow: hidden;
+  }
+  .it-top {
+    padding-right: 40px;
+  }
+  .it-claim {
+    display: none;
+  }
   /* the frame's phone has no step and no second Mark complete: the foot's stands for it (`floats`) */
   /* `floats` hides a head button only in a pane's head slot (v2.css: `[data-slot="head"] > … > [data-floats]`), not in a
      Bar inside port markup, so the port says it here; `:root` outweighs the v2 button's own display */

@@ -474,12 +474,42 @@ describe("a Space on v2", () => {
 
   // The frame's phone foot: an open item keeps "Comment" and "Mark complete" at the bottom in reach of the thumb, from
   // the first picture on; wide screens keep the deeds in the pane's head and show no foot.
+  // The frame "task" at 390 (coordinator review 29.11.): the open item's head is its identity block alone, with "⋯" on the
+  // name's row and no second row of deeds; the claim stands in the foot beside Comment and Mark complete.
+  test("390: the open task's head holds only its menu on the name's row, and the claim moves to the foot", async () => {
+    const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const head = tab.locator('[data-k2-part="Pane"][data-detail] .it-dhead');
+      await head.waitFor();
+      // the bar's deeds (the facts' values are editors of their own and stay)
+      const shown = await head
+        .locator(".it-barrow")
+        .locator("button, a[href]")
+        .evaluateAll((all) =>
+          all
+            .filter((control) => control.getClientRects().length > 0)
+            .map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim()),
+        );
+      expect(shown).toEqual(["More item actions"]);
+      const centre = (box: { y: number; height: number } | null) => (box ? box.y + box.height / 2 : Number.NaN);
+      const menu = await head.getByRole("button", { name: "More item actions" }).boundingBox();
+      const name = await head.locator("h2").boundingBox();
+      expect(Math.abs(centre(menu) - (name ? name.y + 11 : Number.NaN))).toBeLessThan(12);
+      const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+      expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Take over", "Mark complete"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone an open task has a foot with Comment and Mark complete; Comment goes to the comment field", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item05");
     try {
       const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
       await foot.waitFor();
-      expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Mark complete"]);
+      // the claim stands between them on the phone, where the head has no row of deeds (coordinator review 29.11.)
+      expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Take over", "Mark complete"]);
       // the foot's Mark complete is the one on the phone: the head's floats (`floats`, mockup v6 frame "task" at 390)
       const shown = tab
         .locator('[data-k2-part="Pane"][data-detail]')
