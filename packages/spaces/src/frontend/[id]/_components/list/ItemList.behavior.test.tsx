@@ -350,7 +350,11 @@ domTest(
         groupCounts: { "date:2026-12-02": 1, "date:2026-12-07": 1, "date:2026-12-10": 4 },
       });
       const sections = [...dom.root.querySelectorAll('section[data-k2-part="Section"]')];
-      expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual(["Wednesday · Dec 2", "Later"]);
+      expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual(["Wednesday", "Later"]);
+      // a day's head says its date after the count, quietly (#4698 `meta`); Later spans many days and says none
+      expect(
+        sections.map((section) => section.querySelector("h3")?.parentElement?.querySelector("[title]")?.getAttribute("title") ?? null),
+      ).toEqual(["Dec 2", null]);
       const later = sections[1]!;
       expect(later.querySelector("h3")?.nextElementSibling?.textContent).toBe("5");
       const rows = [...later.querySelectorAll('[data-k2-part="Row"]')].map((row) => row.textContent ?? "");
@@ -375,7 +379,7 @@ domTest("the now line stands in Today between the rows before and after now, and
     expect(lines).toHaveLength(1);
     const line = lines[0]!;
     expect(line.getAttribute("aria-label")).toMatch(/^Now, /);
-    expect(line.closest('section[data-k2-part="Section"]')?.querySelector("h3")?.textContent).toMatch(/^Today/);
+    expect(line.closest('section[data-k2-part="Section"]')?.querySelector("h3")?.textContent).toBe("Today");
     // after the row of 07:00, before the row of 11:30
     expect(line.previousElementSibling?.textContent).toContain("Draft agenda");
     expect(line.nextElementSibling?.textContent).toContain("Book room");

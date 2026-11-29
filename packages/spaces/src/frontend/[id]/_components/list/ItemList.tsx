@@ -92,7 +92,9 @@ export default function ItemList(props: ItemListProps) {
         <For each={groups()}>
           {(group) => (
             <Section
-              title={group.meta ? `${group.label} · ${group.meta}` : group.label}
+              title={group.label}
+              // the day's date after the count, quietly (mockup v6, #4698 `meta`)
+              meta={group.meta}
               count={groupCount(group.key, props.groupCounts, props.dateConfig) ?? (grouped().itemsByGroup[group.key] ?? []).length}
             >
               {/* the rows of a group are a list, so today's "now" is an entry among them */}

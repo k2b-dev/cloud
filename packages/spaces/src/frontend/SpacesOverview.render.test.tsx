@@ -244,6 +244,9 @@ describe("Spaces overview", () => {
       ["Book rooms for the offsite"],
       ["Prepare the yearly report", "Sort the archive"],
     ]);
+    // Today's head says its date after the count, quietly (#4698 `meta`, mockup v6 "Today 5 Mon 30 Nov"); the others none
+    const metaOf = (body: string) => /<\/h3><span[^>]*>[^<]*<\/span><span[^>]*title="([^"]+)"/.exec(body)?.[1] ?? null;
+    expect(groups.map(([, , body]) => metaOf(body ?? ""))).toEqual([null, "Thu, Aug 20", null, null]);
     // each group's head names its count after its title
     expect(groups.map(([, , body]) => body?.match(/<\/h3><span[^>]*>([^<]+)</)?.[1])).toEqual(["2", "2", "1", "2"]);
     // Today's rows carry their time of day; urgency shows only for High and Urgent.

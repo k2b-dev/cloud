@@ -26,6 +26,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import { formatDeadline } from "@/presentation/deadline";
 import { spaceCommandMessages } from "../commands";
 import type { OverviewView } from "../overview-contracts";
 import SpacesNav, { SPACE_MARK_ICON, useSpacesNav } from "./_components/spaces-nav";
@@ -397,9 +398,14 @@ export default function SpacesOverview(props: Props) {
               <Show when={current().rows.length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
                 <For each={groups(current().rows)}>
                   {(group) => (
-                    // k2b-ui gap (UP): section head meta (date beside the title) – "Today 5 · Mon 30 Nov" in the mockup.
+                    // Today's head says its date after the count, quietly (mockup v6 "Today 5 Mon 30 Nov", #4698 `meta`).
                     <Section
                       title={groupTitle(group.id)}
+                      meta={
+                        group.id === "today"
+                          ? formatDeadline(dates.formatDateKey(new Date(day()?.at ?? props.now), props.dateConfig), props.dateConfig)
+                          : undefined
+                      }
                       // For me counts every overdue task of the reader, also those on a later page.
                       count={number(
                         group.id === "overdue" && view() === "mine" ? Math.max(day()?.overdue ?? 0, group.rows.length) : group.rows.length,
