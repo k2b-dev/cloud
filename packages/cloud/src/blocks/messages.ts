@@ -43,6 +43,8 @@ export const blockMessages = i18n.define({
       kindTable: "Table",
       kindChart: "Chart",
       kindFigures: "Key figures",
+      unitsFilled: ({ filled, total }: { filled: number; total: number }) => `${filled} of ${total} filled`,
+      noItems: "Nothing to show.",
     },
     de: {
       yes: "Ja",
@@ -81,6 +83,8 @@ export const blockMessages = i18n.define({
       kindTable: "Tabelle",
       kindChart: "Diagramm",
       kindFigures: "Kennzahlen",
+      unitsFilled: ({ filled, total }) => `${filled} von ${total} besetzt`,
+      noItems: "Nichts zu zeigen.",
     },
   },
 });

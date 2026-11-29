@@ -5,7 +5,7 @@ section: Platform services
 order: 553
 description: Show a capability result, an approval's details, and a search preview with the same declarative blocks as Code pages.
 tags: [capabilities, views, blocks, approvals, search]
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Capability views
@@ -70,7 +70,7 @@ return ok({
 Values stand in the view directly or point into `data` by path:
 
 - `{ from: ["matches"] }` takes a list from `data`. It is allowed for
-  `Stats.items`, `Table.rows`, `Detail.items`, `Cards.items`, `Choice.options`,
+  `Stats.items`, `Table.rows`, `Detail.items`, `Cards.items`, `List.items`, `Choice.options`,
   and the value lists of a chart.
 - Mappings such as `card.title: ["title"]`, `option.id: ["id"]`, or a table
   column's `path` are relative to each item.
@@ -92,6 +92,7 @@ locale.
 | `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes |
 | `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
 | `Cards`, `Image` | no | yes | yes | yes |
+| `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` | no | yes | yes | yes |
 | `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
 | `Form`, `Button` | yes | no | no | no |
 | `Choice` | no | yes | no | no |
@@ -108,12 +109,56 @@ New and changed blocks:
 | `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref` |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
+| `Timeline` | `label` (one sentence for a person who cannot see the bar), `from` and `to` (whole hours), `now?` (hours with a fraction, from the server), `spans` (at most 48: `start`, `end`, `label`, `color?`) |
+| `List` | `title?`, `items`, `empty?`, and `row: { id, title, subtitle?, meta?, time?, icon?, color?, state?, person?, people?, units?, href?, action? }`; see [Lists](#lists) |
+| `Figure` | `value` (at most 24 characters, such as `8,4°`), `icon?`, `text?`, `range?: { min, max, low, high, label, stops? }` (at most 8 stops of `{ at, color }`), `foot?` |
+| `Ticks` | `label` (one sentence: what, over which time, what happened), `slots` (1 to 96 of `ok`, `warn`, `bad`, `none`, oldest first), `foot?` |
+| `Status` | `items` (1 to 6 of `{ tone: "ok" \| "warning" \| "error" \| "neutral", text }`): a dot and words each |
+| `Links` | `label`, `items` (1 to 24 of `{ label, href, icon?, color? }`): one line of places, each with its tinted sign |
+
+A `color` is a data colour as `#rrggbb`, such as a calendar's. It never carries
+meaning; states keep their tones.
 
 The renderer, never the app, decides depth. A frame with a chart or table and a
 card with an image are islands; key figures, text lists, and the options of a
 choice stay flat. A view in the conversation has no hull of its own. Blocks
 take `width` (`third`, `half`, `twoThirds`, `full`) as a share of the row; a
 narrow place stacks them.
+
+## Lists
+
+A `List` shows rows of things. Like `Cards`, each `row` entry is a path
+relative to the item, and `items` may point into `data`:
+
+```ts
+{
+  kind: "List",
+  items: { from: ["events"] },
+  row: { id: ["id"], title: ["title"], subtitle: ["place"], time: ["start"], color: ["color"], state: ["state"], people: ["people"] },
+}
+```
+
+| Field | Value at the path |
+| --- | --- |
+| `id`, `title` | Required text |
+| `subtitle`, `meta` | Text: a second line, or a quiet note after the title such as `vor 12 min` |
+| `time` | Text such as `08:30` |
+| `icon` | A Tabler class such as `ti ti-notebook` |
+| `color` | `#rrggbb` |
+| `state` | `past` (quieter) or `current` (running now, tinted) |
+| `person` | The name of the person the row is about; the row leads with their face |
+| `people` | At most 8 names, shown as a stack of faces |
+| `units` | `{ filled, total }` whole places, `total` 1 to 24 |
+| `href` | A link, with the same rules as `Link` |
+| `action` | `{ label, href }`: `label` is literal (at most 24 characters), `href` a path. One framed link at the row's end, such as **Prüfen** |
+
+The renderer draws the rows by what they carry. When every row has `units`,
+the list shows filled places: a tick per place, open places outlined in
+amber, and the count beside them. When a row has a `time`, the list is an
+agenda: the time in front, a stroke in the row's colour, the people at the
+end. Otherwise each row leads with the person's face or the row's mark. An
+`action` is a link, never a button that changes something; a change stays a
+capability Action with its approval.
 
 ## Limits
 

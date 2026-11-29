@@ -6,7 +6,7 @@ import {
 import { codeOwnPath } from "../contracts/code-routes";
 import { blockDataAtPath } from "./bind";
 import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
-import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockSchema } from "./schema";
+import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockSchema, blockDataColor, blockIcon } from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview";
 export type BlockContext = {
@@ -70,6 +70,53 @@ const mapped = (item: unknown, path: string[], required = false): unknown => {
   return value;
 };
 
+const LIST_STATES = new Set(["past", "current"]);
+const LIST_PEOPLE = 8;
+/** Each row's mapped values have the shape the renderer draws; links follow the host's rules. */
+function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx: BlockContext): void {
+  const optional = (value: unknown, ok: (value: unknown) => boolean) => {
+    if (value !== undefined && value !== null && !ok(value)) throw new Error("blocks_mapping");
+  };
+  const text = (value: unknown) => typeof value === "string";
+  const link = (value: unknown) => {
+    if (typeof value !== "string") return false;
+    validateBlockLink(value, host, ctx);
+    return true;
+  };
+  const row = node.row;
+  for (const item of node.items) {
+    mapped(item, row.id, true);
+    mapped(item, row.title, true);
+    for (const path of [row.subtitle, row.meta, row.time, row.person]) if (path) optional(mapped(item, path), text);
+    if (row.icon) optional(mapped(item, row.icon), (value) => blockIcon.safeParse(value).success);
+    if (row.color) optional(mapped(item, row.color), (value) => blockDataColor.safeParse(value).success);
+    if (row.state) optional(mapped(item, row.state), (value) => typeof value === "string" && LIST_STATES.has(value));
+    if (row.people)
+      optional(
+        mapped(item, row.people),
+        (value) =>
+          Array.isArray(value) && value.length <= LIST_PEOPLE && value.every((name) => typeof name === "string" && name.trim() !== ""),
+      );
+    if (row.units)
+      optional(mapped(item, row.units), (value) => {
+        const filled = blockDataAtPath(value, ["filled"]);
+        const total = blockDataAtPath(value, ["total"]);
+        return (
+          typeof filled === "number" &&
+          typeof total === "number" &&
+          Number.isInteger(filled) &&
+          Number.isInteger(total) &&
+          filled >= 0 &&
+          total >= 1 &&
+          total <= 24 &&
+          filled <= total
+        );
+      });
+    if (row.href) optional(mapped(item, row.href), link);
+    if (row.action) optional(mapped(item, row.action.href), link);
+  }
+}
+
 /** Pure host validation of an already bound tree. Transport owners separately cap the complete envelope. */
 export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContext): Block[] {
   const maxBytes =
@@ -98,6 +145,8 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const check = (node: Block, depth: number): void => {
     if (++nodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
+    if (node.kind === "Links") node.items.forEach((item) => validateBlockLink(item.href, host, ctx));
+    if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Form" || node.kind === "Button") {
       if (host !== "page") throw new Error("blocks_host");
       codeOwnPath(ctx.codeId ?? ctx.appId, node.action);
