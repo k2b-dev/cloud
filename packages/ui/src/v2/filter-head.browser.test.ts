@@ -143,23 +143,31 @@ for (const width of [1440, 1024, 390])
       const found = await page.evaluate(() => {
         const bar = document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
         const quiet = document.querySelector<HTMLElement>(".k2-fbar[data-quiet]")!.getBoundingClientRect();
-        const shown = (selector: string) =>
-          [...document.querySelectorAll<HTMLElement>(selector)].some(
-            (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0,
-          );
-        const order = document.querySelector('.k2-fbar[data-quiet] [data-slot="end"] [data-k2-part="ListOrder"]')?.getBoundingClientRect();
+        const seen = (element: HTMLElement) =>
+          element.checkVisibility({ visibilityProperty: true }) &&
+          element.getBoundingClientRect().width > 0 &&
+          element.getBoundingClientRect().top >= bar.top - 0.5 &&
+          element.getBoundingClientRect().bottom <= bar.bottom + 0.5;
+        const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].some(seen);
         return {
           inside: quiet.top >= bar.top - 0.5 && quiet.bottom <= bar.bottom + 0.5,
           filter: shown(".k2-fbar-add .k2-btn") || shown(".k2-fbar > .k2-btn"),
           count: shown(".k2-fbar-results"),
-          // the order and the grouping stand as their own controls in the row while the pane has room (Spaces mockup
-          // v6 at 1440: "41 offen | Fällig ↑ | Nach Tag"); a narrower pane folds them into one menu
-          order: order !== undefined && order.width > 0 && order.top >= bar.top - 0.5 && order.bottom <= bar.bottom + 0.5,
+          // the order and the grouping stand as their own controls in the row while it has room (Spaces mockup v6 at
+          // 1440: "41 offen | Fällig ↑ | Nach Tag"); once they have none, one menu "Ansicht" holds them
+          order: shown('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn'),
+          // a part of the order or the grouping that left the end's line
+          away: [...document.querySelectorAll<HTMLElement>('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn')].some(
+            (button) => !seen(button),
+          ),
           more: shown(".k2-fbar-more"),
           folded: document.querySelectorAll('.k2-pane > [data-slot="head"] [data-k2-folded]').length,
         };
       });
-      expect(found).toEqual({ inside: true, filter: true, count: true, order: width === 1440, more: width !== 1440, folded: found.folded });
+      expect([found.inside, found.filter, found.count]).toEqual([true, true, true]);
+      // the menu "Ansicht" stands exactly while a part of the order or the grouping has left; at 1440 nothing folds
+      // (in Chromium both have room there; WebKit leaves the bar less and the grouping goes). On the phone the sheet holds them.
+      if (width >= 768) expect([found.order || found.more, found.more]).toEqual([true, found.away]);
       if (width === 1440) expect(found.folded).toBe(0);
       const block = await page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"]')!.getAttribute("data-block"));
       expect(block).toBe("line");
@@ -168,9 +176,10 @@ for (const width of [1440, 1024, 390])
     });
   });
 
-// W3: with an item open the list pane is 400 px, its head full: the quiet bar keeps "+ Filter" and the count whole in
-// the head's row (the head's fold gives up its buttons first), and no control is squeezed to nothing
-test("in a list pane of 400 px with a full head the quiet bar keeps '+ Filter' and the count, and nothing is cut", async () => {
+// W3: with an item open the list pane is 400 px, its head full. The quiet bar gives way first: "+ Filter" to its
+// symbol, its end out of sight; where even the symbol has no room it is the first entry of the head's "…". The primary
+// stays, and no control is cut or squeezed to nothing.
+test("in a list pane of 400 px with a full head the quiet bar gives way first, and nothing is cut", async () => {
   await withPage("?full", 1024, async (page) => {
     // the pane 400 px wide: the root narrows by what the pane has over that
     await page.evaluate(() => {
@@ -184,17 +193,19 @@ test("in a list pane of 400 px with a full head the quiet bar keeps '+ Filter' a
     const found = await page.evaluate(() => {
       const pane = Math.round(document.querySelector('[data-k2-part="Pane"][aria-label="Karten"]')!.getBoundingClientRect().width);
       const bar = document.querySelector(".k2-pane > [data-slot='head'] > .k2-bar")!.getBoundingClientRect();
-      const quiet = document.querySelector<HTMLElement>(".k2-fbar[data-quiet]")!.getBoundingClientRect();
-      const width = (selector: string) =>
-        Math.max(0, ...[...document.querySelectorAll<HTMLElement>(selector)].map((element) => element.getBoundingClientRect().width));
+      const add = document.querySelector<HTMLElement>(".k2-fbar-add .k2-btn")!;
+      const box = add.getBoundingClientRect();
+      const primary = document
+        .querySelector<HTMLElement>('.k2-pane > [data-slot="head"] .k2-btn[data-variant="primary"]')!
+        .getBoundingClientRect();
       return {
         pane,
-        inside: quiet.top >= bar.top - 0.5 && quiet.bottom <= bar.bottom + 0.5,
-        filter: width(".k2-fbar-add .k2-btn") > 0,
-        count: width(".k2-fbar-results") > 0,
+        // "+ Filter" in the row, at least its symbol, or the first entry of the head's "…"
+        filter: add.hasAttribute("data-k2-folded") || (box.width >= 28 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
+        primary: primary.width > 0 && primary.right <= bar.right + 0.5,
       };
     });
-    expect(found).toEqual({ pane: 400, inside: true, filter: true, count: true });
+    expect(found).toEqual({ pane: 400, filter: true, primary: true });
     const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
     expect(layout.problems).toEqual([]);
   });

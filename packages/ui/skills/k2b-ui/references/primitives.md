@@ -809,13 +809,14 @@ name wraps in a small table and ends with "…" in one with column widths.
   it. While entries are selected a
   `StatusRow selection` takes its place at the same height. While no
   filter is set the bar has no row of its own: in a pane's head it stands
-  in the head's row in one line that never wraps, chosen by CSS alone
-  (the server's page is the page the browser keeps): "+ Filter", `quick`,
-  `results`, then `end` and `display` as their own controls. In a list
-  under 1000 px `end` and `display` fold into one menu with the order, the
-  grouping and `display`; under 900 px "+ Filter" is its symbol; under
-  600 px and on the phone `quick` waits too; the head's fold
-  gives up its buttons before these parts. The first filter brings the bar
+  in the head's row in one line that never wraps: "+ Filter", `results`,
+  `quick`, then `end` and `display` as their own controls. It gives way
+  first and has only what the head's start and end leave: "+ Filter"
+  becomes its symbol, then the end's parts leave from the last one on (once
+  the order, the grouping or `display` has left, one menu holds all three),
+  and where not even the symbol has room "Filter" is the first entry of
+  the head's "…", before the tabs give way. The open tab and the primary
+  never give way. On the phone it keeps "Filter" and `results`. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
   head. `quick` is a quick way into a filter that matters now, a pressable
   `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus

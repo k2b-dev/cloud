@@ -611,14 +611,21 @@ function measureInPage(options: InPage): DomResult {
       const box = control.getBoundingClientRect();
       let clipped = false;
       const shortened = [control, ...Array.from(control.querySelectorAll("*"))].filter(endsInEllipsis);
+      const words = textBoxes(control, (node) => shortened.some((part) => part.contains(node)));
+      // A label that has wrapped wholly out of the one line of a control that clips (a button that gave way to its
+      // symbol, such as the quiet "+ Filter" in a head) is out of sight and still the control's name: no finding. A
+      // label of which one line shows and another does not is cut.
+      const clips = getComputedStyle(control).overflowY !== "visible";
+      const out = (r: DOMRect) => clips && (r.top >= box.bottom - 0.5 || r.bottom <= box.top + 0.5);
+      if (words.length > 0 && words.every(out)) continue;
       for (const part of [control, ...Array.from(control.querySelectorAll("*"))]) {
         if (part !== control && hiddenName(part)) continue;
         const style = getComputedStyle(part);
         if (style.overflowX !== "visible" && part.scrollWidth > part.clientWidth + 1 && !endsInEllipsis(part)) clipped = true;
       }
       const clip = hardClipX(control);
-      for (const r of textBoxes(control, (node) => shortened.some((part) => part.contains(node))))
-        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5) clipped = true;
+      for (const r of words)
+        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5 || out(r)) clipped = true;
       // A button the end of a bar cuts before the page is alive folds into its "…" once the bar measures (`Bar`): on the
       // server's page the end cuts what it has no room for, from its start, so the parts at its end stay whole.
       const folds =

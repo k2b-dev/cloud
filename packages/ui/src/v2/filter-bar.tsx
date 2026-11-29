@@ -32,7 +32,7 @@ import type {
 } from "./list-query";
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
-import { Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { Dialog } from "./overlays";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
@@ -542,6 +542,47 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const quick = resolveChildren(() => props.quick);
   const hasTail = () =>
     tail() !== undefined || quick() !== undefined || Boolean(props.display?.length) || (quiet() && props.results !== undefined);
+  // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
+  // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
+  // tree. Nothing here moves a part.
+  const watchTail = (end: HTMLElement) => {
+    if (isServer || typeof ResizeObserver === "undefined") return;
+    const parts = (element: Element): HTMLElement[] =>
+      [...element.children].flatMap((child) => {
+        if (!(child instanceof HTMLElement) || child.classList.contains("k2-fbar-gap")) return [];
+        return getComputedStyle(child).display === "contents" ? parts(child) : [child];
+      });
+    const mark = () => {
+      const line = quiet() && end.closest('[data-block="line"]') !== null;
+      const style = getComputedStyle(end);
+      // where the end's one line in sight ends: a part that starts there or below has wrapped out of sight
+      const below = end.getBoundingClientRect().top + end.clientHeight - (Number.parseFloat(style.paddingBottom) || 0) - 1;
+      const wrapped = (part: HTMLElement) => part.getClientRects().length > 0 && part.getBoundingClientRect().top >= below;
+      const gap = end.querySelector<HTMLElement>(":scope > .k2-fbar-gap");
+      const covered = gap !== null && gap.getClientRects().length > 0 && !wrapped(gap);
+      for (const part of parts(end)) {
+        const away = line && (part.classList.contains("k2-fbar-more") ? covered : wrapped(part));
+        part.toggleAttribute("data-k2-wrapped", away);
+        part.inert = away;
+      }
+    };
+    const sizes = new ResizeObserver(mark);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(end);
+      for (const part of parts(end)) sizes.observe(part);
+    };
+    const content = new MutationObserver(() => {
+      watch();
+      mark();
+    });
+    watch();
+    content.observe(end, { childList: true, subtree: true, characterData: true });
+    onCleanup(() => {
+      sizes.disconnect();
+      content.disconnect();
+    });
+  };
   // The phone's one menu of how the list shows: the sort, the grouping, then the app's own choices (display).
   const viewSections = (): MenuEntry[] => {
     const sort = sortSection(props.query, props.state, t(), apply);
@@ -623,9 +664,10 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           }}
         </For>
         <span class="k2-fbar-add">
-          <Menu icon="plus" items={addEntries()}>
+          {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
+          <ActionMenu icon="plus" items={addEntries()}>
             {t().addFilter}
-          </Menu>
+          </ActionMenu>
         </span>
         <Show when={changed()}>
           <span class="k2-fbar-reset">
@@ -655,7 +697,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         </span>
       </Show>
       <Show when={hasTail()}>
-        <div class="k2-fbar-tail" data-slot="end">
+        <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
           <Show when={quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
           <Show when={props.results}>
             <span class="k2-fbar-results">{props.results}</span>
@@ -673,9 +715,10 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               );
             }}
           </For>
-          {/* in a head's row (quiet) the order, the grouping and the display stand in one menu, so the row keeps the
-              same few parts on every width and on the server; the end waits for the bar's own row (v2.css) */}
+          {/* in a head's row (quiet) the end keeps one line: once a part has no room, one menu holds the order, the
+              grouping and the display; until then the end's last piece covers it (v2.css) */}
           <Show when={quiet() && viewSections().length > 0}>
+            <span class="k2-fbar-gap" aria-hidden="true" />
             <span class="k2-fbar-more">
               <Menu icon="adjustments-horizontal" label={t().view} items={viewSections()} />
             </span>

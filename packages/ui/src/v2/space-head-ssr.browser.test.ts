@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-space-head.client";
+
+// A space's list head (W3, #4671; test/v2-space-head.fixture.tsx): tabs of views, a search, people, the space's "…" and
+// the primary. In a head the open tab and the primary never give way, and the page the server sends is the page the
+// browser keeps: the same controls in sight, nothing over the bar's edge, before and after it comes alive.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; } .case { position: relative; height: 400px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let client: string;
+let server: { html: string; script: string };
+const temp = mkdtempSync(resolve(tmpdir(), "k2-v2-space-head-"));
+beforeAll(async () => {
+  const serverFile = resolve(temp, "server.js");
+  await Bun.write(serverFile, await bundleV2Entry("v2-space-head.server.tsx", "ssr"));
+  const { render }: { render: () => { html: string; script: string } } = await import(serverFile);
+  server = render();
+  [client, browser] = await Promise.all([bundleV2Entry("v2-space-head.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(temp, { recursive: true, force: true });
+});
+
+/** The page as the server sent it; with `live` hydrated. */
+const withPage = async (width: number, live: boolean, run: (page: Page) => Promise<void>, extra = "") => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss} ${extra}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+    );
+    if (live) {
+      await page.addScriptTag({ content: client });
+      await page.waitForFunction(() => window.__k2Hydrated === true);
+    }
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** What the list's head shows: the pane's width, the tabs and controls in sight, and what lies over the bar's edges. */
+const look = (page: Page, which: string) =>
+  page.evaluate((which) => {
+    const pane = document.querySelector<HTMLElement>(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"]`)!;
+    const bar = pane.querySelector<HTMLElement>(':scope > [data-slot="head"] > .k2-bar')!;
+    const box = bar.getBoundingClientRect();
+    const style = getComputedStyle(bar);
+    const left = box.left + Number.parseFloat(style.paddingLeft);
+    const right = box.right - Number.parseFloat(style.paddingRight);
+    // in sight: shown, not cut away by a box that clips it (a part the end's line let go wraps below it), and not
+    // covered at its middle (the menu that the end's last piece covers)
+    const inSight = (element: HTMLElement) => {
+      const own = element.getBoundingClientRect();
+      if (!element.checkVisibility({ visibilityProperty: true }) || own.width < 1) return false;
+      for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) {
+        const clip = getComputedStyle(around);
+        if (clip.overflowX === "visible" && clip.overflowY === "visible") continue;
+        const edge = around.getBoundingClientRect();
+        if (Math.min(own.right, edge.right) - Math.max(own.left, edge.left) < 1) return false;
+        if (Math.min(own.bottom, edge.bottom) - Math.max(own.top, edge.top) < 1) return false;
+      }
+      const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, own.left + own.width / 2)), own.top + own.height / 2);
+      return top !== null && (element === top || element.contains(top));
+    };
+    const name = (element: HTMLElement) => (element.getAttribute("aria-label") || element.textContent || "").trim();
+    const controls = [...bar.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn, .k2-input, .k2-avs, .k2-fbar-results")].filter(inSight);
+    return {
+      pane: Math.round(pane.getBoundingClientRect().width),
+      tabs: [...bar.querySelectorAll<HTMLElement>(".k2-tab")].filter(inSight).map(name),
+      current: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"], .k2-tab[aria-selected="true"]')].some(inSight),
+      shown: controls.map(name),
+      // a control whose box reaches over the bar's content edges by more than half a pixel
+      over: controls
+        .filter((element) => {
+          const own = element.getBoundingClientRect();
+          return own.right > right + 0.5 || own.left < left - 0.5;
+        })
+        .map((element) => `${name(element)} ${Math.round(element.getBoundingClientRect().right - right)}`),
+    };
+  }, which);
+
+/** Whether the live head folded: buttons of its end into "…", or tabs into "Mehr". */
+const folded = (page: Page, which: string) =>
+  page.evaluate(
+    (which) =>
+      document.querySelectorAll(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] [data-k2-folded]`)
+        .length > 0 ||
+      [
+        ...document.querySelectorAll(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] .k2-tab`),
+      ].some((tab) => tab.textContent?.startsWith("Mehr") && (tab as HTMLElement).checkVisibility()),
+    which,
+  );
+
+// "item400": W3's measure, a list pane of 400 px beside the open item at 1024 px (the box narrowed by what the list
+// has over 400 px with the item beside it at that width)
+const cases = [
+  { width: 390, which: "list", extra: "" },
+  { width: 1024, which: "list", extra: "" },
+  { width: 1024, which: "item", extra: "" },
+  { width: 1024, which: "item", extra: '.case[data-case="item"] { width: 802px; }', pane: 400 },
+  { width: 1440, which: "list", extra: "" },
+  { width: 1440, which: "item", extra: "" },
+];
+for (const { width, which, extra, pane } of cases)
+  test(`${width} px, ${which}${pane ? ` in ${pane} px` : ""}: the open tab and the primary stay and nothing lies over the edge, on the server's page and live`, async () => {
+    let sent: Awaited<ReturnType<typeof look>> | undefined;
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        sent = await look(page, which);
+      },
+      extra,
+    );
+    await withPage(
+      width,
+      true,
+      async (page) => {
+        const live = await look(page, which);
+        if (pane) expect(live.pane).toBe(pane);
+        for (const head of [sent!, live]) {
+          expect(head.over).toEqual([]);
+          // on the phone the floating button stands for the primary (`floats`)
+          if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
+        }
+        expect(live.current).toBe(true);
+        // the quiet bar gave way first: a head that folds leaves the bar its least, the filter button's symbol
+        // (bar-fold counts it so); where nothing folds, the server's head is the live one. Where the head folds, the
+        // server still shows it unfolded until the page is alive: that is bar-fold's, on main too (DP2 → coordinator)
+        if (!(await folded(page, which))) expect(sent).toEqual(live);
+      },
+      extra,
+    );
+  });
