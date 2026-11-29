@@ -95,10 +95,13 @@ const recordsViewProps = (overrides: Partial<RecordsViewProps>): RecordsViewProp
 test("server HTML shows the SSR records as loaded on v2, with no loading placeholder", () => {
   const html = renderToString(() => createComponent(RecordsView, recordsViewProps({})));
   expect(html).toContain("Draft the brochure");
-  expect(html).toContain('data-k2-part="Table"');
-  expect(html).toContain('aria-label="Search records"');
+  // the ported table of the mockup (records.port.css) in the column's Canvas
+  expect(html).toContain('<table class="gr-tbl"');
+  // head rule (29.11.): search and the main action stand at the top of the sidebar, not in the head
+  expect(html).not.toContain('aria-label="Search records"');
   expect(html).not.toContain('data-k2-part="Loading"');
-  expect(html).not.toMatch(/\bclass="(?!k2-|ti )[^"]*"/);
+  // outside the port's drawing only v2's own classes
+  expect(html).not.toMatch(/\bclass="(?!k2-|ti |gr-| *")[^"]*"/);
 });
 
 test("server HTML shows a failed server read as its error with a retry, not as an empty table", () => {

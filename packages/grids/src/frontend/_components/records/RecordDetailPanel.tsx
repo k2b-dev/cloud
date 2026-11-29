@@ -613,6 +613,8 @@ export default function RecordDetailPanel(props: Props) {
     shown().filter(
       (field) =>
         field.id !== titleField()?.id &&
+        // the record's number stands in its head's line
+        !(field.type === "id" && recordNumber(shown(), rec) === String(rec.data[field.id] ?? "")) &&
         !factIds().has(field.id) &&
         (readsInLine(field) || isShortText(field, rec.data[field.id]) || singleLink(field, rec) !== undefined) &&
         !["created_at", "updated_at", "created_by", "updated_by"].includes(field.type),
@@ -1183,7 +1185,7 @@ export default function RecordDetailPanel(props: Props) {
                             <div class="gd-main">
                               <Show when={detailFacts(rec).length > 0}>
                                 <section class="gd-sec" aria-label={page().details}>
-                                  <h3>{page().details}</h3>
+                                  <h2>{page().details}</h2>
                                   <dl class="gd-fl">
                                     <For each={detailFacts(rec)}>
                                       {(fact) => (
@@ -1199,7 +1201,7 @@ export default function RecordDetailPanel(props: Props) {
                               <For each={longFields(rec)}>
                                 {(field) => (
                                   <section class="gd-sec" aria-label={field.name}>
-                                    <h3>{field.name}</h3>
+                                    <h2>{field.name}</h2>
                                     <Show
                                       when={field.type === "longtext" && typeof rec.data[field.id] === "string"}
                                       fallback={fullValue(field, rec)}
@@ -1217,16 +1219,16 @@ export default function RecordDetailPanel(props: Props) {
                                     recordRows({ field, value: rec.data[field.id], now: now(), timeZone: timeZone(), locale: locale() });
                                   return (
                                     <section class="gd-sec" aria-label={field.name}>
-                                      <h3>
+                                      <h2>
                                         {field.name} <em>{list().rows.length}</em>
                                         <Show when={editable(rec)}>
-                                          <span class="gd-h3end">
+                                          <span class="gd-hend">
                                             <Button icon="pencil" onClick={() => void handleEdit(rec)}>
                                               {page().addRow({ name: field.name })}
                                             </Button>
                                           </span>
                                         </Show>
-                                      </h3>
+                                      </h2>
                                       <Show when={list().rows.length > 0} fallback={<p class="gd-muted">{page().rows({ count: 0 })}</p>}>
                                         <table class="gd-tbl">
                                           <thead>
@@ -1273,7 +1275,7 @@ export default function RecordDetailPanel(props: Props) {
                               <Show when={mode() === "live" && !props.detail()?.combinedOrigin && mayHaveLinks(rec)}>
                                 {/* k2b-ui gap: linked and referencing records as rows with load more come with v2 list
                                     virtualization (lane MW); the shared links section keeps its pages meanwhile. */}
-                                <section class="gd-sec gd-v1" aria-label={page().links}>
+                                <div class="gd-sec gd-v1">
                                   <RecordLinks
                                     baseId={props.baseId}
                                     tableId={props.tableId}
@@ -1283,12 +1285,12 @@ export default function RecordDetailPanel(props: Props) {
                                     initialPage={props.detail()?.referencedBy}
                                     revision={props.detail()}
                                   />
-                                </section>
+                                </div>
                               </Show>
                               <Show when={props.detail()?.combinedOrigin}>
                                 {(origin) => (
                                   <section class="gd-sec" aria-label={t().combinedSource}>
-                                    <h3>{t().combinedSource}</h3>
+                                    <h2>{t().combinedSource}</h2>
                                     <dl class="gd-fl">
                                       <dt>{t().publishedFromLabel}</dt>
                                       <dd>{`${origin().source.baseName} · ${origin().source.tableName}`}</dd>
@@ -1310,14 +1312,14 @@ export default function RecordDetailPanel(props: Props) {
                             {/* who and what happened: the history with its note field, then the attachments */}
                             <aside class="gd-side" aria-label={page().history}>
                               <section class="gd-sec" aria-label={page().history}>
-                                <h3>
+                                <h2>
                                   {page().history}
                                   <Show when={history.items().length > TIMELINE_FOLD}>
                                     <button type="button" class="gd-lnk" onClick={() => history.setAll(!history.all())}>
                                       {history.all() ? page().showFewer : page().showAll({ count: history.items().length })}
                                     </button>
                                   </Show>
-                                </h3>
+                                </h2>
                                 <Show when={history.permissions().canWrite}>
                                   <form
                                     class="gd-compose"
@@ -1435,12 +1437,12 @@ export default function RecordDetailPanel(props: Props) {
                                 {/* k2b-ui gap: attachments as Tiles media with upload by dropping (lane DP/Y2); the files keep
                                     their previews and every deed in their own drawing meanwhile, on the column's text edge. */}
                                 <section class="gd-sec gd-v1" aria-label={page().attachments}>
-                                  <h3>
+                                  <h2>
                                     {page().attachments}
                                     <Show when={attachmentCount() > 0}>
                                       <em>{attachmentCount()}</em>
                                     </Show>
-                                  </h3>
+                                  </h2>
                                   <For each={fileFields()}>
                                     {(field) => (
                                       <RecordFileField

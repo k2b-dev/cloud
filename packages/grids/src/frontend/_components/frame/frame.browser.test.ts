@@ -577,10 +577,11 @@ describe("a table's records, ported from the mockup", () => {
   test("the keyboard reaches the filters, the column heads and each record; Enter opens it and Back returns to its row", async () => {
     const { context, tab, errors } = await openRecords(wide, table);
     try {
-      // past the sidebar and the head's tabs, Tab enters the body: "+ Filter" first, then the order, the sort heads and
-      // the rows (the head has no search and no main action: they stand at the top of the sidebar)
+      // from the head's last deed (its tabs, then "…"; no search and no main action: they stand at the top of the
+      // sidebar) Tab enters the body: "+ Filter" first, then the order, the sort heads and the rows
+      await tab.locator("[data-slot=head]").getByRole("button", { name: "Weitere Aktionen" }).focus();
       let seen = await focusedInCanvas(tab);
-      for (let step = 0; step < 40 && !seen; step++) {
+      for (let step = 0; step < 6 && !seen; step++) {
         await tab.keyboard.press("Tab");
         seen = await focusedInCanvas(tab);
       }

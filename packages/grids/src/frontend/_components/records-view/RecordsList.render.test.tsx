@@ -48,7 +48,7 @@ describe("a table's records, ported from the mockup", () => {
     expect(html).toContain("2026-12-01");
     expect(html).toContain('href="/app/grids/base/table/table?record=record-0"');
     // amounts stand at the end of their column
-    expect(html).toMatch(/<th scope="col" class="gr-num"[^>]*>Betrag/);
+    expect(html).toMatch(/<th scope="col" class="gr-num[^"]*"[^>]*>Betrag/);
     // the cells draw only the port's own classes (styles/records.port.css) and the icons' and faces' of @k2b/ui
     expect(html).not.toMatch(/\bclass="(?!gr-|k2-|ti )[^"]*"/);
   });

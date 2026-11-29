@@ -12,7 +12,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
-.gd-record :where(h1, h3, p, dl, dd, ol) {
+.gd-record :where(h1, h2, p, dl, dd, ol) {
   margin: 0;
   padding: 0;
 }
@@ -163,7 +163,7 @@
 .gd-sec:first-child {
   border-top: 0;
 }
-.gd-sec h3 {
+.gd-sec h2 {
   font-size: 15px;
   font-weight: 600;
   color: var(--k2-text);
@@ -173,13 +173,13 @@
   gap: 8px;
   min-height: 26px;
 }
-.gd-sec h3 em {
+.gd-sec h2 em {
   font-style: normal;
   color: var(--k2-subtle);
   font-weight: 400;
   font-size: 13px;
 }
-.gd-h3end,
+.gd-hend,
 .gd-lnk {
   margin-left: auto;
 }

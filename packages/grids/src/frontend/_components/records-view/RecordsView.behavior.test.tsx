@@ -35,11 +35,15 @@ if (!isServer) {
   } as unknown as typeof ResizeObserver;
 }
 
-/** Types a search into the head's field and sends it with Enter, as a person does. */
-const search = (input: HTMLInputElement, text: string) => {
-  input.value = text;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+/**
+ * A search as the table receives it: the address's `q`, as the global search, a link or Back hand it over (the head has
+ * no search field of its own, head rule 29.11.).
+ */
+const search = (text: string) => {
+  const url = new URL(window.location.href);
+  url.searchParams.set("q", text);
+  window.history.pushState(null, "", `${url.pathname}${url.search}`);
+  window.dispatchEvent(new Event("popstate"));
 };
 /** Whether the status row shows that the records refresh. */
 const refreshing = (root: Element) => root.querySelector(".k2-status-busy .k2-icon") !== null;
@@ -309,14 +313,13 @@ domTest(
     };
     const { RecordsView } = modules!;
     const dispose = render(() => createComponent(RecordsView, recordsViewProps({})), dom.root);
-    const searchInput = () => dom.root.querySelector<HTMLInputElement>('input[type="search"]')!;
     try {
       await Bun.sleep(0);
       expect(queries).toEqual([]);
       expect(dom.root.textContent).toContain("Draft the brochure");
       expect(refreshing(dom.root)).toBe(false);
 
-      search(searchInput(), "venue");
+      search("venue");
       await waitFor(() => queries.length === 1);
       expect(queries).toEqual(["venue"]);
       // k2b-ui gap: a table page's filter bar has no refresh mark yet; the old rows stay until the new ones come
@@ -425,7 +428,6 @@ domTest("an empty table keeps its empty state while a search loads, and only a f
     () => createComponent(RecordsView, recordsViewProps({ initialData: { items: [], nextCursor: null }, relationLabels: {} })),
     dom.root,
   );
-  const searchInput = () => dom.root.querySelector<HTMLInputElement>('input[type="search"]')!;
   const text = () => dom.root.textContent ?? "";
   try {
     await Bun.sleep(0);
@@ -433,7 +435,7 @@ domTest("an empty table keeps its empty state while a search loads, and only a f
     expect(dom.root.querySelector("table")).toBeNull();
     observer.observe(dom.root, { childList: true, subtree: true });
 
-    search(searchInput(), "venue");
+    search("venue");
     await waitFor(() => reads > 0);
     expect(text()).toContain("No records yet");
     expect(dom.root.querySelector("table")).toBeNull();
@@ -604,7 +606,8 @@ const mountTableEditor = async (overrides: Partial<RecordsViewProps>) => {
   return {
     api,
     reads,
-    searchInput: () => document.querySelector<HTMLInputElement>('input[type="search"]'),
+    /** The search the table holds: its address's `q`. */
+    searchText: () => new URL(window.location.href).searchParams.get("q"),
     readScope,
     addTextField,
     deleteField,
@@ -619,12 +622,16 @@ const mountTableEditor = async (overrides: Partial<RecordsViewProps>) => {
   };
 };
 
-domTest("a new table shows the search as soon as it has a searchable field", async () => {
+// The search itself comes from the global search through the address (head rule 29.11.); the table offers where it looks.
+domTest("a new table offers where its search looks as soon as it has a searchable field", async () => {
   const page = await mountTableEditor({ fields: [], initialData: { items: [], nextCursor: null }, relationLabels: {} });
   try {
-    expect(page.searchInput()).toBeNull();
+    expect((await page.readScope())?.offered ?? []).toEqual([]);
     await page.addTextField("Keyword");
-    await waitFor(() => page.searchInput() !== null);
+    for (let tries = 0; ((await page.readScope())?.offered.length ?? 0) === 0; tries++) {
+      if (tries > 50) throw new Error("The scope did not offer the new field in time");
+      await Bun.sleep(20);
+    }
     expect(await page.readScope()).toEqual({ offered: ["Keyword"], selected: [] });
   } finally {
     page.cleanup();
@@ -649,7 +656,7 @@ domTest("deleting a field removes it from the search scope and from a search tha
     const namesDeletedField = (read: { query: RecordQuery }) => read.query.search?.fieldIds?.includes(notesField.id) === true;
     expect(page.reads.filter(namesDeletedField).every((read) => read.signal?.aborted)).toBe(true);
     expect(page.reads.at(-1)?.query.search).toEqual({ q: "venue", fieldIds: [] });
-    expect(page.searchInput()?.value).toBe("venue");
+    expect(page.searchText()).toBe("venue");
     expect(new URL(window.location.href).searchParams.get("qFields")).toBeNull();
     expect(new URL(window.location.href).searchParams.get("q")).toBe("venue");
   } finally {
@@ -670,7 +677,7 @@ domTest("going back to a search limited to a deleted field searches the remainin
 
     expect(page.reads.slice(readsBeforeBack).map((read) => read.query.search)).toEqual([{ q: "stage", fieldIds: [] }]);
     expect(await page.readScope()).toEqual({ offered: ["Title"], selected: [] });
-    expect(page.searchInput()?.value).toBe("stage");
+    expect(page.searchText()).toBe("stage");
   } finally {
     page.cleanup();
   }
@@ -754,7 +761,7 @@ domTest("a field restored elsewhere returns to the search scope with the table's
     }
     // The restored field is offered again, but the search that dropped it stays as the person left it.
     expect(await page.readScope()).toEqual({ offered: ["Title", "Notes", "Due"], selected: [] });
-    expect(page.searchInput()?.value).toBe("venue");
+    expect(page.searchText()).toBe("venue");
   } finally {
     page.cleanup();
   }
