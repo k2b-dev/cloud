@@ -201,7 +201,8 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             { title: t().series, width: { min: 70, default: 90 }, align: "end", cell: (row) => row.series, drop: true },
             {
               title: t().status,
-              width: { min: 110, default: 130 },
+              // a state is its dot and its word in the row's type; the longest word ("Beeinträchtigt") needs 108 px
+              width: { min: 120, default: 150 },
               // Degraded: the collector ran, but its source is unreachable, so the series exist with zeroed values.
               cell: (row) =>
                 row.status === "ok" ? (
