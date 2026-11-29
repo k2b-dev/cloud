@@ -4,7 +4,7 @@ import { For, type JSX, Show } from "solid-js";
  * MOCKUP PORT (cloud-dev/spaces-v2-mockup v6, frame "settings"): the settings' markup as the mockup draws it, styled
  * by `styles/settings.port.css` (scope `.sp-set`). This module imports nothing from @k2b/ui/v2: it only lays out; the
  * controls, menus and dialogs inside come from the library through the sections that use it. The screen places it
- * inside its `Canvas`.
+ * inside its `Canvas`. Each root carries `data-port`: the v2 measurement and rows treat what is inside as ported markup.
  */
 
 /** A hex colour for a style, or nothing (a stored colour reaches a style only as a hex colour, #4367). */
@@ -15,7 +15,7 @@ export type PortTab = { id: string; label: string; href: string; current: boolea
 /** The settings' one head row: the Space's mark, the page's name and its tabs as links (the address keeps the tab). */
 export function PortHead(props: { title: string; color: string; icon: string; label: string; tabs: PortTab[] }) {
   return (
-    <div class="sp-set" style={{ "--sp-c": hex(props.color) }}>
+    <div class="sp-set" data-port="" style={{ "--sp-c": hex(props.color) }}>
       <div class="sp-shead1">
         <span class="sp-ttl">
           <span class="sp-mark sp-m24" aria-hidden="true">
@@ -50,7 +50,7 @@ export function PortHead(props: { title: string; color: string; icon: string; la
 /** The settings' body: its sections one under the other, each its name beside its content. */
 export function PortBody(props: { color: string; children: JSX.Element }) {
   return (
-    <div class="sp-set" style={{ "--sp-c": hex(props.color) }}>
+    <div class="sp-set" data-port="" style={{ "--sp-c": hex(props.color) }}>
       <div class="sp-body">{props.children}</div>
     </div>
   );

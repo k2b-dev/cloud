@@ -1353,7 +1353,8 @@ export default function KanbanBoard(props: Props) {
   return (
     // MOCKUP PORT (spaces-v2-mockup v6, frame "kanban"): the board's markup as the mockup draws it, styled by
     // styles/board.port.css (scope `.sp-board`); the behaviour (drag and drop, keys, menus) is the board's own.
-    <div class="sp-board">
+    // `data-port`: the v2 measurement treats the board as ported markup.
+    <div class="sp-board" data-port="">
       <p id={`spaces-kanban-shortcuts-${props.spaceId}`} class="sr-only">
         {props.canWrite ? t.kanbanKeyboardHelp : t.kanbanKeyboardHelpReadOnly}
       </p>
