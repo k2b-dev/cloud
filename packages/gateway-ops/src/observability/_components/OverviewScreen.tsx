@@ -1,6 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { Button, Canvas, Failed, Icon, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../messages";
 import { type OverviewSignal, type OverviewState, overviewHref, overviewQuery, overviewRanges } from "../overview";
 
@@ -75,85 +75,23 @@ const BARS_H = 56;
 const CHART_W = 600;
 const CHART_H = 150;
 
-/** The bars of the hero, drawn as the mockup draws them: the last one is now, an empty interval keeps a sliver. */
-const Bars = (props: { values: number[]; label: string }) => {
-  const max = () => Math.max(1, ...props.values);
-  const width = () => props.values.length * 4 - 1;
-  return (
-    <svg class="gw-ov-bars" viewBox={`0 0 ${width()} ${BARS_H}`} preserveAspectRatio="none" role="img" aria-label={props.label}>
-      <For each={props.values}>
-        {(value, index) => {
-          const height = value > 0 ? Math.max(4, Math.round((value / max()) * BARS_H)) : 4;
-          return (
-            <rect
-              x={index() * 4}
-              y={BARS_H - height}
-              width={3}
-              height={height}
-              rx={0.5}
-              data-now={index() === props.values.length - 1 ? "" : undefined}
-              data-none={value === 0 && index() !== props.values.length - 1 ? "" : undefined}
-            />
-          );
-        }}
-      </For>
-    </svg>
-  );
+/** The hero's bars as the mockup draws them: the last one is now, an empty interval keeps a sliver. */
+const barRects = (values: number[]) => {
+  const max = Math.max(1, ...values);
+  return values.map((value, index) => {
+    const height = value > 0 ? Math.max(4, Math.round((value / max) * BARS_H)) : 4;
+    return { x: index * 4, y: BARS_H - height, height, now: index === values.length - 1, none: value === 0 && index !== values.length - 1 };
+  });
 };
 
-/** The two severity lines over the window, with a base line and a middle line. */
-const SeverityChart = (props: { warnings: number[]; errors: number[]; label: string }) => {
-  const max = () => Math.max(1, ...props.warnings, ...props.errors);
-  const points = (values: number[]) =>
-    values
-      .map(
-        (value, index) =>
-          `${((index / Math.max(1, values.length - 1)) * CHART_W).toFixed(1)},${(CHART_H - (value / max()) * (CHART_H - 8)).toFixed(1)}`,
-      )
-      .join(" ");
-  return (
-    <svg class="gw-ov-chart" viewBox={`0 0 ${CHART_W} ${CHART_H}`} preserveAspectRatio="none" role="img" aria-label={props.label}>
-      <line x1="0" x2={CHART_W} y1={CHART_H} y2={CHART_H} />
-      <line x1="0" x2={CHART_W} y1={CHART_H / 2} y2={CHART_H / 2} />
-      <polyline points={points(props.warnings)} vector-effect="non-scaling-stroke" />
-      <polyline points={points(props.errors)} vector-effect="non-scaling-stroke" />
-    </svg>
-  );
-};
-
-/** An object's sign in its colour. */
-const Mark = (props: { icon: string; color?: string; size?: 28 }) => (
-  <span class="gw-ov-mark" data-size={props.size} style={{ "--gw-c": props.color }} aria-hidden="true">
-    <Icon name={props.icon} />
-  </span>
-);
-
-const State = (props: { tone: Tone; children: JSX.Element }) => (
-  <span class="gw-ov-state" data-tone={props.tone}>
-    <span class="gw-ov-dot" data-tone={props.tone === "off" ? undefined : props.tone} />
-    {props.children}
-  </span>
-);
-
-/** A section in a column: its title, a quiet count or note, and the way to the page that has it all. */
-const Head = (props: { title: string; note?: string; more?: { label: string; href: string } }) => (
-  <div class="gw-ov-cshead">
-    <h2>{props.title}</h2>
-    <Show when={props.note}>
-      <em>{props.note}</em>
-    </Show>
-    <Show when={props.more}>
-      {(more) => (
-        <a class="gw-ov-more" href={more().href}>
-          {more().label}
-          <span class="gw-ov-chev" aria-hidden="true">
-            <Icon name="chevron-right" />
-          </span>
-        </a>
-      )}
-    </Show>
-  </div>
-);
+/** A severity line over the window as SVG points, against the larger of both series. */
+const linePoints = (values: number[], max: number) =>
+  values
+    .map(
+      (value, index) =>
+        `${((index / Math.max(1, values.length - 1)) * CHART_W).toFixed(1)},${(CHART_H - (value / Math.max(1, max)) * (CHART_H - 8)).toFixed(1)}`,
+    )
+    .join(" ");
 
 /**
  * Operations at a glance, ported from the approved mockup (cloud-dev/v2-gwops-rest v7, 01-overview): the window and a
@@ -170,16 +108,21 @@ export default function OverviewScreen(props: OverviewScreenProps) {
   const online = () => props.apps?.filter((app) => app.status !== "bad").length ?? 0;
   const signalTone = (signal: OverviewSignal): Tone =>
     signal.severity === "critical" ? "bad" : signal.severity === "warning" ? "warn" : undefined;
-  const serviceState = (status: "ok" | "warn" | "bad" | undefined) =>
-    status === "bad" ? (
-      <State tone="bad">{t().stateDown}</State>
-    ) : status === "warn" ? (
-      <State tone="warn">{t().stateCheck}</State>
-    ) : status === "ok" ? (
-      <State tone={undefined}>{t().healthy}</State>
-    ) : (
-      <State tone="off">{t().unavailable}</State>
-    );
+  // a state in a dot and a word: neutral when good, colour only for a problem
+  const serviceState = (status: "ok" | "warn" | "bad" | undefined): { tone: Tone; word: string } =>
+    status === "bad"
+      ? { tone: "bad", word: t().stateDown }
+      : status === "warn"
+        ? { tone: "warn", word: t().stateCheck }
+        : status === "ok"
+          ? { tone: undefined, word: t().healthy }
+          : { tone: "off", word: t().unavailable };
+  const appState = (status: OverviewApp["status"]): { tone: Tone; word: string } =>
+    status === "bad"
+      ? { tone: "bad", word: t().offline }
+      : status === "warn"
+        ? { tone: "warn", word: t().stateCheck }
+        : { tone: undefined, word: t().online };
   return (
     <AdminWorkspace nav={props.nav}>
       <Pane label={t().observability} scrollKey="gateway-ops-overview">
@@ -219,7 +162,27 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                 </a>
                 <Show when={props.hero.bars.length > 1}>
                   <div class="gw-ov-trend">
-                    <Bars values={props.hero.bars} label={props.hero.barsLabel} />
+                    <svg
+                      class="gw-ov-bars"
+                      viewBox={`0 0 ${props.hero.bars.length * 4 - 1} ${BARS_H}`}
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label={props.hero.barsLabel}
+                    >
+                      <For each={barRects(props.hero.bars)}>
+                        {(bar) => (
+                          <rect
+                            x={bar.x}
+                            y={bar.y}
+                            width={3}
+                            height={bar.height}
+                            rx={0.5}
+                            data-now={bar.now ? "" : undefined}
+                            data-none={bar.none ? "" : undefined}
+                          />
+                        )}
+                      </For>
+                    </svg>
                     <div class="gw-ov-tcap" aria-hidden="true">
                       <span>{props.hero.caption[0]}</span>
                       <span>{props.hero.caption[1]}</span>
@@ -279,11 +242,16 @@ export default function OverviewScreen(props: OverviewScreenProps) {
             <div class="gw-ov-cols">
               <div class="gw-ov-main">
                 <section class="gw-ov-cs" aria-label={t().failingRoutes}>
-                  <Head
-                    title={t().failingRoutes}
-                    note={props.routes.error ? undefined : String(props.routes.rows.length)}
-                    more={{ label: t().telemetry, href: props.routes.href }}
-                  />
+                  <div class="gw-ov-cshead">
+                    <h2>{t().failingRoutes}</h2>
+                    <Show when={props.routes.error ? undefined : String(props.routes.rows.length)}>{(note) => <em>{note()}</em>}</Show>
+                    <a class="gw-ov-more" href={props.routes.href}>
+                      {t().telemetry}
+                      <span class="gw-ov-chev" aria-hidden="true">
+                        <Icon name="chevron-right" />
+                      </span>
+                    </a>
+                  </div>
                   <Show when={!props.routes.error} fallback={<Failed text={props.routes.error ?? ""} onRetry={() => location.reload()} />}>
                     <Show when={props.routes.rows.length > 0} fallback={<p class="gw-ov-empty">{t().noFailingRoutes}</p>}>
                       <table class="gw-ov-tbl gw-ov-hide-p">
@@ -307,7 +275,9 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                                 </td>
                                 <td>
                                   <span class="gw-ov-cellnm">
-                                    <Mark icon={row.app.icon} color={row.app.color} />
+                                    <span class="gw-ov-mark" style={{ "--gw-c": row.app.color }} aria-hidden="true">
+                                      <Icon name={row.app.icon} />
+                                    </span>
                                     <span>{row.app.label}</span>
                                   </span>
                                 </td>
@@ -328,7 +298,9 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                           {(row) => (
                             <li>
                               <a class="gw-ov-r" href={row.href}>
-                                <Mark icon={row.app.icon} color={row.app.color} size={28} />
+                                <span class="gw-ov-mark" data-size="28" style={{ "--gw-c": row.app.color }} aria-hidden="true">
+                                  <Icon name={row.app.icon} />
+                                </span>
                                 <span class="gw-ov-r-main">
                                   <span class="gw-mono">{row.route}</span>
                                   <span class="gw-ov-r-meta">
@@ -349,11 +321,16 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                 <Show when={props.logs}>
                   {(logs) => (
                     <section class="gw-ov-cs gw-ov-hide-p" aria-label={t().logSeverity}>
-                      <Head
-                        title={t().logSeverity}
-                        note={t().logSeverityPer({ per: logs().per })}
-                        more={{ label: t().logs, href: logs().href }}
-                      />
+                      <div class="gw-ov-cshead">
+                        <h2>{t().logSeverity}</h2>
+                        <Show when={t().logSeverityPer({ per: logs().per })}>{(note) => <em>{note()}</em>}</Show>
+                        <a class="gw-ov-more" href={logs().href}>
+                          {t().logs}
+                          <span class="gw-ov-chev" aria-hidden="true">
+                            <Icon name="chevron-right" />
+                          </span>
+                        </a>
+                      </div>
                       <Show when={!logs().error} fallback={<Failed text={logs().error ?? ""} onRetry={() => location.reload()} />}>
                         <Show when={logs().warnings.length > 1} fallback={<p class="gw-ov-empty">{t().noLogEntries}</p>}>
                           <div class="gw-ov-legend" aria-hidden="true">
@@ -366,11 +343,24 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                               {t().errors} {logs().totals.errors}
                             </span>
                           </div>
-                          <SeverityChart
-                            warnings={logs().warnings}
-                            errors={logs().errors}
-                            label={t().logSeverityLabel({ warnings: logs().totals.warnings, errors: logs().totals.errors })}
-                          />
+                          <svg
+                            class="gw-ov-chart"
+                            viewBox={`0 0 ${CHART_W} ${CHART_H}`}
+                            preserveAspectRatio="none"
+                            role="img"
+                            aria-label={t().logSeverityLabel({ warnings: logs().totals.warnings, errors: logs().totals.errors })}
+                          >
+                            <line x1="0" x2={CHART_W} y1={CHART_H} y2={CHART_H} />
+                            <line x1="0" x2={CHART_W} y1={CHART_H / 2} y2={CHART_H / 2} />
+                            <polyline
+                              points={linePoints(logs().warnings, Math.max(...logs().warnings, ...logs().errors))}
+                              vector-effect="non-scaling-stroke"
+                            />
+                            <polyline
+                              points={linePoints(logs().errors, Math.max(...logs().warnings, ...logs().errors))}
+                              vector-effect="non-scaling-stroke"
+                            />
+                          </svg>
                         </Show>
                       </Show>
                     </section>
@@ -380,15 +370,33 @@ export default function OverviewScreen(props: OverviewScreenProps) {
 
               <aside class="gw-ov-side" aria-label={t().infrastructure}>
                 <section class="gw-ov-cs" aria-label={t().services}>
-                  <Head title={t().services} more={{ label: t().infrastructure, href: "/admin/observability/infrastructure" }} />
+                  <div class="gw-ov-cshead">
+                    <h2>{t().services}</h2>
+                    <a class="gw-ov-more" href={"/admin/observability/infrastructure"}>
+                      {t().infrastructure}
+                      <span class="gw-ov-chev" aria-hidden="true">
+                        <Icon name="chevron-right" />
+                      </span>
+                    </a>
+                  </div>
                   <ul class="gw-ov-slist" aria-label={t().services}>
                     <For each={props.services}>
                       {(service) => (
                         <li>
                           <a class="gw-ov-srow" href={service.href}>
-                            <Mark icon={service.icon} color={service.color} />
+                            <span class="gw-ov-mark" style={{ "--gw-c": service.color }} aria-hidden="true">
+                              <Icon name={service.icon} />
+                            </span>
                             <span class="gw-ov-nm">{service.label}</span>
-                            {serviceState(service.status)}
+                            {(() => {
+                              const state = serviceState(service.status);
+                              return (
+                                <span class="gw-ov-state" data-tone={state.tone}>
+                                  <span class="gw-ov-dot" data-tone={state.tone === "off" ? undefined : state.tone} />
+                                  {state.word}
+                                </span>
+                              );
+                            })()}
                           </a>
                         </li>
                       )}
@@ -396,10 +404,12 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                   </ul>
                 </section>
                 <section class="gw-ov-cs" aria-label={t().apps}>
-                  <Head
-                    title={t().apps}
-                    note={props.apps ? t().appsOnlineOf({ online: String(online()), total: String(props.apps.length) }) : undefined}
-                  />
+                  <div class="gw-ov-cshead">
+                    <h2>{t().apps}</h2>
+                    <Show when={props.apps ? t().appsOnlineOf({ online: String(online()), total: String(props.apps.length) }) : undefined}>
+                      {(note) => <em>{note()}</em>}
+                    </Show>
+                  </div>
                   <Show when={props.apps} fallback={<Failed text={t().unavailable} onRetry={() => location.reload()} />}>
                     {(apps) => (
                       <ul class="gw-ov-slist" aria-label={t().apps}>
@@ -407,18 +417,22 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                           {(app) => (
                             <li>
                               <a class="gw-ov-srow" href={`/admin/apps?app=${encodeURIComponent(app.id)}`}>
-                                <Mark icon={app.icon} color={app.color} />
+                                <span class="gw-ov-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                  <Icon name={app.icon} />
+                                </span>
                                 <span class="gw-ov-nm">{app.label}</span>
                                 <Show when={app.status === "ok" && app.requests}>
                                   <span class="gw-ov-v gw-ov-hide-m">{app.requests}</span>
                                 </Show>
-                                {app.status === "bad" ? (
-                                  <State tone="bad">{t().offline}</State>
-                                ) : app.status === "warn" ? (
-                                  <State tone="warn">{t().stateCheck}</State>
-                                ) : (
-                                  <State tone={undefined}>{t().online}</State>
-                                )}
+                                {(() => {
+                                  const state = appState(app.status);
+                                  return (
+                                    <span class="gw-ov-state" data-tone={state.tone}>
+                                      <span class="gw-ov-dot" data-tone={state.tone === "off" ? undefined : state.tone} />
+                                      {state.word}
+                                    </span>
+                                  );
+                                })()}
                               </a>
                             </li>
                           )}
