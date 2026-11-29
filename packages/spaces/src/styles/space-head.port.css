@@ -3,7 +3,7 @@
    the sidebar names the Space. The h1 hides with the shell's `sr-only`; its drawing surface leaves the head's flow, so
    the views stand where they stood (no gap, no shift). Scope: the Canvas that holds `.sp-h1`. */
 
-[data-k2-canvas]:has(> .sp-h1) {
+:root [data-k2-canvas]:has(> .sp-h1) {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -221,6 +221,38 @@
   cursor: pointer;
 }
 
+/* ── the phone foot (spaces.css: `.dfoot`): Comment and Mark complete fixed at the screen's bottom on the phone, with a
+   reserve of its height in the pane's flow, so the last section is never covered and nothing moves; wide screens show
+   none (the deeds stand in the pane's head) ── */
+.it-foot,
+.it-foot-reserve {
+  display: none;
+}
+@media (max-width: 600px) {
+  .it-foot {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    gap: 10px;
+    padding: 10px var(--k2-edge) 18px;
+    border-top: 1px solid var(--k2-line);
+    background: var(--k2-surface);
+  }
+  .it-foot > * {
+    flex: 1;
+  }
+  .it-foot > :last-child:not(:first-child) {
+    flex: 1.4;
+  }
+  .it-foot-reserve {
+    display: block;
+    height: 66px;
+  }
+}
+
 /* ── a detail pane of its default width (480 px): the facts take the whole width under the mark and the name ── */
 @container it (max-width: 460px) {
   .it-dfacts {

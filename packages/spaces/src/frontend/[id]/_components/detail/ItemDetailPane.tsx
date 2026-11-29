@@ -939,6 +939,15 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
+  /** The phone foot's Comment: the comment field of the open item, in view and focused. */
+  const focusComment = () => {
+    const field = document.querySelector<HTMLElement>(`[data-k2-part="Pane"][data-detail] [aria-label="${t.addComment}"]`);
+    field?.scrollIntoView({ block: "center" });
+    const editable = field?.matches('[contenteditable="true"], textarea')
+      ? field
+      : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
+    editable?.focus();
+  };
   const claimAction = () => {
     const claim = item().claim;
     if (isEvent() || isCompleted() || !canEditItem()) return undefined;
@@ -1376,6 +1385,32 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             </Show>
           </Section>
         )}
+      </Show>
+      {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
+          (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open
+          item has no floating main action (#4373), so nothing covers it. */}
+      <Show when={props.canWrite || canEditItem()}>
+        <Canvas label={t.moreItemActions}>
+          <div class="it-foot-reserve" />
+          <div class="it-foot">
+            <Show when={props.canWrite}>
+              <Button icon="message" onClick={focusComment}>
+                {t.comment}
+              </Button>
+            </Show>
+            <Show when={canEditItem()}>
+              {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
+              <Button
+                icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
+                busy={completeMutation.loading()}
+                disabled={busy() || completionBlocked()}
+                onClick={() => void toggleCompleted()}
+              >
+                {isCompleted() ? t.reopen : t.markComplete}
+              </Button>
+            </Show>
+          </div>
+        </Canvas>
       </Show>
       <Show when={dueDialog()}>
         <Dialog

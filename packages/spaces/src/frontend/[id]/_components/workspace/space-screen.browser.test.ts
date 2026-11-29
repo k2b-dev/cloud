@@ -333,6 +333,8 @@ describe("a Space on v2", () => {
         expect(await heading.count()).toBe(1);
         expect(await heading.textContent()).toBe("Planning");
         expect(await heading.evaluate((element) => element.getBoundingClientRect().width <= 1)).toBe(true);
+        // and its drawing surface leaves the head's flow, so the views stand where they stood
+        expect(await heading.evaluate((element) => getComputedStyle(element.parentElement!).position)).toBe("absolute");
         if (address.includes("item=")) expect(await tab.locator(".it-dhead h2").textContent()).toBe("Clear out shelf B");
         expect(errors).toEqual([]);
       } finally {
@@ -392,6 +394,31 @@ describe("a Space on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  // The frame's phone foot: an open item keeps "Comment" and "Mark complete" at the bottom in reach of the thumb, from
+  // the first picture on; wide screens keep the deeds in the pane's head and show no foot.
+  test("on the phone an open task has a foot with Comment and Mark complete; Comment goes to the comment field", async () => {
+    const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+      await foot.waitFor();
+      expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Mark complete"]);
+      const box = await foot.boundingBox();
+      expect(box && Math.abs(box.y + box.height - 844) <= 2).toBe(true);
+      await foot.getByRole("button", { name: "Comment" }).click();
+      await tab.waitForFunction(() => document.activeElement?.closest('[aria-label="Add comment"]') !== null);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const wideOpen = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      await wideOpen.tab.locator(".it-dhead").waitFor();
+      expect(await wideOpen.tab.locator(".it-foot").isVisible()).toBe(false);
+    } finally {
+      await wideOpen.context.close();
     }
   }, 60_000);
 
