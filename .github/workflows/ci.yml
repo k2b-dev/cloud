@@ -1068,6 +1068,34 @@ jobs:
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
 
+  # A failed merge group cannot merge. check and docs fail early, while the test shards still run or
+  # wait for runners, so their failure cancels the rest of the run. These jobs alone may write actions;
+  # they check out nothing and run one command. Pull requests run every job. The gate does not need
+  # them (ci-gate: stoppedJobs). A job that runs into its timeout-minutes ends cancelled and stops nothing.
+  stop-after-check:
+    needs: check
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-docs:
+    needs: docs
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   gate:
     needs: [changes, mirror, setup, check, unit, webkit, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]
     if: always()
