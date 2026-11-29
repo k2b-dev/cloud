@@ -555,12 +555,10 @@ test("the open file shows a large preview 4:3 from edge to edge, and the list le
   });
 });
 
-// rows of two lines in a narrow list pane (1024) and on the phone (390, where a row with a mark is 56 with a mark of 40)
-for (const [width, size] of [
-  [1024, "32x32"],
-  [390, "40x40"],
-] as const)
-  test(`in rows of two lines a file keeps its thumbnail beside its box at ${width} px`, async () => {
+// rows of two lines in a narrow list pane (1024) and on the phone (390): a table people choose rows of shows its box
+// there always, in the place of the face or the mark (#4604: the box takes the lead's place, nothing moves)
+for (const width of [1024, 390])
+  test(`in rows of two lines a file people can choose shows its box in the lead's place at ${width} px`, async () => {
     await withPage(
       "list",
       async (page) => {
@@ -572,18 +570,17 @@ for (const [width, size] of [
         const lead = await page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" }).evaluate((row) => {
           const element = row.querySelector(":scope > .k2-row-lead")!;
           const box = element.querySelector(".k2-mark")!.getBoundingClientRect();
-          const mark = element.querySelector(".k2-mk")!.getBoundingClientRect();
           const text = row.querySelector(".k2-row-title")!.getBoundingClientRect();
           const edge = row.getBoundingClientRect();
           return {
-            side: mark.left > box.right,
-            mark: `${mark.width}x${mark.height}`,
-            middle: Math.abs(box.top + box.height / 2 - (mark.top + mark.height / 2)) < 1,
-            // box, mark and name stand in this order inside the row
-            order: box.left >= edge.left && text.left >= mark.right && text.right <= edge.right + 0.5,
+            box: box.width > 0,
+            // the box stands alone in the lead: no thumbnail beside it
+            alone: element.querySelector(".k2-mk") === null,
+            // box and name stand in this order inside the row
+            order: box.left >= edge.left && text.left >= box.right && text.right <= edge.right + 0.5,
           };
         });
-        expect(lead).toEqual({ side: true, mark: size, middle: true, order: true });
+        expect(lead).toEqual({ box: true, alone: true, order: true });
       },
       width,
     );
@@ -1017,17 +1014,19 @@ test("on the phone a row without a mark keeps its 60 px", async () => {
   );
 });
 
-test("beside the phone a row's mark is 32 again", async () => {
+// beside the phone a picture of a thing is 32 again (the phone's rows give it 40); the file list's rows show their box
+// in its place (#4604), so the table's cells carry the thumbnails here
+test("beside the phone a file's thumbnail is 32 again", async () => {
   await withPage(
     "list",
     async (page) => {
       const mark = await page
-        .locator(".k2-row[data-mark] > .k2-row-lead > .k2-mk")
+        .locator(".k2-table td > .k2-cell-lead > .k2-mk[data-preview]")
         .first()
         .evaluate((element) => element.getBoundingClientRect().width);
       expect(mark).toBe(32);
     },
-    1024,
+    1440,
   );
 });
 
