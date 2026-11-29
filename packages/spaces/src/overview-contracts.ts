@@ -14,6 +14,18 @@ const OverviewWorkItemSchema = z.object({
   deadline: DeadlineInputSchema.nullable(),
   deadlineAllDay: DeadlineAllDaySchema,
   canWrite: z.boolean().describe("The reader may change the item, such as check it off"),
+  details: z
+    .object({
+      status: z.string().nullable().describe("The name of the item's workflow status"),
+      location: z.string().nullable(),
+      tags: z.array(z.string()).describe("The item's first two tag names, by name"),
+      people: z
+        .array(z.object({ name: z.string(), avatar: z.string().nullable().describe("The address of the person's picture") }))
+        .describe("The first three assignees, by name"),
+      peopleCount: z.number().describe("How many are assigned in all"),
+    })
+    .optional()
+    .describe("What a My work row shows beside its title (web overview); the PWA's own rows leave it out"),
 });
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,

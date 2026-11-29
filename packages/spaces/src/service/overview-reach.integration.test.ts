@@ -92,8 +92,9 @@ suite("overview reads across the reachable Spaces", () => {
           activity.list({ subject, limit: 30, spaceIds }),
         ]);
       };
-      // The resolution 1, the work 5 (counts, agenda, next entry, my tasks, writable Spaces), the sidebar 1, the activity 1.
-      expect(await count(page)).toBe(8);
+      // The resolution 1, the work 6 (counts, agenda, next entry, my tasks, writable Spaces, the rows' details), the sidebar
+      // 1, the activity 1.
+      expect(await count(page)).toBe(9);
     } finally {
       await meter.close();
     }

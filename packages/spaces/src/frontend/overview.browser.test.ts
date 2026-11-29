@@ -15,6 +15,7 @@ const work = (view: "mine" | "today" | "upcoming") => {
   return { ...answer, items: answer.items.map((item) => ({ ...item, title: `${item.title} (${view})` })) };
 };
 const created: unknown[] = [];
+const completions: string[] = [];
 const open = (view: View, address = "/app/spaces", state = "") =>
   screen.open(view, address, {
     pages: ["/app/spaces", "/app/spaces/SpaceN1"],
@@ -26,6 +27,10 @@ const open = (view: View, address = "/app/spaces", state = "") =>
         return work(view === "today" || view === "upcoming" ? view : "mine");
       }
       if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+      if (url.pathname.endsWith("/completed") && route.request().method() === "POST") {
+        completions.push(`${url.pathname} ${JSON.stringify(route.request().postDataJSON())}`);
+        return {};
+      }
       if (url.pathname === "/api/spaces" && route.request().method() === "POST") {
         created.push(route.request().postDataJSON());
         return Response.json(
@@ -83,11 +88,11 @@ describe("the Spaces home on v2", () => {
     test(`the address ?view=${view} shows the rows of that view and a count that matches them`, async () => {
       const { context, tab, errors } = await open(wide, view === "mine" ? "/app/spaces" : `/app/spaces?view=${view}`);
       try {
-        const rows = tab.locator('[data-k2-part="Pane"]:not([data-side]) [data-k2-part="List"] [data-k2-part="Row"]');
-        const titles = await rows.evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
+        // For me also shows today's events as the frame of the day; the tab counts the view's own rows.
+        const titles = await tab.locator(".xp-lpane .xp-it .xp-t").allTextContents();
         const expected = overviewWorkFor(view).items.map((item) => item.title);
-        expect(titles.length).toBe(expected.length);
-        expected.forEach((title, index) => expect(titles[index]).toContain(title));
+        for (const title of expected) expect(titles).toContain(title);
+        if (view !== "mine") expect(titles.length).toBe(expected.length);
         const current = tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count');
         expect(await current.first().textContent()).toBe(String(expected.length));
         expect(errors).toEqual([]);
@@ -136,12 +141,39 @@ describe("the Spaces home on v2", () => {
     }
   }, 60_000);
 
-  test("on the phone the activity stands below the work", async () => {
+  test("on the phone the work stands alone and the activity leaves, as the approved mockup shows", async () => {
     const { context, tab, errors } = await open(phone);
     try {
-      const workBox = await tab.locator('[data-k2-part="Pane"]:not([data-side])').boundingBox();
-      const activityBox = await tab.locator('[data-k2-part="Pane"][data-side]').boundingBox();
-      expect(workBox && activityBox && activityBox.y >= workBox.y + workBox.height - 1).toBe(true);
+      expect(await tab.locator(".xp-lpane .xp-it").first().isVisible()).toBe(true);
+      expect(await tab.locator(".xp-aside").isVisible()).toBe(false);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the keyboard reaches a row's tick, title and menu; Space ticks the task off, Enter opens the menu", async () => {
+    const { context, tab, errors } = await open(wide);
+    try {
+      const row = tab.locator(".xp-it", { hasText: "Agree on the route plan for week 43" });
+      const tick = row.getByRole("button", { name: "Complete “Agree on the route plan for week 43”" });
+      await tick.focus();
+      await tab.keyboard.press("Space");
+      await row.locator('.xp-tick[aria-pressed="true"]').waitFor();
+      expect(completions).toEqual(['/api/spaces/Space1/items/Item03/completed {"completed":true}']);
+      // the row's actions show while the row holds the focus
+      await tab.keyboard.press("Tab");
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("/app/spaces/Space1?item=Item03");
+      expect(await row.locator(".xp-acts").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+      await tab.keyboard.press("Tab");
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+        "More actions for “Agree on the route plan for week 43”",
+      );
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("menuitem", { name: "Reopen" }).waitFor();
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("menu").waitFor({ state: "detached" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();

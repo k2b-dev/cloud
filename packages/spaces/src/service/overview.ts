@@ -34,7 +34,14 @@ export async function loadOverviewWork(params: {
       .then((page) => new Set(page.items.map((space) => space.id))),
   ]);
   const items = params.view === "mine" ? mine : params.view === "today" ? dashboard.events : dashboard.todos;
+  // The web overview (it asks for the day) shows each row's status, place and people: one more statement for all rows.
+  const details = params.day
+    ? await loadRowDetails([
+        ...new Set([...items, ...dashboard.events, ...(dashboard.next ? [dashboard.next] : [])].map((item) => item.id)),
+      ])
+    : undefined;
   const row = (item: (typeof items)[number] | (typeof dashboard.events)[number]) => ({
+    ...(details ? { details: details.get(item.id) ?? { status: null, location: null, tags: [], people: [], peopleCount: 0 } } : {}),
     shortId: item.shortId,
     spaceShortId: item.spaceShortId,
     spaceName: item.spaceName,
@@ -63,6 +70,57 @@ export async function loadOverviewWork(params: {
         }
       : {}),
   };
+}
+
+type RowDetails = NonNullable<OverviewWork["items"][number]["details"]>;
+
+/**
+ * What a My work row shows beside its title, for every row in one bounded statement (at most the rows of one view and
+ * today's agenda): the status, the place of an event, the first two tags and the first three people with their count.
+ */
+async function loadRowDetails(ids: string[]): Promise<Map<string, RowDetails>> {
+  if (ids.length === 0) return new Map();
+  const rows = await sql<
+    {
+      id: string;
+      status: string | null;
+      location: string | null;
+      tags: string[] | null;
+      people: { id: string; name: string; hash: string | null }[] | null;
+      people_count: number;
+    }[]
+  >`
+    SELECT i.id, c.name AS status, i.location,
+      (SELECT array_agg(t.name ORDER BY t.name) FROM (
+        SELECT tg.name FROM spaces.item_tags it JOIN spaces.tags tg ON tg.id = it.tag_id
+        WHERE it.item_id = i.id ORDER BY tg.name LIMIT 2) t) AS tags,
+      (SELECT json_agg(p ORDER BY p.name, p.id) FROM (
+        SELECT COALESCE(u.id, sa.id)::text AS id, COALESCE(u.display_name, u.uid, sa.name) AS name, u.avatar_hash AS hash
+        FROM spaces.item_assignees ia
+        LEFT JOIN auth.users u ON u.id = ia.user_id
+        LEFT JOIN auth.service_accounts sa ON sa.id = ia.service_account_id
+        WHERE ia.item_id = i.id ORDER BY 2, 1 LIMIT 3) p) AS people,
+      (SELECT count(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count
+    FROM spaces.items i
+    LEFT JOIN spaces.columns c ON c.id = i.column_id
+    WHERE i.id = ANY(${toPgUuidArray(ids)}::uuid[])
+  `;
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        status: r.status,
+        location: r.location,
+        tags: Array.from(r.tags ?? [], String),
+        // only a person with a picture sends an address; the others show their initials
+        people: (r.people ?? []).map((person) => ({
+          name: person.name,
+          avatar: person.hash ? `/api/accounts/users/${encodeURIComponent(person.id)}/avatar?rev=${encodeURIComponent(person.hash)}` : null,
+        })),
+        peopleCount: r.people_count,
+      },
+    ]),
+  );
 }
 
 /**

@@ -16,8 +16,8 @@ const loadOverview = async () => {
 };
 const SpacesOverview = isServer ? undefined : await loadOverview();
 /** The work column and the activity column of the v2 page. */
-const work = () => document.querySelector('[data-k2-part="Pane"]:not([data-side])');
-const activity = () => document.querySelector('[data-k2-part="Pane"][data-side]');
+const work = () => document.querySelector(".xp-lpane");
+const activity = () => document.querySelector(".xp-aside");
 
 const snapshot = (view: OverviewView): OverviewWork => ({
   view,
@@ -104,7 +104,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     expect(covered).toBe(false);
     expect(work()?.textContent).toContain("mine task");
     // The sentence names who, then the item with its mark in place of the quotes.
-    expect(activity()?.textContent).toContain("System · Created mine task in Example");
+    expect(activity()?.textContent).toContain("System Created mine task in Example");
     expect(work()?.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 

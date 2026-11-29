@@ -34,6 +34,7 @@ type Extra = {
   initialView?: "mine" | "today";
   day?: OverviewWork["day"];
   spaceColor?: string;
+  items?: OverviewWork["items"];
 };
 const render = (initialActivityError: string | null = null, locale = "en", extra: Extra = {}) =>
   renderToString(() =>
@@ -62,6 +63,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
           initialWork: {
             view: extra.initialView ?? "mine",
             items: [
+              ...(extra.items ?? []),
               {
                 shortId: "Item01",
                 spaceShortId: "Space1",
@@ -110,7 +112,7 @@ describe("Spaces overview", () => {
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");
     // The item's mark and name stand where the quotes were.
-    expect(textOf(html)).toContain("Sofie · Ship overview in Launch erledigt");
+    expect(textOf(html)).toContain("Sofie Ship overview in Launch erledigt");
     expect(textOf(html)).not.toContain("Completed");
   });
 
@@ -131,9 +133,8 @@ describe("Spaces overview", () => {
     // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
     expect(html).toContain("Ship overview");
     expect(html.match(/href="\/app\/spaces\/Space1\?item=Item01"/g)).toHaveLength(2);
-    expect(textOf(html)).toContain("Sofie · Completed Ship overview in Launch");
-    expect(textOf(html)).toContain("Sofie");
-    expect(textOf(html)).toContain("2 hours ago");
+    expect(textOf(html)).toContain("Sofie Completed Ship overview in Launch");
+    expect(textOf(html)).toContain("2 hours ago · Launch");
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
@@ -148,13 +149,13 @@ describe("Spaces overview", () => {
 
   test("puts the item's name where the sentence names it, also when the deed says the same word", () => {
     // "Completed “Completed” in Launch": the title is the slot of the message, not the first place its words appear.
-    expect(textOf(render(null, "en", { itemTitle: "Completed" }))).toContain("Sofie · Completed Completed in Launch");
-    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie · erledigt in Launch erledigt");
+    expect(textOf(render(null, "en", { itemTitle: "Completed" }))).toContain("Sofie Completed Completed in Launch");
+    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie erledigt in Launch erledigt");
   });
 
   test("keeps the whole sentence when a Space's name contains the sign that marks the title's place", () => {
     // A Space name is free input; with the slot sign in it the sentence would split in three and lose its end.
-    expect(textOf(render(null, "en", { activitySpace: "AB" }))).toContain("Sofie · Completed “Ship overview” in AB");
+    expect(textOf(render(null, "en", { activitySpace: "A\u{E000}B" }))).toContain("Sofie Completed “Ship overview” in A\u{E000}B");
   });
 
   test("says each thing once: no line about the activity, and one search place on the phone", () => {
@@ -167,55 +168,94 @@ describe("Spaces overview", () => {
     expect(search).not.toContain("data-keep");
   });
 
-  test("the hero is the work done in 14 days with its real trend, and a good day stays neutral", () => {
-    const done = [0, 1, 0, 2, 3, 0, 0, 1, 2, 0, 1, 0, 2, 3];
-    const html = render(null, "en", { day: { at: "2026-08-20T12:00:00.000Z", agenda: [], next: null, overdue: 0, done } });
-    const text = textOf(html);
-    // One figure: the sum of the 14 days the server counted, and the spark draws exactly those days.
-    expect(text).toContain("Done in 14 days");
-    expect(text).toContain("15");
-    expect(html).toContain('aria-label="Tasks you finished per day over 14 days: 15 in all, 3 today"');
-    expect(html.match(/data-k2-part="Spark"[^>]*>(.*?)<\/span>/s)?.[1]?.match(/<i /g)).toHaveLength(14);
-    // Nothing overdue is no exception: no red, no "0 overdue"; nothing next says so in plain words.
-    expect(text).not.toContain("overdue");
-    expect(text).toContain("Nothing else today");
-    expect(html).not.toContain('data-k2-part="StatusRow"');
-  });
-
-  test("reads what counts today from the server in every view: overdue and the next entry", () => {
-    const next = {
-      shortId: "Event9",
+  test("groups the work as a day: overdue first, today as a timeline with the now line, this week, then later", () => {
+    const row = (shortId: string, title: string, at: Partial<OverviewWork["items"][number]>) => ({
+      shortId,
       spaceShortId: "Space1",
       spaceName: "Launch",
       spaceColor: "#3b82f6",
-      title: "Late review",
+      title,
       priority: null,
-      startsAt: "2026-08-20T15:00:00.000Z",
+      startsAt: null,
       endsAt: null,
       deadline: null,
       deadlineAllDay: false,
       canWrite: true,
-    };
-    // Opened on Today, whose rows hold no assigned task: the overdue count still comes from the day.
-    const text = textOf(
-      render(null, "en", {
-        initialView: "today",
-        day: { at: "2026-08-20T12:00:00.000Z", agenda: [], next, overdue: 2, done: Array(14).fill(0) },
-      }),
+      ...at,
+    });
+    // Thursday 20 August, 14:00 in Berlin.
+    const html = render(null, "en", {
+      items: [
+        row("Item02", "Later thing", { deadline: "2026-09-10", deadlineAllDay: true }),
+        row("Item03", "Undated thing", {}),
+        row("Item04", "Late thing", { deadline: "2026-08-18", deadlineAllDay: true }),
+        row("Item05", "Noon thing", { deadline: "2026-08-20T10:00:00.000Z" }),
+      ],
+      day: {
+        at: "2026-08-20T12:00:00.000Z",
+        agenda: [row("Event1", "Afternoon call", { startsAt: "2026-08-20T14:00:00.000Z", endsAt: "2026-08-20T14:30:00.000Z" })],
+        next: null,
+        overdue: 1,
+        done: Array(14).fill(0),
+      },
+    });
+    const all = textOf(html);
+    const text = all.slice(all.indexOf("Overdue"));
+    const order = [
+      "Overdue",
+      "Tue 18",
+      "Late thing",
+      "2 days late",
+      "Today",
+      "Thu 20 Aug",
+      "12:00",
+      "Noon thing",
+      "14:00",
+      "16:00",
+      "Afternoon call",
+      "until 16:30",
+      "This week",
+      "Fri 21",
+      "Ship overview",
+      "Later",
+      "10 Sep",
+      "Later thing",
+      "No date",
+      "Undated thing",
+    ];
+    const places = order.map((part) => text.indexOf(part));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    // The now line stands between the past noon task and the afternoon call; the past row goes quiet.
+    expect(html).toMatch(
+      /class="xp-it xp-past[^"]*"[\s\S]*?Noon thing[\s\S]*?class="xp-now"[^>]*aria-label="Now 14:00"[\s\S]*?Afternoon call/,
     );
-    // The tab already counts the work for this person ("For me 1"); the row says only what to act on.
-    expect(text).toContain("2 overdue");
-    expect(text).not.toContain("for you");
-    expect(text).toContain("Late review");
-    expect(text).toContain("in 3 hr");
-    // A day read later (after a view switch) counts from its own moment, not from when the page loaded.
-    const later = textOf(
-      render(null, "en", {
-        initialView: "today",
-        day: { at: "2026-08-20T14:30:00.000Z", agenda: [], next, overdue: 2, done: Array(14).fill(0) },
-      }),
-    );
-    expect(later).toContain("in 30 min");
+    // Only an urgent or high item says its urgency.
+    expect(text).toContain("Urgent");
+  });
+
+  test("ticks only what the reader may change, and names each deed for assistive technology", () => {
+    const html = render(null, "en", {
+      items: [
+        {
+          shortId: "Item09",
+          spaceShortId: "Space1",
+          spaceName: "Launch",
+          spaceColor: "#3b82f6",
+          title: "Read-only thing",
+          priority: null,
+          startsAt: null,
+          endsAt: null,
+          deadline: "2026-08-21",
+          deadlineAllDay: true,
+          canWrite: false,
+        },
+      ],
+    });
+    expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*aria-label="Complete “Read-only thing”"[^>]*disabled/);
+    expect(html).toContain('aria-label="More actions for “Read-only thing”"');
+    const row = html.slice(html.indexOf("Read-only thing"), html.indexOf("</li>", html.indexOf("Read-only thing")));
+    expect(row).not.toContain("I'm on it");
   });
 });
 

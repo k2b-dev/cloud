@@ -205,9 +205,10 @@ const paths = (fixture: Fixture) => ({
  * hydration.
  */
 const STATEMENTS = {
-  home: 10,
-  "home today": 9,
-  "home upcoming": 10,
+  // the home's rows read their status, place and people in one more statement (experiment XP, My work)
+  home: 11,
+  "home today": 10,
+  "home upcoming": 11,
   list: 41,
   table: 40,
   kanban: 40,
@@ -230,9 +231,9 @@ const STATEMENTS = {
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 8_255,
-    "home today": 7_076,
-    "home upcoming": 16_781,
+    home: 11_726,
+    "home today": 8_230,
+    "home upcoming": 23_667,
     list: 67_449,
     table: 66_874,
     kanban: 83_960,
@@ -248,9 +249,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     admin: 4_160,
   },
   worst: {
-    home: 63_836,
-    "home today": 12_205,
-    "home upcoming": 25_829,
+    home: 100_081,
+    "home today": 13_571,
+    "home upcoming": 35_988,
     list: 86_400,
     table: 89_811,
     kanban: 344_813,

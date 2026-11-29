@@ -51,7 +51,9 @@ testFor("database")("selected overview views preserve counts, filters and access
       // today's agenda as the Today view reads it, and the overdue tasks of the reader, both without the private Space.
       expect(selected.day).toBeUndefined();
       const withDay = await loadOverviewWork({ ...params, view, day: { now: new Date() } });
-      expect(withDay.items).toEqual(selected.items);
+      // the day adds each row's details for the web overview; the rows themselves stay the same
+      expect(withDay.items.map(({ details: _, ...item }) => item)).toEqual(selected.items);
+      expect(selected.items.every((item) => item.details === undefined)).toBe(true);
       expect(withDay.day?.agenda.map((item) => item.shortId)).toEqual(full.events.map((item) => item.shortId));
       expect(withDay.day?.agenda.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
       expect(withDay.day?.agenda.some((item) => item.spaceName === "Private overview fixture")).toBe(false);
@@ -175,7 +177,8 @@ testFor("database")("each overview view reads a pinned number of statements", as
     // the next entry, and today's agenda where the view does not read it already. A page that resolved the ids
     // already passes them and saves the first statement.
     // The trend of done tasks rides the counts statement, so the day costs what it did before it carried a trend.
-    expect(cost).toEqual({ mine: 4, "mine with day": 6, today: 4, "today with day": 5, upcoming: 4, "upcoming with day": 6 });
+    // The day also reads every row's status, place and people in one statement (My work).
+    expect(cost).toEqual({ mine: 4, "mine with day": 7, today: 4, "today with day": 6, upcoming: 4, "upcoming with day": 7 });
     // A Space's pulse is that one aggregate statement, limited to the Space and checking its grants itself.
     expect((await meter.during(() => loadSpacePulse({ ...params, spaceId: space!.id }))).length).toBe(1);
     // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for
