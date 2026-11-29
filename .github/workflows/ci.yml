@@ -567,6 +567,7 @@ jobs:
   # @k2b/stdlib's finance generators are checked against independent validators (Saxon with the
   # EN16931 Schematron on Java, Python), DATEV's pinned schemas, and original CII invoices.
   # The runner image ships Java and Python; the scripts download and verify their pinned inputs.
+  # Unit shards never download: datev-xml.test.ts skips its XSD tests there and runs them all here.
   stdlib:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.stdlib == 'true')
@@ -579,6 +580,9 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/install
       - run: bun run --cwd packages/stdlib datev:fixtures
+      - run: bun run --cwd packages/stdlib test src/finance/datev-xml.test.ts
+        env:
+          STDLIB_DATEV_XML_FIXTURES: required
       - run: bun run --cwd packages/stdlib test:finance-conformance
       - run: bun run --cwd packages/stdlib test:einvoice-external
 

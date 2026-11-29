@@ -118,6 +118,63 @@ describe("Mail on the v2 pilot", () => {
     }
   });
 
+  test("a message just sent counts down its undo at its place, and Undo cancels the send back into its draft", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=undo`);
+    try {
+      const cancelled: unknown[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/scheduled-sends/*/cancel", async (route) => {
+        cancelled.push(route.request().postDataJSON());
+        await route.fulfill({ json: { draftId: "DrfSent", state: "cancelled" } });
+      });
+      const notice = page.locator('[data-k2-part="Notice"]', { hasText: "gesendet" });
+      await notice.waitFor({ state: "visible" });
+      // the reader's newest message is the answer; its undo stands between its head and its text
+      expect(await notice.textContent()).toMatch(/Wird in \d+ s gesendet/);
+      const undo = notice.getByRole("button", { name: "Rückgängig" });
+      await undo.focus();
+      const before = await notice.textContent();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="Notice"]')?.textContent !== text, before);
+      // the seconds tick in place: the button keeps the focus
+      expect(await undo.evaluate((button) => button === document.activeElement)).toBe(true);
+      await undo.click();
+      await page.getByText("Senden rückgängig gemacht.").waitFor({ state: "visible" });
+      expect(cancelled).toEqual([{ disposition: "draft" }]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a send only some recipients got names both and asks before a draft for everyone", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=partial`);
+    try {
+      const recovered: unknown[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/scheduled-sends/*/recovery-draft", async (route) => {
+        recovered.push(route.request().postDataJSON());
+        await route.fulfill({ status: 500, json: { error: { code: "FIXTURE", message: "Nicht im Test" } } });
+      });
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="warn"]', { hasText: "Teilweise gesendet" });
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("Vom Server angenommen: einkauf@holzwerk-brandt.example.");
+      expect(await notice.textContent()).toContain("Nicht angenommen: lager@holzwerk-brandt.example.");
+      // everyone again could send twice: it asks first, and No sends nothing
+      await notice.getByRole("button", { name: "Alle Empfänger erneut prüfen..." }).click();
+      const ask = page.getByRole("alertdialog", { name: "Erneut einen Entwurf für alle Empfänger erstellen?" });
+      await ask.waitFor({ state: "visible" });
+      await ask.getByRole("button", { name: "Abbrechen" }).click();
+      await ask.waitFor({ state: "hidden" });
+      expect(recovered).toEqual([]);
+      await Promise.all([
+        page.waitForResponse("**/scheduled-sends/*/recovery-draft"),
+        notice.getByRole("button", { name: "Übrige Empfänger prüfen" }).click(),
+      ]);
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]).toMatchObject({ recipientMode: "remaining", includeAttachments: true });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a failed list says what failed in words; a search that is not valid offers to clear it", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
     try {
