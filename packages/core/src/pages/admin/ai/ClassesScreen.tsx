@@ -22,6 +22,7 @@ import {
   type NavProps,
   Notice,
   Pane,
+  Path,
   Row,
   Section,
   StatusRow,
@@ -34,7 +35,7 @@ import { StateDot } from "../_area/StateWord";
 import { aiAreaHref } from "./area";
 import type { AiClassesData } from "./catalog-data";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
-import { aiSectionLabel } from "./frame";
+import { aiAreaLink, aiSectionLabel } from "./frame";
 import { aiAreaMessages } from "./messages";
 import {
   type AiAreaMessages,
@@ -101,7 +102,20 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   const open = () => data().slot;
 
   return (
-    <AdminWorkspace nav={props.nav} detail={open() ? 520 : undefined}>
+    <AdminWorkspace
+      nav={props.nav}
+      detail={open() ? 520 : undefined}
+      head={
+        <Bar
+          start={
+            <Path
+              label={aiSectionLabel(locale(), "classes")}
+              items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "classes") }]}
+            />
+          }
+        />
+      }
+    >
       <Pane.Split>
         <Pane
           label={aiSectionLabel(locale(), "classes")}

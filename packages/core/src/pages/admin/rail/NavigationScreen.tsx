@@ -173,6 +173,9 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={entry() ? 460 : undefined}
       detailEmpty={{ icon: "layout-sidebar", text: t().noneOpen }}
+      // on the phone the main action floats over the list only; an open entry is a page of its own without it
+      primary={entry() ? undefined : newAction}
+      head={<Bar end={<Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
@@ -180,17 +183,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={entry() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-navigation"
-          status={
-            <StatusRow
-              lead={t().shortcuts({ count: state().entries.length })}
-              // head rule: the admin bar names the place; the list's main deed ends its status row (the phone floats it)
-              filters={
-                <Button variant="text" icon="plus" href={newAction.href}>
-                  {t().newShortcut}
-                </Button>
-              }
-            />
-          }
+          status={<StatusRow lead={t().shortcuts({ count: state().entries.length })} />}
         >
           <Text muted>{t().description}</Text>
           <Table

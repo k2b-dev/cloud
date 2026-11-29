@@ -13,6 +13,7 @@ import {
   Input,
   type NavProps,
   Pane,
+  Path,
   Section,
   StatusRow,
   Table,
@@ -26,7 +27,7 @@ import { AI_AREA_PATH, aiAreaHref } from "./area";
 import ConnectionDetail from "./ConnectionDetail";
 import type { AiProvidersData } from "./catalog-data";
 import { type AiDeleteTarget, DeleteDialog } from "./delete";
-import { aiSectionLabel } from "./frame";
+import { aiAreaLink, aiSectionLabel } from "./frame";
 import ModelDetail, { aiMoney } from "./ModelDetail";
 import { aiAreaMessages } from "./messages";
 import {
@@ -138,6 +139,13 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
     slotsOf(model)
       .map((slot) => aiSlotLabel(t(), slot))
       .join(", ");
+
+  const pathItems = () => [
+    aiAreaLink(locale()),
+    { label: aiSectionLabel(locale(), "providers"), href: providersHref },
+    ...(summary() ? [{ label: summary()!.label, href: providerHref(summary()!.id) }] : []),
+    ...(data().model ? [{ label: data().model!.label }] : data().open.connection ? [{ label: t().connection }] : []),
+  ];
 
   /** The providers as a table: sign and name, state, models, type, the data boundary only where it limits. */
   const providerTable = () => (
@@ -413,6 +421,23 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={data().open.p ? 560 : undefined}
+      head={
+        <Bar
+          start={<Path label={aiSectionLabel(locale(), "providers")} items={pathItems()} />}
+          end={
+            deep() ? (
+              <Button icon="plus" onClick={() => setAdding("models")}>
+                {t().addModels}
+              </Button>
+            ) : (
+              <Button variant="primary" icon="plus" onClick={() => setAdding("provider")}>
+                {t().addProvider}
+              </Button>
+            )
+          }
+        />
+      }
+      primary={data().open.p ? undefined : { label: t().addProvider, icon: "plus", onClick: () => setAdding("provider") }}
     >
       <Pane.Split>
         <Show
@@ -435,12 +460,6 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
                         after: `${aiProviderStateLabel(t(), problem.state)} · ${problem.names.join(", ")}`,
                       })),
                     ]}
-                    // head rule: the admin bar names the place; the list's main deed ends its status row (the phone floats it)
-                    filters={
-                      <Button variant="text" icon="plus" onClick={() => setAdding("provider")}>
-                        {t().addProvider}
-                      </Button>
-                    }
                   />
                 ) : undefined
               }
@@ -455,17 +474,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
               width={{ min: 300, default: 380 }}
               scrollKey="admin-ai-provider-models"
               status={
-                <StatusRow
-                  lead={`${entry().label} · ${t().nModels({ p: factsOf(entry().id).models })}`}
-                  filters={
-                    <>
-                      {modelSearch(entry())}
-                      <Button variant="text" icon="plus" onClick={() => setAdding("models")}>
-                        {t().addModels}
-                      </Button>
-                    </>
-                  }
-                />
+                <StatusRow lead={`${entry().label} · ${t().nModels({ p: factsOf(entry().id).models })}`} filters={modelSearch(entry())} />
               }
             >
               {modelTable(entry(), true)}

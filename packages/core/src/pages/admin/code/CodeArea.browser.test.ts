@@ -91,9 +91,9 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: approvals keep their tabs and the policy its way to the history; every other place is named by the
-      // admin bar, with the main deed at the end of its list's status row
-      if (width !== 1024 && !/sec=(approvals|policy)/.test(path))
+      // head rule: the places without a list beside an open entry draw no head that only names them; the lists with one
+      // keep theirs, since an open entry turns the admin bar into a drawer at 1024 px and its button needs the head
+      if (/sec=(cleanup|databases|runners|limits|effective|history)/.test(path))
         expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
 }, 240_000);

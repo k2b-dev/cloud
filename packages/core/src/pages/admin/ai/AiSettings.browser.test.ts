@@ -47,7 +47,7 @@ test("each section keeps the v2 rules at every width, worst case included, with 
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       // head rule: the admin bar names the place, and the purpose band leads the page
-      if (width !== 1024) expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
+      expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
   expect(errors).toEqual([]);
 }, 180_000);

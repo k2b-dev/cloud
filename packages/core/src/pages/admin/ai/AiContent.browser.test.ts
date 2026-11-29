@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
-import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
 
 // AI › Skills and Projects on v2: the lists keep the layout rules at every width (also with the worst data), an entry
@@ -55,8 +54,6 @@ test("Skills and Projects keep the v2 rules at every width, with no loader in th
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: the admin bar names the place; the search stands in the list's status row
-      if (width !== 1024) expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
   expect(errors).toEqual([]);
 }, 240_000);

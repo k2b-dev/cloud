@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
-import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { outgoingMailBrowserFixture } from "./OutgoingMail.browser-fixture";
 
 // Outgoing mail on v2: sender profiles open as a form beside the list and save the whole profile, an app's sending and
@@ -52,9 +51,6 @@ test("every section keeps the v2 rules at every width, with no loader in the fir
       });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: the admin bar names the place, so no head stands above the profiles
-      if ((width !== 1024 && path.startsWith("/admin/outgoing-mail?")) || path === "/admin/outgoing-mail")
-        expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
   expect(errors).toEqual([]);
 }, 120_000);

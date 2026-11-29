@@ -18,9 +18,9 @@ import {
   type NavProps,
   Notice,
   Pane,
+  Path,
   Progress,
   Section,
-  StatusRow,
   Table,
   Text,
   useLocale,
@@ -29,7 +29,7 @@ import {
 import { createMemo, createSignal, For, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { quotaMessages } from "../settings/_components/ai-quota-messages";
-import { AI_COLOR } from "./frame";
+import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
 import { BarChart, hasPoints, TimeChart } from "./insight-chart";
 import type { AiPeopleData } from "./insight-data";
 import { PageBar } from "./insight-parts";
@@ -174,46 +174,55 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
       nav={props.nav}
       // a detail column only while a person is open: no empty half (identity rule 5)
       detail={selected() ? 420 : undefined}
+      head={
+        <Bar
+          start={
+            <Path
+              label={aiAreaLink(locale()).label}
+              items={[
+                aiAreaLink(locale()),
+                { label: aiSectionLabel(locale(), "budgets"), href: "/admin/ai?sec=budgets" },
+                { label: t().perPerson },
+              ]}
+            />
+          }
+          end={
+            <>
+              <Input
+                type="search"
+                icon="search"
+                label={t().search}
+                placeholder={t().searchShort}
+                value={q().search}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (event.key === "Enter") search(input.value);
+                  if (event.key === "Escape" && input.value) search("");
+                }}
+              />
+              {/* slot for #4208/#4223 (DP): FilterBar end, where this refresh stands at the end of the filter row; until then it stands in the head */}
+              <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
+                {t().refresh}
+              </Button>
+            </>
+          }
+        />
+      }
     >
       <Pane.Split>
         <Pane
           label={t().perPerson}
           scrollKey="admin-ai-people"
+          width={selected() ? { min: 480, default: 720 } : undefined}
           status={
-            <>
-              <FilterBar
-                query={query()}
-                state={state()}
-                onChange={change}
-                timeZone={props.data.timeZone}
-                results={t().accountsCount({ count: n(report().total) })}
-              />
-              {/* head rule: the admin bar names the place; the search and the refresh end the row of what the filters
-                  found, which they narrow and renew */}
-              <StatusRow
-                lead={t().accountsCount({ count: n(report().total) })}
-                filters={
-                  <>
-                    <Input
-                      type="search"
-                      icon="search"
-                      label={t().search}
-                      placeholder={t().searchShort}
-                      value={q().search}
-                      onKeyDown={(event) => {
-                        if (event.isComposing) return;
-                        const input = event.currentTarget as HTMLInputElement;
-                        if (event.key === "Enter") search(input.value);
-                        if (event.key === "Escape" && input.value) search("");
-                      }}
-                    />
-                    <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
-                      {t().refresh}
-                    </Button>
-                  </>
-                }
-              />
-            </>
+            <FilterBar
+              query={query()}
+              state={state()}
+              onChange={change}
+              timeZone={props.data.timeZone}
+              results={t().accountsCount({ count: n(report().total) })}
+            />
           }
         >
           {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}

@@ -124,6 +124,9 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={creating() || opened() ? 480 : undefined}
       detailEmpty={{ icon: "mail-cog", text: t().noneOpen }}
+      // on the phone the main action floats over the list only; an open entry is a page of its own without it
+      primary={creating() || opened() ? undefined : newAction}
+      head={<Bar end={<Button variant="primary" icon="plus" label={t().addProfile} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
@@ -137,12 +140,6 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
             <StatusRow
               lead={t().recipients24h({ count: count(props.profiles.reduce((sum, row) => sum + row.usedLast24h, 0)) })}
               facts={[{ value: t().profileCount({ count: props.profiles.length }) }]}
-              // head rule: the admin bar names the place; the list's main deed ends its status row (the phone floats it)
-              filters={
-                <Button variant="text" icon="plus" href={newAction.href}>
-                  {t().addProfile}
-                </Button>
-              }
             />
           }
         >

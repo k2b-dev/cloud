@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors } from "../../../../../ui/test/browser";
-import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
 
 // KI › Nutzung and Budgets › Nutzung je Person on v2: every view keeps the layout rules at every width with no loader
@@ -72,9 +71,6 @@ test("each usage and people view keeps the v2 rules at every width, with no load
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: per person, the search and the refresh end the status row; usage keeps its head of views
-      if (width !== 1024 && path.includes("rule=people"))
-        expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
   expect(errors).toEqual([]);
 }, 240_000);

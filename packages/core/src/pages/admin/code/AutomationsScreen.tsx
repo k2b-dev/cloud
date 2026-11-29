@@ -35,7 +35,7 @@ import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { type CodeScreenBase, type Loaded, ok, ownerAppId, ownerLabel, statusText } from "./data";
 import { createDatabaseDelete, databaseExportHref } from "./database";
 import { codeListHref, codeListQuery } from "./list-query";
-import { CodeStatus, LoadFailed, Missing, useCodeText } from "./parts";
+import { CodeHead, CodeStatus, LoadFailed, Missing, useCodeText } from "./parts";
 import { CodeRefusal } from "./refusal";
 import { codePageReportMessages } from "./report-messages";
 
@@ -539,6 +539,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
       // a detail column only while an automation is open: no empty half (identity rule 5)
       detail={open ? 440 : undefined}
       detailEmpty={{ icon: "code", text: t().chooseCode }}
+      head={<CodeHead section="code" />}
     >
       {open ? (
         <Pane.Split>

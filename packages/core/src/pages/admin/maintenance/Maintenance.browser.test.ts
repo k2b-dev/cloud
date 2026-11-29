@@ -197,7 +197,7 @@ test("ending asks first: cancel changes nothing, the v2 layout holds in both sta
           problems: [],
         });
         // head rule: the state leads the first line of the content, so no head stands above it
-        if (width !== 1024) expect({ state, width, top: await paneStartsAtTop(page) }).toEqual({ state, width, top: true });
+        expect({ state, width, top: await paneStartsAtTop(page) }).toEqual({ state, width, top: true });
       } finally {
         await page.close();
       }
