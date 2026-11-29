@@ -861,7 +861,6 @@ describe("Venue feedback page on v2", () => {
         await tab.getByText("Danke für dein Feedback!").waitFor();
         const thanks = (await tab.locator("main").innerText()).replace(/\s+/g, " ");
         expect(thanks).toContain("Es ist anonym angekommen.");
-        expect(thanks).toContain("4 von 5 · Gut");
         // the stars that were sent, as one picture with their words
         expect(await tab.getByRole("img", { name: "4 von 5 Sternen" }).count()).toBe(1);
         expect(thanks).toContain(comment);
@@ -914,7 +913,8 @@ describe("Venue feedback page on v2", () => {
     try {
       await tab.getByRole("radio", { name: "3 von 5 Sternen" }).click();
       await send(tab);
-      await tab.getByText("Feedback ist gerade geschlossen: Campus-Café Nord nimmt im Moment keine Bewertungen an.").waitFor();
+      await tab.getByRole("heading", { name: "Feedback ist gerade geschlossen" }).waitFor();
+      expect(await tab.getByText("Campus-Café Nord nimmt im Moment keine Bewertungen an.").isVisible()).toBe(true);
       expect(await tab.getByRole("link", { name: "Campus-Café Nord ansehen" }).getAttribute("href")).toBe("/app/venue/public/Cafe01");
     } finally {
       await context.close();
@@ -936,6 +936,142 @@ describe("Venue feedback page on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  test("the port of the mockup: no lines between the question, the fields and the bar; the way back and send share one line", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab } = await open(view, feedbackHtml(cafe()), { island: islandProps() });
+      try {
+        // the question in the lead role (18/24), what is stored under it
+        expect(
+          await tab.locator(".vf-fb h2").evaluate((element) => {
+            const style = getComputedStyle(element);
+            return [style.fontSize, style.lineHeight, style.fontWeight];
+          }),
+        ).toEqual(["18px", "24px", "600"]);
+        // nothing draws a line inside the form: no band or bar of v2 between its parts
+        expect(await tab.locator('.venue-feedback [data-k2-part="Band"], .venue-feedback [data-k2-part="Bar"]').count()).toBe(0);
+        const lines = await tab
+          .locator(".vf-fb, .vf-fields, .vf-bar")
+          .evaluateAll((elements) =>
+            elements.map((element) =>
+              ["Top", "Bottom"].map((side) => getComputedStyle(element).getPropertyValue(`border-${side.toLowerCase()}-width`)),
+            ),
+          );
+        for (const line of lines) expect(line).toEqual(["0px", "0px"]);
+        const [back, send, card] = await Promise.all([
+          rect(tab.getByRole("link", { name: "Campus-Café Nord ansehen" })),
+          rect(tab.getByRole("button", { name: "Feedback senden" })),
+          rect(tab.locator(`[data-k2-part="Canvas"]`)),
+        ]);
+        expect(Math.abs((back.top + back.bottom) / 2 - (send.top + send.bottom) / 2)).toBeLessThanOrEqual(1);
+        expect(back.left).toBeLessThan(send.left);
+        // the send button ends on the text edge (20 px, 16 px on the phone)
+        expect(Math.round(card.right - send.right)).toBe(view.width >= 768 ? 20 : 16);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a failed send says so in a boxed notice under the fields, and the thanks echo the stars and the comment between quiet lines", async () => {
+    const { context, tab, release } = await open(desktop, feedbackHtml(cafe()), { island: islandProps(), answers: ["abort", "hold"] });
+    try {
+      await tab.getByRole("radio", { name: "4 von 5 Sternen" }).click();
+      await tab.getByRole("textbox", { name: "Kommentar" }).fill(comment);
+      await send(tab);
+      const notice = tab.getByRole("alert").filter({ hasText: "Nicht gesendet" });
+      await notice.waitFor();
+      const [box, field] = await Promise.all([rect(notice), rect(tab.getByRole("textbox", { name: "Kommentar" }))]);
+      expect(box.top).toBeGreaterThan(field.bottom);
+      expect(
+        await notice.evaluate((element) => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopLeftRadius]),
+      ).toEqual(["1px", "10px"]);
+      await send(tab, "Erneut senden");
+      release(201);
+      await tab.getByRole("heading", { name: "Danke für dein Feedback!" }).waitFor();
+      await settled(tab);
+      const echo = tab.locator(".vf-echo");
+      // the stars first, then the comment in German quotes
+      expect(await echo.locator('[data-k2-part="Rating"]').count()).toBe(1);
+      expect(await echo.locator("q").innerText()).toBe(comment);
+      expect(await echo.locator("q").evaluate((element) => getComputedStyle(element).quotes)).toBe('"„" "“"');
+      expect(
+        await echo.evaluate((element) => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderBottomWidth]),
+      ).toEqual(["1px", "1px"]);
+      // the one way on stands centred under what arrived
+      const [way, card] = await Promise.all([
+        rect(tab.getByRole("link", { name: "Campus-Café Nord ansehen" })),
+        rect(tab.locator("[data-k2-workspace]")),
+      ]);
+      expect(Math.abs(way.left - card.left - (card.right - way.right))).toBeLessThanOrEqual(1);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [desktop, tablet, phone])
+    test(`axe finds nothing on the feedback page at ${view.name} px, in each state and in dark, and the page does not shift`, async () => {
+      const closed = { ...cafe(), venue: { ...cafe().venue, feedbackEnabled: false } };
+      for (const [state, theme] of [
+        ["empty", "light"],
+        ["failed", "light"],
+        ["sent", "light"],
+        ["closed", "light"],
+        ["empty", "dark"],
+      ] as const) {
+        const { context, tab, release } = await open(view, feedbackHtml(state === "closed" ? closed : cafe()), {
+          island: state === "closed" ? undefined : islandProps(),
+          answers: state === "failed" ? ["abort"] : ["hold"],
+          theme,
+          textFont: "fallback",
+        });
+        try {
+          expect({ state, moved: await layoutShifts(tab) }).toEqual({ state, moved: [] });
+          if (state === "failed" || state === "sent") {
+            await tab.getByRole("radio", { name: "4 von 5 Sternen" }).click();
+            await send(tab);
+            if (state === "sent") release(201);
+            await tab.getByRole("heading", { name: state === "sent" ? "Danke für dein Feedback!" : "Wie war dein Besuch?" }).waitFor();
+            if (state === "failed") await tab.getByText("Nicht gesendet").waitFor();
+            await settled(tab);
+          }
+          expect({ state, theme, found: await violations(tab) }).toEqual({ state, theme, found: [] });
+        } finally {
+          await context.close();
+        }
+      }
+    }, 120_000);
+
+  test("the keyboard goes from the stars to the comment, the way back and, once rated, send", async () => {
+    const { context, tab } = await open(desktop, feedbackHtml(cafe()), { island: islandProps() });
+    try {
+      const focused = async () => {
+        await tab.keyboard.press("Tab");
+        await settled(tab);
+        return tab.evaluate(() => {
+          const element = document.activeElement as HTMLElement;
+          if (element.getAttribute("role") === "radio" || (element as HTMLInputElement).type === "radio") return "stars";
+          if (element.tagName === "TEXTAREA") return "comment";
+          return element.textContent?.trim() ?? "";
+        });
+      };
+      // the form's controls in their order (the head of this page has no link of its own)
+      const order: string[] = [];
+      for (let step = 0; step < 4; step += 1) order.push(await focused());
+      const at = order.indexOf("stars");
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(order.slice(at + 1, at + 3)).toEqual(["comment", "Campus-Café Nord ansehen"]);
+      // the arrows choose a star; then send takes the focus after the way back
+      await tab.getByRole("radio", { name: "1 von 5 Sternen" }).focus();
+      await tab.keyboard.press("ArrowRight");
+      await tab.getByRole("button", { name: "Feedback senden" }).waitFor();
+      expect(await tab.getByRole("button", { name: "Feedback senden" }).isEnabled()).toBe(true);
+      await tab.getByRole("link", { name: "Campus-Café Nord ansehen" }).focus();
+      expect(await focused()).toBe("Feedback senden");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a slim banner above the form says where the guest is", async () => {
     const { context, tab } = await open(desktop, feedbackHtml(cafe()), { island: islandProps() });

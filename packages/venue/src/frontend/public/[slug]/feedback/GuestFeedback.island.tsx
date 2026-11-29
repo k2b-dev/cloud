@@ -1,7 +1,8 @@
-import { announce, Band, Bar, Button, Empty, Facts, Field, Inline, Input, Notice, Rating, Text, useLocale } from "@k2b/ui/v2";
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { announce, Button, Field, Input, Rating, useLocale } from "@k2b/ui/v2";
+import { createSignal, Match, Switch } from "solid-js";
 import { apiClient } from "../../../../api/client";
 import { venueMessages } from "../../../../messages";
+import { FeedbackClosed, FeedbackForm, FeedbackSent } from "./guest-feedback.port";
 
 /** The longest comment the server takes (`FeedbackInputSchema`). */
 export const FEEDBACK_COMMENT_MAX = 2_000;
@@ -60,91 +61,72 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
   };
 
   return (
+    // the mockup's markup (guest-feedback.port.tsx) with @k2b/ui's controls in its slots
     <Switch
       fallback={
-        <>
-          <Band>
-            <Text type="lead" weight="strong">
-              {t().visitQuestion}
-            </Text>
-            <Text muted>{t().feedbackStored}</Text>
-          </Band>
-          <Band>
-            {/* five stars as one radio group; the field gives their name, `required` and the words of the choice */}
-            <Field label={t().rating} name="rating" required hint={rating() === null ? t().chooseStars : reading(rating()!)}>
-              <Rating value={rating() ?? undefined} onChange={setRating} disabled={sending()} />
-            </Field>
-            <Field label={t().comment} name="comment" optional={t().commentOptional} hint={t().commentLimit}>
-              <Input
-                multiline
-                rows={4}
-                maxLength={FEEDBACK_COMMENT_MAX}
-                placeholder={t().commentPlaceholder}
-                value={comment()}
-                onInput={setComment}
-                disabled={sending()}
-              />
-            </Field>
-          </Band>
-          <Show when={failure()}>
-            {(why) => (
-              <Notice tone="bad" icon={why() === "limited" ? "clock" : "wifi-off"} title={t().notSent}>
-                {why() === "limited" ? t().notSentRateLimit : t().notSentConnection}
-              </Notice>
-            )}
-          </Show>
-          {/* feedback needs a script: the island sends the form (decided; v2 has no form that sends without one) */}
-          <Bar
-            start={
-              <Button variant="text" href={props.backUrl}>
-                {back()}
-              </Button>
-            }
-            end={
-              <Button variant="primary" busy={sending()} disabled={rating() === null} onClick={() => void send()}>
-                {failure() ? t().sendAgain : t().sendFeedback}
-              </Button>
-            }
-          />
-        </>
+        <FeedbackForm
+          question={t().visitQuestion}
+          lead={t().feedbackStored}
+          fields={
+            <>
+              {/* five stars as one radio group; the field gives their name, `required` and the words of the choice */}
+              <Field label={t().rating} name="rating" required hint={rating() === null ? t().chooseStars : reading(rating()!)}>
+                <Rating value={rating() ?? undefined} onChange={setRating} disabled={sending()} />
+              </Field>
+              <Field label={t().comment} name="comment" optional={t().commentOptional} hint={t().commentLimit}>
+                <Input
+                  multiline
+                  rows={4}
+                  maxLength={FEEDBACK_COMMENT_MAX}
+                  placeholder={t().commentPlaceholder}
+                  value={comment()}
+                  onInput={setComment}
+                  disabled={sending()}
+                />
+              </Field>
+            </>
+          }
+          failure={
+            failure() === null
+              ? undefined
+              : failure() === "limited"
+                ? { icon: "clock", title: t().notSent, text: t().notSentRateLimit }
+                : { icon: "wifi-off", title: t().notSent, text: t().notSentConnection }
+          }
+          // feedback needs a script: the island sends the form (decided; v2 has no form that sends without one)
+          back={
+            <Button variant="text" href={props.backUrl}>
+              {back()}
+            </Button>
+          }
+          send={
+            <Button variant="primary" busy={sending()} disabled={rating() === null} onClick={() => void send()}>
+              {failure() ? t().sendAgain : t().sendFeedback}
+            </Button>
+          }
+        />
       }
     >
       <Match when={closed()}>
-        <Empty icon="message-off" text={t().feedbackClosedNow({ name: props.venueName })} action={{ label: back(), href: props.backUrl }} />
+        <FeedbackClosed
+          title={t().feedbackClosedTitle}
+          text={t().feedbackClosedText({ name: props.venueName })}
+          back={<Button href={props.backUrl}>{back()}</Button>}
+        />
       </Match>
       <Match when={sent()}>
         {(arrived) => (
-          <>
-            <Band>
-              <Text type="lead" weight="strong">
-                {t().feedbackThanks}
-              </Text>
-              <Text muted>{t().feedbackArrived}</Text>
-            </Band>
-            <Band>
-              <Facts
-                items={[
-                  {
-                    label: t().rating,
-                    value: (
-                      <Inline>
-                        <Rating readOnly value={arrived().rating} />
-                        <Text muted>{reading(arrived().rating)}</Text>
-                      </Inline>
-                    ),
-                  },
-                  ...(arrived().comment ? [{ label: t().comment, value: arrived().comment }] : []),
-                ]}
-              />
-            </Band>
-            <Bar
-              end={
-                <Button href={props.backUrl} keep>
-                  {back()}
-                </Button>
-              }
-            />
-          </>
+          <FeedbackSent
+            title={t().feedbackThanks}
+            text={t().feedbackArrived}
+            stars={<Rating readOnly value={arrived().rating} />}
+            comment={arrived().comment}
+            back={
+              <Button href={props.backUrl} keep>
+                {back()}
+              </Button>
+            }
+          />
         )}
       </Match>
     </Switch>

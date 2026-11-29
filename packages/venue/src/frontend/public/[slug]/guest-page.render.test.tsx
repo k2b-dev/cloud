@@ -327,7 +327,8 @@ describe("Venue feedback page", () => {
     const closed = { ...guestStates.open(), venue: { ...guestStates.open().venue, feedbackEnabled: false } };
     const html = feedback(closed);
     expect(html).not.toContain("solid-island");
-    expect(text(html)).toContain("Feedback ist gerade geschlossen: Campus-Café Nord nimmt im Moment keine Bewertungen an.");
+    expect(text(html)).toContain("Feedback ist gerade geschlossen Campus-Café Nord nimmt im Moment keine Bewertungen an.");
+    expect(html).toContain("<h2>Feedback ist gerade geschlossen</h2>");
     expect(html).toMatch(/href="\/app\/venue\/public\/Cafe01"[^>]*>[\s\S]*?Campus-Café Nord ansehen/);
   });
 

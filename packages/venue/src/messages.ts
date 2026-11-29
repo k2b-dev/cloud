@@ -637,7 +637,8 @@ export const venueMessages = i18n.define({
       feedbackArrived: "It arrived anonymously.",
       backToVenue: ({ name }: { name: string }) => `View ${name}`,
       backToVenuePage: "Go to the venue's page",
-      feedbackClosedNow: ({ name }: { name: string }) => `Feedback is closed right now: ${name} is not taking ratings at the moment.`,
+      feedbackClosedTitle: "Feedback is closed right now",
+      feedbackClosedText: ({ name }: { name: string }) => `${name} is not taking ratings at the moment.`,
     },
     de: {
       malformedImage: "Dieses Bild konnte nicht gelesen werden. Exportiere es erneut oder wähle eine andere Datei.",
@@ -1266,7 +1267,8 @@ export const venueMessages = i18n.define({
       feedbackArrived: "Es ist anonym angekommen.",
       backToVenue: ({ name }) => `${name} ansehen`,
       backToVenuePage: "Zur Seite des Orts",
-      feedbackClosedNow: ({ name }) => `Feedback ist gerade geschlossen: ${name} nimmt im Moment keine Bewertungen an.`,
+      feedbackClosedTitle: "Feedback ist gerade geschlossen",
+      feedbackClosedText: ({ name }) => `${name} nimmt im Moment keine Bewertungen an.`,
     },
   },
 });
