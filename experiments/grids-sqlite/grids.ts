@@ -118,15 +118,6 @@ export class GridsBase {
     await this.tx(actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
   }
 
-  async requestApproval(actor: Actor, table: string, id: number) {
-    await this.tx(actor, [
-      {
-        sql: `UPDATE ${q(table)} SET approval_requested_by = ${ACTOR}, updated_at = ${NOW}, updated_by = ${ACTOR} WHERE id = ?`,
-        params: [id],
-      },
-    ]);
-  }
-
   /** The number comes from the base's own sequence inside the same statement; triggers check it. */
   async finalise(actor: Actor, table: string, id: number) {
     const t = this.table(table);
@@ -325,7 +316,7 @@ export async function importBase(host: Host, name: string, file: Uint8Array, clo
       copy(t.name, [
         ...systemColumns,
         ...t.fields.map((f) => f.name),
-        ...(t.rules.finalise ? ["state", "approval_requested_by", "finalised_at", "finalised_by"] : []),
+        ...(t.rules.finalise ? ["state", "finalised_at", "finalised_by"] : []),
       ]);
     for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
     for (const t of schema.tables) {

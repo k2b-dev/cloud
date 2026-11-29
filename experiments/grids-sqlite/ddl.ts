@@ -25,7 +25,7 @@ const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
 
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by"];
-const finaliseColumns = ["state", "approval_requested_by", "finalised_at", "finalised_by"];
+const finaliseColumns = ["state", "finalised_at", "finalised_by"];
 
 /** Column definition with type CHECKs. STRICT tables make the storage class exact. */
 function column(f: Field, table: Table): string | null {
@@ -83,7 +83,6 @@ export function tableDdl(t: Table): string {
     const seq = q(t.rules.finalise.sequenceField);
     cols.push(
       `state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','final'))`,
-      `approval_requested_by TEXT`,
       `finalised_at TEXT`,
       `finalised_by TEXT`,
       `CHECK ((state = 'final') = (${seq} IS NOT NULL AND finalised_by IS NOT NULL))`,
@@ -161,11 +160,6 @@ export function tableTriggers(t: Table): { name: string; sql: string }[] {
       "fin_number",
       `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (NEW.${seq} IS NOT ${expected} OR NEW.finalised_by IS NOT ${actor} OR NEW.finalised_at IS NOT ${now}) BEGIN SELECT RAISE(ABORT, 'grids:number'); END`,
     );
-    if (fin.fourEyes)
-      add(
-        "fin_four_eyes",
-        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (OLD.approval_requested_by IS NULL OR OLD.approval_requested_by = ${actor}) BEGIN SELECT RAISE(ABORT, 'grids:four_eyes'); END`,
-      );
     add(
       "fin_advance",
       `CREATE TRIGGER $N AFTER UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' BEGIN UPDATE grids_sequences SET next = next + 1 WHERE name = ${seqName}; END`,

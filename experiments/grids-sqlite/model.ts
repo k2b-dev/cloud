@@ -47,8 +47,8 @@ export type Field =
     });
 
 export type TableRules = {
-  /** Finalised records are locked by trigger; the sequence field is assigned on finalise. */
-  finalise?: { sequenceField: string; fourEyes: boolean };
+  /** Finalising is an explicit action; new records start unfinalised. Finalised records are locked by trigger; the sequence field is assigned on finalise. */
+  finalise?: { sequenceField: string };
   /** Corrections of finalised records are new records that negate these fields. */
   reversal?: { negate: string[] };
   /** Cross-field rules that hold for every write path (SQL CHECK). */
@@ -143,7 +143,7 @@ export const invoicesSchema: BaseSchema = {
         },
       ],
       rules: {
-        finalise: { sequenceField: "number", fourEyes: true },
+        finalise: { sequenceField: "number" },
         reversal: { negate: ["net_total", "vat_total", "gross_total"] },
         checks: [
           { name: "gross", sql: "gross_total = net_total + vat_total", message: "Brutto = Netto + USt" },

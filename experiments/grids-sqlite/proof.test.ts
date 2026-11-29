@@ -30,10 +30,7 @@ for (const host of hosts()) {
     };
     const draft = (base: GridsBase, customer: number, lines = sampleLines) =>
       base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines });
-    const issue = async (base: GridsBase, id: number) => {
-      await base.requestApproval(anna, "invoice", id);
-      await base.finalise(ben, "invoice", id);
-    };
+    const issue = (base: GridsBase, id: number) => base.finalise(ben, "invoice", id);
 
     test("line × price is rounded per line, VAT per rate on the sum, exactly as @k2b/stdlib finance", async () => {
       const { base, customer } = await fresh();
@@ -95,14 +92,13 @@ for (const host of hosts()) {
       ).toBe("stamp");
     });
 
-    test("finalise needs four eyes, takes the next gapless number and locks the record", async () => {
+    test("a new record is not final; finalising takes the next gapless number and locks the record", async () => {
       const { base, customer } = await fresh();
       const a = await draft(base, customer);
       const b = await draft(base, customer);
       const c = await draft(base, customer);
-      expect(await code(base.finalise(ben, "invoice", a))).toBe("four_eyes"); // nobody asked for approval
-      await base.requestApproval(anna, "invoice", a);
-      expect(await code(base.finalise(anna, "invoice", a))).toBe("four_eyes"); // self-approval
+      expect((await base.get("invoice", a))!.state).toBe("draft"); // creating never finalises
+      await base.update(anna, "invoice", a, { order_ref: "still editable" });
       await base.finalise(ben, "invoice", a);
       await base.delete(anna, "invoice", b); // drafts have no number, deleting leaves no gap
       await issue(base, c);
@@ -110,7 +106,6 @@ for (const host of hosts()) {
       expect((await base.get("invoice", c))!.number).toBe("RE-2026-00002");
       // A forged or skipped number is refused by the base itself.
       const d = await draft(base, customer);
-      await base.requestApproval(anna, "invoice", d);
       expect(
         await code(
           base.tx(ben, [
@@ -163,10 +158,9 @@ for (const host of hosts()) {
       expect(rows.map((r) => [r.op, r.actor])).toEqual([
         ["insert", "user:anna"],
         ["update", "user:anna"],
-        ["update", "user:anna"],
         ["update", "user:ben"],
       ]);
-      const last = JSON.parse(rows[3]!.after as string);
+      const last = JSON.parse(rows[2]!.after as string);
       expect([last.state, last.number, last.finalised_by]).toEqual(["final", "RE-2026-00001", "user:ben"]);
       expect(JSON.parse(rows[1]!.before as string).order_ref).toBeNull();
       expect(await code(base.tx(anna, [{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("audit_append_only");
