@@ -82,7 +82,7 @@ for (const width of [1440, 1024, 390])
       await agenda(page).click();
       await settled(page);
       expect(await page.evaluate(() => window.__k2TickChanges)).toEqual(["agenda:true"]);
-      await expect(agenda(page).isChecked()).resolves.toBe(true);
+      expect(await agenda(page).isChecked()).toBe(true);
       // the tick did not open the row
       expect(await page.evaluate(() => location.hash)).toBe("");
       const after = await geometry(page);
@@ -100,17 +100,17 @@ test("Space on the focused tick ticks the task off and back on; a tick the app d
     await agenda(page).focus();
     await page.keyboard.press("Space");
     await settled(page);
-    await expect(agenda(page).getAttribute("aria-checked")).resolves.toBeNull();
-    await expect(agenda(page).isChecked()).resolves.toBe(true);
+    expect(await agenda(page).getAttribute("aria-checked")).toBeNull();
+    expect(await agenda(page).isChecked()).toBe(true);
     await page.keyboard.press("Space");
     await settled(page);
-    await expect(agenda(page).isChecked()).resolves.toBe(false);
+    expect(await agenda(page).isChecked()).toBe(false);
     expect(await page.evaluate(() => window.__k2TickDone)).toEqual({ power: true, agenda: false });
 
     const refused = page.getByRole("checkbox", { name: "Vertrag unterschreiben lassen", exact: true });
     await refused.click();
     await settled(page);
-    await expect(refused.isChecked()).resolves.toBe(false);
+    expect(await refused.isChecked()).toBe(false);
     expect(await page.evaluate(() => window.__k2TickChanges)).toEqual(["agenda:true", "agenda:false", "refuse:true"]);
   });
 }, 20_000);
@@ -118,12 +118,10 @@ test("Space on the focused tick ticks the task off and back on; a tick the app d
 test("the tick is round and named by the task; the selection box beside it stays square", async () => {
   await withPage(1440, async (page) => {
     expect(await page.getByRole("checkbox").count()).toBe(5);
-    await expect(page.getByRole("checkbox", { name: "Dem Standbauer wegen der Stromanschlüsse antworten" }).isChecked()).resolves.toBe(
-      true,
-    );
+    expect(await page.getByRole("checkbox", { name: "Dem Standbauer wegen der Stromanschlüsse antworten" }).isChecked()).toBe(true);
     const square = await page.locator(".k2-row-lead .k2-check").evaluate((box) => getComputedStyle(box).borderRadius);
     expect(square).not.toBe("999px");
     // the row still opens by its title
-    await expect(page.getByRole("link", { name: "Agenda für den Partnertag entwerfen", exact: true }).count()).resolves.toBe(1);
+    expect(await page.getByRole("link", { name: "Agenda für den Partnertag entwerfen", exact: true }).count()).toBe(1);
   });
 });
