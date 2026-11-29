@@ -19,6 +19,35 @@ const nav: NavProps = {
   icon: "settings",
   groups: [{ items: [{ label: "Betrieb", icon: "dashboard", href: "/admin/observability", current: true }] }],
 };
+/** The admin bar as `observabilityAdminNav` builds it for the gateway routes. */
+const routesNav: NavProps = {
+  title: "Administration",
+  icon: "settings",
+  groups: [
+    {
+      items: [
+        { label: "Apps", icon: "apps", href: "/admin/apps", count: 12 },
+        { label: "Zugänge", icon: "users", href: "/admin/accounts" },
+        { label: "Einstellungen", icon: "adjustments-horizontal", href: "/admin/settings" },
+      ],
+    },
+    {
+      label: "Betrieb",
+      items: [
+        { label: "Observability", icon: "activity-heartbeat", href: "/admin/observability" },
+        { label: "Übersicht", icon: "layout-dashboard", href: "/admin/observability", nested: true },
+        { label: "Logs", icon: "file-text", href: "/admin/observability/logs", nested: true },
+        { label: "Läufe", icon: "player-play", href: "/admin/observability/runs", nested: true },
+        { label: "Telemetrie", icon: "chart-line", href: "/admin/observability/telemetry", nested: true },
+        { label: "Metriken", icon: "chart-dots", href: "/admin/observability/metrics", nested: true },
+        { label: "Zustellungen", icon: "send", href: "/admin/observability/deliveries", nested: true },
+        { label: "Gateway", icon: "route", href: "/admin/observability/gateway", nested: true, current: true },
+        { label: "Infrastruktur", icon: "server-2", href: "/admin/observability/infrastructure", nested: true, dot: "warn" },
+        { label: "Einstellungen", icon: "adjustments", href: "/admin/observability/settings", nested: true },
+      ],
+    },
+  ],
+};
 const APPS = [
   { id: "mail", label: "Mail", icon: "mail", color: "#2563eb" },
   { id: "files", label: "Dateien", icon: "folder", color: "#d97706" },
@@ -110,23 +139,27 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
       const query = routesQuery("de", APPS);
       return (
         <RoutesScreen
-          nav={nav}
+          nav={routesNav}
           apps={APPS.map((app) => ({ id: app.id, label: app.label }))}
           state={query.parse(params).state}
-          cells={[
-            {
-              icon: "arrows-exchange",
-              label: "Anfragen",
-              value: worst ? "12.345.678.901" : "45.530",
-              meta: "214 nicht zugeordnet · 24h",
-              tone: "warn",
-              trend: {
-                values: [1430, 890, 1460, 4230, 6500, 5850, 6230, 6090, 5100, 3770, 2590, 2180],
-                label: "Anfragen je zwei Stunden: 48.320 insgesamt, höchstens 6.500 in einem Abschnitt",
-              },
-            },
-            { icon: "route", label: "Routen", value: worst ? "12.345" : "86", meta: "v412" },
-            { icon: "clock", label: "Laufzeit", value: "6 Tg.", meta: "seit 09:12" },
+          hero={{
+            value: worst ? "12.345.678.901" : "45.530",
+            label: "Anfragen in 24 Std",
+            meta: "214 ohne passende Route · 0,4 %",
+            // requests per hour of the window, with the errors among them (invented)
+            bars: [
+              820, 610, 480, 410, 390, 520, 940, 1620, 2610, 3180, 3320, 3010, 2840, 2990, 3240, 3110, 2980, 2710, 2390, 2080, 1690, 1410,
+              1180, 1000,
+            ].map((requests, index) => ({
+              requests: worst ? requests * 1000 : requests,
+              errors: [13, 14, 21].includes(index) ? 214 : index % 5 === 0 ? 9 : 0,
+            })),
+            barsLabel: "Anfragen je Abschnitt des Zeitraums: 45.530 insgesamt, höchstens 3.320 in einem Abschnitt",
+            caption: ["15:00", "jetzt"],
+          }}
+          figures={[
+            { label: "Präfixe", value: worst ? "12.345" : "86", note: "Tabelle v412" },
+            { label: "Router", value: "6 Tg.", note: "seit 09:12" },
           ]}
           warnings={worst ? [`${LONG} · werkstatt: shadowed (a longer prefix of another app answers first)`] : []}
           rows={routes(worst)}
