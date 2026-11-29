@@ -4987,6 +4987,7 @@
 .k2-ui .k2-nav-primary {
   display: flex;
   flex: none;
+  gap: 2px;
   margin-inline-start: auto;
   font-weight: normal;
 }

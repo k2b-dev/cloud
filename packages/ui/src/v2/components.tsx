@@ -152,6 +152,11 @@ export type NavProps = {
    * to both.
    */
   primary?: Action;
+  /**
+   * Further actions as symbols before the main one, such as the app's search (which opens Cloud's search with the app
+   * as its scope, never a field). They stay in the sidebar; the phone has the platform's own search.
+   */
+  actions?: readonly Action[];
   /** The app's places in groups, each with an optional heading and deed. */
   groups: readonly NavGroup[];
   /**
@@ -311,12 +316,11 @@ export const Nav = (props: NavProps) => {
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
-        <Show when={props.primary}>
-          {(primary) => (
-            <span class="k2-nav-primary">
-              <ActionButton action={primary()} variant="ghost" iconOnly />
-            </span>
-          )}
+        <Show when={props.primary || props.actions?.length}>
+          <span class="k2-nav-primary">
+            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+          </span>
         </Show>
         <Show when={awayHere()}>
           <button
