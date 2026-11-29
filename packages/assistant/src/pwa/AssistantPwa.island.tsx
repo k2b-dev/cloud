@@ -356,10 +356,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const liveDictation = createLiveDictationSource({ app: "assistant" });
   const canUseComposer = () => props.status.enabled && props.status.options.length > 0;
   const modelState = (): AiModelChooserState => ({ status: "ready", models: props.status });
-  const [modelChoice, setModelChoice] = createSignal<AiModelRequest | null>(null);
+  // The phone has no model chooser: a chat goes on with the model of its last message, else the person's choice.
   const selectedModel = createMemo<AiModelRequest>(() => {
-    const explicit = modelChoice();
-    if (explicit) return explicit;
     const previous = chat
       .messages()
       .findLast((message) => message.kind === "message" && message.message.role === "user" && message.meta?.modelRequest);
