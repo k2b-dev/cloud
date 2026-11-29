@@ -71,6 +71,36 @@ describe("a Space's settings on v2", () => {
       }
     }, 60_000);
 
+  // The deeds that cannot be undone stand inside one danger zone (#4679 `DangerZone`) at the end of General, its section
+  // still the address `#danger`: a row with its title, its sentence and its button; the button still asks first.
+  for (const view of [wide, phone])
+    test(`${view.name}: deleting the Space stands inside the danger zone and asks first`, async () => {
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general#danger");
+      try {
+        const zone = tab.locator("#danger").getByRole("group", { name: "Danger zone" });
+        expect(await zone.getAttribute("data-k2-part")).toBe("DangerZone");
+        await expect(
+          zone.getByText("Permanently delete this Space, its items, tags, and comments. This cannot be undone.").count(),
+        ).resolves.toBe(1);
+        const remove = zone.getByRole("button", { name: "Delete Space" });
+        expect(await remove.count()).toBe(1);
+        expect(await tab.getByRole("button", { name: "Delete Space" }).count()).toBe(1);
+        const [frame, button] = [await zone.boundingBox(), await remove.boundingBox()];
+        expect(frame && button && button.x >= frame.x && button.x + button.width <= frame.x + frame.width).toBe(true);
+        expect(await layoutProblems(tab)).toEqual([]);
+        await remove.click();
+        const question = tab.getByRole("alertdialog").or(tab.getByRole("dialog"));
+        await question
+          .getByText(/Planning/)
+          .first()
+          .waitFor();
+        await question.getByRole("button", { name: "Cancel" }).click();
+        await question.waitFor({ state: "detached" });
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // Every tab, with a draft where a tab has a form, so its save bar shows: the v2 rules hold, and no two lines stand
   // close together at one edge (the line under Save stood 8 px under the section's own end line in v5). Until #4642
   // lets the layout measurement find lines close together, this test finds them itself.

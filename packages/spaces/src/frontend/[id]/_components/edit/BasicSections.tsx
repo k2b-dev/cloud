@@ -7,6 +7,7 @@ import {
   Choice,
   ColorInput,
   confirm,
+  DangerZone,
   Facts,
   Field,
   Input,
@@ -282,7 +283,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
 }
 
 /** Deleting the Space with everything in it, after one question. */
-export function DangerZone(props: { spaceId: string; spaceName: string }) {
+export function DangerSection(props: { spaceId: string; spaceName: string }) {
   const m = useSpaceMessages();
   const toast = useToast();
   const remove = mutations.create<void, void>({
@@ -301,16 +302,20 @@ export function DangerZone(props: { spaceId: string; spaceName: string }) {
     if (await confirm({ title: m.deleteSpace, description: m.deleteSpaceConfirm({ name: props.spaceName }), confirm: m.deleteSpace }))
       void remove.mutate();
   };
-  // The end of the General tab, a section of its own, so an address can lead to it (`#danger`). Not a Notice inside a
-  // Section: the notice's line stood 9 px over the Section's end line; and a Notice takes no `id`.
+  // The end of the General tab, a section of its own, so an address can lead to it (`#danger`); its deeds stand in the
+  // one danger zone, a row each with its sentence and its button (#4679).
   return (
-    <Section
-      id="danger"
-      icon="alert-triangle"
-      color="#dc2626"
-      title={m.dangerZone}
-      summary={m.deleteSpaceDescription}
-      actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
-    />
+    <Section id="danger" icon="alert-triangle" color="#dc2626" title={m.dangerZone} summary={m.dangerZoneDescription}>
+      <DangerZone
+        label={m.dangerZone}
+        items={[
+          {
+            title: m.deleteSpace,
+            text: m.deleteSpaceDescription,
+            action: { label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() },
+          },
+        ]}
+      />
+    </Section>
   );
 }
