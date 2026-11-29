@@ -101,7 +101,7 @@ for (const width of [1440, 1024, 390])
 test("assistive technology hears now as an entry of the list with its time", async () => {
   await withPage(1440, async (page) => {
     const list = page.getByRole("list", { name: "Heute" });
-    await expect(list.getByRole("listitem", { name: "Jetzt, 10:40" }).count()).resolves.toBe(1);
-    await expect(page.locator(".k2-now time").first().getAttribute("datetime")).resolves.toBe("2026-11-30T10:40");
+    expect(await list.getByRole("listitem", { name: "Jetzt, 10:40" }).count()).toBe(1);
+    expect(await page.locator(".k2-now time").first().getAttribute("datetime")).toBe("2026-11-30T10:40");
   });
 });
