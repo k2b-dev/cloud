@@ -1143,7 +1143,7 @@ export default function KanbanBoard(props: Props) {
         current.map((bucket) => ({
           ...bucket,
           items: bucket.items.map((candidate) =>
-            candidate.id === item.id ? { ...item, reactions: item.reactions ?? cardReactions(candidate) } : candidate,
+            candidate.id === item.id ? item : candidate,
           ),
         })),
       );
