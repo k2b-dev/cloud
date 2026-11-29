@@ -62,12 +62,12 @@ for (const width of [1440, 1024, 390])
         { height: 44, inside: true, beforeEnd: true },
         { height: 44, inside: true, beforeEnd: true },
       ]);
-      await expect(page.getByRole("button", { name: /Adresse von Prüfen/ }).count()).resolves.toBe(1);
+      expect(await page.getByRole("button", { name: /Adresse von Prüfen/ }).count()).toBe(1);
       await page.getByRole("button", { name: "Weitere Aktionen: Prüfen" }).click();
       await page.getByRole("menuitem", { name: "Umbenennen" }).click();
       expect(await page.evaluate(() => window.__k2TilePressed)).toEqual(["rename Prüfen"]);
       // the first tile still opens its page by its name
-      await expect(page.getByRole("link", { name: "Umwandeln" }).getAttribute("href")).resolves.toBe("#convert");
+      expect(await page.getByRole("link", { name: "Umwandeln" }).getAttribute("href")).toBe("#convert");
       await settled(page);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
