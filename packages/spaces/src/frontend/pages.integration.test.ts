@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,9 +37,12 @@ const { default: pages, adminPages } = await import("./index");
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(240_000);
 
-/** The fixture's moment: every date below is relative to it, so each day the pages show the same picture. */
-// real clock: sessions and their cache expire on the server's clock, so the pages run at the real time.
-const NOW = new Date().toISOString();
+/**
+ * The fixture's moment, a Wednesday in the middle of a month: every date below is relative to it, and the suite freezes
+ * the clock of this process at it, so the pages' "today", their week and month, and their sessions read the same moment
+ * on every day the test runs. The database keeps its own clock; no page path reads it for a date.
+ */
+const NOW = "2026-10-14T09:30:00.000Z";
 const DATE_CONTEXT = { locale: "en", timeZone: "UTC" };
 const origin = "https://cloud.example.test";
 /** A fresh short ID per row; built on use, because `sql` exists only once the suite started the platform. */
@@ -57,6 +60,16 @@ server.route("/app/spaces", pages).route("/admin/spaces", adminPages);
 /** The reader whose Spaces the calendar's source stand-in reads; a capability call runs these reads inside Spaces. */
 let reader = "";
 const sourceContext = () => ({ subject: { type: "user" as const, userId: reader }, dateConfig: DATE_CONTEXT });
+
+/** A session on the real clock: the database checks its expiry against its own clock, which no test can freeze. */
+const sessionCookie = async (userId: string) => {
+  setSystemTime();
+  try {
+    return `session_token=${await createTestSession(userId)}`;
+  } finally {
+    setSystemTime(new Date(NOW));
+  }
+};
 
 const person = async (name: string, admin = false) => {
   const [row] = await sql<{ id: string }[]>`
@@ -113,14 +126,15 @@ const seed = async (scale: Scale) => {
   // Both automatic board columns, so the board reads eight lists: overdue and blocked tasks gather there.
   await sql`INSERT INTO spaces.virtual_columns (space_id, kind, rank) VALUES (${main.id}::uuid, 'overdue', 512), (${main.id}::uuid, 'blocked', 768)`;
   // Tasks across the six columns: some overdue, some due today, some later, some without a date; the done column's
-  // tasks were finished over the last two weeks.
+  // tasks were finished over the last two weeks. Each date is a second apart from every other, so no two tasks tie
+  // in a sort and a capped list shows the same tasks on every run.
   await sql`
     INSERT INTO spaces.items (short_id, space_id, column_id, title, priority, deadline, rank, completed_at, created_at, updated_at)
     SELECT ${shortId()}, ${main.id}::uuid, (${toPgUuidArray(columnIds)}::uuid[])[1 + (n - 1) % 6], ${title} || ' ' || n,
       (ARRAY['low', 'medium', 'high', 'urgent', NULL])[1 + n % 5],
-      CASE WHEN n % 4 <> 0 THEN ${NOW}::timestamptz + ((n % 21) - 7) * interval '1 day' END,
+      CASE WHEN n % 4 <> 0 THEN ${NOW}::timestamptz + ((n % 21) - 7) * interval '1 day' + n * interval '1 second' END,
       n * 1024,
-      CASE WHEN (n - 1) % 6 = 5 THEN ${NOW}::timestamptz - (n % 14) * interval '1 day' END,
+      CASE WHEN (n - 1) % 6 = 5 THEN ${NOW}::timestamptz - (n % 14) * interval '1 day' - n * interval '1 second' END,
       ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
     FROM generate_series(1, ${COLUMNS.length * scale.perColumn}) AS n`;
   // Events this month in the main Space, three tasks in every other Space.
@@ -133,7 +147,7 @@ const seed = async (scale: Scale) => {
     FROM generate_series(1, ${scale.events}) AS n`;
   await sql`
     INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, rank)
-    SELECT ${shortId()}, c.space_id, c.id, ${title} || ' ' || n, ${NOW}::timestamptz + (n - 2) * interval '1 day', n * 1024
+    SELECT ${shortId()}, c.space_id, c.id, ${title} || ' ' || n, ${NOW}::timestamptz + (n - 2) * interval '1 day' + array_position(${toPgUuidArray(ids)}::uuid[], c.space_id) * interval '1 second', n * 1024
     FROM spaces.columns c CROSS JOIN generate_series(1, 3) AS n
     WHERE c.space_id = ANY(${toPgUuidArray(ids.slice(1))}::uuid[])`;
   // The reader holds every third task of the main Space, tasks carry tags, and every tenth waits on another.
@@ -157,7 +171,7 @@ const seed = async (scale: Scale) => {
     SELECT ${shortId()}, ${item!.id}::uuid, 'Step ' || n, n * 1024 FROM generate_series(1, ${long ? 30 : 4}) AS n`;
   await sql`INSERT INTO spaces.item_links (item_id, url, label)
     SELECT ${item!.id}::uuid, 'https://docs.example.test/handbook/' || n, 'Handbook ' || n FROM generate_series(1, 3) AS n`;
-  const cookie = `session_token=${await createTestSession(id)}`;
+  const cookie = await sessionCookie(id);
   return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
 };
 
@@ -213,48 +227,46 @@ const STATEMENTS = {
 };
 
 /**
- * The pinned props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates: the measured
- * size (islandProps(), 29.11.) plus 5 %, rounded up to 100 bytes, because the fixture's dates follow the day the test
- * runs. The worst month carries 680 entries of one Space. A Space's settings carry what deleting it takes away, measured
- * again (29.11.). Today's first page holds 30 rows since it pages with Load more (#4636), not 5: its pin waits for the
- * frozen clock's exact pins.
+ * The props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates, as islandProps() reads
+ * them: exact, because the clock is frozen at NOW and every seeded date is unique, so a change of the payload shows
+ * here. The worst month carries 680 entries of one Space (#4487).
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 8_700,
-    "home today": 7_500,
-    "home upcoming": 17_700,
-    list: 70_900,
-    table: 70_300,
-    kanban: 88_200,
-    "kanban filtered": 41_100,
-    "kanban one column": 9_600,
-    "kanban one column filtered": 6_600,
-    month: 48_500,
-    week: 31_800,
-    day: 42_800,
-    "list with item": 77_300,
-    settings: 7_700,
-    calendar: 40_600,
-    admin: 4_400,
+    home: 8_255,
+    "home today": 7_076,
+    "home upcoming": 16_781,
+    list: 67_449,
+    table: 66_874,
+    kanban: 83_960,
+    "kanban filtered": 39_135,
+    "kanban one column": 9_119,
+    "kanban one column filtered": 6_234,
+    month: 46_111,
+    week: 42_050,
+    day: 47_677,
+    "list with item": 73_589,
+    settings: 7_192,
+    calendar: 46_068,
+    admin: 4_160,
   },
   worst: {
-    home: 66_600,
-    "home today": 26_500,
-    "home upcoming": 26_700,
-    list: 90_700,
-    table: 94_700,
-    kanban: 362_100,
-    "kanban filtered": 224_300,
-    "kanban one column": 13_600,
-    "kanban one column filtered": 10_300,
-    month: 753_700,
-    week: 506_900,
-    day: 588_100,
-    "list with item": 144_500,
-    settings: 33_100,
-    calendar: 152_800,
-    admin: 41_000,
+    home: 63_836,
+    "home today": 12_205,
+    "home upcoming": 25_829,
+    list: 86_400,
+    table: 89_811,
+    kanban: 344_813,
+    "kanban filtered": 213_565,
+    "kanban one column": 12_917,
+    "kanban one column filtered": 9_729,
+    month: 717_753,
+    week: 615_120,
+    day: 674_864,
+    "list with item": 137_587,
+    settings: 31_344,
+    calendar: 143_688,
+    admin: 39_004,
   },
 };
 
@@ -300,6 +312,7 @@ suite("every Spaces page's first view (integration)", () => {
   const results: Record<string, Awaited<ReturnType<typeof measure>>> = {};
 
   beforeAll(async () => {
+    setSystemTime(new Date(NOW));
     stubs.push(
       stubRailSnapshot(),
       spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
@@ -329,10 +342,11 @@ suite("every Spaces page's first view (integration)", () => {
       })),
     );
     admin = await person("Cloud Admin", true);
-    adminCookie = `session_token=${await createTestSession(admin)}`;
+    adminCookie = await sessionCookie(admin);
   });
 
   afterAll(async () => {
+    setSystemTime();
     for (const stub of stubs) stub.mockRestore();
     for (const id of spaces) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
@@ -346,10 +360,8 @@ suite("every Spaces page's first view (integration)", () => {
       results[scale.name] = result;
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
       expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46 });
-      // Every page keeps its islands' props within its pin.
-      const pins = PROPS_BYTES[scale === USUAL ? "usual" : "worst"];
-      expect(Object.keys(result.bytes)).toEqual(Object.keys(pins));
-      expect(Object.entries(result.bytes).filter(([page, bytes]) => bytes > pins[page]!)).toEqual([]);
+      // Every page's islands carry exactly their pinned props.
+      expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,
