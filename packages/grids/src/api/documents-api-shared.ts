@@ -345,6 +345,7 @@ export const projectDocuments = async (documents: InternalDocumentSummary[]) => 
         downloadUrl: documentArtifactDownloadUrl(shortId, artifact.key),
       })),
       primaryArtifactKey: document.primaryArtifactKey,
+      ...(document.invoice ? { invoice: document.invoice } : {}),
       downloadUrl: documentDownloadUrl(shortId),
       dataSnapshot: dataSnapshots.get(id) ?? null,
       sourceRecordCount: sourceCounts.get(id) ?? (recordId ? 1 : null),

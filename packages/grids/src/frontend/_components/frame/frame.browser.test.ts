@@ -1079,11 +1079,55 @@ describe("the documents of a base on v2", () => {
     }
   }, 60_000);
 
-  test("on the phone too the head's '…' menu offers 'Vorlage bearbeiten' to the person who manages the template", async () => {
-    const { context, tab, errors } = await open(phone, template);
+  test("the head's '…' menu offers 'Vorlage bearbeiten' to the person who manages the template, at 1440 and on the phone", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, template);
+      try {
+        await tab.locator("[data-slot=head]").getByRole("button", { name: "Weitere Aktionen" }).filter({ visible: true }).first().click();
+        await tab.getByRole("menuitem", { name: "Vorlage bearbeiten" }).waitFor();
+        // where it lives, for design QA: in the head's "…", not beside the template's line
+        await shoot(tab, `grids-documents-template-menu-plain-light-${view.name}`);
+        expect(await tab.locator(".gd-tool").getByText("Vorlage bearbeiten").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    // who may not manage the template does not get it
+    const { context, tab, errors } = await open(wide, template, "worst");
     try {
       await tab.locator("[data-slot=head]").getByRole("button", { name: "Weitere Aktionen" }).filter({ visible: true }).first().click();
-      await tab.getByRole("menuitem", { name: "Vorlage bearbeiten" }).waitFor();
+      await tab.getByRole("menuitem", { name: "Aktualisieren" }).waitFor();
+      expect(await tab.getByRole("menuitem", { name: "Vorlage bearbeiten" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an e-invoice says its recipient, its amount and when it is due; a check that warns says 'Prüfen'; valid says nothing", async () => {
+    const { context, tab, errors } = await open(wide, documents);
+    try {
+      const row = (id: string) => tab.locator(DOCUMENT_ROWS).filter({ has: tab.locator(`a[href*="document=${id}"]`) });
+      // due in two weeks from the fixture's 25.11., amount the profile computed, the buyer in the title
+      expect(await row("D00000").textContent()).toContain("RE-2026-0182 · Küche Lindqvist");
+      expect(await row("D00000").locator(".gd-state").textContent()).toBe("Fällig 09.12.");
+      // Intl puts a no-break space before the sign
+      expect(await row("D00000").locator(".gd-amt").textContent()).toMatch(/^45,00\s€$/);
+      expect(await row("D00001").locator(".gd-state").textContent()).toBe("Prüfen");
+      expect(await row("D00007").locator(".gd-state").textContent()).toBe("Fällig heute");
+      expect(await row("D00008").locator(".gd-state").textContent()).toBe("Fällig seit 2 Tagen");
+      expect(await row("D00008").locator(".gd-state").getAttribute("data-tone")).toBe("warn");
+      // a work order (plain HTML) has no amount and no due date: it is issued
+      expect(await row("D00004").locator(".gd-amt").count()).toBe(0);
+      expect(await row("D00004").locator(".gd-state").textContent()).toBe("Ausgestellt");
+      expect(await tab.locator(DOCUMENT_ROWS).getByText("Gültig").count()).toBe(0);
+      // the open e-invoice's four facts are the mockup's: state, amount, record, due date
+      await row("D00000").locator("a").first().click();
+      const facts = tab.locator("[data-k2-part=Pane][data-detail] .gd-facts dt");
+      await facts.first().waitFor();
+      expect(await facts.allTextContents()).toEqual(["Zustand", "Betrag", "Datensatz", "Fällig"]);
+      expect(await tab.locator("[data-k2-part=Pane][data-detail] .gd-ometa").textContent()).toContain("PDF · ");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

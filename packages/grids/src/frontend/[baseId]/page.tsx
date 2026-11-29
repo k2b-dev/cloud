@@ -118,10 +118,12 @@ export default ssr<AuthContext>(async (c) => {
   // all documents and a template's documents are one v2 screen: "Alle" and one tab per template
   if (state.route.kind === "documents" || state.route.kind === "documentTemplate") {
     const all = state.route.kind === "documents";
+    // one "now" for the server's page and the first render, so a due date reads the same on both
+    const now = new Date().toISOString();
     return () => (
       <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
         <RememberGridsPath />
-        {all ? <DocumentsScreen state={state} /> : <DocumentTemplateScreen state={state} />}
+        {all ? <DocumentsScreen state={state} now={now} /> : <DocumentTemplateScreen state={state} now={now} />}
       </Layout>
     );
   }

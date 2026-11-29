@@ -9,6 +9,7 @@ import type { DocumentsScreenProps, DocumentsTemplateTab } from "./DocumentsScre
 export const documentsScreenProps = (
   state: PublicOkWorkspaceState,
   route: Extract<PublicOkWorkspaceState["route"], { kind: "documents" | "documentTemplate" }>,
+  now: string,
 ): Omit<DocumentsScreenProps, "scope"> => {
   const templates: DocumentsTemplateTab[] = state.catalog.sidebarDocumentTemplates.map(({ template, table }) => ({
     id: template.id,
@@ -28,5 +29,6 @@ export const documentsScreenProps = (
     initialBrowserPage: route.initialBrowserPage,
     initialDocument: route.initialDocument,
     dateConfig: state.dateConfig,
+    now,
   };
 };

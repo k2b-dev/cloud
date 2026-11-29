@@ -86,6 +86,19 @@ const DocumentShapeSchema = z
       })
       .strict()
       .nullable(),
+    invoice: z
+      .object({
+        buyer: z.string().nullable(),
+        dueDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable(),
+        amount: z.string().nullable().describe("The gross total the e-invoice profile computed at issue, as a decimal string."),
+        currency: z.string().nullable(),
+      })
+      .strict()
+      .optional()
+      .describe("An issued German e-invoice's buyer, due date and amount; absent for every other Document. Sent or paid is not recorded."),
   })
   .strict();
 

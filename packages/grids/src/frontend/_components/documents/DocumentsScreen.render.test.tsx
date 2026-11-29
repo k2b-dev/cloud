@@ -21,8 +21,10 @@ const invoice = {
   createdAt: "2026-11-27T10:00:00.000Z",
   tags: [],
   createdBy: "00000000-0000-4000-8000-00000000000a",
-  renderer: { kind: "html" as const },
-  validationStatus: "valid" as const,
+  // a German e-invoice: its profile names the buyer, the due date and the total it computed at issue
+  renderer: { kind: "profile" as const, id: "de.zugferd.en16931", version: 1 },
+  validationStatus: "unchecked" as const,
+  invoice: { buyer: "Küche Lindqvist", dueDate: "2026-12-11", amount: "412.80", currency: "EUR" },
   artifacts: [
     {
       key: "pdf",
@@ -58,6 +60,7 @@ const shared = (items: (typeof invoice)[], open: typeof invoice | null = null) =
     people: { "00000000-0000-4000-8000-00000000000a": "Jonas Kern" },
   },
   initialDocument: open,
+  now: "2026-11-27T10:00:00.000Z",
 });
 
 const table = {
@@ -119,10 +122,13 @@ test("Alle renders its tabs with counts, rows with the type's sign, and + Filter
   expect(html).toContain('href="/app/grids/BASE01/document/TBL001/TPL001"');
   expect(html).toContain("RE-2026-0182");
   expect(html).toContain("Jonas Kern");
-  // the ported row (mockup p-docs): the type's sign, the number in mono, the state as a dot and its word
+  // the ported row (mockup p-docs): the type's sign, the number in mono and the recipient, the state as a dot and its
+  // word (an e-invoice says when it is due; "valid" says nothing), and the amount the profile computed
   expect(html).toContain('class="gd-mark"');
-  expect(html).toContain('<span class="gd-mono">RE-2026-0182</span>');
-  expect(html).toContain('class="gd-state" data-tone="ok"');
+  expect(html).toContain('<span class="gd-mono">RE-2026-0182</span> · Küche Lindqvist');
+  expect(html).toMatch(/class="gd-state"[^>]*>.*Due 12\/11/);
+  expect(html).toContain('<span class="gd-amt">€412.80</span>');
+  expect(html).not.toContain("Valid");
   expect(html).toContain('href="/app/grids/BASE01/documents?document=DOC001"');
   // nothing set: "+ Filter" stands in the head, no filter bar and no statement under it
   expect(html).toContain(">Filter<");
@@ -144,9 +150,10 @@ test("the open document of the address renders beside the list on the server: nu
   );
   // the tinted head of the mockup: the sign, the number as the heading, four facts
   expect(html).toContain('<h1><span class="gd-mono">RE-2026-0182</span></h1>');
-  expect(html.match(/<dt>/g)).toHaveLength(4);
+  // an e-invoice's four facts as the mockup's: state, amount, record, due date; its file's format joins the meta line
+  expect([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].map((found) => found[1])).toEqual(["State", "Amount", "Record", "Due"]);
+  expect(html).toContain("Invoice · Küche Lindqvist · by Jonas Kern · PDF · 48.2 KB");
   expect(html).toContain("Download");
-  expect(html).toContain("Valid");
   expect(html).toContain("First page of Rechnung Küche Lindqvist.pdf");
   expect(html).toContain("Page 1");
 });

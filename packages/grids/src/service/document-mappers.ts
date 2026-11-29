@@ -4,6 +4,7 @@ import type { SQL } from "bun";
 import type {
   Document,
   DocumentArtifact,
+  DocumentInvoiceFacts,
   DocumentLink,
   DocumentSummary,
   DocumentTemplate,
@@ -13,6 +14,39 @@ import type {
 } from "../contracts";
 
 export type DocumentDbRow = Record<string, unknown>;
+
+/** The German e-invoice profile (`document-profiles/einvoice-de.ts`), whose Documents name a buyer, a due date and an amount. */
+export const EINVOICE_PROFILE_ID = "de.zugferd.en16931";
+
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
+const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+
+/**
+ * The invoice facts of an e-invoice row: from the small `invoice_facts` column of a summary page, or from the full
+ * snapshot and output of a `SELECT *` row (one opened Document); no further statement either way.
+ */
+const invoiceFactsOf = (row: DocumentDbRow): DocumentInvoiceFacts | undefined => {
+  if (row.profile_id !== EINVOICE_PROFILE_ID) return undefined;
+  const facts = row.invoice_facts;
+  const read = (key: "buyer" | "dueDate" | "amount" | "currency") => {
+    if (facts && typeof facts === "object") return text(field(facts, key));
+    if (key === "buyer") return text(field(field(row.profile_snapshot, "buyer"), "name"));
+    if (key === "dueDate") return text(field(row.profile_snapshot, "dueDate"));
+    return text(field(row.profile_output, key === "amount" ? "grossAmount" : "currency"));
+  };
+  const dueDate = read("dueDate");
+  return {
+    buyer: read("buyer"),
+    dueDate: dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : null,
+    amount: read("amount"),
+    currency: read("currency"),
+  };
+};
+const withInvoice = (row: DocumentDbRow): { invoice?: DocumentInvoiceFacts } => {
+  const invoice = invoiceFactsOf(row);
+  return invoice ? { invoice } : {};
+};
 
 type DocumentArtifactDbRow = {
   document_id: string;
@@ -152,6 +186,7 @@ export const mapDocumentSummary = (row: DocumentDbRow, artifacts: DocumentArtifa
         : null,
     createdBy: (row.created_by as string | null) ?? null,
     createdAt: (row.created_at as Date).toISOString(),
+    ...withInvoice(row),
   };
 };
 
@@ -229,4 +264,5 @@ export const summarizeDocument = (document: Document): DocumentSummary => ({
   validationStatus: document.validationStatus,
   createdBy: document.createdBy,
   createdAt: document.createdAt,
+  ...(document.invoice ? { invoice: document.invoice } : {}),
 });

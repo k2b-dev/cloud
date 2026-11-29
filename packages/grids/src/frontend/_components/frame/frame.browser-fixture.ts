@@ -400,7 +400,6 @@ const DOCUMENT_PEOPLE: Record<string, string> = {
 };
 const DOCUMENT_PERSON_IDS = Object.keys(DOCUMENT_PEOPLE);
 const RECIPIENTS = ["Küche Lindqvist", "Campus-Café Nord", "Paula Brandt", "Haus Bergmann", "Tom Ochs", "Eva Vogt"];
-const DOCUMENT_STATES = ["valid", "warning", "valid", null, "valid", "unchecked"] as const;
 /** As the server pages a list: 100 documents a page, "Weitere laden" under them. */
 const DOCUMENT_PAGE = 100;
 
@@ -452,8 +451,24 @@ const fixtureDocument = (index: number, variant: FixtureVariant) => {
     createdAt: minutesAgo(index * 2 * 24 * 60 + 7 * 60),
     tags: [],
     createdBy: DOCUMENT_PERSON_IDS[index % DOCUMENT_PERSON_IDS.length]!,
-    renderer: { kind: "html" as const },
-    validationStatus: DOCUMENT_STATES[index % DOCUMENT_STATES.length]!,
+    // invoices are German e-invoices: their profile names the buyer, the due date (14 days after issue: some still
+    // ahead of the fixture's now, some past) and the total it computed; work orders are plain HTML
+    ...(kind === "invoice"
+      ? {
+          renderer: { kind: "profile" as const, id: "de.zugferd.en16931", version: 1 },
+          // the profile's own check: unchecked as issued, every ninth with a warning to look at
+          validationStatus: index % 9 === 1 ? ("warning" as const) : ("unchecked" as const),
+          invoice: {
+            buyer: worst && index === 0 ? "Werkstatt-Nordhausen-Ersatzteile-und-Druckluftanlagen-GmbH-&-Co.-KG" : recipient,
+            dueDate: minutesAgo(index * 2 * 24 * 60 + 7 * 60 - 14 * 24 * 60).slice(0, 10),
+            amount: worst && index === 3 ? "1234567.89" : (45 + ((index * 3733) % 90_000) / 100).toFixed(2),
+            currency: "EUR",
+          },
+        }
+      : {
+          renderer: { kind: "html" as const },
+          validationStatus: null,
+        }),
     artifacts: [
       {
         key: kind === "bundle" ? "zip" : "pdf",
@@ -495,6 +510,7 @@ const documentsShared = (variant: FixtureVariant, params: URLSearchParams) => {
     linkableWorkflowIds: ["WFL001"],
     initialDocument: id ? (everything.find((each) => each.id === id) ?? null) : null,
     dateConfig: DATE_CONFIG,
+    now: FIXTURE_NOW,
   };
 };
 /** A first page as the server sends it: 100 rows, and how many match only where a search or filter narrows the list. */

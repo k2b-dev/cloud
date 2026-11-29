@@ -3,11 +3,19 @@ import { escapeLikePattern, toPgUuidArray } from "@k2b/cloud/services";
 import type { DocumentCatalogSort } from "../api/document-public-contracts";
 import type { Document, DocumentFolder, DocumentSummary, DocumentSummaryList } from "../contracts";
 import { RECORD_COUNT_CAP } from "../record-count-cap";
-import { type DocumentDbRow, hydrateDocumentSummaries } from "./document-mappers";
+import { type DocumentDbRow, EINVOICE_PROFILE_ID, hydrateDocumentSummaries } from "./document-mappers";
 import { decodeDocumentCursor, encodeDocumentCursor, normalizeDocumentTags } from "./document-values";
 
+// An issued German e-invoice's buyer, due date and amount come with its row: the amount is the total its profile
+// computed at issue (`profile_output`), never computed again; a few small fields, not the snapshot's lines.
 const summaryColumns = () => sql`id, short_id, template_id, workflow_run_id, domain_data_id, snapshot_id, base_id, table_id, record_id,
-  document_number, filename, primary_artifact_key, tags, profile_id, profile_version, validation_status, created_by, created_at`;
+  document_number, filename, primary_artifact_key, tags, profile_id, profile_version, validation_status, created_by, created_at,
+  CASE WHEN profile_id = ${EINVOICE_PROFILE_ID} THEN jsonb_build_object(
+    'buyer', profile_snapshot->'buyer'->>'name',
+    'dueDate', profile_snapshot->>'dueDate',
+    'amount', profile_output->>'grossAmount',
+    'currency', profile_output->>'currency'
+  ) END AS invoice_facts`;
 
 type DocumentPage = {
   items: DocumentSummary[];

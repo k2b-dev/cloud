@@ -110,6 +110,8 @@ export function DocumentRow(props: {
   href: string;
   onNavigate: (event: LinkNavigateEvent) => void;
   state: { status?: Status; label: string };
+  /** An e-invoice's amount ("412,80 €"); a document without one shows none. */
+  amount?: string;
 }) {
   return (
     <li class="gd-r" aria-current={props.current ? "true" : undefined}>
@@ -132,6 +134,7 @@ export function DocumentRow(props: {
       </div>
       <div class="gd-end">
         <DocumentState {...props.state} />
+        <Show when={props.amount}>{(amount) => <span class="gd-amt">{amount()}</span>}</Show>
       </div>
     </li>
   );

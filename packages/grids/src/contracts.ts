@@ -1249,6 +1249,24 @@ const DocumentArtifactSchema = z
   .strict();
 export type DocumentArtifact = z.infer<typeof DocumentArtifactSchema>;
 
+/**
+ * What an issued German e-invoice (`de.zugferd.en16931`) says about itself, read from its frozen snapshot and the
+ * totals its profile computed at issue (`profile_output`): who it is for, when it is due, how much. Other Documents
+ * have none. Nothing at a Document says whether it was sent or paid.
+ */
+export const DocumentInvoiceFactsSchema = z
+  .object({
+    buyer: z.string().nullable(),
+    dueDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable(),
+    amount: z.string().nullable(),
+    currency: z.string().nullable(),
+  })
+  .strict();
+export type DocumentInvoiceFacts = z.infer<typeof DocumentInvoiceFactsSchema>;
+
 const DocumentSchema = z.object({
   id: z.string().uuid(),
   shortId: ShortIdSchema,
@@ -1269,6 +1287,8 @@ const DocumentSchema = z.object({
   validationStatus: z.enum(["valid", "warning", "unchecked"]).nullable(),
   createdBy: z.string().uuid().nullable(),
   createdAt: z.string().datetime(),
+  /** An issued German e-invoice's buyer, due date and amount; absent for every other Document. */
+  invoice: DocumentInvoiceFactsSchema.optional(),
 });
 export type Document = z.infer<typeof DocumentSchema>;
 
@@ -1290,6 +1310,7 @@ const DocumentSummarySchema = DocumentSchema.pick({
   validationStatus: true,
   createdBy: true,
   createdAt: true,
+  invoice: true,
 });
 export type DocumentSummary = z.infer<typeof DocumentSummarySchema>;
 

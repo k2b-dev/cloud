@@ -69,6 +69,8 @@ type DocumentInput = {
   record?: { templateId: string; tableId: string; recordId: string; snapshotId: string };
   runId?: string;
   zipEntries?: Array<{ document: string; key: string; path: string; sizeBytes: number }>;
+  /** A German e-invoice: its frozen input snapshot and the totals its profile computed at issue. */
+  invoice?: { snapshot: Record<string, unknown>; output: Record<string, unknown> };
 };
 
 /** One stored Document with a single primary artifact of the given media type. */
@@ -87,6 +89,18 @@ const insertDocument = async (input: DocumentInput): Promise<string> => {
     VALUES (${fileId}::uuid, 'document_artifact', ${id}::uuid, ${input.baseId}::uuid, ${input.record?.tableId ?? null}::uuid, ${input.record?.recordId ?? null}::uuid)
   `;
   const zip = input.zipEntries !== undefined;
+  // a profile Document: an archive of the zip profile, or a German e-invoice with its snapshot and computed totals
+  const profile = zip
+    ? {
+        id: "grids.zip",
+        snapshot: { archive: "frozen" },
+        output: { entries: input.zipEntries },
+        validator: "grids-zip-v1",
+        status: "valid",
+      }
+    : input.invoice
+      ? { id: "de.zugferd.en16931", ...input.invoice, validator: "stdlib-0.36.1-input-rules", status: "unchecked" }
+      : null;
   await sql`
     INSERT INTO grids.documents (
       id, short_id, template_id, snapshot_id, base_id, table_id, record_id, workflow_run_id, workflow_step_key,
@@ -98,10 +112,10 @@ const insertDocument = async (input: DocumentInput): Promise<string> => {
       ${input.baseId}::uuid, ${input.record?.tableId ?? null}::uuid, ${input.record?.recordId ?? null}::uuid,
       ${input.runId ?? null}::uuid, ${input.runId ? `step-${input.number}` : null},
       ${input.number}, ${input.filename}, ${key}, '{}'::text[], '{}'::jsonb, '{}'::jsonb,
-      ${zip ? "profile" : "html"}, 'test-v1', ${sha256},
-      ${zip ? "grids.zip" : null}, ${zip ? 1 : null}, ${zip ? { archive: "frozen" } : null}::jsonb,
-      ${zip ? { entries: input.zipEntries } : null}::jsonb,
-      ${zip ? sha256 : null}, ${zip ? "grids-zip-v1" : null}, ${zip ? "valid" : null}, ${zip ? {} : null}::jsonb,
+      ${profile ? "profile" : "html"}, 'test-v1', ${sha256},
+      ${profile?.id ?? null}, ${profile ? 1 : null}, ${profile?.snapshot ?? null}::jsonb,
+      ${profile?.output ?? null}::jsonb,
+      ${profile ? sha256 : null}, ${profile?.validator ?? null}, ${profile?.status ?? null}, ${profile ? {} : null}::jsonb,
       '{"kind":"system"}'::jsonb, ${input.createdAt}::timestamptz
     )
   `;
@@ -390,7 +404,22 @@ describe("the documents screen's server render", () => {
       // the template was changed last by the person who opens the page: the tab names them in its one people statement
       await sql`UPDATE grids.document_templates SET updated_by = ${user}::uuid WHERE id = ${c.invoicePdf.id}::uuid`;
       const [base] = await sql<Array<{ short_id: string }>>`SELECT short_id FROM grids.bases WHERE id = ${c.baseA}::uuid`;
-      const open = await shortIdOf(c.documents.d1);
+      // one German e-invoice of the invoice template: whom it is for, when it is due and its computed total come with
+      // its row, in the statements pinned below
+      const invoiceRecord = await insertRecord(c.baseA, c.invoices.id);
+      const issued = await insertDocument({
+        baseId: c.baseA,
+        number: "RE-2026-0182",
+        filename: "RE-2026-0182.pdf",
+        mimeType: "application/pdf",
+        createdAt: "2026-09-08T08:00:00Z",
+        record: { templateId: c.invoicePdf.id, tableId: c.invoices.id, ...invoiceRecord },
+        invoice: {
+          snapshot: { invoiceDate: "2026-09-08", dueDate: "2026-09-22", currency: "EUR", buyer: { name: "Küche Lindqvist" }, lines: [] },
+          output: { currency: "EUR", netAmount: "346.89", taxAmount: "65.91", grossAmount: "412.80", taxGroups: [] },
+        },
+      });
+      const open = await shortIdOf(issued);
       const root = `http://localhost/app/grids/${base!.short_id}`;
       // the page's SSR path (frontend/[baseId]/page.tsx): the workspace state, then its projection for the browser
       const render = async (href: string, template?: { table: string; template: string }) => {
@@ -428,9 +457,17 @@ describe("the documents screen's server render", () => {
           });
           counts[name] = seen[name]!.length;
           // what the screen shows comes from these statements
-          if (page?.route.kind === "documents" || page?.route.kind === "documentTemplate") expect(page.route.documentCounts.total).toBe(5);
+          if (page?.route.kind === "documents" || page?.route.kind === "documentTemplate") expect(page.route.documentCounts.total).toBe(6);
           if (page?.route.kind === "documentTemplate") expect(page.route.updatedByName).toBe("Jonas Kern");
           if (name.endsWith("-open")) expect(page && "initialDocument" in page.route && page.route.initialDocument?.id).toBe(open);
+          // the facts of the e-invoice: on its row of the page, and on the opened one (read with its full row)
+          const facts = { buyer: "Küche Lindqvist", dueDate: "2026-09-22", amount: "412.80", currency: "EUR" };
+          if (page && "initialBrowserPage" in page.route)
+            expect(page.route.initialBrowserPage.items.find((item) => item.id === open)?.invoice).toEqual(facts);
+          if (name.endsWith("-open") && page && "initialDocument" in page.route) expect(page.route.initialDocument?.invoice).toEqual(facts);
+          // a Document of another kind has none
+          if (page && "initialBrowserPage" in page.route)
+            expect(page.route.initialBrowserPage.items.find((item) => item.id !== open)?.invoice).toBeUndefined();
         }
         // pinned: the workspace (base, grants, catalog, revision, navigation, public ids) plus the screen's own reads: a
         // page, its counts per template, the facets; an open document adds its row and its files (projected with the

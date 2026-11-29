@@ -3,16 +3,54 @@ import type { Status } from "@k2b/ui/v2";
 import { documentMessages } from "./messages";
 import type { PublicDocument } from "./public-document-types";
 
+/** The calendar day of an instant in a time zone ("2026-11-25"). */
+const dayOf = (iso: string, timeZone?: string) =>
+  formatter(
+    `day|${timeZone}`,
+    () => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }),
+  ).format(new Date(iso));
+const DAY_MS = 86_400_000;
+
 /**
- * A document's state as a dot and its word. A stored Document never changes; what it has to say is its check (an
- * E-Invoice is valid, has a warning, or was not checked). Without a check it is simply issued.
+ * A document's state as a dot and its word, only what the data knows. A check that warns comes first ("Prüfen"): a
+ * person must act. An e-invoice then says its due date against the page's today ("Fällig seit 9 Tagen" in amber, or
+ * "Fällig 11.12."). Everything else is simply issued; a valid check is the normal case and says nothing. Nothing at a
+ * Document records a draft, that it was sent or that it was paid, so no state says so.
  */
-export const documentStateOf = (document: Pick<PublicDocument, "validationStatus">, locale: string): { status?: Status; label: string } => {
+export const documentStateOf = (
+  document: Pick<PublicDocument, "validationStatus" | "invoice">,
+  locale: string,
+  at: { now: string; timeZone?: string },
+): { status?: Status; label: string } => {
   const t = documentMessages.resolve([locale]).t;
-  if (document.validationStatus === "valid") return { status: "ok", label: t.valid };
-  if (document.validationStatus === "warning") return { status: "warn", label: t.warning };
-  if (document.validationStatus === "unchecked") return { label: t.unchecked };
+  if (document.validationStatus === "warning") return { status: "warn", label: t.checkDocument };
+  const due = document.invoice?.dueDate;
+  if (due) {
+    const days = Math.round((Date.parse(dayOf(at.now, at.timeZone)) - Date.parse(due)) / DAY_MS);
+    if (days > 0) return { status: "warn", label: t.overdueSince({ days }) };
+    if (days === 0) return { label: t.dueToday };
+    return { label: t.dueOn({ date: documentDueDay(due, locale) }) };
+  }
   return { label: t.issued };
+};
+
+/** A due date as a short day ("11.12."); another year than today's adds the year. */
+export const documentDueDay = (date: string, locale: string, weekday = false): string =>
+  formatter(
+    `due|${locale}|${weekday}`,
+    () => new Intl.DateTimeFormat(locale, { ...(weekday ? { weekday: "short" } : {}), day: "2-digit", month: "2-digit", timeZone: "UTC" }),
+  ).format(new Date(`${date}T00:00:00Z`));
+
+const amountFormats = new Map<string, Intl.NumberFormat>();
+/** An e-invoice's amount in its currency ("412,80 €"); a document without one has none. */
+export const documentAmount = (invoice: PublicDocument["invoice"], locale: string): string | undefined => {
+  if (!invoice?.amount || !invoice.currency) return undefined;
+  const value = Number(invoice.amount);
+  if (!Number.isFinite(value)) return undefined;
+  const key = `${locale}|${invoice.currency}`;
+  const found = amountFormats.get(key) ?? new Intl.NumberFormat(locale, { style: "currency", currency: invoice.currency });
+  amountFormats.set(key, found);
+  return found.format(value);
 };
 
 /**

@@ -247,6 +247,14 @@
   flex: none;
   font-size: 12px;
 }
+/* an e-invoice's amount under its state, in tabular figures on the row's end */
+.gd-amt {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
 .gd-more {
   display: flex;
   justify-content: center;
@@ -466,6 +474,13 @@
   }
   .gd-r {
     padding: 9px 16px;
+  }
+  /* the phone puts the amount over the state, as the mockup's phone list */
+  .gd-amt {
+    order: -1;
+    font-size: 12.5px;
+    font-weight: 400;
+    color: var(--k2-n800);
   }
   .gd-r > .gd-mark {
     width: 32px;

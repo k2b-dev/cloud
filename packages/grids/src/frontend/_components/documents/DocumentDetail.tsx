@@ -8,7 +8,7 @@ import { recordDisplayTitle } from "../records/record-display";
 import { openDocumentDetailsDialog } from "./DocumentDetailsDialog";
 import { openDocumentLinkDialog } from "./DocumentLinkDialog";
 import { DocumentState, DrawnPage } from "./document-drawing";
-import { documentStateOf, documentTypeColor, documentWhen } from "./document-row";
+import { documentAmount, documentDueDay, documentStateOf, documentTypeColor, documentWhen } from "./document-row";
 import { documentFileIcon, documentFormatLabel } from "./document-workspace-utils";
 import { documentMessages } from "./messages";
 import type { PublicDocument } from "./public-document-types";
@@ -22,6 +22,8 @@ export type DocumentDetailProps = {
   person?: string;
   canWrite: boolean;
   dateConfig?: DateContext;
+  /** "Now" as the server rendered the page: a due date reads the same on both sides. */
+  now: string;
   /** The list's address without this document: the way back on the phone and the close ×. */
   back: { label: string; href: string; onNavigate: OnNavigate };
   onDownload: (document: PublicDocument) => Promise<void>;
@@ -92,16 +94,21 @@ export default function DocumentDetail(props: DocumentDetailProps) {
     { label: t().allDetails, icon: "info-circle", onClick: details },
   ];
 
-  // one line under the number: the template (or workflow), the record's title, who made it
+  const invoice = () => document().invoice;
+  const fileFacts = () => `${format()} · ${sizeOf(primary()?.sizeBytes ?? 0, locale())}`;
+  // one line under the number: the template (or workflow), whom an e-invoice is for (else the record's title), who
+  // made it; an e-invoice's facts are its amount and due date, so its file's format and size join this line
   const meta = () =>
     [
       props.originName ?? props.workflowOrigin?.name,
-      record.data() ?? undefined,
+      invoice()?.buyer ?? record.data() ?? undefined,
       props.person ? t().byPerson({ name: props.person }) : undefined,
+      invoice() ? fileFacts() : undefined,
     ]
       .filter(Boolean)
       .join(" · ");
   const issued = () => documentWhen(document().createdAt, dateConfig());
+  const amount = () => documentAmount(invoice(), locale());
 
   return (
     <Pane detail label={document().number} back={props.back} scrollKey={`grids-document-${document().id}`}>
@@ -141,13 +148,24 @@ export default function DocumentDetail(props: DocumentDetailProps) {
               <div>
                 <dt>{t().state}</dt>
                 <dd>
-                  <DocumentState {...documentStateOf(document(), locale())} />
+                  <DocumentState {...documentStateOf(document(), locale(), { now: props.now, timeZone: props.dateConfig?.timeZone })} />
                 </dd>
               </div>
-              <div>
-                <dt>{t().issued}</dt>
-                <dd>{issued()}</dd>
-              </div>
+              {/* an e-invoice: Zustand, Betrag, Datensatz, Fällig (the mockup's four); any other: when it was issued */}
+              <Show
+                when={invoice()}
+                fallback={
+                  <div>
+                    <dt>{t().issued}</dt>
+                    <dd>{issued()}</dd>
+                  </div>
+                }
+              >
+                <div>
+                  <dt>{t().amount}</dt>
+                  <dd>{amount() ?? "–"}</dd>
+                </div>
+              </Show>
               <div>
                 <dt>{props.workflowOrigin ? t().workflowRun : t().record}</dt>
                 <dd>
@@ -167,10 +185,22 @@ export default function DocumentDetail(props: DocumentDetailProps) {
                   </Show>
                 </dd>
               </div>
-              <div>
-                <dt>{t().format}</dt>
-                <dd>{`${format()} · ${sizeOf(primary()?.sizeBytes ?? 0, locale())}`}</dd>
-              </div>
+              <Show
+                when={invoice()}
+                fallback={
+                  <div>
+                    <dt>{t().format}</dt>
+                    <dd>{fileFacts()}</dd>
+                  </div>
+                }
+              >
+                {(facts) => (
+                  <div>
+                    <dt>{t().dueDate}</dt>
+                    <dd>{facts().dueDate ? documentDueDay(facts().dueDate!, locale(), true) : "–"}</dd>
+                  </div>
+                )}
+              </Show>
             </dl>
           </div>
           {/* the first page on a quiet stage; while its picture is made, and where a format has none, the drawn page

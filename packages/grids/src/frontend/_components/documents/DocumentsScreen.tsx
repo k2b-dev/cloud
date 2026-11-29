@@ -17,7 +17,7 @@ import { openDocumentGenerateDialog } from "./DocumentGenerateDialog";
 import { DEFAULT_DOCUMENT_CATALOG_STATE, type DocumentCatalogState } from "./document-catalog-url-state";
 import { downloadPdfResponse } from "./document-download";
 import { DocumentCount, DocumentRow, SearchStatement, TemplateLine, ToolLine } from "./document-drawing";
-import { documentStateOf, documentTypeColor, documentWhen } from "./document-row";
+import { documentAmount, documentStateOf, documentTypeColor, documentWhen } from "./document-row";
 import { requestDocumentDownload } from "./document-transfer-client";
 import { documentFileIcon } from "./document-workspace-utils";
 import { catalogOf, type DocumentsListState, documentsQuery, listStateOf } from "./documents-query";
@@ -81,6 +81,8 @@ export type DocumentsScreenProps = {
   initialDocument: PublicDocument | null;
   scope: AllDocumentsScope | TemplateDocumentsScope;
   dateConfig?: DateContext;
+  /** "Now" as the server rendered the page (ISO): due dates read the same on both sides. */
+  now: string;
 };
 
 /** About as many signs as a head's main button holds beside the tabs at 1024 px. */
@@ -527,7 +529,8 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                         {(document) => (
                           <DocumentRow
                             number={document.number}
-                            title={titleOf(document)}
+                            // an e-invoice names its recipient, as the mockup does; other documents their file
+                            title={document.invoice?.buyer ?? titleOf(document)}
                             // "Alle" says where each came from; a template's tab already does
                             meta={[
                               ...(tpl ? [] : [originName(document)]),
@@ -542,7 +545,8 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                             current={open()?.id === document.id}
                             href={href(document.id)}
                             onNavigate={(event) => openDocument(document, event)}
-                            state={documentStateOf(document, locale())}
+                            state={documentStateOf(document, locale(), { now: props.now, timeZone: props.dateConfig?.timeZone })}
+                            amount={documentAmount(document.invoice, locale())}
                           />
                         )}
                       </For>
@@ -568,6 +572,7 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
                 person={personOf(document)}
                 canWrite={canWrite(document)}
                 dateConfig={props.dateConfig}
+                now={props.now}
                 back={{
                   label: tpl ? (deedName() === tpl.template.name ? deedName() : t().documentTabs) : t().allTab,
                   href: href(null),
