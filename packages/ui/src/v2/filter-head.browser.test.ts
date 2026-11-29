@@ -124,6 +124,32 @@ test("a scope left for another value is a filter: removing it returns to the sco
   });
 });
 
+// W3 (Spaces): a pane under 1200 px beside a sidebar has a head row of 48 px (49 with its line); the quiet bar takes
+// that row's height, not one of its own, and on the phone "+ Filter" and the count stay in the head
+for (const width of [1440, 1024, 390])
+  test(`at ${width} px beside a sidebar and a full head the quiet bar stands inside the head's row`, async () => {
+    await withPage("?full", width, async (page) => {
+      const found = await page.evaluate(() => {
+        const bar = document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+        const quiet = document.querySelector<HTMLElement>(".k2-fbar[data-quiet]")!.getBoundingClientRect();
+        const shown = (selector: string) =>
+          [...document.querySelectorAll<HTMLElement>(selector)].some(
+            (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0,
+          );
+        return {
+          inside: quiet.top >= bar.top - 0.5 && quiet.bottom <= bar.bottom + 0.5,
+          filter: shown(".k2-fbar-add .k2-btn") || shown(".k2-fbar > .k2-btn"),
+          count: shown(".k2-fbar-results"),
+        };
+      });
+      expect(found).toEqual({ inside: true, filter: true, count: true });
+      const block = await page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"]')!.getAttribute("data-block"));
+      expect(block).toBe("line");
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect(layout.problems).toEqual([]);
+    });
+  });
+
 // A line about the list that is no filter (W4, a documents screen: where its numbers come from) follows the filters:
 // in the head's row while nothing is set, after the statement once one is; not on the phone. Its words may be cut, a
 // control never: the link to the template stands whole in the bar's end, which folds it into "…".
