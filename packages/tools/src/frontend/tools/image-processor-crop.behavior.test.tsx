@@ -25,12 +25,29 @@ const image: ImageEntry = {
   cropBounds: { x: 0, y: 0, w: 1, h: 1 },
 };
 
-/** The DOM of a wide window: v2's dialogs and the stage ask `matchMedia` for the phone layout. */
+/**
+ * The DOM of a wide window: v2's dialogs and the stage ask `matchMedia` for the phone layout, and the inspector's v2
+ * sliders ask `instanceof HTMLInputElement` for their form input, which the shared test DOM does not provide (yet).
+ */
 const harness = () => {
   const dom = createDomTestHarness();
-  const media = () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} });
+  // a wide window: "(min-width: …)" holds, so the phone query ("not all and (min-width: 768px)") does not
+  const media = (query: string) => ({
+    matches: !query.startsWith("not "),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
   Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: media });
   Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: media });
+  const input = Object.getOwnPropertyDescriptor(globalThis, "HTMLInputElement");
+  Object.defineProperty(globalThis, "HTMLInputElement", { configurable: true, writable: true, value: dom.window.HTMLInputElement });
+  const cleanup = dom.cleanup;
+  // the next test file gets the global as it was, not this test's closed window
+  dom.cleanup = () => {
+    if (input) Object.defineProperty(globalThis, "HTMLInputElement", input);
+    else Reflect.deleteProperty(globalThis, "HTMLInputElement");
+    return cleanup();
+  };
   return dom;
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
