@@ -1040,8 +1040,8 @@
     grid-template-rows: var(--k2-h-status);
   }
 }
-/* below 1024 px the quiet bar's filter button is its symbol; its words stay its name */
-@media not all and (min-width: 1024px) {
+/* in a pane under 900 px the quiet bar's filter button is its symbol; its words stay its name */
+@container k2-pane (max-width: 899.98px) {
   .k2-ui .k2-fbar[data-quiet] > .k2-btn .k2-btn-label,
   .k2-ui .k2-fbar[data-quiet] .k2-fbar-add .k2-btn .k2-btn-label {
     position: absolute;
