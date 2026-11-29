@@ -7822,7 +7822,6 @@
   /* content longer than its tile (a long list) scrolls inside it; the tile keeps its size */
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 /* arranged: the tools stand over the foot of the tile, its content rests under them */
 .k2-ui .k2-board-tools {
