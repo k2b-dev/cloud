@@ -2600,6 +2600,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
     reactionRequests.splice(0);
     const page = await open(desktop, reactionScenario());
     try {
+      await settled(page);
       await watchReactionNavigation(page);
       expect(await reactionCard(page).locator(".k2b-reaction-bar__chip").count()).toBe(0);
       const count = reactionCount(page);
@@ -2658,6 +2659,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
   test("one line of facts: a long date, urgency, two people and the count chip keep the card one height", async () => {
     const page = await open(desktop, reactionScenario());
     try {
+      await settled(page);
       const full = reactionCard(page, "ReactFull");
       const plain = reactionCard(page, "React03");
       // The footer is one line of 24 px: nothing wrapped to a second row.
@@ -2768,6 +2770,7 @@ describePart("cards", "Spaces Kanban reactions", () => {
   test("readers see the count as a labelled image, no Add reaction, no tab stop on it, and no reserved row", async () => {
     const page = await open(desktop, reactionScenario(false));
     try {
+      await settled(page);
       const count = reactionCount(page);
       expect(await count.getAttribute("role")).toBe("img");
       expect(await count.evaluate((element) => (element as HTMLElement).tabIndex < 0)).toBe(true);
