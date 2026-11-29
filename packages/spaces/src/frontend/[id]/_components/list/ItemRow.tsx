@@ -214,9 +214,9 @@ export default function ItemRow(props: ItemRowProps) {
       onNavigate={() => requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" })}
       end={
         <>
-          {/* Nobody on it reads "Nobody", quiet, where the people stand (mockup v6). k2b-ui gap (UP): row hover actions –
-              the mockup's row swaps its people and urgency for "I'm on it", "Due" and "…" on hover; Row's `endOnHover`
-              hides the whole end instead. The phone drops "Nobody" with the people column of #4655. */}
+          {/* Nobody on it reads "Nobody", quiet, where the people stand (mockup v6); the phone drops it with the people
+              column of #4655. Row hover actions ("I'm on it", "Due", "…" in `end` with `endOnHover`) come with #4655:
+              the people and the urgency must leave `end` for its cells first. */}
           <Show when={people().length > 0} fallback={<Text type="meta">{t.nobodyAssigned}</Text>}>
             <Avatar.Stack people={people()} label={itemPeople(props.item, t.onIt).join(", ")} />
           </Show>

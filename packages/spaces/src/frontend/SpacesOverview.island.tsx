@@ -411,7 +411,8 @@ export default function SpacesOverview(props: Props) {
               answers it, in groups by when. One row form for tasks and events.
               k2b-ui gap (UP): row columns – a fixed time column on the left and the Space as mark + name in its own
               column; until then the time stands at the row's end and the Space in its second line.
-              k2b-ui gap (UP): row hover actions – "I'm on it" and "Due" in the row.
+              Row hover actions ("I'm on it", "Due", "…" in `end` with `endOnHover`) come with #4655: the people and the
+              urgency must leave `end` for its cells first.
               k2b-ui gap (UP): now-line – today's time line marks the present between two rows. */}
           <Show
             when={activeWork()}

@@ -190,6 +190,8 @@ domTest("hands keyboard focus to the next task's box when a ticked task leaves, 
   // cancelled; happy-dom's `click()` cannot, so the test sends one that can.
   box("Book room")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(done(box("Book room")!)).toBe(true);
+  // while the change is on its way the tick says so (#4656 `saving`)
+  expect(box("Book room")!.getAttribute("aria-busy")).toBe("true");
   await settle();
   expect(requests).toHaveLength(1);
   expect(document.activeElement).toBe(box("Book room"));
