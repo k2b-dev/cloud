@@ -471,6 +471,13 @@ describe("a Space on v2", () => {
     try {
       await wideOpen.tab.locator(".it-dhead").waitFor();
       await wideOpen.tab.locator(".it-foot").waitFor({ state: "hidden" });
+      // at 1440 Mark complete stands once, in the head's bar on the tint
+      const wideShown = wideOpen.tab
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Mark complete" })
+        .filter({ visible: true });
+      expect(await wideShown.count()).toBe(1);
+      expect(await wideShown.evaluate((button) => button.closest(".it-dhead .it-bar") !== null)).toBe(true);
     } finally {
       await wideOpen.context.close();
     }
