@@ -183,7 +183,7 @@ describe("the Accounts overview on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/accounts");
     try {
       // who changed what: the audit log as sentences with the person, and the way to all of it
-      expect(await tab.locator('[data-k2-part="Digest.Entry"]').count()).toBe(8);
+      expect(await tab.getByRole("list").filter({ hasText: "Mitglied hinzugefügt" }).getByRole("listitem").count()).toBe(8);
       await tab.getByText("Mitglied hinzugefügt").first().waitFor();
       expect(await tab.getByRole("link", { name: /Alle Aktivitäten/ }).getAttribute("href")).toBe("/app/accounts/activity");
       await tab.getByRole("button", { name: "Protokolle" }).click();

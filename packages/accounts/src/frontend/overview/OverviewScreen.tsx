@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, Digest, Menu, Pane, Row, Section, StatusRow, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Icon, Menu, Pane, Tabs, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import type { AuditRow } from "../audit/rows";
@@ -72,21 +72,28 @@ const kind = {
 const runKind = { ipaSync: kind.sync, ipaDemotion: kind.demotion, reminders: kind.reminder } as const;
 
 /**
- * The Accounts overview on v2, an administrator's page: one statement says how many accounts there are and only what needs a
- * hand, then who I am here, my groups and the runs that went wrong, and beside them who changed what.
+ * The Accounts overview on v2, an administrator's page, PORTED from the approved mockup accounts-v2-mockup v4 ("ovw";
+ * styles in `overview.port.css`): one statement with the number of accounts and only the figures that need a hand,
+ * then who I am here, my groups and the runs that went wrong, and beside them who changed what, as quiet sentences.
+ * @k2b/ui gives the frame, the head, the menu, the buttons, avatars and icons.
  */
 export default function OverviewScreen(props: OverviewScreenProps) {
   const t = useAccountsMessages();
   const o = useOverviewMessages();
   const locale = useLocale();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const me = () => ({ name: props.me.name, image: props.me.image });
   const kindWord = () => (props.me.profile === "user" ? t().fullAccount : t().guestAccount);
   const providerWord = () => (props.me.provider === "ipa" ? "FreeIPA" : t().local);
   const runLabel = (run: OverviewRun["run"]) => (run === "ipaSync" ? t().ipaSync : run === "ipaDemotion" ? t().ipaDemotion : t().reminders);
   const admin = () => props.admin;
   const expiring = () => admin().expiring.freeIpa + admin().expiring.local + admin().expiring.guests;
+  const nonZero = (value: number) => (value > 0 ? number(value) : "");
   const sync = () => admin().health.find((row) => row.run === "ipaSync");
+  const syncFailed = () => sync()?.failed ?? 0;
+  const syncLogs = () => admin().logs.find((link) => link.label === "syncLogs")?.href;
+  // the sync needs a hand when it failed, or when it is set up and never ran
+  const syncNeedsHand = () => syncFailed() > 0 || (sync() !== undefined && admin().lastSync === null);
+  const needsHand = () => admin().openRequests > 0 || expiring() > 0 || syncNeedsHand();
   const groupWords = (group: OverviewGroup) =>
     [group.provider === "ipa" ? "FreeIPA" : t().local, group.description].filter(Boolean).join(" · ");
   // the runs that went wrong stand as rows; the others share one quiet line
@@ -97,6 +104,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
     const runs = clean().reduce((sum, row) => sum + row.runs, 0);
     return runs > 0 ? o().cleanRuns({ names, runs: number(runs) }) : o().noRunsYet({ names });
   };
+  const markStyle = (sign: { color: string }) => ({ "--c": sign.color });
 
   return (
     <Workspace
@@ -118,139 +126,223 @@ export default function OverviewScreen(props: OverviewScreenProps) {
       }
       primary={{ label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" }}
     >
-      <Pane
-        label={t().dashboard}
-        scrollKey="accounts-dashboard"
-        // one statement: how many accounts there are, then only what needs a hand; each one has its place in the nav
-        // (Anfragen) or in the runs below
-        status={
-          <StatusRow
-            lead={o().accounts({ count: admin().accounts.total, text: number(admin().accounts.total) })}
-            facts={[
-              { after: o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) }) },
-              ...(admin().lastSync ? [{ after: o().lastSync({ when: admin().lastSync ?? "" }) }] : []),
-            ]}
-            marks={
-              <>
-                {admin().openRequests > 0 && (
-                  <Chip status="warn">{o().requestsWaiting({ count: admin().openRequests, text: number(admin().openRequests) })}</Chip>
-                )}
-                {expiring() > 0 && <Chip status="warn">{o().expiringSoon({ count: expiring(), text: number(expiring()) })}</Chip>}
-                {sync() && admin().lastSync === null && <Chip status="warn">{t().noSyncYet}</Chip>}
-                {(sync()?.failed ?? 0) > 0 && <Chip status="bad">{o().syncErrors({ count: sync()?.failed ?? 0 })}</Chip>}
-              </>
-            }
-          />
-        }
-      >
-        <Pane.Split>
-          <Pane label={t().dashboard}>
-            <Section title={o().yourAccount}>
-              <Row
-                strong
-                avatar={me()}
-                // two lines: the name keeps its words beside the expiry on the phone
-                lines={[props.me.name, `${props.me.uid} · ${kindWord()} · ${providerWord()}`]}
-                time={props.me.expired ? undefined : props.me.expires ? o().expiresOn({ when: props.me.expires }) : o().noExpiry}
-                end={
-                  props.me.expired ? (
-                    <Chip status="bad" icon="alert-triangle">
-                      {o().expiredOn({ when: props.me.expires ?? "" })}
-                    </Chip>
-                  ) : undefined
-                }
-                href="/me"
-              />
-            </Section>
-            <Section
-              title={o().yourGroups}
-              count={number(props.groups.memberCount)}
-              more={{ label: t().allGroups, href: props.groups.allHref, forward: true }}
-            >
-              <Show when={props.myGroups.length > 0} fallback={<Text muted>{o().noGroups}</Text>}>
-                <For each={props.myGroups}>
-                  {(group) => (
-                    <Row
-                      strong
-                      mark={group.provider === "ipa" ? kind.ipaGroup : kind.localGroup}
-                      lines={[group.name]}
-                      meta={groupWords(group)}
-                      // the person's role is a quiet word at the end, not a chip
-                      time={group.managed ? o().youManage : undefined}
-                      href={group.href}
-                    />
-                  )}
-                </For>
-              </Show>
-            </Section>
-            <Section
-              title={t().runHealth}
-              actions={[
-                { label: t().operations, icon: "tool", href: "/admin/signin/operations" },
-                { label: t().settings, icon: "settings", href: "/admin/signin" },
-              ]}
-            >
-              <For each={failing()}>
-                {(row) => (
-                  <Row
-                    strong
-                    mark={runKind[row.run]}
-                    // two lines: a run's long name keeps its words on the phone, its count stands under it
-                    lines={[
-                      runLabel(row.run),
-                      [row.run === "ipaSync" ? admin().lastSync : null, o().runsOk({ ok: row.runs - row.failed, runs: row.runs })]
-                        .filter(Boolean)
-                        .join(" · "),
-                    ]}
-                    end={
-                      <Chip status="bad" icon="alert-triangle">
-                        {o().failedRuns({ count: row.failed })}
-                      </Chip>
-                    }
-                  />
-                )}
-              </For>
-              <Show when={clean().length > 0}>
-                <Text muted>{cleanLine()}</Text>
-              </Show>
-            </Section>
-          </Pane>
-          <Pane side label={o().activity} width={{ min: 300, default: 380 }}>
-            <Section title={o().activity} more={{ label: o().allActivity, href: "/app/accounts/activity", forward: true }}>
-              <Show when={admin().activity} fallback={<Text muted>{o().activityFailed}</Text>}>
-                {(rows) => (
-                  <Show when={rows().length > 0} fallback={<Text muted>{t().noAuditEvents}</Text>}>
-                    <Digest
-                      label={o().activity}
-                      activity={rows().map((row) => ({
-                        // a change without a person is the system's, as in the audit log
-                        person: row.actor.userId ? { name: row.actor.label } : { name: row.actor.label, initials: "S", color: "#475569" },
-                        // a quiet sentence: names strong, no marks or pills; the whole sentence opens the changed thing
-                        text: (
-                          <>
-                            <Text weight="strong">{row.actor.label}</Text> {row.action.label}
-                            <Show when={row.target.label !== "–"}>
-                              {" · "}
-                              <Text weight="strong">{row.target.label}</Text>
-                            </Show>
-                            <Show when={row.outcome !== "allowed"}>
-                              {" · "}
-                              <Text tone={row.outcome === "denied" ? "warn" : "bad"}>
-                                {row.outcome === "denied" ? t().denied : t().failed}
-                              </Text>
-                            </Show>
-                          </>
-                        ),
-                        href: row.target.href ?? undefined,
-                        time: `${row.day}, ${row.time}`,
-                      }))}
-                    />
+      <Pane label={t().dashboard} scrollKey="accounts-dashboard">
+        {/* PORT (accounts-v2-mockup v4, "ovw"): the body is the approved mockup's markup and CSS, nearly 1:1. */}
+        <Canvas label={t().dashboard} height="fill">
+          <div class="ao">
+            {/* one statement: how many accounts there are, then only the figures that need a hand, each with its way out */}
+            <div class="ao-sum">
+              <div class="ao-lead">
+                <span class="ao-hero">{number(admin().accounts.total)}</span>
+                <p>
+                  <b>{o().accountsWord({ count: admin().accounts.total })}</b>
+                  {" · "}
+                  {o().sourceCounts({ freeIpa: number(admin().accounts.freeIpa), local: number(admin().accounts.local) })}
+                  <Show when={!needsHand() && admin().lastSync}>
+                    {(when) => (
+                      <>
+                        <br />
+                        <span class="ao-muted">{o().lastSync({ when: when() })}</span>
+                      </>
+                    )}
                   </Show>
-                )}
+                </p>
+              </div>
+              <Show when={needsHand()}>
+                <dl class="ao-figs">
+                  <Show when={admin().openRequests > 0}>
+                    <div>
+                      <dt>{o().requestsFigure}</dt>
+                      <dd>
+                        <a href="/app/accounts/requests" class="ao-state ao-warn">
+                          <span class="ao-dot" />
+                          {o().waiting({ text: number(admin().openRequests) })}
+                          <small>{o().review} ›</small>
+                        </a>
+                      </dd>
+                    </div>
+                  </Show>
+                  <Show when={expiring() > 0}>
+                    <div>
+                      <dt>{o().expiringFigure}</dt>
+                      <dd>
+                        <span class="ao-state ao-warn">
+                          <span class="ao-dot" />
+                          {o().accountsCount({ count: expiring(), text: number(expiring()) })}
+                        </span>
+                        <small>
+                          {o().expiringSplit({
+                            freeIpa: nonZero(admin().expiring.freeIpa),
+                            local: nonZero(admin().expiring.local),
+                            guests: nonZero(admin().expiring.guests),
+                          })}
+                        </small>
+                      </dd>
+                    </div>
+                  </Show>
+                  <Show when={syncNeedsHand()}>
+                    <div>
+                      <dt>{o().syncFigure}</dt>
+                      <dd>
+                        <a href={syncLogs()} class="ao-state" classList={{ "ao-bad": syncFailed() > 0, "ao-warn": syncFailed() === 0 }}>
+                          <span class="ao-dot" />
+                          {syncFailed() > 0 ? o().errors({ count: syncFailed() }) : t().noSyncYet}
+                          <Show when={admin().lastSync}>{(when) => <small>{when()}</small>}</Show>
+                        </a>
+                      </dd>
+                    </div>
+                  </Show>
+                </dl>
               </Show>
-            </Section>
-          </Pane>
-        </Pane.Split>
+            </div>
+            <div class="ao-body">
+              <div class="ao-main">
+                <section class="ao-sec" aria-labelledby="ao-me">
+                  <h3 id="ao-me">{o().yourAccount}</h3>
+                  <a class="ao-row" href="/me">
+                    <Avatar name={props.me.name} image={props.me.image} decorative />
+                    <span class="ao-nm">{props.me.name}</span>
+                    <span class="ao-meta">{`${props.me.uid} · ${kindWord()} · ${providerWord()}`}</span>
+                    <span class="ao-end">
+                      <Show when={props.me.expired} fallback={props.me.expires ? o().expiresOn({ when: props.me.expires }) : o().noExpiry}>
+                        <span class="ao-state ao-bad">
+                          <span class="ao-dot" />
+                          {o().expiredOn({ when: props.me.expires ?? "" })}
+                        </span>
+                      </Show>
+                    </span>
+                  </a>
+                </section>
+                <section class="ao-sec" aria-labelledby="ao-groups">
+                  <h3 id="ao-groups">
+                    {o().yourGroups} <em>{number(props.groups.memberCount)}</em>
+                    <span class="ao-links">
+                      <a class="ao-lnk" href={props.groups.allHref}>
+                        {t().allGroups}
+                      </a>
+                    </span>
+                  </h3>
+                  <Show when={props.myGroups.length > 0} fallback={<p class="ao-quiet">{o().noGroups}</p>}>
+                    <For each={props.myGroups}>
+                      {(group) => (
+                        <a class="ao-row" href={group.href}>
+                          <span class="ao-mark" style={markStyle(group.provider === "ipa" ? kind.ipaGroup : kind.localGroup)}>
+                            <Icon name="users-group" />
+                          </span>
+                          <span class="ao-nm">{group.name}</span>
+                          <span class="ao-meta">{groupWords(group)}</span>
+                          {/* the person's role is a quiet word at the end, not a chip */}
+                          <Show when={group.managed}>
+                            <span class="ao-end">{o().youManage}</span>
+                          </Show>
+                        </a>
+                      )}
+                    </For>
+                  </Show>
+                </section>
+                <section class="ao-sec" aria-labelledby="ao-runs">
+                  <h3 id="ao-runs">
+                    {t().runHealth}
+                    <span class="ao-links">
+                      <a class="ao-lnk" href="/admin/signin/operations">
+                        {t().operations}
+                      </a>
+                      <a class="ao-lnk" href="/admin/signin">
+                        {t().settings}
+                      </a>
+                    </span>
+                  </h3>
+                  <For each={failing()}>
+                    {(row) => (
+                      <div class="ao-row">
+                        <span class="ao-mark" style={markStyle(runKind[row.run])}>
+                          <Icon name={runKind[row.run].icon} />
+                        </span>
+                        <span class="ao-nm">{runLabel(row.run)}</span>
+                        <span class="ao-meta">
+                          {[row.run === "ipaSync" ? admin().lastSync : null, o().runsOk({ ok: row.runs - row.failed, runs: row.runs })]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                        <span class="ao-end">
+                          <span class="ao-state ao-bad">
+                            <span class="ao-dot" />
+                            {o().failedRuns({ count: row.failed })}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                  <Show when={clean().length > 0}>
+                    <p class="ao-quiet">{cleanLine()}</p>
+                  </Show>
+                </section>
+              </div>
+              <aside class="ao-side" aria-labelledby="ao-activity">
+                <section class="ao-sec">
+                  <h3 id="ao-activity">
+                    {o().activity}
+                    <span class="ao-links">
+                      <a class="ao-lnk" href="/app/accounts/activity">
+                        {o().allActivity}
+                      </a>
+                    </span>
+                  </h3>
+                  <Show when={admin().activity} fallback={<p class="ao-quiet">{o().activityFailed}</p>}>
+                    {(rows) => (
+                      <Show when={rows().length > 0} fallback={<p class="ao-quiet">{t().noAuditEvents}</p>}>
+                        <ul class="ao-tl">
+                          <For each={rows()}>
+                            {(row) => {
+                              // a quiet sentence: names strong, no marks or pills; the whole sentence opens the changed thing
+                              const body = (
+                                <>
+                                  <Avatar
+                                    {...(row.actor.userId
+                                      ? { name: row.actor.label }
+                                      : { name: row.actor.label, initials: "S", color: "#475569" })}
+                                    decorative
+                                  />
+                                  <div>
+                                    <p>
+                                      <b>{row.actor.label}</b> {row.action.label}
+                                      <Show when={row.target.label !== "–"}>
+                                        {" · "}
+                                        <b>{row.target.label}</b>
+                                      </Show>
+                                      <Show when={row.outcome !== "allowed"}>
+                                        {" · "}
+                                        <span classList={{ "ao-warn": row.outcome === "denied", "ao-bad": row.outcome !== "denied" }}>
+                                          {row.outcome === "denied" ? t().denied : t().failed}
+                                        </span>
+                                      </Show>
+                                    </p>
+                                    <small>{`${row.day}, ${row.time}`}</small>
+                                  </div>
+                                </>
+                              );
+                              return (
+                                <li>
+                                  <Show when={row.target.href} fallback={<div class="ao-tli">{body}</div>}>
+                                    {(href) => (
+                                      <a class="ao-tli" href={href()}>
+                                        {body}
+                                      </a>
+                                    )}
+                                  </Show>
+                                </li>
+                              );
+                            }}
+                          </For>
+                        </ul>
+                      </Show>
+                    )}
+                  </Show>
+                </section>
+              </aside>
+            </div>
+          </div>
+        </Canvas>
       </Pane>
     </Workspace>
   );
