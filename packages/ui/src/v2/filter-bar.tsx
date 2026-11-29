@@ -310,6 +310,13 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    */
   quick?: JSX.Element;
   /**
+   * Quiet words about the list that are no filter, such as where a document's numbers come from: "Aus Aufträge ·
+   * nächste Nr. A-1043 · geändert von Mira". They follow the filters: in the head's row while nothing is set, after the
+   * statements once one is; cut with "…" where the row is short, gone where under ten signs are left, not on the phone.
+   * Words only, since they may be cut: a link that belongs to them ("Vorlage bearbeiten") stands whole in `end`.
+   */
+  note?: string;
+  /**
    * At the end of the bar, after `results` in quiet words: how the list shows, such as its `ListOrder` and a choice
    * of list or grid. With it the bar is the one status row of its list (52 px), so the page head keeps at most two
    * rows (head, then this bar); while entries are selected a `StatusRow selection` takes its place at the same
@@ -606,6 +613,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               {t().reset}
             </Button>
           </span>
+        </Show>
+        {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
+        <Show when={props.note}>
+          {(words) => (
+            <span class="k2-fbar-note">
+              <span class="k2-fbar-note-words">{words()}</span>
+            </span>
+          )}
         </Show>
       </div>
       {/* on the phone: the order alone opens the sheet; with choices of how the list shows, one menu holds them all */}
