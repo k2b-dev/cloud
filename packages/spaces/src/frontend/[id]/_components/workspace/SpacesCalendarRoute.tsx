@@ -31,6 +31,7 @@ import type { CalendarOverdue, CalendarTray } from "./workspace-types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COLOR_CHOICES = ["tag", "status", "priority", "person"] as const;
+const CALENDAR_VIEWS = ["day", "week", "month", "year"] as const;
 
 type CalendarState = {
   view: CalendarView;
@@ -358,7 +359,7 @@ export default function SpacesCalendarRoute(props: Props) {
                     end={
                       // The colour choice in words, as the mockup v7 draws it ("Tags ▾"). Its place keeps the width of the
                       // widest choice (hidden copies of every word under it), so another colour never moves the row.
-                      <span class="sp-cal-color">
+                      <span class="sp-cal-color sp-cal-sized">
                         <Menu
                           variant="ghost"
                           icon="palette"
@@ -382,7 +383,7 @@ export default function SpacesCalendarRoute(props: Props) {
                         </Menu>
                         <For each={COLOR_CHOICES}>
                           {(colorBy) => (
-                            <span class="sp-cal-color-size" aria-hidden="true">
+                            <span class="sp-cal-size" aria-hidden="true">
                               {colorLabel(colorBy)}
                             </span>
                           )}
@@ -394,9 +395,18 @@ export default function SpacesCalendarRoute(props: Props) {
                 {/* The view (mockup v7: "Monat ▾"): in words on wider screens, a named symbol on the phone, where the whole
                   period title needs the row's room. */}
                 <span class="sp-cal-view sp-cal-wide">
-                  <Menu variant="ghost" icon={viewIcon(state().view)} label={t.calendarView} items={[viewSection()]}>
-                    {viewLabel(state().view)}
-                  </Menu>
+                  <span class="sp-cal-sized">
+                    <Menu variant="ghost" icon={viewIcon(state().view)} label={t.calendarView} items={[viewSection()]}>
+                      {viewLabel(state().view)}
+                    </Menu>
+                    <For each={CALENDAR_VIEWS}>
+                      {(view) => (
+                        <span class="sp-cal-size" aria-hidden="true">
+                          {viewLabel(view)}
+                        </span>
+                      )}
+                    </For>
+                  </span>
                 </span>
                 <span class="sp-cal-view sp-cal-narrow">
                   <Menu
