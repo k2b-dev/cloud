@@ -197,11 +197,9 @@ export function createGridsNav(state: NavigationState): GridsNav {
     const nav = (from instanceof Element ? from.closest("[data-k2-part=Nav]") : null) ?? document.querySelector("[data-k2-part=Nav]");
     setOpened((keys) => new Set([...keys, key]));
     // the row of "N weitere" made way for the places: the first of them takes the focus it had
-    queueMicrotask(() =>
-      [...(nav?.querySelectorAll<HTMLElement>("[data-k2-part='Nav.Item']") ?? [])]
-        .find((entry) => (first.href !== undefined ? entry.getAttribute("href") === first.href : entry.textContent?.startsWith(first.label)))
-        ?.focus(),
-    );
+    const isFirst = (entry: Element) =>
+      first.href !== undefined ? entry.getAttribute("href") === first.href : !!entry.textContent?.startsWith(first.label);
+    queueMicrotask(() => [...(nav?.querySelectorAll<HTMLElement>("[data-k2-part='Nav.Item']") ?? [])].find(isFirst)?.focus());
   };
   /**
    * A group's places up to `NAV_GROUP_LIMIT`, the open one wherever it stands, and a quiet "N weitere" that shows the
@@ -273,10 +271,7 @@ export function createGridsNav(state: NavigationState): GridsNav {
         : []),
       ...analysis.workflows.map((resource) => place(resource)),
     ];
-    const analysisItems = bounded(
-      "analysis",
-      evaluation.map((item) => ({ items: [item], current: !!item.current })),
-    );
+    const analysisItems = bounded("analysis", evaluation.map((item) => ({ items: [item], current: !!item.current })));
     return [head, ...places, ...(analysisItems.length ? [{ label: t().analysis, items: analysisItems }] : [])];
   });
 
