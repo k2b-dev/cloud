@@ -66,6 +66,17 @@ describe("Pulse pages on the server", () => {
     expect(page.text).not.toContain("Schreiben gesperrt");
   });
 
+  test("each source row says when its last values came: overdue with how long ago, a new one never, a fine one its time", () => {
+    const page = render(() => createComponent(SourcesScreen, sourcesProps()));
+    expect(page.text).toContain("Zuletzt");
+    // the printer's last values came at 10:39, three fetches of one minute ago
+    expect(page.text).toContain("10:39 · vor 3 Minuten");
+    // the hall light has never delivered; the switch delivered at 10:41, within its interval
+    expect(page.text).toContain("noch nie");
+    expect(page.text).toContain("10:41");
+    expect(page.text).not.toContain("10:41 · vor");
+  });
+
   test("sources lead with the hero and its exceptions, the table and the open source with its cause and hour", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps({ open: "s7Ee8Ff9" })));
     expect(page.text).toContain("2.193.522");

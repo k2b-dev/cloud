@@ -64,19 +64,6 @@ suiteFor("database", "valkey")("Pulse fetch timeline", () => {
     return result.data;
   };
 
-  test("a metrics source in the list carries its last 30 minutes, one slot per minute; a push source none", async () => {
-    const list = await listSources(baseId, scope(), { now: NOW });
-    if (!list.ok) throw new Error("The list is not readable");
-    const server = list.data.find((source) => source.name === "Server");
-    const shop = list.data.find((source) => source.name === "Shop");
-    expect(server?.fetches).toHaveLength(30);
-    expect(server?.fetches?.[29]).toBe("ok");
-    expect(server?.fetches?.[28]).toBe("bad");
-    expect(server?.fetches?.[8]).toBe("ok");
-    expect(server?.fetches?.filter((slot) => slot !== "none")).toHaveLength(3);
-    expect(shop && "fetches" in shop).toBe(false);
-  });
-
   test("paging through the sources misses none and repeats none while a source starts failing between two pages", async () => {
     // four more sources, created one after the other; pages of two
     for (const [index, name] of ["Page A", "Page B", "Page C", "Page D"].entries())

@@ -3,12 +3,12 @@ import type { RequestActor, ServiceAccount, ServiceAccountCredential, User } fro
 import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
 import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
-import { FETCH_TICKS, type FetchSlot, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
+import type { PulseSource, PulseSourceScrape, SourceFigures, SourceKind } from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
 import { type AccessScope, requireBaseAccess, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
-import { fetchesToday, fetchTicks } from "./fetch-timeline";
+import { fetchesToday } from "./fetch-timeline";
 import { checkScrapeTarget } from "./scrape-target";
 import { sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
@@ -223,17 +223,11 @@ export const listSources = async (
     rows.map((row) => row.id),
     now,
   );
-  // the page's metrics sources' last minutes of fetches, in one read
-  const ticks = await fetchTicks(
-    rows.filter((row) => row.kind === "metrics").map((row) => row.id),
-    now,
-  );
   return ok(
     rows.map((row) => ({
       ...withRejections(mapSource(row, now), rejections),
       seriesCount: counts.get(row.id)?.seriesCount ?? 0,
       todayCount: counts.get(row.id)?.todayCount ?? (counts.has("") ? 0 : null),
-      ...(row.kind === "metrics" ? { fetches: ticks.get(row.id) ?? Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none") } : {}),
     })),
   );
 };

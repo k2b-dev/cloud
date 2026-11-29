@@ -1,7 +1,7 @@
 import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { navigateTo } from "@k2b/ssr/nav";
-import { text } from "@k2b/stdlib";
+import { dates, text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
@@ -27,18 +27,17 @@ import {
   StatusRow,
   Table,
   Text,
-  Ticks,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AlertRule } from "../../alert-contracts";
-import type { FetchMinute, FetchSlot, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
+import type { FetchMinute, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
 import { localizedSourceError } from "../../messages";
 import type { AlertAttention } from "../../service/base-attention";
 import { jsonFetch } from "../http";
 import { usePulseMessages } from "../use-messages";
-import { compactDate, compactDateWithDelta, type PulseDateContext } from "../workspace/date-format";
+import { compactDate, compactDateWithDelta, compactMoment, type PulseDateContext } from "../workspace/date-format";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
 import { launchPulseOverviewAssistant, launchPulseSqlAssistant } from "../workspace/pulse-assistant-launch";
 import { buildPulseWorkspaceHref } from "../workspace/routes";
@@ -119,12 +118,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const toast = useToast();
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
-  // the fetches of the last minutes in words, for assistive technology
-  const fetchesLabel = (slots: readonly FetchSlot[]) =>
-    words().fetchesSlots({
-      ok: number(slots.filter((slot) => slot === "ok").length),
-      failed: number(slots.filter((slot) => slot === "bad").length),
-    });
   // the phone's second line: the kind, and today's values (the state stands as a chip at its end)
   // the phone's second line (study B): a problem first, in its colour ("● Fehler seit 10:40"), then the kind and
   // today's values; a source that delivers starts with its kind
@@ -193,6 +186,24 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       ?.error() ?? null;
   const refreshing = () => readQueries().some((query) => query.loading() || query.refreshing());
   const dateContext = (): PulseDateContext => ({ ...props.initialDateConfig, now: props.initialNow });
+  // When a source's last values came. It is overdue once they are older than two of its intervals (a fetch or a
+  // delivery missed, not one that is a few seconds late), or once the server marked it as not delivering; then
+  // the time stands in red with how long ago. A paused source is never overdue.
+  const lastValues = (source: PulseSource) => {
+    const at = source.status.newestDataAt ?? source.lastSeenAt;
+    if (!at) return words().neverDelivered;
+    const every = source.kind === "metrics" ? source.scrapeIntervalSeconds : source.expectEverySeconds;
+    const overdue =
+      source.enabled &&
+      (source.staleSince !== null || (every !== null && Date.parse(props.initialNow) - Date.parse(at) > 2 * every * 1000));
+    const moment = compactMoment(at, dateContext());
+    if (!overdue) return moment;
+    return (
+      <Text tone="bad" weight="strong">
+        {`${moment} · ${dates.formatTimeSpan(at, { ...dateContext(), base: props.initialNow })}`}
+      </Text>
+    );
+  };
   const when = (value: string) => compactDateWithDelta(value, dateContext());
 
   // The source list follows collection while the page is visible; the open source with it.
@@ -448,9 +459,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               mark: sourceMark(source),
               lines: [source.name, phoneLine(source)],
             })}
-            // identity B (study Pulse B): one line per source with its name, its state as dot and word, its fetches of the
-            // last 30 minutes as the one column over time, and today's values. Kind, endpoint and last data stand in the
-            // detail, and on the phone in the second line.
+            // mockup w5-pulse-mockup v1: one line per source with its name, its state as dot and word, when its last values
+            // came ("Zuletzt", red with how long ago once it is overdue), and today's values. Kind and endpoint stand in
+            // the detail, and on the phone in the second line.
             columns={[
               {
                 title: t().source,
@@ -463,25 +474,16 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                 width: { min: 130, default: 150 },
                 cell: (source) => stateWord(source, t()),
               },
-              // the fetches step aside while a source is open: its detail shows them per minute, and the list beside the
-              // detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
+              // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
+              // the detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
               ...(selected()
                 ? []
                 : [
                     {
-                      title: words().fetchesColumn,
-                      width: { min: 130, default: 140 },
+                      title: words().lastColumn,
+                      width: { min: 130, default: 160 },
                       drop: true,
-                      // Push sources record no fetches and leave the cell empty.
-                      cell: (source: PulseSource) =>
-                        source.fetches ? (
-                          <Ticks
-                            slots={source.fetches}
-                            label={`${words().fetchesOf({ name: source.name })}. ${fetchesLabel(source.fetches)}`}
-                          />
-                        ) : (
-                          ""
-                        ),
+                      cell: (source: PulseSource) => lastValues(source),
                     },
                   ]),
               {

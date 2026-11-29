@@ -1,11 +1,9 @@
 import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import {
-  FETCH_TICKS,
   FETCHES_TODAY_SLOTS,
   type FetchesToday,
   type FetchMinute,
-  type FetchSlot,
   NAV_BASES,
   type PulseBase,
   type PulseNav,
@@ -198,20 +196,7 @@ const status = (patch: Partial<PulseSource["status"]> = {}): PulseSource["status
   ...patch,
 });
 
-/**
- * A metrics source's last minutes of fetches as the list reads them: every minute fine, none while paused, every
- * minute failed while it fails (the printer has not answered since yesterday evening). Push sources record none.
- */
-const fetchesOf = (source: PulseSource): PulseSource => {
-  if (source.kind !== "metrics" || "fetches" in source) return source;
-  const slot: FetchSlot = !source.enabled ? "none" : source.lastError ? "bad" : "ok";
-  return { ...source, fetches: Array.from({ length: FETCH_TICKS }, () => slot) };
-};
-
-export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource =>
-  fetchesOf(fixtureSource0(patch));
-
-const fixtureSource0 = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource => ({
+export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource => ({
   baseId: "b7Kq2mX9",
   kind: "metrics",
   enabled: true,
@@ -250,8 +235,6 @@ export const fixtureSources: PulseSource[] = [
     lastSeenAt: "2026-11-25T09:42:00.000Z",
     seriesCount: 86,
     todayCount: 55_040,
-    // fine all morning, three timeouts since 10:40
-    fetches: [...Array.from({ length: FETCH_TICKS - 3 }, (): FetchSlot => "ok"), "bad", "bad", "bad"],
   }),
   fixtureSource({
     id: "s5Hh6Ll7",
@@ -262,7 +245,6 @@ export const fixtureSources: PulseSource[] = [
     seriesCount: 0,
     todayCount: 0,
     createdAt: "2026-11-25T09:31:00.000Z",
-    fetches: Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none"),
   }),
   fixtureSource({
     id: "s0Gg1Hh2",
@@ -661,7 +643,6 @@ export const worstSources: PulseSource[] = [
     lastSeenAt: null,
     seriesCount: 0,
     todayCount: 0,
-    fetches: Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none"),
   }),
 ];
 

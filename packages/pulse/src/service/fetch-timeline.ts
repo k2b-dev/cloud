@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { FETCH_TICKS, FETCHES_TODAY_SLOTS, type FetchesToday, type FetchMinute, type FetchSlot, SOURCE_HOUR_MINUTES } from "../contracts";
+import { FETCHES_TODAY_SLOTS, type FetchesToday, type FetchMinute, type FetchSlot, SOURCE_HOUR_MINUTES } from "../contracts";
 import { type AccessScope, requireBaseAccess } from "./access-control";
 import { sqlAdmission } from "./sql-admission";
 
@@ -32,10 +32,6 @@ export const fetchMinutes = async (sourceIds: readonly string[], now: Date, minu
   }
   return result;
 };
-
-/** The last FETCH_TICKS minutes of each metrics source's fetches, as the list shows them. */
-export const fetchTicks = async (sourceIds: readonly string[], now: Date): Promise<Map<string, FetchSlot[]>> =>
-  new Map([...(await fetchMinutes(sourceIds, now, FETCH_TICKS))].map(([id, minutes]) => [id, minutes.map((minute) => minute.slot)]));
 
 /** One source's last SOURCE_HOUR_MINUTES minutes: values per minute and whether its fetches worked, for its detail. */
 export const sourceHour = async (params: {

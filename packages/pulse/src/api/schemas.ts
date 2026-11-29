@@ -1,15 +1,7 @@
 import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema, ServiceAccountCredentialSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { BaseColorSchema, BaseIconSchema, BaseTimezoneSchema } from "../base-settings";
-import {
-  BASE_PAGE_MAX,
-  FETCH_TICKS,
-  FETCHES_TODAY_SLOTS,
-  METRIC_TYPES,
-  SOURCE_HOUR_MINUTES,
-  SOURCE_KINDS,
-  SOURCE_PAGE_MAX,
-} from "../contracts";
+import { BASE_PAGE_MAX, FETCHES_TODAY_SLOTS, METRIC_TYPES, SOURCE_HOUR_MINUTES, SOURCE_KINDS, SOURCE_PAGE_MAX } from "../contracts";
 
 export { SOURCE_ALERTS_MAX } from "../service/source-alerts";
 export { SOURCE_HISTORY_MAX } from "../service/source-history";
@@ -303,11 +295,6 @@ export const SourceFiguresSchema = z.object({
 export const SourceSchema = z.object({
   seriesCount: z.number().int().nonnegative().optional(),
   todayCount: z.number().int().nonnegative().nullable().optional(),
-  fetches: z
-    .array(z.enum(["ok", "bad", "none"]))
-    .max(FETCH_TICKS)
-    .optional()
-    .describe(`In lists, for metrics sources: the last ${FETCH_TICKS} minutes of fetches, oldest first`),
   id: PulseShortIdSchema,
   baseId: PulseShortIdSchema,
   kind: z.enum(SOURCE_KINDS),

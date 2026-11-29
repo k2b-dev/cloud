@@ -69,8 +69,6 @@ export const SOURCE_PAGE_MAX = 500;
 export const BASE_PAGE_MAX = 100;
 
 /** The figures of all of a base's sources; `failing` names the first three, `today` is null while the store cannot answer. */
-/** Minutes of fetches a source row shows, one slot per minute. */
-export const FETCH_TICKS = 30;
 /** Today's fetches in half-hour slots, 00:00 to 24:00 in the base's zone. */
 export const FETCHES_TODAY_SLOTS = 48;
 /** One minute of a source's fetches: all succeeded, one failed, or none ran. */
@@ -117,8 +115,6 @@ export type SourceFigures = {
 export type PulseSource = {
   seriesCount?: number;
   todayCount?: number | null;
-  /** In lists, for metrics sources: the last FETCH_TICKS minutes of fetches, oldest first. */
-  fetches?: FetchSlot[];
   id: string;
   baseId: string;
   kind: SourceKind;

@@ -90,8 +90,9 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       queries: await measure("/app/pulse/:baseId/queries", `/app/pulse/${base}/queries`, (c) => loadPulseQueriesPageData(c, 50)),
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
-    // the statements of one load with warm caches (27.11.2026); a new read per row or a repeated read shows up here
-    const pinned: Record<keyof typeof pages, number> = { sources: 23, open: 31, push: 32, sql: 11, queries: 12, settings: 10 };
+    // the statements of one load with warm caches (28.11.2026, without the per-row fetch ticks); a new read per row or a
+    // repeated read shows up here
+    const pinned: Record<keyof typeof pages, number> = { sources: 22, open: 30, push: 31, sql: 11, queries: 12, settings: 10 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])
