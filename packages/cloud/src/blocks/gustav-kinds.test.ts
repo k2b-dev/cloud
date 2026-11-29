@@ -12,6 +12,7 @@ import {
   untitledBlockReferences,
   validateBlocks,
 } from "./index";
+import { withoutForeignResultReferenceTitles } from "./references";
 
 // What Gustav's views need from the shared blocks (#4785): its charts' limits, a table's sum row and its references,
 // and the explorer.
@@ -33,8 +34,8 @@ const invoices = {
     { path: ["amount"], label: "Betrag (EUR)", type: "number" },
   ],
   rows: [
-    { number: "R-1", customer: { type: "contacts.contact", id: "c1", title: "Bäckerei Roth" }, amount: 120 },
-    { number: "R-2", customer: { type: "contacts.contact", id: "c2" }, amount: 80 },
+    { number: "R-1", customer: { type: "finance.customer", id: "k1", title: "Bäckerei Roth" }, amount: 120 },
+    { number: "R-2", customer: { type: "contacts.contact", id: "c2", title: "Kündigung Müller" }, amount: 80 },
     { number: "R-3", customer: null, amount: 0 },
   ],
   footer: { number: "Summe", amount: 200 },
@@ -86,6 +87,11 @@ describe("the block set Gustav's views need", () => {
       "blocks_table_cell",
     );
     expect(() => validateBlocks([{ ...invoices, footer: { number: { nested: true } } }], "result", ctx)).toThrow("blocks_table_cell");
+    // the sum row has cells only where a column reads one
+    expect(() => validateBlocks([{ ...invoices, footer: { number: "Summe", note: "x" } }], "result", ctx)).toThrow("blocks_table_footer");
+    // an app names only its own objects: the title it wrote for another app's object never reaches a reader
+    expect(JSON.stringify(blocks)).toContain("Bäckerei Roth");
+    expect(JSON.stringify(blocks)).not.toContain("Kündigung Müller");
     // the sum row is a result's: a Code page draws its own tables
     expect(() =>
       validateBlocks([{ kind: "Table", title: "T", columns: [{ key: "a", label: "A" }], rows: [], footer: { a: 1 } }], "page", {
@@ -102,7 +108,7 @@ describe("the block set Gustav's views need", () => {
       ],
       footer: { c0: "Summe", c1: null, c2: 200 },
       // only a titled reference opens; an untitled one may be unreadable for this person or gone
-      refs: { "0": { c1: { type: "contacts.contact", id: "c1" } } },
+      refs: { "0": { c1: { type: "finance.customer", id: "k1" } } },
     });
     expect(blocksText(blocks, { locale: "de" })).toBe(
       [
@@ -114,6 +120,20 @@ describe("the block set Gustav's views need", () => {
         "Summe | — | 200",
       ].join("\n"),
     );
+  });
+
+  test("Cloud drops the titles an app wrote for other apps' objects from its result, in the view and in its data", () => {
+    const result = {
+      data: { invoices: invoices.rows },
+      view: { version: 1, blocks: [{ kind: "Section", title: "S", children: [{ ...invoices, rows: { from: ["invoices"] } }] }, explorer] },
+    };
+    const stripped = withoutForeignResultReferenceTitles(result, "finance");
+    expect(JSON.stringify(stripped)).toContain("Bäckerei Roth");
+    expect(JSON.stringify(stripped)).not.toContain("Kündigung Müller");
+    // the app's own result object stays as it sent it
+    expect(JSON.stringify(result)).toContain("Kündigung Müller");
+    // nothing foreign carries a title: the same object comes back
+    expect(withoutForeignResultReferenceTitles(stripped, "finance")).toBe(stripped);
   });
 
   test("references are named for the reader when the view is read, never by their id", () => {

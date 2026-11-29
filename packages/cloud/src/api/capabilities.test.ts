@@ -1217,6 +1217,34 @@ describe("capability API", () => {
     }
   });
 
+  test("an app names only its own objects: Cloud drops the titles it wrote for other apps' objects before anyone reads them", async () => {
+    const table = {
+      kind: "Table",
+      title: "Related",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    };
+    const routes = createCapabilityRoutes({
+      getCapability: async () => entry(),
+      getApp: async () => ({ ...summary(entry()), routes: ["/api/demo", "/app/demo"] }),
+      authenticate,
+      fetch: async () => Response.json({ data: { id: "one" }, view: { version: 1, blocks: [table] } }),
+    });
+    const response = await routes.request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).view.blocks[0].rows).toEqual([
+      { ref: { type: "demo.item", id: "1", title: "Own item" } },
+      { ref: { type: "mail.message", id: "m1" } },
+    ]);
+  });
+
   test("preserves structured throttling errors from the owning app", async () => {
     const routes = createCapabilityRoutes({
       getCapability: async () => entry(),

@@ -105,7 +105,7 @@ New and changed blocks:
 | `Cards` | `title`, `items`, `card: { id, title, subtitle?, image?, imageAlt?, badges?, facts?, rating?, price?, href? }`, `choose?` (the `id` of the tree's `Choice`), `empty?`, `width?` |
 | `Image` | `src`, `alt`, `ratio?`, `caption?` |
 | `Detail` | Each item may add `before` (the old value, shown struck through), `type: "status"` with `states` as in `Table`, and a number `format` as in `Stats`, which formats `value` and `before`; `unit: "B"` reads as a size (`2.4 MB`, `-1.2 GB`, `0.5 B`; `decimals` fixes its digits). When `before` and `value` differ but would read alike, both show more digits. A number without `format` shows as given. Terminals and MCP read the same text |
-| `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
+| `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths and with cells only where a column reads one; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
 | `Explorer` | `title`, `subtitle?`, `columns` (`{ id, label?, type: "text" \| "number" \| "date" \| "datetime" \| "ref", format? }`), `rows` (objects keyed by column id, at most 3,840), `views` (1 to 6 charts of the rows: `bar`, `line`, `scatter`, `heatmap`), `controls?: { filter?, step?, compare? }`; see [Explorers](#explorers) |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
@@ -125,10 +125,20 @@ the reader's access. An object without a title reads as "Not available",
 without its id and without a link: it is one this person may not read, or one
 that is gone. The title is a name, never access.
 
-Write a title only when the reader may see it. A view that is stored and read
-later, such as Gustav's, names its objects when it is read: the reader collects
-them with `untitledBlockReferences`, asks the owning apps for the titles this
-person may see, and passes them to `nameBlockReferences`.
+An app names only its own objects, whose type starts with its app ID
+(`finance.customer` for the app `finance`). When a result arrives, Cloud drops
+every title the app wrote for another app's object, before the result is
+stored or shown. Those objects get their names from their own apps, for the
+person who reads the view:
+
+- The search preview asks the owning apps' readers for the names this person
+  may see.
+- In a conversation and on the dashboard such objects read as "Not available"
+  until their hosts name them the same way.
+
+A host or a stored view names its objects with `untitledBlockReferences`, the
+owning apps' readers, and `nameBlockReferences`, never with the titles a writer
+supplied.
 
 ## Explorers
 

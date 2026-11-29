@@ -7,6 +7,7 @@ import { codeOwnPath } from "../contracts/code-routes";
 import { blockDataAtPath } from "./bind";
 import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
 import { checkExplorer } from "./explorer";
+import { withoutForeignReferenceTitles } from "./references";
 import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockReferenceSchema, BlockSchema } from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview";
@@ -169,6 +170,9 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       };
       if (node.footer !== undefined) {
         if (host === "page") throw new Error("blocks_host");
+        // The sum row has a cell only where a column reads one: every key starts some column's path.
+        const named = new Set(node.columns.map((column) => (column.path ?? [column.key!])[0]));
+        if (Object.keys(node.footer).some((key) => !named.has(key))) throw new Error("blocks_table_footer");
         cells(node.footer);
       }
       for (const row of node.rows) {
@@ -230,5 +234,6 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       if (view !== undefined) assertBlockData(view, CAPABILITY_MAX_RESULT_BYTES);
     }
   }
-  return blocks;
+  // An app names only its own objects; another app's object waits for the reader's own name (./references.ts).
+  return withoutForeignReferenceTitles(blocks, ctx.appId);
 }

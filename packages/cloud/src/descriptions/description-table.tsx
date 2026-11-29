@@ -1,6 +1,7 @@
 import { ButtonLink, type DataTableColumn, type DataTableRenderCell, markdownReferenceIcon } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { cloudResourceHref } from "../contracts/resource-href";
+import { CloudResourceRefSchema } from "../contracts/resource-reference";
 import type { DescriptionJson as JsonValue } from "./json";
 
 /**
@@ -53,9 +54,9 @@ export const descriptionTable = (spec: DescriptionObject, links?: DescriptionRow
   const refOf = (key: string, column: string): { type: string; id: string } | undefined => {
     const row = refs?.[key];
     const ref = descriptionObject(row) ? row[column] : undefined;
-    return descriptionObject(ref) && typeof ref.type === "string" && typeof ref.id === "string"
-      ? { type: ref.type, id: ref.id }
-      : undefined;
+    // The description is JSON from anywhere: only a well-formed type and id become a Cloud open link.
+    const parsed = CloudResourceRefSchema.safeParse(descriptionObject(ref) ? { type: ref.type, id: ref.id } : undefined);
+    return parsed.success ? parsed.data : undefined;
   };
   const reference = (ref: { type: string; id: string }, text: string) => (
     <a class="k2b-reference" data-reference="page" href={cloudResourceHref(ref)}>
