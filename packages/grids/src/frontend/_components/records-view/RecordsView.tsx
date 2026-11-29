@@ -1056,9 +1056,15 @@ export default function RecordsView(props: Props) {
    * The table's main action, through the frame only (head rule, 29.11.): it stands at the top of the sidebar and floats
    * on the phone, never in the head. A new record where people may add one directly; else the forms that add one.
    */
-  const primaryAction = (): Action | undefined => {
+  const primaryAction = (): (Action & { name?: string }) | undefined => {
     if (props.trashMode) return undefined;
-    if (create.direct()) return { label: words().newRecord, icon: "plus", onClick: () => void create.addRecord() };
+    if (create.direct())
+      return {
+        label: words().newRecord,
+        name: words().newRecordIn({ table: tableName() }),
+        icon: "plus",
+        onClick: () => void create.addRecord(),
+      };
     return formEntries().length > 0 ? { label: words().submitForm, icon: "forms", items: formEntries() } : undefined;
   };
 
