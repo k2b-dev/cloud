@@ -508,6 +508,12 @@
     --k2-ws-drawer: 0;
   }
 }
+/* a person's place leads with their face, 20 px like a mark in the sidebar */
+.k2-ui .k2-ni > .k2-av {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 /* the drawer: the sidebar from the start of the window, as wide as its column, its free corners round */
 .k2-ui .k2-drawer {
   position: fixed;
@@ -2876,6 +2882,11 @@
   max-width: calc(var(--k2-measure) + 2 * var(--k2-edge));
   overflow-wrap: anywhere;
 }
+/* reading text that opens a column (a page of Markdown under its head) keeps the air of the edge above it, so its first
+   words never stick to the head's line */
+.k2-ui .k2-scroll > .k2-prose:first-child {
+  padding-top: var(--k2-edge);
+}
 /* the gap of 8 px is the only space between blocks of reading text */
 .k2-ui .k2-prose :where(p, h1, h2, h3, h4, ul, ol, blockquote, pre) {
   margin: 0;
@@ -3038,6 +3049,10 @@
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
 }
+.k2-ui .k2-chip[data-status="running"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
 /* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
    dense table or list; the height stays, so a chip and a quiet state stand on one line */
 .k2-ui .k2-chip[data-quiet] {
@@ -3118,6 +3133,26 @@
 }
 .k2-ui .k2-dot[data-status="app"] {
   background: var(--k2-app, var(--k2-blue));
+}
+/* The states that ask for nothing, in the same 8 px, so a state that changes moves nothing: neutral a grey dot, open a
+   hollow ring, running the blue ring of a step under way that turns (and stands still for less motion). */
+.k2-ui .k2-dot[data-status="neutral"] {
+  background: var(--k2-n500);
+}
+.k2-ui .k2-dot:is([data-status="open"], [data-status="running"]) {
+  background: none;
+  border: 1.5px solid var(--k2-n500);
+}
+.k2-ui .k2-dot[data-status="running"] {
+  border-color: var(--k2-blue);
+  border-top-color: transparent;
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-dot[data-status="running"] {
+    border-top-color: var(--k2-blue);
+    animation: none;
+  }
 }
 .k2-ui .k2-av {
   width: 24px;
