@@ -159,7 +159,7 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
     expect(await page.locator('.k2-ws-side [data-k2-part="Nav"]').count()).toBe(0);
     // the drawer closes by its own ways; the Nav's button that puts a standing sidebar away is not one of them
     expect(await drawer.locator(".k2-nav-away").count()).toBe(1);
-    expect(await drawer.locator(".k2-nav-away").isVisible()).toBe(false);
+    await drawer.locator(".k2-nav-away").waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
     await drawer.waitFor({ state: "detached" });
     expect(await page.locator('.k2-ws-side [data-k2-part="Nav"]').count()).toBe(1);
@@ -174,13 +174,13 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
 test("at 1024 the standing sidebar has the Nav's button that puts it away; the phone has neither button", async () => {
   await withPage(1024, async (page) => {
     await page.locator(".k2-nav-away").waitFor({ state: "visible" });
-    expect(await page.locator(".k2-ws-collapse").isVisible()).toBe(false);
+    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
   await withPage(390, async (page) => {
     await page.locator('[data-k2-part="Nav"]').first().waitFor({ state: "attached" });
-    expect(await page.locator(".k2-nav-away").isVisible()).toBe(false);
-    expect(await page.locator(".k2-ws-collapse").isVisible()).toBe(false);
+    await page.locator(".k2-nav-away").waitFor({ state: "hidden" });
+    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
   });
 });
 
@@ -191,9 +191,9 @@ test("on a wide screen the Nav's button puts the sidebar away, the head's brings
     const side = page.locator(".k2-ws-side");
     await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
     // while the sidebar stands, its Nav's title row ends with the button that puts it away; the head has none
-    expect(await away.isVisible()).toBe(true);
+    await away.waitFor({ state: "visible" });
     expect(await away.getAttribute("aria-label")).toBe("Seitenleiste ausblenden");
-    expect(await collapse.isVisible()).toBe(false);
+    await collapse.waitFor({ state: "hidden" });
     const ends = await page.evaluate(() => {
       const title = document.querySelector(".k2-nav-title")!.getBoundingClientRect();
       const button = document.querySelector(".k2-nav-away")!.getBoundingClientRect();
@@ -211,7 +211,7 @@ test("on a wide screen the Nav's button puts the sidebar away, the head's brings
     await collapse.click();
     await side.waitFor({ state: "visible" });
     expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-nav-away"))).toBe(true);
-    expect(await collapse.isVisible()).toBe(false);
+    await collapse.waitFor({ state: "hidden" });
     // the keys from the Nav's button: the focus does not stay in the sidebar that goes away
     await page.keyboard.press("Control+Alt+KeyS");
     await side.waitFor({ state: "hidden" });
