@@ -443,6 +443,7 @@ export const assistantApi = {
     suggestNextMessage?: boolean;
     memoryEnabled?: boolean;
     memoryLearningEnabled?: boolean;
+    about?: Partial<AiUserPrefs["about"]>;
   }): Promise<AiUserPrefs> => {
     const response = await client.prefs.$put({ json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to save AI preferences"));

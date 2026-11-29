@@ -94,6 +94,7 @@ test("people choices reuse one settings snapshot and one quota read per owning m
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: "2026-10-27T00:00:00Z",
   });
   spyOn(aiModelAccess, "filterModels").mockResolvedValue(state.profiles);
@@ -123,6 +124,7 @@ test("people choices carry the context window, so the composer can show how full
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: "2026-10-27T00:00:00Z",
   });
   spyOn(aiModelAccess, "filterModels").mockResolvedValue(state.profiles);

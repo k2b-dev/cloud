@@ -2,8 +2,9 @@ import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { migrateCloudAi } from "./migrate";
-import { aiUserPrefs } from "./prefs";
+import { AI_ABOUT_LIMITS, aiUserPrefs } from "./prefs";
 import { createAiShortId } from "./short-id";
+import { composeAiSystemPrompt } from "./system-prompt";
 
 const insertUser = async () => {
   const suffix = crypto.randomUUID();
@@ -64,6 +65,51 @@ const considered = async (turnId: string) => {
 databaseSuite()("aiUserPrefs (integration)", () => {
   beforeAll(async () => {
     await migrateCloudAi();
+  });
+
+  test("Über dich is stored per person: each field changes only when sent, and the answer style can be cleared", async () => {
+    const userId = await insertUser();
+    try {
+      expect((await aiUserPrefs.get(userId)).about).toEqual({ name: "", role: "", answerStyle: null });
+      await aiUserPrefs.update(userId, { about: { name: "  Mira ", role: "Ich leite die Werkstatt Solberg.", answerStyle: "short" } });
+      expect((await aiUserPrefs.get(userId)).about).toEqual({
+        name: "Mira",
+        role: "Ich leite die Werkstatt Solberg.",
+        answerStyle: "short",
+      });
+      // Another preference, or one field alone, leaves the rest as it is.
+      await aiUserPrefs.update(userId, { memoryEnabled: false });
+      await aiUserPrefs.update(userId, { about: { role: "Küchen und Treppen nach Maß" } });
+      expect((await aiUserPrefs.get(userId)).about).toEqual({ name: "Mira", role: "Küchen und Treppen nach Maß", answerStyle: "short" });
+      await aiUserPrefs.update(userId, { about: { answerStyle: null } });
+      expect((await aiUserPrefs.get(userId)).about.answerStyle).toBeNull();
+      // Longer text than its bound is cut, never stored whole.
+      await aiUserPrefs.update(userId, { about: { name: "N".repeat(200) } });
+      expect((await aiUserPrefs.get(userId)).about.name).toHaveLength(AI_ABOUT_LIMITS.name);
+    } finally {
+      await cleanupUser(userId);
+    }
+  });
+
+  test("Über dich belongs to its person alone: one person's fields never reach another's settings or prompt", async () => {
+    const mira = await insertUser();
+    const jonas = await insertUser();
+    try {
+      await aiUserPrefs.update(mira, { about: { name: "Mira", role: "Werkstatt Solberg", answerStyle: "detailed" } });
+      expect((await aiUserPrefs.get(jonas)).about).toEqual({ name: "", role: "", answerStyle: null });
+      // The prompt reads the stored fields of the person whose turn it is.
+      const miraPrompt = composeAiSystemPrompt({ globalInstructions: "", about: (await aiUserPrefs.get(mira)).about });
+      expect(miraPrompt).toContain("# About the person");
+      expect(miraPrompt).toContain("Address the person as: Mira");
+      expect(miraPrompt).toContain("What the person does: Werkstatt Solberg");
+      expect(miraPrompt).toContain("Answer in detail");
+      expect(composeAiSystemPrompt({ globalInstructions: "", about: (await aiUserPrefs.get(jonas)).about })).not.toContain(
+        "# About the person",
+      );
+    } finally {
+      await cleanupUser(mira);
+      await cleanupUser(jonas);
+    }
   });
   test("get returns defaults for users without a row", async () => {
     const userId = await insertUser();

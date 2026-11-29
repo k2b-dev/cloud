@@ -150,6 +150,7 @@ beforeEach(() => {
       memoryLearningEnabled: false,
       suggestNextMessage: true,
       selection: null,
+      about: { name: "", role: "", answerStyle: null },
       updatedAt: project.updatedAt,
     }),
   );
@@ -532,6 +533,7 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
     suggestNextMessage: false,
     memoryLearningEnabled: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: "2026-11-14T08:00:00.000Z",
   };
   spies.push(spyOn(ai.aiUserPrefs, "get").mockResolvedValue(prefs));

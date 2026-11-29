@@ -1,3 +1,4 @@
+import type { AiAnswerStyle } from "@k2b/cloud/ai";
 import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
@@ -29,6 +30,18 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
+/** "Über dich" and the memory switches, saved together with Cloud's bar. */
+type PersonalizationForm = {
+  memoryEnabled: boolean;
+  memoryLearningEnabled: boolean;
+  name: string;
+  role: string;
+  answerStyle: AiAnswerStyle | null;
+};
+/** The server's bounds of "Über dich" (`AI_ABOUT_LIMITS`); the page keeps its bundle free of server code. */
+const ABOUT_LIMITS = { name: 80, role: 500 } as const;
+const ANSWER_STYLES: readonly AiAnswerStyle[] = ["short", "balanced", "detailed"];
+
 /** Memories a screen holds before the list gets its search. */
 const MEMORY_SEARCH_FROM = 10;
 
@@ -54,11 +67,19 @@ export default function AssistantPrefsV2(props: {
   const [dirty, setDirty] = createSignal(false);
   // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
   const memory = createPersonalization();
-  const [draft, setDraft] = createSignal<ReturnType<typeof createDraft<{ memoryEnabled: boolean; memoryLearningEnabled: boolean }>>>();
+  const [draft, setDraft] = createSignal<ReturnType<typeof createDraft<PersonalizationForm>>>();
   createEffect(() => {
     const prefs = data()?.prefs;
     if (prefs && !draft())
-      setDraft(createDraft({ memoryEnabled: prefs.memoryEnabled, memoryLearningEnabled: prefs.memoryLearningEnabled }));
+      setDraft(
+        createDraft<PersonalizationForm>({
+          memoryEnabled: prefs.memoryEnabled,
+          memoryLearningEnabled: prefs.memoryLearningEnabled,
+          name: prefs.about.name,
+          role: prefs.about.role,
+          answerStyle: prefs.about.answerStyle,
+        }),
+      );
   });
   createEffect(() => setDirty(draft()?.dirty() ?? false));
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
@@ -151,6 +172,47 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "personalization" ? draft() : undefined}>
                       {(form) => (
                         <div class="gs">
+                          {/* Mockup screen 4 leads with "Über dich": what Gustav reads in every chat. */}
+                          <section class="gs-sec" aria-labelledby="gs-about">
+                            <div class="gs-shead">
+                              <h2 id="gs-about">{v2().aboutTitle}</h2>
+                              <p class="gs-desc">{v2().aboutHint}</p>
+                            </div>
+                            <div class="gs-fields">
+                              <label class="gs-label">
+                                <span>{v2().aboutName}</span>
+                                <input
+                                  class="gs-field"
+                                  value={form().value().name}
+                                  maxLength={ABOUT_LIMITS.name}
+                                  onInput={(event) => form().set("name", event.currentTarget.value)}
+                                />
+                              </label>
+                              <label class="gs-label">
+                                <span>{v2().aboutRole}</span>
+                                <textarea
+                                  class="gs-field gs-area"
+                                  rows={2}
+                                  value={form().value().role}
+                                  maxLength={ABOUT_LIMITS.role}
+                                  onInput={(event) => form().set("role", event.currentTarget.value)}
+                                />
+                              </label>
+                              <label class="gs-label">
+                                <span>{v2().aboutStyle}</span>
+                                <select
+                                  class="gs-field gs-select"
+                                  value={form().value().answerStyle ?? ""}
+                                  onChange={(event) =>
+                                    form().set("answerStyle", (event.currentTarget.value || null) as AiAnswerStyle | null)
+                                  }
+                                >
+                                  <option value="">{v2().aboutStyleNone}</option>
+                                  <For each={ANSWER_STYLES}>{(style) => <option value={style}>{v2().aboutStyleOf({ style })}</option>}</For>
+                                </select>
+                              </label>
+                            </div>
+                          </section>
                           <section class="gs-sec" aria-labelledby="gs-memories">
                             <div class="gs-shead">
                               <h2 id="gs-memories">
@@ -319,14 +381,17 @@ export default function AssistantPrefsV2(props: {
             draft={form()}
             onSave={async (value) => {
               const stored = form().stored();
-              await assistantApi.updatePrefs({
+              const aboutChanged = value.name !== stored.name || value.role !== stored.role || value.answerStyle !== stored.answerStyle;
+              const saved = await assistantApi.updatePrefs({
                 ...(value.memoryEnabled !== stored.memoryEnabled ? { memoryEnabled: value.memoryEnabled } : {}),
                 ...(value.memoryLearningEnabled !== stored.memoryLearningEnabled
                   ? { memoryLearningEnabled: value.memoryLearningEnabled }
                   : {}),
+                ...(aboutChanged ? { about: { name: value.name, role: value.role, answerStyle: value.answerStyle } } : {}),
               });
               toast.success(v2().prefsSaved);
-              return value;
+              // What the server stored (it trims the words) is what the form shows now.
+              return { ...value, name: saved.about.name, role: saved.about.role, answerStyle: saved.about.answerStyle };
             }}
           />
         )}
