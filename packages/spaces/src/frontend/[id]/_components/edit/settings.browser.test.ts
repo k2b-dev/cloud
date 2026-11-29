@@ -28,7 +28,7 @@ describe("a Space's settings on v2", () => {
           const links = head.getByRole("navigation", { name: "Space settings" }).getByRole("link");
           expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
           expect(await head.locator('a[aria-current="page"]').textContent()).toBe("General");
-          expect(await head.getByRole("heading", { name: "Space settings" }).isVisible()).toBe(view !== phone);
+          await head.getByRole("heading", { name: "Space settings" }).waitFor({ state: view === phone ? "hidden" : "visible" });
           // Every tab stands whole on the screen, in the head's one row.
           const box = await head.boundingBox();
           for (const name of TABS) {
