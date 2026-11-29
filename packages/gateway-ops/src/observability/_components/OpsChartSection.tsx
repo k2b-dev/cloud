@@ -24,7 +24,6 @@ export function OpsChartSection(props: {
   const rows = () => props.chart.table.rows;
   return (
     <Section
-      icon={props.icon}
       title={props.chart.title}
       summary={props.chart.description}
       actions={

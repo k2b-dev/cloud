@@ -157,7 +157,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             </Notice>
           )}
         </For>
-        <Section icon="key" title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
+        <Section title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
           <Show when={tokens().length > 0} fallback={<Empty icon="key" text={t().noMetricsTokens} action={create} />}>
             <List label={t().bearerTokens}>
               <For each={tokens()}>

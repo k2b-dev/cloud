@@ -133,12 +133,7 @@ export default function NotificationPreferencesSections(props: {
     <Show when={groups.length > 0} fallback={<Empty icon="bell-off" text={t().noConfigurableNotifications} />}>
       <For each={groups}>
         {(group) => (
-          <Section
-            icon={group.app.icon.replace(/^ti ti-/, "")}
-            color={group.app.color}
-            title={group.app.name}
-            count={group.definitions.length}
-          >
+          <Section title={group.app.name} count={group.definitions.length}>
             <For each={group.definitions}>
               {(preference) => <Preference preference={preference} availableChannels={props.initial.availableChannels} />}
             </For>

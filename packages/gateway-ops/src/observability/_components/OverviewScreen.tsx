@@ -135,12 +135,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
               </For>
             </List>
           </Show>
-          <Section
-            icon="route"
-            title={t().failingRoutes}
-            count={props.routes.rows.length}
-            more={{ label: t().openTraffic, href: props.routes.href }}
-          >
+          <Section title={t().failingRoutes} count={props.routes.rows.length} more={{ label: t().openTraffic, href: props.routes.href }}>
             <Show when={!props.routes.error} fallback={<Failed text={props.routes.error ?? ""} onRetry={() => location.reload()} />}>
               <Table
                 label={t().failingRoutes}
@@ -193,7 +188,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
         </Pane>
         <Pane side label={t().infrastructure}>
           {/* the three services at a glance; each opens its area of the infrastructure record */}
-          <Section icon="server-2" title={t().infrastructure}>
+          <Section title={t().infrastructure}>
             <List label={t().infrastructure}>
               <For each={props.services}>
                 {(service) => (
@@ -208,7 +203,6 @@ export default function OverviewScreen(props: OverviewScreenProps) {
             </List>
           </Section>
           <Section
-            icon="apps"
             title={t().apps}
             summary={props.apps ? t().appsOnlineOf({ online: String(online()), total: String(props.apps.length) }) : undefined}
           >

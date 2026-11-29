@@ -208,7 +208,6 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
   return (
     <>
       <Section
-        icon="moon"
         title={t().quietTitle}
         actions={[
           {

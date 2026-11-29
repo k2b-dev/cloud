@@ -132,11 +132,7 @@ export default function SecurityScreen(props: SecurityScreenProps) {
           </Pane>
           <Pane side label={props.user.name} width={sideWidth}>
             <SignInSection userId={props.userId} provider={props.provider} profile={props.profile} freeIpaEnabled={props.freeIpaEnabled} />
-            <Section
-              icon="activity"
-              title={t().recently}
-              more={{ label: t().viewAll, href: `${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`, forward: true }}
-            >
+            <Section title={t().recently} more={{ label: t().viewAll, href: `${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`, forward: true }}>
               <Show when={props.recent.length > 0} fallback={<Empty icon="clipboard-list" text={t().noRecentAccountActivity} />}>
                 <For each={props.recent}>
                   {(entry) => (

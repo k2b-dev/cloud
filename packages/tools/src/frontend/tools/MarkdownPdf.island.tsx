@@ -255,7 +255,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             </div>
           </Canvas>
           <Show when={templateId() === "custom"}>
-            <Section icon="brand-css3" title={t().customCssLabel} summary={t().customCssDescription}>
+            <Section title={t().customCssLabel} summary={t().customCssDescription}>
               <Canvas label={t().customCssLabel} height={220}>
                 <AutocompleteEditor
                   label={t().customCssLabel}

@@ -59,14 +59,14 @@ render(
               </Inline>
               <Text muted>Morgen geschlossen · Montag ab 08:00</Text>
             </Band>
-            <Section icon="tools-kitchen-2" color={window.__k2Accent} title="Heute auf der Karte" count={menu.length}>
+            <Section title="Heute auf der Karte" count={menu.length}>
               {menu.map((dish) => (
                 <Row lines={[dish.name, dish.note]} end={<Text>{dish.price}</Text>} />
               ))}
             </Section>
           </Pane>
           <Pane side label="Öffnungszeiten" width={{ fixed: 360 }}>
-            <Section icon="clock" color={window.__k2Accent} title="Öffnungszeiten">
+            <Section title="Öffnungszeiten">
               <Table
                 label="Öffnungszeiten"
                 rows={week}

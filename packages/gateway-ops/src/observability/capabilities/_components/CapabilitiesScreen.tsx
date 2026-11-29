@@ -282,7 +282,6 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
       <For each={detail.sections}>
         {(section) => (
           <Section
-            icon="plug"
             title={section.title}
             summary={
               <>
@@ -296,7 +295,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
           </Section>
         )}
       </For>
-      <Section icon="code" title={t().technicalDetails}>
+      <Section title={t().technicalDetails}>
         <Facts
           items={detail.technical.map((fact) => ({
             label: fact.label,

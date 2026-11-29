@@ -161,10 +161,10 @@ import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
    in a group) wraps its cells instead; keep its texts short.
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
-9. **Lines separate groups, not entries or the parts of one thing.** No
-   line under a section head, none between its entries, none inside a
-   `Group`. A list's head and its status row are one block: give the head
-   to the list's `Pane` with its `status`, and the block draws one line.
+9. **Lines in two weights.** A clear line parts groups (sections, a head
+   block, a table head), a faint hair parts rows; none under a section
+   head, in a `Group` or under the last row or section. A list's head and
+   status row are one block: its `Pane` with `status`.
 
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with

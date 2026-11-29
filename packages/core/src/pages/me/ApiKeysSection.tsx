@@ -177,7 +177,6 @@ export const useApiKeys = (props: {
 
   const section = (): JSX.Element => (
     <Section
-      icon="key"
       title={t().apiKeys}
       count={keys().length}
       actions={[

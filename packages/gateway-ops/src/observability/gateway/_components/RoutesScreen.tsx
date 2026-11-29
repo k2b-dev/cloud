@@ -166,7 +166,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
         </Pane>
         {/* a context column beside the table on a large screen: where the traffic of the window goes */}
         <Pane side={{ from: 1100 }} label={t().requestsByApp}>
-          <Section icon="chart-bar" title={t().requestsByApp}>
+          <Section title={t().requestsByApp}>
             <Show when={!props.trafficError} fallback={<Failed text={t().trafficUnavailable} onRetry={() => location.reload()} />}>
               <List label={t().requestsByApp}>
                 <For each={props.byApp}>

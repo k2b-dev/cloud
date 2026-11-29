@@ -64,12 +64,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
         }
       >
         <CollectionSwitch enabled={props.enabled} />
-        <Section
-          icon="help-circle"
-          title={t().metricsTitle}
-          summary={t().guidance}
-          more={{ label: t().learnMore, href: "https://web.dev/articles/vitals" }}
-        >
+        <Section title={t().metricsTitle} summary={t().guidance} more={{ label: t().learnMore, href: "https://web.dev/articles/vitals" }}>
           <Facts
             items={[
               { label: "LCP", value: t().lcpHelp },
@@ -86,7 +81,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
                 {t().note}
               </Text>
               <For each={data().charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().empty} />}</For>
-              <Section icon="route" title={t().routes} count={data().total}>
+              <Section title={t().routes} count={data().total}>
                 <Table
                   label={t().routes}
                   rows={data().routes}

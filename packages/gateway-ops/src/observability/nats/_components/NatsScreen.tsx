@@ -167,7 +167,7 @@ export default function NatsScreen(props: NatsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
+          <Section title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
             <Table
               label={t().cluster}
               rows={props.nodes}
@@ -199,7 +199,7 @@ export default function NatsScreen(props: NatsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Section icon="database" title={t().streams} count={props.streamsTotal} summary={t().accountScope}>
+          <Section title={t().streams} count={props.streamsTotal} summary={t().accountScope}>
             <Table
               label={t().streams}
               rows={props.streams}
@@ -292,7 +292,7 @@ function StreamPane(props: { stream: NonNullable<NatsScreenProps["stream"]> }) {
     >
       <Show when={row()}>
         {(open) => (
-          <Section icon="database" title={t().stream}>
+          <Section title={t().stream}>
             <Facts
               items={[
                 { label: t().name, value: open().name, mono: true, copy: open().name },
@@ -307,7 +307,7 @@ function StreamPane(props: { stream: NonNullable<NatsScreenProps["stream"]> }) {
           </Section>
         )}
       </Show>
-      <Section icon="users" title={t().consumers} count={props.stream.consumers.length}>
+      <Section title={t().consumers} count={props.stream.consumers.length}>
         <Show when={props.stream.consumers.length > 0} fallback={<Text muted>{t().empty}</Text>}>
           <List label={t().consumers}>
             <For each={props.stream.consumers}>

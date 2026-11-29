@@ -63,7 +63,7 @@ export default function BrowserNotificationsSection() {
   const usable = () => state()?.supported === true && state()?.permission !== "denied";
 
   return (
-    <Section icon="bell" title={t().browserNotifications}>
+    <Section title={t().browserNotifications}>
       <Row
         mark={{ icon: state()?.enabled ? "bell-ringing" : "bell", color: "#0284c7" }}
         lines={[t().thisBrowser, status()]}

@@ -153,7 +153,6 @@ export default function PasskeysSection(props: {
   return (
     <>
       <Section
-        icon="fingerprint"
         title={t().passkeys}
         count={passkeys().length}
         actions={[{ label: t().addPasskey, icon: "plus", disabled: busy(), onClick: () => openCreate() }]}

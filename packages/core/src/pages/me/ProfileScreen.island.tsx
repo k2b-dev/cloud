@@ -141,16 +141,15 @@ export default function ProfileScreen(props: ProfileScreenProps) {
           />
         </Cells>
         {/* one column: what the person is, what the account is, how the screen behaves; no half-empty side column */}
-        <Section icon="user" title={t().profileTitle} actions={profileActions()}>
+        <Section title={t().profileTitle} actions={profileActions()}>
           <Facts items={props.profileFacts} />
         </Section>
-        <Section icon="id" title={t().accountFacts} actions={urgentExpiry() ? undefined : extendAction()}>
+        <Section title={t().accountFacts} actions={urgentExpiry() ? undefined : extendAction()}>
           <Facts items={props.accountFacts} />
         </Section>
         {/* groups as cards side by side, so many groups fill the width instead of one thin column of names */}
         <Section
           id="groups"
-          icon="users-group"
           title={t().groups}
           actions={props.groups.accountsUi ? [{ label: t().browseGroups, icon: "users-group", href: "/app/accounts/groups" }] : undefined}
           more={
@@ -174,7 +173,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
         </Section>
         <Show when={props.freeIpa}>
           {(freeIpa) => (
-            <Section id="freeipa" icon="building-fortress" title={t().freeIpaAccount}>
+            <Section id="freeipa" title={t().freeIpaAccount}>
               <Show
                 when={freeIpa().pendingSince}
                 fallback={

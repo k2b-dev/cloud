@@ -242,7 +242,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
           </For>
           <Show when={props.timeline}>
             {(timeline) => (
-              <Section icon="timeline" title={t().runTimeline} summary={timeline().sample ?? t().workflowTimelineDescription}>
+              <Section title={t().runTimeline} summary={timeline().sample ?? t().workflowTimelineDescription}>
                 <Canvas label={t().runTimeline} height={Math.max(160, 96 + timeline().rows.length * 24)}>
                   <Show when={timeline().rows.length > 0} fallback={<Empty icon="timeline" text={t().noWorkflowRunsWindow} />}>
                     <Chart
@@ -269,13 +269,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
           </Show>
           <Show when={list()}>
             {(current) => (
-              <Section
-                icon="list"
-                title={current().title}
-                count={current().count}
-                summary={current().summary}
-                actions={twoActions(current().actions)}
-              >
+              <Section title={current().title} count={current().count} summary={current().summary} actions={twoActions(current().actions)}>
                 <Show when={current().families}>
                   {(rows) => <FamiliesTable rows={rows()} empty={current().empty} compact={Boolean(props.detail)} />}
                 </Show>
@@ -419,7 +413,7 @@ function RunPane(props: { detail: RunDetailView }) {
           </Notice>
         )}
       </Show>
-      <Section icon="info-circle" title={t().runOverview}>
+      <Section title={t().runOverview}>
         <Facts
           items={props.detail.facts.map((fact) => ({
             label: fact.label,
@@ -442,7 +436,7 @@ function RunPane(props: { detail: RunDetailView }) {
           </Inline>
         </Show>
       </Section>
-      <Section icon="list-check" title={t().executionSteps} count={props.detail.steps.length}>
+      <Section title={t().executionSteps} count={props.detail.steps.length}>
         <Show when={props.detail.steps.length > 0} fallback={<Empty icon="list-check" text={t().noRecordedStep} />}>
           <List label={t().executionSteps}>
             <For each={props.detail.steps}>
@@ -459,14 +453,14 @@ function RunPane(props: { detail: RunDetailView }) {
       </Section>
       <For each={props.detail.payloads}>
         {(payload) => (
-          <Section icon="braces" title={payload.title}>
+          <Section title={payload.title}>
             <Prose markdown={`\`\`\`json\n${payload.json}\n\`\`\``} />
           </Section>
         )}
       </For>
       <For each={props.detail.technical}>
         {(part) => (
-          <Section icon="code" title={part.title} summary={t().technicalDetails}>
+          <Section title={part.title} summary={t().technicalDetails}>
             <Prose markdown={`\`\`\`json\n${part.json}\n\`\`\``} />
           </Section>
         )}

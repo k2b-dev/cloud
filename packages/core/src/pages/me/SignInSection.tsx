@@ -141,7 +141,7 @@ export default function SignInSection(props: { userId: string; provider: UserPro
 
   return (
     <>
-      <Section icon="key" title={t().signInAndAccount}>
+      <Section title={t().signInAndAccount}>
         <Show when={isIpa}>
           <Row
             mark={ACCOUNT_KINDS.password}

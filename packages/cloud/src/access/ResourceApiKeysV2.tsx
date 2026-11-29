@@ -131,7 +131,6 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   return (
     <Section
       id={props.id}
-      icon="key"
       title={props.title ?? t().apiKeys}
       count={keys().length > 0 ? keys().length : undefined}
       summary={props.description ?? t().apiKeysDescription}

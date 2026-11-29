@@ -33,7 +33,7 @@ export default function ScreenSection(props: {
   // k2b-ui gap: `Setting` (#4223, not on main yet) puts name and hint left and the value beside them; until then a
   // `Row` holds the control at its end. A switch stays a labelled `Check`: `Check` cannot take its name from a row.
   return (
-    <Section icon="device-desktop" title={t().screenTitle}>
+    <Section title={t().screenTitle}>
       <Row
         lines={[
           privacy.messages().timer,

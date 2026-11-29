@@ -208,7 +208,6 @@ export default function SyncScreen(props: SyncScreenProps) {
             {t().syncLayersNotice}
           </Notice>
           <Section
-            icon="mail-x"
             title={t().syncDeadLetters}
             count={deadLetters().length}
             summary={props.store ? `${props.store.label} · ${o().oldest}` : o().overviewLimit}
@@ -268,7 +267,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               }
             />
           </Show>
-          <Section icon="apps" title={t().apps} count={props.apps.length} summary={t().syncAppsHint}>
+          <Section title={t().apps} count={props.apps.length} summary={t().syncAppsHint}>
             <Table
               label={t().apps}
               rows={props.apps}
@@ -287,7 +286,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               ).filter((_, index) => !props.entry || index < 2)}
             />
           </Section>
-          <Section icon="stack-2" title={t().syncResources} count={props.resources.length} summary={t().syncResourcesHint}>
+          <Section title={t().syncResources} count={props.resources.length} summary={t().syncResourcesHint}>
             <Table
               label={t().syncResources}
               rows={props.resources}
@@ -322,7 +321,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               ).filter((_, index) => !props.entry || index < 2)}
             />
           </Section>
-          <Section icon="clock-play" title={t().syncSchedules} count={props.schedules.length} summary={t().syncSchedulesHint}>
+          <Section title={t().syncSchedules} count={props.schedules.length} summary={t().syncSchedulesHint}>
             <Table
               label={t().syncSchedules}
               rows={props.schedules}
@@ -409,17 +408,17 @@ export default function SyncScreen(props: SyncScreenProps) {
               >
                 {(view) => (
                   <>
-                    <Section icon="info-circle" title={t().properties}>
+                    <Section title={t().properties}>
                       <Facts items={view().facts} />
                     </Section>
                     <Show when={view().error}>
                       {(error) => (
-                        <Section icon="alert-circle" title={t().error}>
+                        <Section title={t().error}>
                           <Prose markdown={`\`\`\`\n${error()}\n\`\`\``} />
                         </Section>
                       )}
                     </Show>
-                    <Section icon="braces" title={o().preview} summary={view().previewBounded}>
+                    <Section title={o().preview} summary={view().previewBounded}>
                       <Prose markdown={`\`\`\`json\n${view().preview}\n\`\`\``} />
                     </Section>
                   </>

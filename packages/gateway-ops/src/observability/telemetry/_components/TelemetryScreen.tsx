@@ -129,11 +129,11 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           <KeyCells cells={props.cells} />
           <For each={props.charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().noTrafficRange} />}</For>
           <Show when={props.slo.length > 0}>
-            <Section icon="shield-check" title={t().requestAvailability} summary={t().requestAvailabilityDescription}>
+            <Section title={t().requestAvailability} summary={t().requestAvailabilityDescription}>
               <KeyCells cells={props.slo} />
             </Section>
           </Show>
-          <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length}>
+          <Section title={t().gatewayRoutesTitle} count={props.routes.length}>
             <Table
               label={t().gatewayRoutesTitle}
               rows={props.routes}
@@ -209,7 +209,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
                 />
               }
             >
-              <Section icon="list" title={t().requests} count={route().events.length} summary={route().summary}>
+              <Section title={t().requests} count={route().events.length} summary={route().summary}>
                 <Show when={route().events.length > 0} fallback={<Empty icon="list" text={t().noRetainedRequests} />}>
                   <List label={t().requests}>
                     <For each={route().events}>

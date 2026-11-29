@@ -547,12 +547,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
   );
 
   const section = (): JSX.Element => (
-    <Section
-      icon="device-mobile"
-      title={t().pwaPhones}
-      count={devices().length}
-      actions={[{ label: t().pwaPair, icon: "plus", onClick: () => open() }]}
-    >
+    <Section title={t().pwaPhones} count={devices().length} actions={[{ label: t().pwaPair, icon: "plus", onClick: () => open() }]}>
       <Show
         when={devices().length}
         fallback={

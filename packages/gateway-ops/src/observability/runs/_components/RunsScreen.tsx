@@ -443,7 +443,6 @@ export default function RunsScreen(props: RunsScreenProps) {
       <Show when={!props.run && timeline()}>
         {(shown) => (
           <Section
-            icon="timeline"
             title={t().runTimeline}
             summary={
               shown().total > shown().shown

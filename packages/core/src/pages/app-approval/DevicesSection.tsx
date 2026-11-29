@@ -152,7 +152,6 @@ export default function DevicesSection(props: {
   return (
     <>
       <Section
-        icon="device-mobile"
         title={t().devices}
         count={page() ? activeDevices().length : undefined}
         actions={

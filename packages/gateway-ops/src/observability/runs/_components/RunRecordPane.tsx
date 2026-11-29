@@ -66,7 +66,7 @@ export default function RunRecordPane(props: Props) {
                 <Show when={span.statusMessage}>
                   <Notice tone={failed ? "bad" : "note"}>{span.statusMessage}</Notice>
                 </Show>
-                <Section icon="info-circle" title={t().record}>
+                <Section title={t().record}>
                   <Facts
                     items={[
                       { label: t().kind, value: props.kindLabel },
@@ -89,7 +89,7 @@ export default function RunRecordPane(props: Props) {
                     ]}
                   />
                 </Section>
-                <Section icon="list" title={t().events} count={value.events.length}>
+                <Section title={t().events} count={value.events.length}>
                   <Show when={value.events.length > 0} fallback={<Text muted>{t().noEvents}</Text>}>
                     <List label={t().events}>
                       {value.events.map((event) => (
@@ -114,7 +114,6 @@ export default function RunRecordPane(props: Props) {
                 </Notice>
               </Show>
               <Section
-                icon="info-circle"
                 title={t().record}
                 actions={item.targetHref ? [{ label: t().openTarget, icon: "external-link", href: item.targetHref }] : undefined}
               >

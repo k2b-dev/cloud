@@ -125,7 +125,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             </Notice>
           )}
         </For>
-        <Section icon="table" title={t().tables} count={props.tables.length}>
+        <Section title={t().tables} count={props.tables.length}>
           <Table
             label={t().tables}
             rows={props.tables}
@@ -166,7 +166,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         <OpsChartSection chart={props.charts.schemaSize} icon="chart-bar" height={320} empty={t().noMatchingTables} />
         <OpsChartSection chart={props.charts.largest} icon="chart-bar" height={320} empty={t().noMatchingTables} />
         <OpsChartSection chart={props.charts.schemaRows} icon="chart-bar" height={320} empty={t().noMatchingTables} />
-        <Section icon="plug-connected" title={t().sessions} count={props.sessions.rows.length} summary={props.sessions.summary}>
+        <Section title={t().sessions} count={props.sessions.rows.length} summary={props.sessions.summary}>
           <Show
             when={!props.sessions.error}
             fallback={
@@ -204,7 +204,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             />
           </Show>
         </Section>
-        <Section icon="list-search" title={t().indexes} count={props.indexes.rows.length} summary={props.indexes.summary}>
+        <Section title={t().indexes} count={props.indexes.rows.length} summary={props.indexes.summary}>
           <Show
             when={!props.indexes.error}
             fallback={
@@ -233,7 +233,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             />
           </Show>
         </Section>
-        <Section icon="plug" title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
+        <Section title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
           <Table
             label={t().extensions}
             rows={props.extensions.rows}

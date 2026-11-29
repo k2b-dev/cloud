@@ -180,7 +180,7 @@ export default function GeneralForm(props: { values: GeneralValues; unreadable: 
         onReplace={(key, checked) => setReplace({ ...replace(), [key]: checked })}
         disabled={form.saving()}
       />
-      <Section icon="heart-rate-monitor" title={t().healthCheck} summary={t().healthCheckDescription}>
+      <Section title={t().healthCheck} summary={t().healthCheckDescription}>
         <Field label={t().checkSchedule} hint={t().checkScheduleHelp} error={form.errors().schedule ?? refused().schedule}>
           <Input
             icon="calendar-time"
@@ -198,7 +198,7 @@ export default function GeneralForm(props: { values: GeneralValues; unreadable: 
           />
         </Field>
       </Section>
-      <Section icon="archive" title={t().retention} summary={t().retentionDescription}>
+      <Section title={t().retention} summary={t().retentionDescription}>
         <For each={RETENTION_KEYS}>
           {(key) => (
             <Field label={label(key)} hint={help(key)} optional={t().days} error={form.errors()[key] ?? refused()[key]}>
