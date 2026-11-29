@@ -7527,14 +7527,25 @@
   /* the rest of its line, never a line of its own: it is planned at no width and cut where the room ends */
   flex: 1 1 0;
   min-width: 0;
+  /* its own width decides whether its words stand (below), so nothing beside it moves when they go */
+  container: k2-fbar-note / inline-size;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-fbar-note-words {
   display: flex;
   align-items: center;
   gap: 8px;
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* under ten signs of room a note says nothing ("A…" tells nobody anything): its place stays, its words and link go */
+@container k2-fbar-note (max-width: 9.99ch) {
+  .k2-ui .k2-fbar-note-words {
+    visibility: hidden;
+  }
 }
 .k2-ui .k2-fbar-results {
   font: var(--k2-t-meta);

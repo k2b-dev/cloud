@@ -131,8 +131,9 @@ const note = (page: Page) =>
     const words = document.querySelector<HTMLElement>(".k2-fbar-note");
     const end = document.querySelector('[data-slot="head"] > .k2-bar > .k2-bar-end')!.getBoundingClientRect();
     const rect = words?.getBoundingClientRect();
+    const inner = words?.querySelector<HTMLElement>(".k2-fbar-note-words");
     return {
-      shown: words !== null && (words.getClientRects().length ?? 0) > 0,
+      shown: inner !== null && inner !== undefined && inner.checkVisibility({ visibilityProperty: true }),
       text: words?.textContent?.replace(/\s+/g, " ").trim() ?? null,
       link: words?.querySelector("a")?.getAttribute("href") ?? null,
       // in the head's row: its middle at the end's middle
@@ -165,5 +166,29 @@ test("a note about the list stands in the head's row while nothing is set, and a
   });
   await withPage("?note", 390, async (page) => {
     expect((await note(page)).shown).toBe(false);
+  });
+});
+
+// W4: with a filter set and the detail open the list is about 480 px wide; a note with less than ten signs of room
+// says nothing ("A…"), so its words go, and nothing beside it moves
+test("in a list 480 px wide with a filter the note gives up its words where under ten signs are left, and nothing moves", async () => {
+  await withPage("?note&tag=a", 1440, async (page) => {
+    expect((await note(page)).shown).toBe(true);
+    await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      root.style.right = "auto";
+      root.style.width = "480px";
+    });
+    await settled(page);
+    expect((await note(page)).shown).toBe(false);
+    // the link has gone with its words: Tab does not reach what cannot be seen
+    expect(
+      await page.evaluate(() => document.querySelector<HTMLElement>(".k2-fbar-note a")!.checkVisibility({ visibilityProperty: true })),
+    ).toBe(false);
+    // the note keeps its place (the rest of the line), so nothing beside it moves as its words go and come
+    const room = await page.evaluate(() => document.querySelector(".k2-fbar-note")!.getBoundingClientRect().width);
+    expect(room).toBeGreaterThan(0);
+    const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+    expect(layout.problems).toEqual([]);
   });
 });

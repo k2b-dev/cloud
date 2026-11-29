@@ -614,7 +614,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             </Button>
           </span>
         </Show>
-        <Show when={note()}>{(words) => <span class="k2-fbar-note">{words()}</span>}</Show>
+        {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
+        <Show when={note()}>
+          {(words) => (
+            <span class="k2-fbar-note">
+              <span class="k2-fbar-note-words">{words()}</span>
+            </span>
+          )}
+        </Show>
       </div>
       {/* on the phone: the order alone opens the sheet; with choices of how the list shows, one menu holds them all */}
       <Show
