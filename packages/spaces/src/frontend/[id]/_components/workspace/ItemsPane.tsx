@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Empty, FilterBar, ListOrder, Notice, Pane, Text } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -94,7 +94,7 @@ export default function ItemsPane(props: Props) {
     onCleanup(
       subscribeToSpacesDetailStep(() =>
         [...(pane()?.querySelectorAll<HTMLAnchorElement>('a[href*="item="]') ?? [])].filter((link) =>
-          link.closest('[data-k2-part="Row"], tr'),
+          link.closest('[data-k2-part="Row"], tr, .sl-it'),
         ),
       ),
     );
@@ -181,9 +181,9 @@ export default function ItemsPane(props: Props) {
             )
           }
         >
-          <Show
-            when={props.currentView === "table"}
-            fallback={
+          {/* The list is ported from the approved mockup (space-list.port.css): its drawing stands in the pane's Canvas. */}
+          <Show when={props.currentView !== "table"}>
+            <Canvas label={t.list}>
               <ItemList
                 items={result().items}
                 groupCounts={result().groupCounts}
@@ -199,8 +199,9 @@ export default function ItemsPane(props: Props) {
                 leaving={leaving}
                 host={pane}
               />
-            }
-          >
+            </Canvas>
+          </Show>
+          <Show when={props.currentView === "table"}>
             <ItemsTable
               items={result().items}
               columns={props.space.columns}

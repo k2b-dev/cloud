@@ -52,7 +52,7 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 ### Row
 
-One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
+One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
 
 <Props of="Row" />
 
@@ -64,7 +64,7 @@ One entry: one to three lines, a lead, a time, marks and one action; `current`, 
 
 ### Table
 
-Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a column of states takes `Chip status quiet`, a dot and a word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
+Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. A state that asks for something is `ok`, `warn` or `bad`; one that asks for nothing is `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
 
 <Props of="Table Column" />
 

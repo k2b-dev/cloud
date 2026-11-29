@@ -195,7 +195,6 @@ packages/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | mes
 packages/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | messages.textNotCopied
 packages/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | reader().downloadAllFailed
 packages/mail/src/frontend/_components/MailMessageCard.tsx | untitled | error instanceof Error ? error.message : messages().bodyRequestFailed
-packages/mail/src/frontend/_components/MailMessageDeliveryControl.tsx | untitled | context?.state === "scheduled" ? t().scheduledCancelledDraft : t().sendUndone
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | lastCommand() === "sync_mailbox" ? messages().mailboxSyncQueued : lastCommand() === "verify_binding" ? messages().providerVerificationStarted : messages().folderDiscoveryStarted
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | messages().operatorActionQueued
 packages/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | untitled | messages().remoteImagePreferenceSaved

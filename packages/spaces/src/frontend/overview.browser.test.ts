@@ -203,9 +203,9 @@ describe("the Spaces home on v2", () => {
     }
   }, 60_000);
 
-  // The Cloud shell's phone bar has the one search: it marks the page (`data-k2-host-search`) and opens the head's
-  // search field from there. The head's own search then gives way, so the phone shows one search, never two.
-  test("on the phone under the shell the head offers no second search, and the shell reaches the head's field", async () => {
+  // Head rule (maintainer, 29.11.): no search field in a head. The Cloud shell's phone bar has the one search; the head
+  // offers none, neither a field nor a button.
+  test("on the phone under the shell the head offers no search of its own", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces", "worst");
     try {
       await tab.evaluate(() => document.body.setAttribute("data-k2-host-search", ""));
@@ -221,14 +221,16 @@ describe("the Spaces home on v2", () => {
           field: head.querySelectorAll('[data-k2-part="Input"][data-search] > input').length,
         };
       });
-      expect(searches).toEqual({ shown: 0, field: 1 });
+      expect(searches).toEqual({ shown: 0, field: 0 });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("Enter in the head's search opens the search of Spaces with its words", async () => {
+  // Head rule: the sidebar's "Find a Space" filters the Spaces as the words come; Enter hands them to the Cloud search,
+  // scoped to Spaces (it finds Spaces, tasks and events).
+  test("Enter in the sidebar's Find a Space opens the search of Spaces with its words", async () => {
     const { context, tab, errors } = await open(wide);
     try {
       const opened: unknown[] = [];
@@ -240,11 +242,14 @@ describe("the Spaces home on v2", () => {
           void (window as unknown as { recordSearch: (detail: unknown) => void }).recordSearch(request.options);
         }),
       );
-      const field = tab.getByRole("searchbox", { name: "Search Spaces" });
+      const field = tab.getByRole("searchbox", { name: "Find a Space" });
       await field.click();
       await field.fill("inventory");
       await field.press("Enter");
-      await tab.waitForFunction(() => document.querySelector<HTMLInputElement>("[data-search] > input")?.value === "");
+      // the words went on to the search; the sidebar shows all its Spaces again
+      await tab.waitForFunction(
+        () => document.querySelector<HTMLInputElement>('input[aria-label="Find a Space"], input[placeholder="Find a Space"]')?.value === "",
+      );
       expect(opened).toEqual([{ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" }, query: "inventory" }]);
       expect(errors).toEqual([]);
     } finally {

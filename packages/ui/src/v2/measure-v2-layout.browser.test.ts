@@ -611,6 +611,53 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // Panes side by side draw their first line at one height (K1): Chat's head (56 px) stood beside its info's (52 px),
+  // and their lines missed each other by 4 px across the seam.
+  const panes = (first: string, second: string) =>
+    `<div style="display:flex;height:300px">` +
+    `<section class="k2-pane" aria-label="Chat" style="flex:1;display:flex;flex-direction:column">${first}</section>` +
+    `<section class="k2-pane" aria-label="Info" style="width:400px;display:flex;flex-direction:column;border-left:var(--k2-hairline)">${second}</section></div>`;
+  const paneHead = (style: string) =>
+    `<div class="k2-slot" data-slot="head"><div class="k2-bar" style="${style}"><div class="k2-bar-start"><span class="k2-text k2-t-lead">Werkstatt</span></div></div></div>`;
+  const statusRow = '<div class="k2-slot" data-slot="status"><div class="k2-bar" style="height:52px"></div></div>';
+
+  test(
+    "red: two heads side by side whose lines miss each other",
+    async () => {
+      const page = await open(panes(paneHead("height:56px"), paneHead("height:auto;min-height:52px")));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.heads).toEqual([
+          'the first lines of pane "Chat" (y 56) and pane "Info" (y 52) side by side are 4 px apart; they meet across the seam',
+        ]);
+        expect(result.problems).toContain(result.heads[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: heads that meet, a head beside a status row of its height, a head grown for a title of two lines",
+    async () => {
+      for (const body of [
+        panes(paneHead("height:56px"), paneHead("height:auto;min-height:56px")),
+        panes(statusRow, paneHead("height:auto;min-height:52px")),
+        // grown past its least height: two lines of 24 px, 8 px above and below, and its line
+        panes(statusRow, paneHead("height:65px;min-height:52px")),
+      ]) {
+        const page = await open(body);
+        try {
+          expect((await measureV2Layout(page)).heads).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "green: v2's own Band with a Canvas in it; the band's line closes both",
     async () => {
@@ -882,6 +929,34 @@ describe("measureV2Layout", () => {
         expect(runs).toEqual([
           expect.stringMatching(/^\[data-probe="shifted"\] "Protokoll\S*" runs \d+ px out of/),
           expect.stringMatching(/^\[data-probe="wide"\] "Alle · Fehler[^"]*" runs \d+ px out of/),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Rule 4f: two things in sight over each other. An empty spacer over a part of a filter bar's end hides nothing (W3
+  // #4671 on Spaces: `span.k2-fbar-gap ""` over the chip "Urgent"); a control over it does ("Ansicht" over the count).
+  test(
+    "red: a control over a part of the bar's end lies over it; green: an empty spacer over it does not",
+    async () => {
+      const tail = (over: string) =>
+        `<div style="padding:8px var(--k2-edge)"><div class="k2-fbar-tail" style="position:relative; display:flex; justify-content:flex-start; gap:4px; width:200px"><span class="k2-fbar-results k2-t-meta">41 offen</span>${over}</div></div>`;
+      const page = await open(
+        columns(
+          tail('<span class="k2-fbar-gap" style="display:block; position:absolute; left:0; top:0; width:80px; height:20px"></span>') +
+            tail('<button class="k2-btn" data-probe="over" style="position:absolute; left:0; top:0">Ansicht</button>'),
+        ),
+      );
+      try {
+        const over = (await measureV2Layout(page)).problems.filter((line) => line.includes("lie over each other"));
+        // the button only; the empty spacer over the first count says nothing
+        expect(over).toEqual([
+          expect.stringMatching(
+            /^span\.k2-fbar-results\S* "41 offen" and \[data-probe="over"\] "Ansicht" lie over each other by [\d.]+ px$/,
+          ),
         ]);
       } finally {
         await page.close();

@@ -3,6 +3,8 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./my-work.css";
+@import "./space-list.port.css";
+@import "./item.port.css";
 @import "./settings.port.css";
 @import "./board.port.css";
 @source "../**/*.{ts,tsx}";

@@ -129,10 +129,10 @@ describe("Spaces overview", () => {
     expect(html).toContain("Pin Archive");
     expect(html).toContain("New space");
     expect(html).toMatch(/<a[^>]*data-k2-part="Nav.Item"[^>]*aria-current="page"[^>]*href="\/app\/spaces"/);
-    // The head: the views as tabs, the search and the main action.
+    // The head: the views as tabs; the search and the main action stand at the top of the sidebar (head rule, 29.11.).
     expect(html).toMatch(/<a[^>]*class="k2-tab "[^>]*aria-current="page"[^>]*href="\/app\/spaces"/);
-    expect(html).toContain('aria-label="Search Spaces"');
-    expect(html).toContain("New task");
+    expect(html).toMatch(/<input[^>]*(aria-label|placeholder)="Find a Space"/);
+    expect(html).toContain('aria-label="New task"');
     // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
     expect(html).toContain("Ship overview");
     expect(html.match(/href="\/app\/spaces\/Space1\?item=Item01"/g)).toHaveLength(2);
@@ -167,11 +167,10 @@ describe("Spaces overview", () => {
     const html = render();
     // The section's title says what it is; a sentence under it that names no deed is left out.
     expect(textOf(html)).not.toContain("Recent changes across your Spaces.");
-    // On the phone the shell's bar holds the one search: the head's search is a head search field, which gives way
-    // there and which the bar opens; a button would stay beside the bar's own search.
-    expect(html).not.toMatch(/<button[^>]*aria-label="Search Spaces"/);
-    // (the sidebar's "Find a Space" is a search field too; the head's is the one named "Search Spaces")
-    expect([...html.matchAll(/<input[^>]*type="search"[^>]*>/g)].filter(([input]) => input.includes("Search Spaces"))).toHaveLength(1);
+    // One search place: the sidebar's "Find a Space" (Enter hands its words to the search of Spaces); the head holds none
+    // (head rule, 29.11.), and on the phone the shell's bar has the one search.
+    expect(html).not.toContain("Search Spaces");
+    expect([...html.matchAll(/<input[^>]*type="search"[^>]*>/g)]).toHaveLength(1);
   });
 
   // The sidebar's "Find a Space" stands from the first Space (mockup v6), not only from eight: it filters what the
@@ -329,6 +328,27 @@ describe("Spaces overview", () => {
     const head = html.slice(html.lastIndexOf("<h3", at), html.indexOf("</h3>", at) + 5);
     expect(textOf(head)).toBe("Overdue7");
   });
+});
+
+// Head rule (maintainer, 29.11.): a head stands only for real value. My work's views are its head; the search and the
+// main action leave it for the top of the Spaces sidebar ("New task" beside the name), so the head holds the tabs alone.
+test("My work's head holds its views alone; New task stands at the top of the Spaces sidebar", () => {
+  const html = render();
+  // the workspace's head: from its slot to the first pane under it
+  const start = html.indexOf('data-slot="head"');
+  const head = html.slice(start, html.indexOf('data-k2-part="Pane"', start));
+  expect(head.length).toBeGreaterThan(0);
+  expect(head).toContain('data-k2-part="Tabs"');
+  expect(head).not.toMatch(/type="search"|aria-label="Search Spaces"/);
+  expect(head).not.toContain("New task");
+  const nav = html.slice(html.indexOf('data-k2-part="Nav"'), html.indexOf("</nav>", html.indexOf('data-k2-part="Nav"')));
+  expect(nav).toMatch(/class="k2-nav-primary"[\s\S]*?aria-label="New task"/);
+});
+
+// The port's root says it is port markup (`data-port`): UP's rows take its column as their edge, and the layout
+// measurement reads it (#4731, #4721).
+test("My work's port root carries data-port", () => {
+  expect(render()).toMatch(/<div class="xp-mw" data-port(="")?[\s>]/);
 });
 
 test("a space colour reaches the overview's style only as a colour", () => {
