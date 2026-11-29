@@ -5247,6 +5247,36 @@
 .k2-ui .k2-notice[data-tone="note"] > .k2-icon {
   color: var(--k2-note-ink);
 }
+/* A notice as a card in a reading column (Notice inset): on the text edges, framed all round by a thin edge in its tone
+   over its tint, rounded like a control; no line of a band under it. */
+.k2-ui .k2-notice[data-inset] {
+  /* as high as its words: a card of one line is not the 52 px of a band */
+  min-height: 0;
+  margin: 12px var(--k2-edge);
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--k2-notice-ink) 28%, var(--k2-surface));
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-notice[data-tone="bad"] {
+  --k2-notice-ink: var(--k2-bad);
+}
+.k2-ui .k2-notice[data-tone="warn"] {
+  --k2-notice-ink: var(--k2-warn-ink);
+}
+.k2-ui .k2-notice[data-tone="ai"] {
+  --k2-notice-ink: var(--k2-ai);
+}
+.k2-ui .k2-notice[data-tone="note"] {
+  --k2-notice-ink: var(--k2-note-ink);
+}
+/* without a title its words stand in the middle beside the sign and the deeds */
+.k2-ui .k2-notice[data-inset]:not([data-title]) > .k2-notice-text {
+  grid-row: 1 / span 2;
+}
+/* two cards one under the other share their gap */
+.k2-ui .k2-notice[data-inset] + .k2-notice[data-inset] {
+  margin-top: 0;
+}
 
 /* Digest: the newest few on a first page, without lines; date, number with state, sentence */
 .k2-ui .k2-digest {

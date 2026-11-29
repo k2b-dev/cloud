@@ -934,6 +934,12 @@ type NoticeBase = {
   meta?: string;
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
+  /**
+   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
+   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
+   * notice is a band from edge to edge with a line under it.
+   */
+  inset?: boolean;
 };
 
 /** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
@@ -964,6 +970,7 @@ export const Notice = (props: NoticeProps) => (
     data-k2-part="Notice"
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
+    data-inset={props.inset ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
     <Icon name={props.icon ?? toneIcon[props.tone]} />
