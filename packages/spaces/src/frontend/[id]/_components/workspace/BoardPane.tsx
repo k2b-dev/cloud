@@ -79,9 +79,11 @@ export default function BoardPane(props: Props) {
     setFolded(new Set(stored));
     writeSpaceSettings(props.space.id, { foldedColumns: stored });
   };
-  // The open items, as the list counts them ("41 open"): status columns that are not done; automatic columns repeat them.
+  // The open items, as the Space counts them in the sidebar ("41 open"): each once, under a filter the filtered ones. The
+  // automatic columns gather theirs out of the status columns (bucket-filter.ts: Blocked, then Overdue), so every column
+  // counts but the done ones.
   const open = () =>
-    view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" && !bucket.isDone ? bucket.total : 0), 0);
+    view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" && bucket.isDone ? 0 : bucket.total), 0);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
   return (

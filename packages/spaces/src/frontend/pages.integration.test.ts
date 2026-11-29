@@ -308,6 +308,8 @@ const measure = async (fixture: Fixture, admin: string) => {
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
   let activity: [number, boolean] = [-1, false];
+  /** The unfiltered board's "N open" and the sidebar's open count of the same Space, as the page shows them. */
+  let boardOpen: [number, number] = [-1, -1];
   const meter = await meterSql();
   try {
     for (const target of targets) {
@@ -326,6 +328,28 @@ const measure = async (fixture: Fixture, admin: string) => {
           .find((props) => props?.state?.kanbanBuckets);
         firstPages[target.name] = (board?.state?.kanbanBuckets ?? []).map((bucket) => [bucket.items.length, bucket.total]);
       }
+      if (target.name === "kanban") {
+        const shown = /class="k2-fbar-results"[^>]*>([\d,]+) open</.exec(html)?.[1];
+        type Sidebar = { id: string; openItemCount: number };
+        const find = (value: unknown): number | undefined => {
+          if (Array.isArray(value)) {
+            for (const entry of value) {
+              const found = find(entry);
+              if (found !== undefined) return found;
+            }
+            return undefined;
+          }
+          if (!value || typeof value !== "object") return undefined;
+          const space = value as Partial<Sidebar>;
+          if (space.id === fixture.main && typeof space.openItemCount === "number") return space.openItemCount;
+          for (const entry of Object.values(value)) {
+            const found = find(entry);
+            if (found !== undefined) return found;
+          }
+          return undefined;
+        };
+        boardOpen = [Number((shown ?? "-1").replace(/,/g, "")), find(islandProps(html).islands.map((island) => island.props)) ?? -1];
+      }
       if (target.name === "home") {
         type Home = { initialActivity?: { items: unknown[]; nextCursor: string | null } };
         const home = islandProps(html)
@@ -337,7 +361,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, firstPages, activity };
+  return { statements, bytes, loading, firstPages, activity, boardOpen };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -405,6 +429,9 @@ suite("every Spaces page's first view (integration)", () => {
       }
       // My work's Activity carries the frame's first page (seven) and "Show more" for the rest (#4636).
       expect(result.activity).toEqual([MY_WORK_ACTIVITY_PAGE, true]);
+      // The board counts the Space's open items as its sidebar does: each once, the ones its automatic columns gather too.
+      expect(result.boardOpen[1]).toBeGreaterThan(0);
+      expect(result.boardOpen[0]).toBe(result.boardOpen[1]);
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,
       // filtered or not, automatic columns included.
