@@ -14,6 +14,7 @@ import {
   recordFinalizationFixture,
   recordNotesFixture,
   recordsFixture,
+  switcherBasesFixture,
 } from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
@@ -130,7 +131,11 @@ const page = async (address: string, variant: FixtureVariant) => {
   );
 };
 
-type Seen = { created: unknown[] };
+/** What the page asked for: the bases it created, and each read of the bases list (its query) for the switcher. */
+type Seen = { created: unknown[]; bases: string[] };
+
+/** How the bases API answers the switcher: `fail` answers the first read with 503, `hold` waits for its release. */
+type BasesAnswer = { fail?: boolean; hold?: Promise<void> };
 
 /** Runs in the page: Date flows on from the pinned instant; timers and animation frames stay real. */
 const pinPageClock = (at: number) => {
@@ -149,7 +154,7 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
-const open = async (view: View, address: string, variant: FixtureVariant = "plain") => {
+const open = async (view: View, address: string, variant: FixtureVariant = "plain", bases: BasesAnswer = {}) => {
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -163,7 +168,7 @@ const open = async (view: View, address: string, variant: FixtureVariant = "plai
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
-  const seen: Seen = { created: [] };
+  const seen: Seen = { created: [], bases: [] };
   // the live channel stays quiet: no change arrives while the test runs
   await tab.routeWebSocket(/\/api\/grids\/live/, () => {});
   await tab.route(`${origin}/**`, async (route) => {
@@ -172,6 +177,12 @@ const open = async (view: View, address: string, variant: FixtureVariant = "plai
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await page(`${url.pathname}${url.search}`, variant) });
     if (url.pathname === "/api/grids/workspace/revision")
       return route.fulfill({ json: { ...FIXTURE_REVISION, canWrite: true, canAdmin: true } });
+    if (url.pathname === "/api/grids/bases" && route.request().method() === "GET") {
+      seen.bases.push(url.search);
+      await bases.hold;
+      if (bases.fail && seen.bases.length === 1) return route.fulfill({ status: 503, json: { message: "Bases unavailable" } });
+      return route.fulfill({ json: switcherBasesFixture(variant) });
+    }
     if (url.pathname === "/api/grids/bases" && route.request().method() === "POST") {
       seen.created.push(route.request().postDataJSON());
       return route.fulfill({ status: 503, json: { message: "Base creation unavailable" } });
@@ -209,23 +220,23 @@ const elements = (tab: Page) => tab.evaluate(() => document.querySelectorAll("#r
 const PLACE_ROWS = "[data-k2-canvas] .gp-tbl tbody tr:not(.gp-grp)";
 
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
-/** What axe finds in the screen's own body, the Canvas the mockup's markup stands in. */
-const axeViolations = async (tab: Page) => {
+/** What axe finds in the screen's own body, the Canvas the mockup's markup stands in (or in `include`, an open menu). */
+const axeViolations = async (tab: Page, include = "[data-k2-canvas]") => {
   await tab.addScriptTag({ content: axeSource });
-  return tab.evaluate(async () => {
+  return tab.evaluate(async (include) => {
     const axe = (
       window as unknown as {
         axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
       }
     ).axe;
     const result = await axe.run(
-      { include: ["[data-k2-canvas]"] },
+      { include: [include] },
       { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } },
     );
     return result.violations
       .filter((found) => found.id !== "region" && found.id !== "page-has-heading-one")
       .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
-  });
+  }, include);
 };
 
 describe("the bases overview on v2", () => {
@@ -515,14 +526,15 @@ describe("a base home on v2", () => {
       const nav = tab.locator("[data-k2-part=Nav]");
       expect(await nav.getByRole("link", { name: "Übersicht" }).getAttribute("aria-current")).toBe("page");
       // the base, its groups with their places, and Auswertung; no foot, no "All resources", no views
-      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+      // the base's group keeps an empty heading: the switcher stands over it and names the base
+      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
       expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
       for (const gone of ["Alle Ressourcen", "Bearbeiten", "Einstellungen", "Offene Aufträge"])
         expect(await nav.getByRole("link", { name: gone, exact: true }).count()).toBe(0);
       expect(await nav.getByRole("link", { name: "Abfragen" }).getAttribute("href")).toBe("/app/grids/Bas001/query");
       expect(await nav.getByRole("link", { name: "Dokumente" }).getAttribute("href")).toBe("/app/grids/Bas001/documents");
-      // the base's "…": every place by kind, edit mode and the settings, beside the other bases
-      await nav.getByRole("button", { name: "Aktionen für die Base" }).click();
+      // the base switcher: every place by kind, edit mode and the settings, beside the other bases
+      await tab.getByRole("button", { name: "Base wechseln, aktuell Werkstatt" }).click();
       const menu = tab.getByRole("menu");
       expect(await menu.getByRole("menuitem", { name: "Alle Ressourcen" }).getAttribute("href")).toBe("/app/grids/Bas001?tab=resources");
       expect(await menu.getByRole("menuitem", { name: "Bearbeiten" }).getAttribute("href")).toBe("/app/grids/Bas001?edit=true");
@@ -567,7 +579,8 @@ describe("a base home on v2", () => {
         // the short sidebar of every screen (mockups p-home, p-query, p-table, p-docs): the groups, then Auswertung
         // with the saved queries and the documents counted; no views, no foot
         const nav = tab.locator("[data-k2-part=Nav]");
-        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Werkstatt", "Annahme", "Lager", "Auswertung"]);
+        // the base's group keeps an empty heading: the switcher stands over it and names the base
+        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
         expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
         expect(await nav.getByRole("link", { name: "Offene Aufträge" }).count()).toBe(0);
         const queries = nav.getByRole("link", { name: /^Abfragen/ });
@@ -598,6 +611,318 @@ describe("a base home on v2", () => {
   // change grows the row past 52 px; a three-line Row already cuts each line with an ellipsis.
   // A Spark (from #4208) scales to its own highest bar, so a table with 2 new records a day
   // looks as busy as one with 11; the rows of one list need one shared top to be told apart at a glance.
+});
+
+/** The phone menu's navigation as the shell reads it from the page (`window.__cloudWorkspaceNavigation`). */
+type ShellNavigation = {
+  navigation: {
+    items: () => { label: string; children?: { label: string; href?: string }[] }[];
+    switcher?: () => {
+      currentId: string;
+      label: string;
+      icon: string;
+      color?: string;
+      switchLabel: string;
+      options?: { id: string; label: string; icon?: string; color?: string; href: string }[];
+      error?: string;
+      onLoad?: () => void;
+      actions?: { label: string; href?: string }[];
+    };
+  };
+};
+
+type ShellWindow = { __cloudWorkspaceNavigation?: ShellNavigation };
+
+/** The read of the bases the switcher asks for, to await as it happens. */
+const basesRead = (tab: Page) =>
+  tab.waitForResponse((response) => new URL(response.url()).pathname === "/api/grids/bases" && response.request().method() === "GET");
+
+describe("the base switcher at the top of the sidebar (mockup p-home, “Werkstatt ⇅”)", () => {
+  const switcher = (tab: Page, name = "Werkstatt") => tab.getByRole("button", { name: `Base wechseln, aktuell ${name}` });
+
+  test("one control under the app's name: the base's own sign and its name, as wide as the places; no “…” beside the base", async () => {
+    for (const variant of ["plain", "worst"] as const) {
+      const { context, tab, errors, seen } = await open(wide, "/app/grids/Bas001?groups=1&edit=true", variant);
+      try {
+        const name = variant === "plain" ? "Werkstatt" : "Ersatzteilverwaltung-und-Reparaturdokumentation-Nordhausen";
+        const button = switcher(tab, name);
+        expect(await button.count()).toBe(1);
+        expect(await button.locator(".gp-sw-nm").textContent()).toBe(name);
+        // the Werkstatt's wrench on its orange; a base without a sign of its own shows the Grids sign in the app's colour
+        const mark = button.locator(".gp-mark.gp-m24");
+        expect(await mark.locator("i").getAttribute("data-name")).toBe(variant === "plain" ? "tool" : "database");
+        if (variant === "plain")
+          expect(await mark.evaluate((element) => getComputedStyle(element).getPropertyValue("--c").trim())).toBe("#c2410c");
+        else expect(await mark.getAttribute("style")).toBeFalsy();
+        // under the name's row and over "Übersicht", as wide as the places, and nothing covers it
+        const nav = tab.locator("[data-k2-part=Nav]");
+        const [box, sign, overview] = await Promise.all([
+          button.boundingBox(),
+          nav.locator(".k2-nav-title > .k2-icon").boundingBox(),
+          nav.getByRole("link", { name: "Übersicht" }).boundingBox(),
+        ]);
+        if (!box || !sign || !overview) throw new Error("the switcher, the app's sign or the overview has no box");
+        // 10 px under the app's sign and 8 px over "Übersicht" (the mockup: 12 and 8)
+        expect(Math.round(box.y - (sign.y + sign.height))).toBe(10);
+        expect(Math.round(overview.y - (box.y + box.height))).toBe(8);
+        expect(Math.abs(box.x - overview.x)).toBeLessThan(1);
+        expect(Math.abs(box.x + box.width - (overview.x + overview.width))).toBeLessThan(1);
+        expect(
+          await button.evaluate((element) => {
+            const at = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2));
+          }),
+        ).toBe(true);
+        // a long name is cut inside the control, not beyond it
+        if (variant === "worst")
+          expect(await button.locator(".gp-sw-nm").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+        // the base's group heading no longer carries a "…": the switcher holds its ways
+        expect(await nav.locator(".k2-nav-label").first().getByRole("button").count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Aktionen für die Base" }).count()).toBe(0);
+        // the first view reads no other base
+        expect(seen.bases).toEqual([]);
+        if (shots) {
+          const side = await nav.boundingBox();
+          await tab.screenshot({
+            path: join(shots, `grids-switch-${variant}-light-1440.png`),
+            clip: { x: 0, y: 0, width: (side?.x ?? 0) + (side?.width ?? 0) + 240, height: 320 },
+          });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("it opens with the bases this person can open, this one ticked, and choosing another opens that base's home", async () => {
+    const { context, tab, errors, seen } = await open(wide, "/app/grids/Bas001?groups=1");
+    try {
+      // the pointer reaching the switcher reads the bases once, one page of the overview's size
+      const read = basesRead(tab);
+      await switcher(tab).hover();
+      await read;
+      expect(seen.bases).toEqual(["?limit=100"]);
+      await switcher(tab).click();
+      const menu = tab.getByRole("menu");
+      expect(await menu.getByRole("menuitemradio").count()).toBe(9);
+      expect(await menu.getByRole("menuitemradio", { name: "Werkstatt" }).getAttribute("aria-checked")).toBe("true");
+      const other = menu.getByRole("menuitemradio", { name: "Lager Nord" });
+      expect(await other.getAttribute("aria-checked")).toBe("false");
+      // each base with its sign
+      expect(await other.locator("i[data-name]").first().getAttribute("data-name")).toBe("box");
+      expect(await menu.getByRole("menuitem", { name: "Alle Bases" }).getAttribute("href")).toBe("/app/grids");
+      expect(await menu.getByRole("menuitem", { name: "Neue Base" }).getAttribute("href")).toBe("/app/grids?new=blank");
+      await shoot(tab, "grids-switch-open-light-1440");
+      expect(await axeViolations(tab, "[data-k2-part=Menu]")).toEqual([]);
+      // closed and opened again, it reads nothing more
+      await tab.keyboard.press("Escape");
+      await switcher(tab).click();
+      await menu.waitFor();
+      expect(seen.bases).toEqual(["?limit=100"]);
+      await menu.getByRole("menuitemradio", { name: "Lager Nord" }).click();
+      await tab.waitForURL(/\/app\/grids\/Bas002$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    // 1,000 bases: the first 100 and the open one, and "Alle Bases" says how many there are
+    const { context: huge, tab: many } = await open(wide, "/app/grids/Bas001", "huge");
+    try {
+      const read = basesRead(many);
+      await switcher(many).hover();
+      await read;
+      await switcher(many).click();
+      const menu = many.getByRole("menu");
+      expect(await menu.getByRole("menuitemradio").count()).toBe(101);
+      expect(await menu.getByRole("menuitemradio", { name: "Werkstatt" }).getAttribute("aria-checked")).toBe("true");
+      expect(await menu.getByRole("menuitem", { name: /^Alle Bases/ }).textContent()).toContain("1.000");
+    } finally {
+      await huge.close();
+    }
+  }, 60_000);
+
+  test("edit mode, the settings, New and every place by kind are one or two steps away in it", async () => {
+    for (const edit of [false, true]) {
+      const { context, tab, errors } = await open(wide, `/app/grids/Bas001?groups=1${edit ? "&edit=true" : ""}`);
+      try {
+        await switcher(tab).click();
+        const menu = tab.getByRole("menu");
+        expect(await menu.getByRole("menuitem", { name: edit ? "Bearbeiten beenden" : "Bearbeiten" }).getAttribute("href")).toBe(
+          edit ? "/app/grids/Bas001" : "/app/grids/Bas001?edit=true",
+        );
+        expect(await menu.getByRole("menuitem", { name: "Einstellungen" }).isDisabled()).toBe(false);
+        expect(await menu.getByRole("menuitem", { name: "Alle Ressourcen" }).getAttribute("href")).toBe(
+          `/app/grids/Bas001?tab=resources${edit ? "&edit=true" : ""}`,
+        );
+        // what can be created, only in edit mode, one step further
+        const create = menu.getByRole("menuitem", { name: "Neu in Werkstatt" });
+        expect(await create.count()).toBe(edit ? 1 : 0);
+        if (edit) {
+          await create.click();
+          await tab.getByRole("menuitem", { name: "Tabelle" }).waitFor();
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the keyboard: Tab reaches it after the search, arrows walk the bases, Escape closes it and focus returns", async () => {
+    const { context, tab, errors, seen } = await open(wide, "/app/grids/Bas001?groups=1");
+    try {
+      const button = switcher(tab);
+      const isFocused = () => button.evaluate((element) => element === document.activeElement);
+      const read = basesRead(tab);
+      await tab.locator(".gp-navtop").getByRole("button", { name: "In Grids suchen" }).focus();
+      await tab.keyboard.press("Tab");
+      expect(await isFocused()).toBe(true);
+      // the focus reaching it reads the bases
+      await read;
+      expect(seen.bases.length).toBe(1);
+      await tab.keyboard.press("Enter");
+      const menu = tab.getByRole("menu");
+      await menu.waitFor();
+      const active = () => tab.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+      // the arrows walk the bases: the open one first, then the next
+      let steps = 0;
+      while ((await active()) !== "Lager Nord" && steps < 3) {
+        await tab.keyboard.press("ArrowDown");
+        steps++;
+      }
+      expect(await active()).toBe("Lager Nord");
+      await tab.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      expect(await isFocused()).toBe(true);
+      // after it, straight to the places: no "…" stands between
+      await tab.keyboard.press("Tab");
+      expect(await tab.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Übersicht");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("while the bases load the menu says so and fills in place; a failed read says so and tries again", async () => {
+    let release: () => void = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    const { context, tab, errors, seen } = await open(wide, "/app/grids/Bas001?groups=1", "plain", { fail: true, hold });
+    try {
+      await switcher(tab).click();
+      const menu = tab.getByRole("menu");
+      // the open base stands from the first moment, the others are on their way
+      await menu.getByRole("menuitem", { name: "Bases werden geladen …" }).waitFor();
+      expect(await menu.getByRole("menuitemradio", { name: "Werkstatt" }).getAttribute("aria-checked")).toBe("true");
+      release();
+      await menu.getByRole("menuitem", { name: "Die Bases konnten nicht geladen werden." }).waitFor();
+      // the focus walking the open menu asks for nothing: only the way to try again does
+      await tab.keyboard.press("ArrowDown");
+      expect(seen.bases.length).toBe(1);
+      const read = basesRead(tab);
+      await menu.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+      await read;
+      // a deed of a v2 Menu closes it once its Promise settles: the bases then stand there on the next opening
+      await tab.waitForFunction(() => {
+        const shown = [...document.querySelectorAll("[data-k2-part=Menu]")].filter((each) => each.checkVisibility());
+        return (
+          shown.length === 0 ||
+          shown.some((each) => [...each.querySelectorAll("[role=menuitemradio]")].some((item) => item.textContent?.trim() === "Lager Nord"))
+        );
+      });
+      if (!(await menu.isVisible())) await switcher(tab).click();
+      await menu.getByRole("menuitemradio", { name: "Lager Nord" }).waitFor();
+      expect(await menu.getByRole("menuitem", { name: "Die Bases konnten nicht geladen werden." }).count()).toBe(0);
+      expect(seen.bases.length).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+    // a slow read: the menu opened before the bases arrived shows them in place once they are there
+    let arrive: () => void = () => {};
+    const slow = new Promise<void>((resolve) => {
+      arrive = () => resolve();
+    });
+    const { context: waiting, tab: slowTab, errors: failures } = await open(wide, "/app/grids/Bas001?groups=1", "plain", { hold: slow });
+    try {
+      await switcher(slowTab).click();
+      const menu = slowTab.getByRole("menu");
+      await menu.getByRole("menuitem", { name: "Bases werden geladen …" }).waitFor();
+      arrive();
+      await menu.getByRole("menuitemradio", { name: "Lager Nord" }).waitFor();
+      expect(await menu.getByRole("menuitemradio").count()).toBe(9);
+      expect(await menu.getByRole("menuitem", { name: "Bases werden geladen …" }).count()).toBe(0);
+      expect(failures).toEqual([]);
+    } finally {
+      arrive();
+      await waiting.close();
+    }
+  }, 60_000);
+
+  test("on the phone the same switcher heads the phone's menu, and the base's ways stand in its section", async () => {
+    const { context, tab, errors, seen } = await open(phone, "/app/grids/Bas001?groups=1&edit=true");
+    try {
+      // the sidebar is away on the phone: the switcher reaches the shell's phone menu through the page's navigation
+      expect(await tab.locator(".gp-switch").isVisible()).toBe(false);
+      const head = () =>
+        tab.evaluate(() => {
+          const found = (window as unknown as ShellWindow).__cloudWorkspaceNavigation;
+          const own = found?.navigation.switcher?.();
+          return own
+            ? {
+                currentId: own.currentId,
+                label: own.label,
+                icon: own.icon,
+                color: own.color,
+                switchLabel: own.switchLabel,
+                options: own.options,
+                actions: own.actions?.map(({ label, href }) => ({ label, href })),
+              }
+            : null;
+        });
+      expect(await head()).toEqual({
+        currentId: "Bas001",
+        label: "Werkstatt",
+        icon: "ti ti-tool",
+        color: "#c2410c",
+        switchLabel: "Base wechseln",
+        options: undefined,
+        actions: [
+          { label: "Alle Bases", href: "/app/grids" },
+          { label: "Neue Base", href: "/app/grids?new=blank" },
+        ],
+      });
+      expect(seen.bases).toEqual([]);
+      // reaching it in the menu reads the bases once
+      const read = basesRead(tab);
+      await tab.evaluate(() => (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.switcher?.().onLoad?.());
+      await read;
+      await tab.waitForFunction(
+        () => (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.switcher?.().options?.length === 9,
+      );
+      expect((await head())?.options?.find((option) => option.id === "Bas002")).toEqual({
+        id: "Bas002",
+        label: "Lager Nord",
+        icon: "ti ti-box",
+        color: "#0e7490",
+        href: "/app/grids/Bas002",
+      });
+      // the base's section: its overview, then every place by kind, edit mode and the settings (New floats here)
+      const section = await tab.evaluate(() => {
+        const items = (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.items() ?? [];
+        return { label: items[0]?.label, entries: items[0]?.children?.map((entry) => entry.label) };
+      });
+      expect(section).toEqual({ label: "Werkstatt", entries: ["Übersicht", "Alle Ressourcen", "Bearbeiten beenden", "Einstellungen"] });
+      expect(await tab.locator("[data-k2-part=Workspace] .k2-fab").isVisible()).toBe(true);
+      await shoot(tab, "grids-switch-plain-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });
 
 // ── A table's records and an open record, ported from cloud-dev/w4-grids-rest v3 (p-table, p-detail) ──────────────
