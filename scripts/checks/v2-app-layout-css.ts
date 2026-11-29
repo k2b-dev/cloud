@@ -28,6 +28,16 @@ import type { Finding, Rule } from "./rule";
  * No stylesheet of an app restyles v2: no selector names a `k2-` class or a `data-k2-` attribute (other than the
  * `data-k2-canvas` scope of a drawing), and no rule sets a `--k2-` token.
  *
+ * A screen ported from its mockup (the MOCKUP-PORT standard) may split its markup into components: a file named
+ * `*.port.tsx`, beside its `*.port.css`, draws the mockup's markup with `class` and `classList` on its own elements and
+ * uses v2 controls in it (Menu, Button, Avatar). It writes no `style`, puts no class on a v2 part and carries the other
+ * limits above; the root of each component it exports carries `data-port` (where the root is a plain element, so the
+ * rule can see it; `measureV2Layout` then measures the markup). Every JSX use of a component imported from a
+ * `*.port.tsx` stands inside a `<Canvas>`, also in a file that does not use v2 itself, so a port never leaves its
+ * drawing surface. Ports nest: a port file places other ports without a Canvas of its own, so the chain starts at a
+ * Canvas and every link is a port (an island in that chain is named `*.port.island.tsx`). The check reads file names
+ * only, so it stays static.
+ *
  * Limits: the rule reads one file and the local modules it imports directly. Layout written in a file without a v2
  * import, imperative styling outside a `ref` callback, and CSS that a v1 component brings along are not seen.
  */
@@ -190,18 +200,77 @@ const styling = /\.style\b|\.classList\b|\.className\b|\.cssText\b|setAttribute\
 
 type Context = "v2" | "other" | "root";
 
+/** A component file of a ported screen (MOCKUP-PORT): its own markup may carry classes; an island of one is `*.port.island.tsx`. */
+const isPortFile = (file: string) => /\.port(?:\.island)?\.tsx$/.test(file);
+
+/** The components a file imports from `*.port.tsx` modules: local name → the port's file name; namespaces in `members`. */
+const portImports = (file: string, sourceFile: ts.SourceFile) => {
+  const names = new Map<string, string>();
+  const members = new Map<string, string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    if (!specifier.startsWith(".") || !specifier.includes(".port")) continue;
+    const target = resolveLocal(file, specifier);
+    const clause = statement.importClause;
+    if (!target || !isPortFile(target) || !clause || clause.isTypeOnly) continue;
+    const port = target.split("/").at(-1)!;
+    if (clause.name) names.set(clause.name.text, port);
+    const bindings = clause.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) members.set(bindings.name.text, port);
+    if (bindings && ts.isNamedImports(bindings))
+      for (const element of bindings.elements) if (!element.isTypeOnly) names.set(element.name.text, port);
+  }
+  return { names, members };
+};
+
+/** The JSX a function returns at its top: its return statements and an arrow's expression body (not nested functions). */
+const returnedJsx = (body: ts.ConciseBody): ts.Expression[] => {
+  if (!ts.isBlock(body)) return [body];
+  const found: ts.Expression[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression) found.push(node.expression);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return found;
+};
+
+/** The components a port file exports: name and body, for the check of their root. */
+const exportedComponents = (sourceFile: ts.SourceFile): { name: string; body: ts.ConciseBody }[] => {
+  const exported = (node: ts.Node) =>
+    ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  const found: { name: string; body: ts.ConciseBody }[] = [];
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && exported(statement) && statement.body)
+      found.push({ name: statement.name?.text ?? "default", body: statement.body });
+    if (ts.isVariableStatement(statement) && exported(statement))
+      for (const declaration of statement.declarationList.declarations) {
+        const value = declaration.initializer;
+        if (ts.isIdentifier(declaration.name) && value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)))
+          found.push({ name: declaration.name.text, body: value.body });
+      }
+  }
+  return found;
+};
+
 /** Layout CSS in one TSX/TS source that uses `@k2b/ui/v2`; an empty list for any other source. */
 export const layoutInV2Source = (file: string, source: string, readModule: (path: string) => string | null = readText): Hit[] => {
   // Cheap first: only a file that names v2, or imports a local module that does, needs a parse.
   const mentions = (text: string | null) => !!text?.includes("@k2b/ui/v2");
-  if (!mentions(source)) {
+  // a file that places a port component is checked for where it stands, also without v2 of its own
+  const placesPorts = /(?:from|import)\s*\(?\s*["']\.{1,2}\/[^"']*\.port(?:\.island)?(?:\.tsx)?["']/.test(source);
+  if (!mentions(source) && !placesPorts) {
     const locals = [...source.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((match) => match[1]!);
     if (!locals.some((specifier) => mentions(((target) => (target ? readModule(target) : null))(resolveLocal(file, specifier))))) return [];
   }
   const { sourceFile, findings } = parseSource(file, source);
   if (findings.length) return findings.map((finding) => ({ line: finding.line ?? 1, message: finding.message }));
   const v2 = bindingsOf(file, sourceFile, readModule);
-  if (!v2.usesV2) return [];
+  const ports = portImports(file, sourceFile);
+  if (!v2.usesV2 && ports.names.size === 0 && ports.members.size === 0) return [];
+  const port = isPortFile(file);
   const hits: Hit[] = [];
   const lineOf = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const v2Name = (tag: ts.JsxTagNameExpression): string | undefined => {
@@ -217,13 +286,24 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
   const plain = (tag: ts.JsxTagNameExpression) => ts.isIdentifier(tag) && /^[a-z]/.test(tag.text);
   const attributeName = (name: ts.JsxAttributeName) => (ts.isJsxNamespacedName(name) ? name.name.text : name.text);
   const checkAttributes = (tag: ts.JsxTagNameExpression, attributes: ts.JsxAttributes) => {
+    if (!v2.usesV2) return;
     const at = `<${tagText(tag)}>`;
     if (tagText(tag) === "style") hits.push({ line: lineOf(tag), message: `<style> in a v2 screen; ${replacement}` });
     for (const attribute of attributes.properties) {
       if (ts.isJsxAttribute(attribute)) {
         const name = attributeName(attribute.name);
         const written = attribute.name.getText(sourceFile);
-        if (LAYOUT_ATTRIBUTES.has(name))
+        if (port && plain(tag) && name !== "style") {
+          // a port's own markup carries its classes (`*.port.css`)
+        } else if (port && LAYOUT_ATTRIBUTES.has(name))
+          hits.push({
+            line: lineOf(attribute),
+            message:
+              name === "style"
+                ? `${written} on ${at} in a port component; its look belongs in its *.port.css`
+                : `${written} on ${at} in a port component restyles a v2 part; style the port's own markup around it`,
+          });
+        else if (LAYOUT_ATTRIBUTES.has(name))
           hits.push({ line: lineOf(attribute), message: `${written} on ${at} in a v2 screen; ${replacement}` });
         if (name === "innerHTML" && plain(tag))
           hits.push({ line: lineOf(attribute), message: `${written} on ${at} in a v2 screen brings its own markup and styles; use Prose` });
@@ -265,9 +345,19 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
       const name = v2Name(tag);
       const transparent = ts.isIdentifier(tag) && v2.control.has(tag.text);
       const canvas = name === "Canvas";
+      const fromPort = ts.isIdentifier(tag)
+        ? ports.names.get(tag.text)
+        : ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
+          ? ports.members.get(tag.expression.text)
+          : undefined;
+      if (fromPort && !inCanvas && !port)
+        hits.push({
+          line: lineOf(tag),
+          message: `<${tagText(tag)}> comes from the port ${fromPort} and stands outside a Canvas; a port draws its own markup, so its screen places it in one: <Pane><Canvas label="…"><${tagText(tag)} /></Canvas></Pane>`,
+        });
       if (!inCanvas) {
         checkAttributes(tag, opening.attributes);
-        if (canvas && context !== "v2")
+        if (canvas && context !== "v2" && !port)
           hits.push({
             line: lineOf(tag),
             message: `<${tagText(tag)}> stands ${context === "root" ? "as the root of a component" : "outside a v2 primitive"}; Canvas takes its size from the primitive around it, so place it directly in one, such as <Band><Canvas>…</Canvas></Band>`,
@@ -283,7 +373,23 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
     ts.forEachChild(node, (child) => visit(child, context, inCanvas));
   };
   visit(sourceFile, "root", false);
-  return hits;
+  // The root of each component a port exports carries `data-port`, where the root is a plain element the rule can see.
+  if (port)
+    for (const component of exportedComponents(sourceFile))
+      for (let root of returnedJsx(component.body)) {
+        while (ts.isParenthesizedExpression(root)) root = root.expression;
+        const opening = ts.isJsxElement(root) ? root.openingElement : ts.isJsxSelfClosingElement(root) ? root : undefined;
+        if (!opening || !plain(opening.tagName)) continue;
+        const marked = opening.attributes.properties.some(
+          (attribute) => ts.isJsxAttribute(attribute) && attributeName(attribute.name) === "data-port",
+        );
+        if (!marked)
+          hits.push({
+            line: lineOf(opening.tagName),
+            message: `<${tagText(opening.tagName)}> is the root of the port component ${component.name} without data-port; mark it so measureV2Layout measures the port like the page`,
+          });
+      }
+  return hits.sort((a, b) => a.line - b.line);
 };
 
 const CANVAS_SCOPE = "data-k2-canvas";
