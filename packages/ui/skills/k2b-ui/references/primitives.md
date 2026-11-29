@@ -65,6 +65,20 @@ The working surface of an app: one per screen.
   v2 scope with `data-k2-host-search`: the folded search then leaves the head
   to its tabs and the Tab key's order on the phone, and the host focuses the
   field from its bar (a head with a path opens it over the first row).
+- In the browser: the frame is server markup, and one frame entry per page
+  brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
+  its collapse (`collapsible`, Mod+Alt+S), the grips of its seams and tables
+  and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
+  drawer, the alert dialog and the toaster load on their first use, a grip
+  when the pointer or the focus reaches it. A `Table` with column widths
+  stands inside the Workspace, or its column grips do nothing. A command of
+  the page, such as "Hide navigation" in a search, calls
+  `toggleWorkspaceSidebar()`: it does what the button and Mod+Alt+S do. What
+  takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
+  works only inside an island; give it an `href` to keep it server markup. A
+  Cloud page with `ui: "v2"` has the entry; a standalone app renders one
+  `.client.tsx` on the page:
+  `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
 
 ### Pane
 
@@ -191,8 +205,11 @@ key statements of a record or the home of a place.
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
-href?, onNavigate?, color? }[]`, `more` (an action after them), `label`.
-Never nested. With `color` the symbol becomes the thing's `Mark`.
+href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
+Never nested. With `color` the symbol becomes the thing's `Mark`. A plain
+tile carries its own deeds at its end: `copy: { label, value }` (a copy
+button, such as for an endpoint's address) and `menu` (its further deeds
+behind a "…" named for the tile); the name gives way before them.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -324,6 +341,13 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
+- `NowLine time="10:40"` (with `datetime` for machines) between two rows
+  of a list in time order: a line of 1.5 px in the app's colour with the
+  time at its start. It takes no height, so no row moves when it comes,
+  goes or moves on; it covers the rows' quiet line. Put it where your sort
+  key says: `nowIndex(keys, now)` is the index of the first row after now
+  (the list's length when all are earlier). Assistive technology hears it as
+  an entry "Jetzt, 10:40".
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
@@ -566,8 +590,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `set(key, value)` from each control, `changes()` (fields that differ; a
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
-  onSave`, last in the form's `Pane`, shows "1 Änderung · Verwerfen ·
-  Speichern" floating at the bottom of the pane (across it on the phone)
+  onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
+  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
   only while something changed; it covers no last row and moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
@@ -615,6 +639,9 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  `custom={false}`: the colour is one of `swatches` (a space's colour):
+  only the row of swatches, named by its field, one Tab stop, the arrows
+  move and Enter or Space picks, the chosen one carries its ring.
 - `CodeInput`: a one-time or pairing code, a box per character: `value`,
   `onInput`, `onComplete` (the last box filled), `length` (6),
   `characters` (`digits` or `alphanumeric`), `autocomplete`
@@ -795,6 +822,18 @@ name wraps in a small table and ends with "…" in one with column widths.
   name too long for one line takes a second line on the phone before it is
   cut; the head grows from 57 to 73 px, so a rename from one line to two
   moves the content below by 16 px.
+
+### SplitButton
+
+`SplitButton action={{ label, icon, onClick | href }} items={[…]} label="Weitere Arten anlegen"`:
+a main way with a menu of the other ways beside it ("Neue Aufgabe ▾" with
+"Neuer Termin" and templates). Two buttons joined into one shape, each a
+Tab stop; the chevron opens the menu (Enter, Space, arrow down). `label`
+names the chevron. `variant="primary"` for the page's main action; with
+`floats` (and the same action as `Workspace primary`) the phone shows the
+main way as the floating button and the other ways behind a "…" in the head.
+For a button whose only deed is its menu, use `Menu` with words or an
+`Action` with `items`.
 
 ## Overlays: Dialog, Menu, Popover, Toast
 
