@@ -12,8 +12,8 @@ import {
   Dialog,
   Empty,
   Facts,
+  HeadSearch,
   Inline,
-  Input,
   List,
   Mark,
   Menu,
@@ -49,7 +49,7 @@ import BaseFrame, { baseHref } from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { EditSourceDialog, NewSourceDialog } from "./SourceDialogs";
 import { AttentionSection, formatEvery, SourcesHead, SourceWays, sourcesFacts, sourcesHealthy, sourcesLead } from "./SourcesStatus";
-import { FetchLogDrawing, SourceHourDrawing } from "./sources-drawings";
+import { FetchLogDrawing, HourlyDrawing, SourceHourDrawing } from "./sources-drawings";
 
 export type SourcesScreenProps = PulseWorkspaceProps & {
   /** `?q=`: the words the source list is filtered by. */
@@ -373,9 +373,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       }
       end={
         <>
-          <Input
-            type="search"
-            icon="search"
+          {/* the head's search stands as its symbol until it is pressed or holds words (design QA round 4) */}
+          <HeadSearch
             label={t().searchSourcesPlaceholder}
             placeholder={t().searchSourcesPlaceholder}
             value={search()}
@@ -529,7 +528,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                 },
                 {
                   title: words().sourceStatusColumn,
-                  width: { min: 130, default: 150 },
+                  width: { min: 110, default: 140 },
                   cell: (source) => stateWord(source, t(), store.down()),
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
@@ -539,9 +538,31 @@ export default function SourcesScreen(props: SourcesScreenProps) {
                   : [
                       {
                         title: words().lastColumn,
-                        width: { min: 130, default: 160 },
+                        width: { min: 110, default: 150 },
                         drop: true,
                         cell: (source: PulseSource) => lastValues(source),
+                      },
+                    ]),
+                // "Eingang je Stunde" (concept v3): is data arriving, hour by hour over the last day; it steps aside while a
+                // source is open and drops on the phone, as the row's other figures over time did
+                ...(selected()
+                  ? []
+                  : [
+                      {
+                        title: words().hourlyColumn,
+                        width: { min: 124, default: 132 },
+                        drop: true,
+                        cell: (source: PulseSource) =>
+                          source.hourly ? (
+                            <Canvas label={words().hourlyOf({ name: source.name })}>
+                              <HourlyDrawing
+                                hours={source.hourly}
+                                label={words().hourlyLabel({ count: number(source.hourly.reduce((sum, value) => sum + value, 0)) })}
+                              />
+                            </Canvas>
+                          ) : (
+                            ""
+                          ),
                       },
                     ]),
                 {
@@ -697,9 +718,45 @@ function SourceDetail(props: {
       source().kind === "metrics" ? t().scrapeEvery({ seconds: source().scrapeIntervalSeconds ?? 60 }) : "",
       words().seriesShort({ count: number(source().seriesCount ?? 0) }),
       !status().lastError && status().newestDataAt ? words().lastValuesAt({ time: props.when(status().newestDataAt!) }) : "",
+      creator() ? words().createdBy({ name: creator()! }) : "",
     ]
       .filter(Boolean)
       .join(" · ");
+  // who set the source up, as its history names them
+  const creator = () => props.history.find((event) => event.kind === "created")?.actor?.name;
+  // what does not arrive and why (concept v3, image 02): a failing fetch, a missed delivery, refused requests
+  const rejected = () => status().rejected;
+  const notArriving = () => Boolean(status().lastError || source().staleSince || (rejected()?.last24h ?? 0) > 0);
+  const notArrivingTitle = () =>
+    status().lastError
+      ? status().lastErrorAt
+        ? words().noValuesSince({ time: props.clock(status().lastErrorAt!) })
+        : words().fetchFailing
+      : source().staleSince
+        ? words().overdueSince({ time: props.clock(source().staleSince!) })
+        : words().requestsRefused({ count: number(rejected()?.last24h ?? 0) });
+  const notArrivingLines = (): string[] => [
+    ...(status().lastError
+      ? [
+          [localizedSourceError(status().lastError, t()), failedInARow() > 1 ? words().inARow({ count: failedInARow() }) : ""]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+      : []),
+    ...(!status().lastError && source().staleSince && source().expectEverySeconds
+      ? [words().expectedEvery({ every: formatEvery(source().expectEverySeconds!, number) })]
+      : []),
+    ...((rejected()?.last24h ?? 0) > 0
+      ? [
+          [
+            words().refusedInDay({ count: number(rejected()!.last24h) }),
+            rejected()!.lastReason ? words().lastReason({ reason: rejected()!.lastReason! }) : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+      : []),
+  ];
   // one entry of the history as a sentence: who did what, or what happened by itself
   const historyLine = (event: SourceEvent) =>
     event.kind === "stale"
@@ -891,23 +948,26 @@ function SourceDetail(props: {
     >
       {/* the head of the open source (identity B): what it is in one line and, when it fails, the cause in red right
           there; it becomes the tinted object head once @k2b/ui has it */}
+      {/* the state line under the head (concept v3, image 02): its state, what it is, who set it up */}
       <Band label={source().name}>
-        <Text muted>{metaLine()}</Text>
-        <Show when={status().lastError}>
-          {(error) => (
-            <>
-              <Text tone="bad" weight="medium">
-                {status().lastErrorAt ? words().noValuesSince({ time: props.clock(status().lastErrorAt!) }) : words().fetchFailing}
-              </Text>
-              <Text tone="bad" type="meta">
-                {[localizedSourceError(error(), t()), failedInARow() > 1 ? words().inARow({ count: failedInARow() }) : ""]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            </>
-          )}
-        </Show>
+        <Inline>
+          {stateWord(source(), t())}
+          <Text muted>{metaLine()}</Text>
+        </Inline>
       </Band>
+      {/* what does not arrive, in red, with the reason in words and the way out where there is one (image 02) */}
+      <Show when={notArriving()}>
+        <Section title={words().notArrivingTitle}>
+          <Notice
+            tone="bad"
+            icon="alert-circle"
+            title={notArrivingTitle()}
+            actions={props.canWrite ? [{ label: t().edit, icon: "pencil", onClick: props.edit }] : undefined}
+          >
+            {notArrivingLines().join(" ")}
+          </Notice>
+        </Section>
+      </Show>
       <Show when={status().throttled}>
         <Notice tone="warn" icon="gauge" title={t().throttled}>
           {t().throttledDetail}

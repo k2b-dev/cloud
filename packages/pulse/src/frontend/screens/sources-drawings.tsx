@@ -18,6 +18,29 @@ const bar = (x: number, y: number, width: number, height: number, radius: number
   return `M${x + r} ${y}h${width - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${height - 2 * r}a${r} ${r} 0 0 1 -${r} ${r}h-${width - 2 * r}a${r} ${r} 0 0 1 -${r} -${r}v-${height - 2 * r}a${r} ${r} 0 0 1 ${r} -${r}z`;
 };
 
+/**
+ * "Eingang je Stunde" of one source (concept v3, image 01): one bar per hour, oldest first, in quiet ink, each as high
+ * as its hour's values against the row's busiest hour; an hour without values is a flat stub on the base line. One
+ * path, so a row draws three elements however many hours it has.
+ */
+export const HourlyDrawing = (props: { hours: readonly number[]; label: string }) => {
+  const most = () => Math.max(1, ...props.hours);
+  const width = () => props.hours.length * 5 - 1;
+  return (
+    <svg width={width()} height="16" viewBox={`0 0 ${width()} 16`} role="img" aria-label={props.label}>
+      <path
+        d={props.hours
+          .map((value, index) => {
+            const height = value > 0 ? Math.max(3, Math.round((value / most()) * 16)) : 1;
+            return bar(index * 5, 16 - height, 4, height, value > 0 ? 1 : 0);
+          })
+          .join("")}
+        style={{ fill: "var(--k2-n300)" }}
+      />
+    </svg>
+  );
+};
+
 /** Slots of one kind drawn as one path each: three elements a drawing, however many slots it has. */
 const SlotPaths = (props: { d: (slot: FetchSlot) => string; fill: (slot: FetchSlot) => string }) => (
   <For each={["none", "ok", "bad"] as const}>{(slot) => <path d={props.d(slot)} style={{ fill: props.fill(slot) }} />}</For>

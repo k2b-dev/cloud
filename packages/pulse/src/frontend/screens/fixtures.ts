@@ -195,6 +195,11 @@ const status = (patch: Partial<PulseSource["status"]> = {}): PulseSource["status
   ...patch,
 });
 
+/** A day of input per hour, oldest first: quieter at night, busier by day (10:42 now, so the last hour is young). */
+const STEADY_DAY = [60, 52, 48, 40, 34, 30, 28, 30, 36, 44, 54, 60, 62, 64, 60, 58, 56, 54, 58, 62, 64, 66, 62, 30];
+/** No values in any hour: a source that never delivered, or one paused all day. */
+const FLAT_DAY = Array.from({ length: 24 }, () => 0);
+
 export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource => ({
   baseId: "b7Kq2mX9",
   kind: "metrics",
@@ -210,6 +215,7 @@ export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "i
   status: status(),
   seriesCount: 1_284,
   todayCount: 712_480,
+  hourly: STEADY_DAY,
   lastSeenAt: "2026-11-25T09:41:00.000Z",
   lastError: null,
   lastErrorAt: null,
@@ -226,6 +232,8 @@ export const fixtureSources: PulseSource[] = [
   fixtureSource({
     id: "s7Ee8Ff9",
     name: "Drucker Halle 2",
+    // fine until 10:40, nothing since
+    hourly: [...STEADY_DAY.slice(0, 22), 64, 12],
     endpointUrl: "http://10.0.0.12:9100/metrics",
     createdAt: "2026-11-03T08:30:00.000Z",
     status: status({ newestDataAt: "2026-11-25T09:39:00.000Z", lastError: TIMEOUT, lastErrorAt: "2026-11-25T09:40:00.000Z" }),
@@ -238,6 +246,7 @@ export const fixtureSources: PulseSource[] = [
   fixtureSource({
     id: "s5Hh6Ll7",
     name: "Hallenlicht",
+    hourly: FLAT_DAY,
     endpointUrl: "http://10.0.0.44:9100/metrics",
     status: status({ newestDataAt: null }),
     lastSeenAt: null,
@@ -249,6 +258,8 @@ export const fixtureSources: PulseSource[] = [
     id: "s0Gg1Hh2",
     name: "Wechselrichter",
     enabled: false,
+    // paused yesterday at 17:05
+    hourly: [...STEADY_DAY.slice(0, 6), ...Array.from({ length: 18 }, () => 0)],
     scrapeIntervalSeconds: 300,
     seriesCount: 212,
     todayCount: 0,
@@ -623,6 +634,7 @@ export const worstSources: PulseSource[] = [
   fixtureSource({
     id: "w7Ee8Ff9",
     name: "X",
+    hourly: FLAT_DAY,
     status: status({ newestDataAt: null }),
     lastSeenAt: null,
     seriesCount: 0,

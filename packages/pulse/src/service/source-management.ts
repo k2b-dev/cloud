@@ -9,7 +9,7 @@ import { SourceConfigSchema } from "../metric-filters";
 import { type AccessScope, requireBaseAccess, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { checkScrapeTarget } from "./scrape-target";
-import { sourceCounts } from "./source-counts";
+import { SOURCE_HOURS_MAX_SOURCES, sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
 import { EMPTY_SOURCE_REJECTIONS, sourceRejectionSummaries } from "./source-rejections";
 import { SourceExpectationSchema } from "./source-staleness";
@@ -217,7 +217,8 @@ export const listSources = async (
     OFFSET ${offset}
   `;
   const now = params.now ?? new Date();
-  const counts = await sourceCounts(baseId, now, params.signal);
+  // a page of the list also draws each source's input per hour, in one aggregate for the page
+  const counts = await sourceCounts(baseId, now, params.signal, rows.length <= SOURCE_HOURS_MAX_SOURCES ? rows.map((row) => row.id) : []);
   const rejections = await sourceRejectionSummaries(
     rows.map((row) => row.id),
     now,
@@ -227,6 +228,7 @@ export const listSources = async (
       ...withRejections(mapSource(row, now), rejections),
       seriesCount: counts.get(row.id)?.seriesCount ?? 0,
       todayCount: counts.get(row.id)?.todayCount ?? (counts.has("") ? 0 : null),
+      ...(counts.get(row.id)?.hourly ? { hourly: counts.get(row.id)?.hourly } : {}),
     })),
   );
 };

@@ -1,7 +1,15 @@
 import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema, ServiceAccountCredentialSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { BaseColorSchema, BaseIconSchema, BaseTimezoneSchema } from "../base-settings";
-import { ATTENTION_SOURCES, BASE_PAGE_MAX, METRIC_TYPES, SOURCE_HOUR_MINUTES, SOURCE_KINDS, SOURCE_PAGE_MAX } from "../contracts";
+import {
+  ATTENTION_SOURCES,
+  BASE_PAGE_MAX,
+  METRIC_TYPES,
+  SOURCE_HOUR_MINUTES,
+  SOURCE_HOURS,
+  SOURCE_KINDS,
+  SOURCE_PAGE_MAX,
+} from "../contracts";
 
 export { SOURCE_ALERTS_MAX } from "../service/source-alerts";
 export { SOURCE_HISTORY_MAX } from "../service/source-history";
@@ -298,6 +306,11 @@ export const SourceFiguresSchema = z.object({
 export const SourceSchema = z.object({
   seriesCount: z.number().int().nonnegative().optional(),
   todayCount: z.number().int().nonnegative().nullable().optional(),
+  hourly: z
+    .array(z.number().int().nonnegative())
+    .length(SOURCE_HOURS)
+    .optional()
+    .describe(`In a page of the list (up to 100 sources): values in each of the last ${SOURCE_HOURS} hours, oldest first`),
   id: PulseShortIdSchema,
   baseId: PulseShortIdSchema,
   kind: z.enum(SOURCE_KINDS),

@@ -65,6 +65,8 @@ describe("Pulse pages on the server", () => {
     expect(page.text).toContain("Metrikendpunkt · letzter Eingang 10:41");
     // under each name on the desktop: the kind and how often it fetches or is expected (concept v3, image 01)
     expect(page.text).toContain("Metrikendpunkt · alle 60 s");
+    // and each row draws its input per hour over the last day, named in words for assistive technology
+    expect(page.text).toContain("Eingang je Stunde");
   });
 
   test("the sources head says whether everything arrives, then what needs attention, the list and the open source", () => {
@@ -78,7 +80,10 @@ describe("Pulse pages on the server", () => {
     expect(page.text).toContain("Drucker Halle 2: seit 10:40 kommt nichts an");
     expect(page.text).toContain("Alarm „CPU Werkstatt“ ausgelöst");
     expect(page.text).not.toContain("Werte heute");
+    // the open source: its state line and the red block of what does not arrive, with the reason (concept v3, image 02)
+    expect(page.text).toContain("Was nicht ankommt");
     expect(page.text).toContain("Liefert seit 10:40 keine Werte");
+    expect(page.text).toContain("angelegt von Felix Thal");
     expect(page.text).toContain("Werte je Minute");
     // the address stands in the open source, breakable at its slashes
     expect(page.text).toContain("10.0.0.12:9100");

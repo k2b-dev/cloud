@@ -89,6 +89,9 @@ export type SourceAlert = {
 };
 /** One minute of a source's fetches with the values they brought. */
 export type FetchMinute = { slot: FetchSlot; values: number };
+/** Hours of input a source row draws ("Eingang je Stunde"), one bar per hour. */
+export const SOURCE_HOURS = 24;
+
 /** Sources the Quellen head names as needing attention, at most. */
 export const ATTENTION_SOURCES = 5;
 
@@ -127,6 +130,8 @@ export type SourceFigures = {
 export type PulseSource = {
   seriesCount?: number;
   todayCount?: number | null;
+  /** In a page of the list: the values that came in each of the last SOURCE_HOURS hours, oldest first. */
+  hourly?: number[];
   id: string;
   baseId: string;
   kind: SourceKind;

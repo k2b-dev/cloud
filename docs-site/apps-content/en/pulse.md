@@ -18,8 +18,8 @@ Open **Pulse** from the app menu. Pulse is hidden from the app bar by default;
 your saved choice to show or pin it there stays in place.
 
 Use SQL through the API, CLI, or `sql.run` capability to read measurements.
-Saved queries keep SQL and parameters for reuse; in the SQL console they stand
-beside the editor, 50 a page (`?queries=`), and old `/queries` links open
+Saved queries keep SQL and parameters for reuse; in the SQL console they open
+from **Saved queries**, 50 a page (`?queries=`), and old `/queries` links open
 there. The live SQL console is a separate interface for these same operations. To show results as numbers,
 charts, or tables, build a Code page that reads the base
 ([Show Pulse data on a page](#show-pulse-data-on-a-page)).
@@ -35,16 +35,21 @@ or agent counts once; general access rules do not count as individual members.
 
 Pulse has no list of bases: the sidebar holds the bases, and `/app/pulse` opens
 the newest base you can read. Before your first base it offers **New base**.
+A base you cannot open answers 403 with Pulse's own page: the bases you can
+open, "No access" and **Copy link**, to send the address to someone who
+manages the base. It names no one.
 A base opens on **Sources**, `/app/pulse/:baseId`. The head holds **Sources**
 and **SQL** (`/sql[/:queryId]`); **…** opens the base **Settings**.
 
 - **Sources** opens with one sentence: "All 4 sources receive" or "2 sources
   need attention", then when the newest values came and how many entries came
-  today. The list shows 30 sources a page with their state, last input and
-  entries today, and refreshes every 5 seconds; focus and scroll position
-  stay. A last input older than two intervals of the source turns red with how
+  today. The list shows 30 sources a page with their kind and cadence, state,
+  last input, entries today and input per hour over the last 24 hours, and
+  refreshes every 5 seconds; focus and scroll position stay. The search is the
+  head's search symbol. A last input older than two intervals of the source turns red with how
   long ago, measured against the server's time of each refresh. A row opens the source
-  details on the right (`/sources/:id`). Keys show only to people who manage
+  details on the right (`/sources/:id`): its state line and, while something
+  does not arrive, **What does not arrive** with the reason in words. Keys show only to people who manage
   the base. **Source** creates a source for people with edit access.
 - **Needs attention** stands above the sources when sources fail or are
   overdue (the first five, failing ones first) or alerts fired or cannot be
