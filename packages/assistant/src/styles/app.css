@@ -4,6 +4,8 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./pwa.css";
 @import "./chat.port.css";
+@import "./project.port.css";
+@import "./apps.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -1159,10 +1161,6 @@ a.assistant-apps__mark:focus-visible { outline: var(--k2b-focus-width) solid var
 /* v2: Gustav's settings keep the pane's text edge until their fields are v2's own. */
 .k2b-ui .assistant-prefs-v2 { padding: 16px 20px 24px; }
 .k2b-ui .assistant-prefs-v2__foot { margin-top: 16px; }
-/* v2: All chats leads with its search, the one filter beside it. */
-/* v2: a Project's composer and its context column keep the pane's text edge of 20 px. */
-.k2b-ui .assistant-project-composer-v2 { padding: 16px 20px 20px; }
-.k2b-ui .assistant-project-context-v2 { padding: 16px 20px 20px; }
 /* v2: the day line stands bare in its section on the pane's text edge; its look waits for the design study. */
 .k2b-ui .assistant-apps__today[data-bare] { padding: 16px 20px 12px; }
 /* B: the bare day line is the hero's picture. Its sentence moved to the exceptions beside the hero, the axis says the

@@ -75,7 +75,10 @@ export function ChatContextColumnV2(props: {
   const contextMeta = () => {
     const snapshot = held.shown();
     if (!snapshot) return "";
-    return box().boxContextSummary({ project: null, skills: snapshot.skills.length, memories: snapshot.memories.length, routines: 0 }) || box().secrets;
+    return (
+      box().boxContextSummary({ project: null, skills: snapshot.skills.length, memories: snapshot.memories.length, routines: 0 }) ||
+      box().secrets
+    );
   };
 
   const Row = (row: { row: ContextBoxRow; meta: string; colour?: string; onActivate?: () => void }) => {
@@ -85,19 +88,26 @@ export function ChatContextColumnV2(props: {
       if (!hover) return null;
       if (hover.kind === "download")
         return (
-          <a class="gv-r__act" href={downloadHref(hover.path) ?? "#"} download={hover.name} aria-label={box().downloadNamed({ title: row.row.title })}>
+          <a class="gv-r__act" href={downloadHref(hover.path) ?? "#"} download={hover.name}>
             <i class="ti ti-download" aria-hidden="true" />
+            <span class="sr-only">{box().downloadNamed({ title: row.row.title })}</span>
           </a>
         );
       if (hover.kind === "jump")
         return (
-          <button type="button" class="gv-r__act" aria-label={box().jumpRow({ title: row.row.title })} onClick={() => props.actions.onJump(hover.target)}>
+          <button
+            type="button"
+            class="gv-r__act"
+            aria-label={box().jumpRow({ title: row.row.title })}
+            onClick={() => props.actions.onJump(hover.target)}
+          >
             <i class="ti ti-message-forward" aria-hidden="true" />
           </button>
         );
       return (
-        <a class="gv-r__act" href={hover.href} aria-label={hover.label}>
+        <a class="gv-r__act" href={hover.href}>
           <i class={hover.icon} aria-hidden="true" />
+          <span class="sr-only">{hover.label}</span>
         </a>
       );
     };
@@ -137,7 +147,12 @@ export function ChatContextColumnV2(props: {
         <Show when={head.count}>{(count) => <em>{count()}</em>}</Show>
       </h2>
       <Show when={head.more}>
-        <button type="button" class="gv-btn gv-sm gv-act" aria-label={box().boxShowAllNamed({ label: head.title })} onClick={() => props.actions.onOpenAll()}>
+        <button
+          type="button"
+          class="gv-btn gv-sm gv-act"
+          aria-label={box().boxShowAllNamed({ label: head.title })}
+          onClick={() => props.actions.onOpenAll()}
+        >
           {box().boxShowAll}
         </button>
       </Show>
@@ -235,7 +250,12 @@ export function ChatContextColumnV2(props: {
                 <Show when={shown().sources}>
                   {(summary) => (
                     <li class="gv-r">
-                      <button type="button" class="gv-r__main" title={`${box().boxSources}: ${summary()}`} onClick={() => props.actions.onOpenSources()}>
+                      <button
+                        type="button"
+                        class="gv-r__main"
+                        title={`${box().boxSources}: ${summary()}`}
+                        onClick={() => props.actions.onOpenSources()}
+                      >
                         <span class="gv-mark gv-m28">
                           <i class="ti ti-world" aria-hidden="true" />
                         </span>

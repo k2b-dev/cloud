@@ -86,6 +86,8 @@ export type ProjectParts = {
   setContextPanel: (element: HTMLElement) => void;
   contextPanel: () => HTMLElement | undefined;
   uploadFiles: (files: File[]) => Promise<unknown>;
+  /** "Add" in Files: from this device or a Cloud app, as the context column's + does. */
+  addFiles: () => Promise<void>;
   contextSections: () => JSX.Element;
   lightboxView: () => JSX.Element;
 };
@@ -617,6 +619,7 @@ export default function AssistantProjectView(props: Props) {
     setContextPanel,
     contextPanel,
     uploadFiles,
+    addFiles: () => addFiles(),
     contextSections,
     lightboxView,
   };

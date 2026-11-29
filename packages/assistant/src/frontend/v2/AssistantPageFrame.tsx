@@ -117,6 +117,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
         path={headPath}
         pagePrimary={() => w.projectSettings() && w.activeProject()?.permission === "admin"}
+        // A Project brings its object head (mockup screen 3): name, views and New chat; its settings keep the path.
+        ownHead={() => Boolean(w.projectView()) && !(w.projectSettings() && w.activeProject()?.permission === "admin")}
         // Only My apps floats New chat on the phone: a Project has its composer, which starts its new chat (look rules).
         fab={() => w.mainView() === "code"}
         // My apps' own way to create, in the head at every width (the phone hides a status row's end), as a symbol

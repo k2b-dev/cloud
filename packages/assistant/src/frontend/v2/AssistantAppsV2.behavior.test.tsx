@@ -30,7 +30,7 @@ test("with 3 apps the chip 'braucht dich' shows only the app that needs the pers
       ),
       dom.root,
     );
-    const rows = () => [...dom.root.querySelectorAll('[data-k2-part="Table"] tbody tr')].map((row) => row.textContent ?? "");
+    const rows = () => [...dom.root.querySelectorAll(".ga-tbl tbody tr")].map((row) => row.textContent ?? "");
     const chip = () => [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("braucht dich"));
     expect(rows()).toHaveLength(3);
     chip()!.click();

@@ -32,6 +32,8 @@ export type AssistantFrameV2Props = {
   fab?: Accessor<boolean>;
   /** The view has a primary action of its own, such as Save on a settings page. */
   pagePrimary?: Accessor<boolean>;
+  /** The view brings its own object head (a Project, ported from the mockup): the workspace draws no head row. */
+  ownHead?: Accessor<boolean>;
   /** Further actions of the view in front, in the head before "New chat" (secondary, never a second primary). */
   viewActions?: Accessor<JSX.Element>;
   /** The chat, a Project or a view: the Assistant's own surface, drawn by the shared chat parts. */
@@ -135,55 +137,57 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
         }
         sidebar={<Nav title={t().assistant} icon="moustache" groups={nav.groups()} foot={nav.foot()} />}
         head={
-          <Bar
-            // Only a path that says more than the sidebar's "Gustav": a chat, a Project or a view.
-            start={props.path().length > 0 ? <Path label={t().assistant} items={path()} /> : undefined}
-            end={
-              <>
-                {/* The search of every chat (of the open Project while one is open). On the phone it folds into the
+          props.ownHead?.() ? undefined : (
+            <Bar
+              // Only a path that says more than the sidebar's "Gustav": a chat, a Project or a view.
+              start={props.path().length > 0 ? <Path label={t().assistant} items={path()} /> : undefined}
+              end={
+                <>
+                  {/* The search of every chat (of the open Project while one is open). On the phone it folds into the
                     shell's bar, so the page has one search there; Enter opens Cloud's search, as mod+shift+k does.
                     k2b-ui gap (Z2): the head's search should be a symbol that opens over the head on click or "/"
                     (SEARCH + CREATE rule); v2 gives the field a fixed 184 px at 1024, and the bar fold of #4392 keeps
                     it whole beside where the page stands. */}
-                <Input
-                  type="search"
-                  icon="search"
-                  label={searchLabel()}
-                  placeholder={v2().searchHint}
-                  value={query()}
-                  onInput={setQuery}
-                  onKeyDown={searchKey}
-                />
-                {props.viewActions?.()}
-                <Show when={props.openChat()}>
-                  {(chat) => (
-                    <Menu
-                      label={v2().chatActions}
-                      items={[
-                        { label: v2().inThisChat, icon: "layout-list", onClick: () => props.openContext(v2().inThisChat) },
-                        "separator",
-                        ...nav.chatMenu(chat()),
-                      ]}
-                    />
-                  )}
-                </Show>
-                {/* The one way to create. On a list screen the floating button repeats it on the phone (`floats`);
+                  <Input
+                    type="search"
+                    icon="search"
+                    label={searchLabel()}
+                    placeholder={v2().searchHint}
+                    value={query()}
+                    onInput={setQuery}
+                    onKeyDown={searchKey}
+                  />
+                  {props.viewActions?.()}
+                  <Show when={props.openChat()}>
+                    {(chat) => (
+                      <Menu
+                        label={v2().chatActions}
+                        items={[
+                          { label: v2().inThisChat, icon: "layout-list", onClick: () => props.openContext(v2().inThisChat) },
+                          "separator",
+                          ...nav.chatMenu(chat()),
+                        ]}
+                      />
+                    )}
+                  </Show>
+                  {/* The one way to create. On a list screen the floating button repeats it on the phone (`floats`);
                     in a chat and on a settings page it stays in the head, where no button floats over the composer.
                     k2b-ui gap: #4406: v2's primary is always blue; Gustav's primary is plum (appearance.primary "ai", rule
                     assistant-no-blue). Lane Y brings it as a platform token; until then no colour of our own. */}
-                {/* A page with its own primary (Save on a settings page) keeps New chat secondary: one primary per page. */}
-                <Button
-                  variant={props.pagePrimary?.() ? "secondary" : "primary"}
-                  icon="plus"
-                  floats={props.fab?.()}
-                  disabled={props.newChat().disabled}
-                  onClick={() => props.newChat().onClick?.()}
-                >
-                  {props.newChat().label}
-                </Button>
-              </>
-            }
-          />
+                  {/* A page with its own primary (Save on a settings page) keeps New chat secondary: one primary per page. */}
+                  <Button
+                    variant={props.pagePrimary?.() ? "secondary" : "primary"}
+                    icon="plus"
+                    floats={props.fab?.()}
+                    disabled={props.newChat().disabled}
+                    onClick={() => props.newChat().onClick?.()}
+                  >
+                    {props.newChat().label}
+                  </Button>
+                </>
+              }
+            />
+          )
         }
       >
         <Show when={props.view()} fallback={<ChatColumns />}>

@@ -109,7 +109,6 @@ import {
   createAssistantChatContextState,
 } from "./AssistantChatContext";
 import { AssistantChatContextPlaces, type ContextBoxActions } from "./AssistantChatContextBox";
-import { ChatContextColumnV2 } from "./v2/ChatContextColumnV2";
 import type { ChatSidebarJump } from "./AssistantChatSidebar";
 import AssistantCodeBlock, { type AssistantCodeBlockInitial } from "./AssistantCodeBlock";
 import { openAssistantCloudReference, resolveAssistantCloudResource } from "./AssistantContextContent";
@@ -204,6 +203,7 @@ import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { ChatContextColumnV2 } from "./v2/ChatContextColumnV2";
 import { type WaitingAttention, waitingQuestionsView } from "./waiting-questions";
 import type { AssistantWakeupLineText } from "./wakeup-line";
 import { AssistantWakeupLine, type AssistantWakeupLineHost } from "./wakeup-line-view";
