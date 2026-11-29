@@ -127,7 +127,8 @@ describe("a Space on v2", () => {
   test("on the phone an open item with three people names the first and +2 on one line", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item01", "worst");
     try {
-      const assigned = tab.locator("button", { hasText: "Robin Example +2" });
+      // the first by the first name, as the frame writes people ("Robin, Sam"), and +2 for the others
+      const assigned = tab.locator("button", { hasText: "Robin +2" });
       expect(await assigned.count()).toBe(1);
       expect(await assigned.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true);
       expect(errors).toEqual([]);
@@ -353,6 +354,23 @@ describe("a Space on v2", () => {
       expect((await head.locator(".it-ometa").textContent())?.startsWith("Task · ")).toBe(true);
       expect(await head.locator(".it-dfacts dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);
       expect(await detail.locator(':scope > [data-slot="status"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // The frame's key facts read short and stand in one row at 1440: "Today, 12:00 · in 1 h 20 min", the first names, the
+  // status (mockup v6, frame "task").
+  test("1440: an open task's due date reads short and its three facts stand in one row", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
+    try {
+      const facts = tab.locator('[data-k2-part="Pane"][data-detail] .it-dfacts > div');
+      await facts.first().waitFor();
+      expect(await facts.locator("dd").first().textContent()).toBe("Today, 16:00 · in 7 h");
+      const tops = await facts.evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+      expect(tops).toHaveLength(3);
+      expect(new Set(tops).size).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

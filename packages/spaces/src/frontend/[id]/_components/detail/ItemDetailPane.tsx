@@ -652,12 +652,28 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.
   const [now, setNow] = createSignal(props.now ? Date.parse(props.now) : Date.now());
   onMount(() => setNow(Date.now()));
-  const due = (deadline: string) =>
-    `${isDateOnlyDeadline(deadline) ? formatDeadline(deadline, props.dateConfig) : dates.formatDateTime(deadline, props.dateConfig)} · ${
-      isDateOnlyDeadline(deadline)
-        ? daysAway(deadline, now(), props.dateConfig, locale())
-        : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) })
-    }`;
+  /**
+   * When a task is due, short as the frame writes it: "Today, 12:00 · in 1 h 20 min", "Tomorrow · …", else its day
+   * ("Tue, Dec 1"); a due time within a day says how far in hours and minutes, a farther one in days or weeks.
+   */
+  const due = (deadline: string) => {
+    const dateOnly = isDateOnlyDeadline(deadline);
+    const dayNumber = (key: string) =>
+      Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000;
+    const key = deadlineDayKey(deadline, props.dateConfig);
+    const days = dayNumber(key) - dayNumber(deadlineDayKey(new Date(now()).toISOString(), props.dateConfig));
+    const day = days === 0 ? t.today : days === 1 ? t.tomorrow : formatDeadline(key, props.dateConfig);
+    const when = dateOnly ? day : `${day}, ${dates.formatTime(deadline, props.dateConfig)}`;
+    const minutes = Math.round((Date.parse(deadline) - now()) / 60_000);
+    const relative = dateOnly
+      ? days === 0 || days === 1
+        ? undefined
+        : daysAway(deadline, now(), props.dateConfig, locale())
+      : Math.abs(minutes) < 24 * 60
+        ? (minutes >= 0 ? t.inDuration : t.agoDuration)({ duration: formatEstimate(Math.max(1, Math.abs(minutes))) })
+        : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) });
+    return relative ? `${when} · ${relative}` : when;
+  };
   /** An open task whose day (or time) has passed: its due date reads in the danger tone, with the word. */
   const overdue = (deadline: string) =>
     !isCompleted() &&
@@ -767,7 +783,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const names = () => itemPeople(item());
   const people = () => names().join(", ");
   // A button keeps its whole label on one line: the first person and "+n" for the rest, all of them in the picker.
-  const peopleLabel = () => (names().length > 1 ? `${names()[0]} +${names().length - 1}` : people());
+  // The frame names them by their first names ("Robin, Sam"); from three on the first and "+n" (all of them in the picker).
+  const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
+  const peopleLabel = () => (names().length > 2 ? `${firstName(names()[0]!)} +${names().length - 1}` : names().map(firstName).join(", "));
   // k2b-ui gap: no answer (RSVP) on an avatar; Spaces keeps no answers of participants yet either.
   const stack = () =>
     names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={4} label={people()} /> : undefined;

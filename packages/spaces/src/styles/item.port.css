@@ -72,7 +72,7 @@
 .it-dfacts {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 32px;
+  gap: 12px 24px;
   margin: 14px 0 0 54px;
 }
 .it-dfacts > div {
@@ -107,6 +107,13 @@
   border-radius: var(--k2-r-round);
   background: var(--it-s, var(--k2-n400));
   flex: none;
+}
+
+/* ── a detail pane of its default width (480 px): the facts take the whole width under the mark and the name ── */
+@container it (max-width: 460px) {
+  .it-dfacts {
+    margin-left: 0;
+  }
 }
 
 /* ── phone and a narrow pane: a smaller mark and name, the facts in two columns ── */

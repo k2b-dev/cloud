@@ -118,7 +118,8 @@ const writes = [
   "Edit item",
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
   "Wed, Aug 12 · in 3 days",
-  "Robin Example",
+  // the people by their first names, as the frame writes them
+  "Robin",
   "Release",
   "High",
   "1 h 30 min",
