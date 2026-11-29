@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { orderSidebarSpaces, SIDEBAR_SEARCH_FROM, sidebarSpaceList } from "./spaces-navigation";
+import { orderSidebarSpaces, sidebarSpaceList } from "./spaces-navigation";
 
 const spaces = [
   { id: "First01", name: "First", color: "#fff", openItemCount: 2 },
@@ -37,7 +37,6 @@ test("thirty Spaces show twenty before a search, pinned and recent first, and co
   expect(list.hidden).toBe(10);
   expect(ids(list.shown).slice(0, 3)).toEqual(["Spc029", "Spc030", "Spc001"]);
   expect(ids(list.shown)).not.toContain("Spc025");
-  expect(many.length).toBeGreaterThanOrEqual(SIDEBAR_SEARCH_FROM);
 });
 
 test("the open Space shows even beyond the first twenty", () => {

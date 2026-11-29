@@ -6,7 +6,6 @@ import { createMemo, createSignal, lazy, Show } from "solid-js";
 import { setPinnedSpaceIds } from "../[id]/_components/settings/SpaceSettingsStore";
 import {
   createPinnedSpaces,
-  SIDEBAR_SEARCH_FROM,
   type SidebarSpace,
   type SpacesSidebarCurrent,
   type SpacesSidebarData,
@@ -21,8 +20,8 @@ export const SPACE_MARK_ICON = "layout-kanban";
 
 /**
  * The places of Spaces on v2: "My work", the calendar of all Spaces, and the Spaces with their open counts: pinned
- * first, then the ones opened last, at most 20 before a search and "+n more" for the rest; from 8 Spaces the sidebar
- * holds a search by name. A Space's "…" pins or unpins it; the pins live in the settings cookie and reach the phone menu
+ * first, then the ones opened last, at most 20 before a search and "+n more" for the rest; the sidebar holds a
+ * search by name. A Space's "…" pins or unpins it; the pins live in the settings cookie and reach the phone menu
  * at once.
  */
 export function useSpacesNav(props: SpacesNavProps) {
@@ -102,10 +101,8 @@ export function useSpacesNav(props: SpacesNavProps) {
   // The sidebar's search filters its own entries; the phone menu, which has no search field, keeps the first ones.
   const groups = createMemo(() => groupsFor(query()));
   const menuGroups = createMemo(() => groupsFor(""));
-  const search = (): NavSearch | undefined =>
-    props.spaces.length + props.unlistedSpaceCount >= SIDEBAR_SEARCH_FROM
-      ? { label: t().findSpace, value: query(), onInput: setQuery }
-      : undefined;
+  // "Find a Space" stands from the first Space (mockup v6): it filters the shown Spaces, "+n more" opens the search of all.
+  const search = (): NavSearch => ({ label: t().findSpace, value: query(), onInput: setQuery });
   return { groups, menuGroups, search, creating, setCreating };
 }
 

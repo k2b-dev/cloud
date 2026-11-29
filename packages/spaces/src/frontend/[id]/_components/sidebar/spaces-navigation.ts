@@ -69,8 +69,6 @@ export const orderSidebarSpaces = (spaces: SidebarSpace[], pinnedSpaceIds: strin
 /** The sidebar lists at most this many Spaces before a search (as Grids and Pulse do), and this many matches. */
 export const SIDEBAR_SPACES = 20;
 export const SIDEBAR_MATCHES = 50;
-/** From this many Spaces the sidebar holds a search. */
-export const SIDEBAR_SEARCH_FROM = 8;
 
 /**
  * The Spaces the sidebar shows, in `orderSidebarSpaces` order: before a search the first 20, the open Space always

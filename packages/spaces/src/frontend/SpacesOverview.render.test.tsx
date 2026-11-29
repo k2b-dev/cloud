@@ -168,8 +168,15 @@ describe("Spaces overview", () => {
     // On the phone the shell's bar holds the one search: the head's search is a head search field, which gives way
     // there and which the bar opens; a button would stay beside the bar's own search.
     expect(html).not.toMatch(/<button[^>]*aria-label="Search Spaces"/);
-    expect(html).toMatch(/<input[^>]*type="search"[^>]*>/);
-    expect(html.match(/<input[^>]*type="search"[^>]*>/)?.[0]).toContain("Search Spaces");
+    // (the sidebar's "Find a Space" is a search field too; the head's is the one named "Search Spaces")
+    expect([...html.matchAll(/<input[^>]*type="search"[^>]*>/g)].filter(([input]) => input.includes("Search Spaces"))).toHaveLength(1);
+  });
+
+  // The sidebar's "Find a Space" stands from the first Space (mockup v6), not only from eight: it filters what the
+  // sidebar shows, and "+n more" leads to the search of every Space.
+  test("the sidebar holds its search of Spaces, also with two Spaces", () => {
+    const html = render();
+    expect(html).toMatch(/<input[^>]*(aria-label|placeholder)="Find a Space"/);
   });
 
   // Approved mockup v6 (frame "home"): the question is "what now", and the list answers it; no figure band above it.
