@@ -8,7 +8,8 @@
   container: gd-record / inline-size;
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
@@ -87,6 +88,18 @@
   gap: 6px;
   align-items: center;
   flex: none;
+}
+/* the record scrolls in itself, so its head and body move together and the phone's foot stays below them */
+.gd-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.gd-narrow {
+  display: none;
 }
 .gd-wide {
   display: contents;
@@ -437,6 +450,9 @@
   .gd-head h1 {
     font-size: 17px;
   }
+  .gd-narrow {
+    display: contents;
+  }
   .gd-wide {
     display: none;
   }
@@ -469,10 +485,7 @@
     grid-template-columns: 104px minmax(0, 1fr);
   }
   .gd-pfoot {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    margin-top: auto;
+    flex: none;
     display: flex;
     gap: 10px;
     padding: 10px 16px 18px;
