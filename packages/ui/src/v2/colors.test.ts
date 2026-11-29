@@ -270,7 +270,8 @@ describe("a page's accent", () => {
       const plain = page(value);
       expect(plain).not.toContain("data-k2-accent");
       expect(plain).not.toContain("--k2-app:");
-      expect(plain).not.toContain("position");
+      // nothing of the value reaches the markup; the workspace's own script (its fold before the first paint) aside
+      expect(plain.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toContain("position");
     }
   });
 });

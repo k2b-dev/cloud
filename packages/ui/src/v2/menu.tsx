@@ -488,6 +488,10 @@ const MenuRoot = (props: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        // written by the server as well, so the measuring before the first paint knows them (fold-measure.ts): an
+        // action that folds as a submenu, and a "…" of a bar's end that takes the folded buttons
+        data-k2-submenu={props.folds ? "" : undefined}
+        data-k2-offers={fold && iconOnly() && props.icon === undefined ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -522,6 +526,8 @@ export const MenuTab = (props: {
   current?: boolean;
   /** The "Mehr" that `Tabs` adds for the tabs without room (`data-k2-more`). */
   more?: boolean;
+  /** Out of sight while every tab has room: the server sends "Mehr" so the page can show it before it is alive. */
+  hidden?: boolean;
   children: JSX.Element;
 }) => {
   let trigger: HTMLElement | undefined;
@@ -542,6 +548,7 @@ export const MenuTab = (props: {
         class="k2-tab"
         data-menu=""
         data-k2-more={props.more ? "" : undefined}
+        hidden={props.hidden}
         aria-current={props.current ? "page" : undefined}
       >
         {props.children}
