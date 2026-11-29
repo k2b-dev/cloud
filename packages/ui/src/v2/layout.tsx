@@ -24,12 +24,12 @@ import { Announcer } from "./announce";
 import { type Fold, watchFold } from "./bar-fold";
 import { useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import { ActionButton } from "./button";
+import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { BarFold, Menu, type MenuItem } from "./menu";
+import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { ConfirmDialog } from "./overlays";
 import { Empty, PlaceholderValue } from "./states";
@@ -1076,6 +1076,13 @@ export type Tile = {
   onOpen?: () => void;
   /** The data colour of the thing: its symbol becomes its mark on a tint of this colour. */
   color?: string;
+  /**
+   * Plain tiles only: a copy button at the end for a value of the thing, such as an endpoint's address (`label` names
+   * what it copies).
+   */
+  copy?: { label: string; value: string };
+  /** Plain tiles only: the thing's further deeds behind a "…" at the end. */
+  menu?: readonly MenuEntry[];
   /** Cards only: figures and states under the name, such as tables, forms and "8 knapp". */
   stats?: readonly TileStat[];
   /** Cards only: the people at the foot, such as who changed it last (`Avatar.Stack`). */
@@ -1291,37 +1298,46 @@ const perRowStyle = (perRow: number) => {
   return custom({ "--k2-per-row": String(count), "--k2-per-row-half": String(Math.ceil(count / 2)) });
 };
 
-export const Tiles = (props: TilesProps) => (
-  <div
-    class="k2-tiles"
-    data-k2-part="Tiles"
-    data-variant={props.variant}
-    data-per-row={props.perRow ? "" : undefined}
-    style={props.perRow ? perRowStyle(props.perRow) : undefined}
-    role="list"
-    aria-label={props.label}
-  >
-    <Show
-      when={props.variant === "card"}
-      fallback={
-        <For each={props.items}>
-          {(tile) => (
-            <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
-              <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
-                {(color) => <Mark icon={tile.icon} color={color()} />}
-              </Show>
-              <TileName tile={tile} />
-            </div>
-          )}
-        </For>
-      }
+export const Tiles = (props: TilesProps) => {
+  const t = useOverlayMessages();
+  return (
+    <div
+      class="k2-tiles"
+      data-k2-part="Tiles"
+      data-variant={props.variant}
+      data-per-row={props.perRow ? "" : undefined}
+      style={props.perRow ? perRowStyle(props.perRow) : undefined}
+      role="list"
+      aria-label={props.label}
     >
-      <For each={props.items}>{(tile) => <TileCard tile={tile} />}</For>
-      <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
-    </Show>
-    <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>
-  </div>
-);
+      <Show
+        when={props.variant === "card"}
+        fallback={
+          <For each={props.items}>
+            {(tile) => (
+              <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
+                <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
+                  {(color) => <Mark icon={tile.icon} color={color()} />}
+                </Show>
+                <TileName tile={tile} />
+                <Show when={tile.copy || tile.menu}>
+                  <span class="k2-tile-end">
+                    <Show when={tile.copy}>{(copy) => <CopyButton label={copy().label} value={copy().value} />}</Show>
+                    <Show when={tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${tile.title}`} items={items()} />}</Show>
+                  </span>
+                </Show>
+              </div>
+            )}
+          </For>
+        }
+      >
+        <For each={props.items}>{(tile) => <TileCard tile={tile} />}</For>
+        <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
+      </Show>
+      <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>
+    </div>
+  );
+};
 
 // ── Canvas ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
