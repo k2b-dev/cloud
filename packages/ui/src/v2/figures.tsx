@@ -21,15 +21,16 @@ export type Figure = {
 export type FiguresProps = {
   /** The main figure, such as 311. */
   value: string | number;
-  /** What the main figure counts, beside it, such as "Serverfehler". */
+  /** What the main figure counts, under it, such as "Serverfehler". */
   label: string;
   /** A quiet line under the label, such as "0,68 % von 45.530 Anfragen". */
   meta?: string;
   /** The main figure in the ink of the app, for a figure that is the page's own subject, such as its accounts. */
   tone?: "app";
   /**
-   * A short history of the main figure as bars, with its first and last time under them, such as "Fr. 15:00" and
-   * "jetzt". Only with `label`: the bars say it in words too. `status` colours the bars by the state they count.
+   * A short history of the main figure as bars beside it, with what they count (`label`, such as "Serverfehler je
+   * Stunde") between their first and last time under them (`from` "Fr. 15:00", `to` "jetzt"); on the phone only the
+   * times. `status` colours the bars by the state they count.
    */
   trend?: SparkProps & { from: string; to: string; status?: Status };
   /** Up to three figures beside it, each with its label; side by side also on the phone. */
@@ -38,16 +39,16 @@ export type FiguresProps = {
 
 /**
  * The head of a page that answers a question with a number: how many server errors, how many accounts. One main figure
- * with its label and a quiet line, optionally its short history and up to three figures beside it, in a band from edge
- * to edge. Only where the figure answers the question the page is for; never as decoration.
+ * with its label and a quiet line under it, optionally its short history beside it and up to three figures at the end,
+ * in a band from edge to edge. Only where the figure answers the question the page is for; never as decoration.
  */
 export const Figures = (props: FiguresProps) => (
   <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
     <div class="k2-figures-main">
-      <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-        {props.value}
-      </span>
       <span class="k2-figures-words">
+        <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
+          {props.value}
+        </span>
         <span class="k2-figures-label">{props.label}</span>
         <Show when={props.meta}>
           <span class="k2-figures-meta">{props.meta}</span>
@@ -59,6 +60,7 @@ export const Figures = (props: FiguresProps) => (
             <Spark values={trend().values} label={trend().label} max={trend().max} />
             <span class="k2-figures-span" aria-hidden="true">
               <span>{trend().from}</span>
+              <span class="k2-figures-what">{trend().label}</span>
               <span>{trend().to}</span>
             </span>
           </span>

@@ -25,7 +25,7 @@ render(
           meta="0,68 % von 45.530 Anfragen"
           trend={{
             values: hours,
-            label: "Serverfehler je Stunde: um 03:00 am meisten (26), jetzt 4",
+            label: "Serverfehler je Stunde",
             from: "Fr. 15:00",
             to: "jetzt",
             status: "bad",

@@ -8,8 +8,9 @@ import type {} from "../../test/v2-figures.client";
 import { measureV2Layout } from "./testing";
 
 // The head of a page that answers with a number (Figures, test/v2-figures.client.tsx): a large main figure with its
-// label beside it and a quiet line, its history as bars with its first and last time, and up to three figures beside
-// it with a line between them; on the phone the figures stand three across under it, without their quiet units.
+// label and a quiet line under it, its history as bars of 56 px beside it with what they count between their first
+// and last time, and up to three figures at the end with a line between them; on the phone the figures stand three
+// across under it, without their quiet units, and the bars keep only their times.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -56,7 +57,11 @@ const read = (page: Page, name: string) =>
       value: box(value),
       label: box(head.querySelector(".k2-figures-label")),
       trend: box(head.querySelector(".k2-spark")),
-      span: head.querySelector(".k2-figures-span")?.textContent ?? null,
+      bars: Math.round(head.querySelector(".k2-spark")?.getBoundingClientRect().height ?? 0),
+      span: [...(head.querySelector(".k2-figures-span")?.children ?? [])]
+        .filter((part) => (part as HTMLElement).checkVisibility())
+        .map((part) => part.textContent),
+      meta: box(head.querySelector(".k2-figures-meta")),
       figures: figures.map((figure) => ({
         box: box(figure),
         line: getComputedStyle(figure).borderInlineStartWidth,
@@ -71,15 +76,17 @@ const read = (page: Page, name: string) =>
   });
 
 for (const width of [1440, 1024, 390])
-  test(`${width} px: a large figure with its label beside it, its bars, and the figures beside or under it`, async () => {
+  test(`${width} px: a large figure with its label under it, its bars beside it, and the figures at the end or under it`, async () => {
     await withPage(width, async (page) => {
       const errors = await read(page, "Serverfehler");
-      // the main figure is large, its label stands beside it
+      // the main figure is large, its label and the quiet line stand under it, on its edge
       expect(errors.size).toBeGreaterThanOrEqual(28);
-      expect(errors.label!.x).toBeGreaterThan(errors.value!.right);
-      // its history, with its first and last time
-      expect(errors.trend).not.toBeNull();
-      expect(errors.span).toBe("Fr. 15:00jetzt");
+      expect(errors.label!.x).toBe(errors.value!.x);
+      expect(errors.label!.y).toBeGreaterThanOrEqual(errors.value!.bottom);
+      // its history beside it: bars of 56 px ending with the words, what they count between the first and last time
+      expect(errors.bars).toBe(56);
+      expect(errors.trend!.x).toBeGreaterThan(errors.label!.right);
+      expect(errors.span).toEqual(width === 390 ? ["Fr. 15:00", "jetzt"] : ["Fr. 15:00", "Serverfehler je Stunde", "jetzt"]);
       // three figures side by side with a line between them
       const tops = new Set(errors.figures.map((figure) => figure.box!.y));
       expect(tops.size).toBe(1);
@@ -87,13 +94,12 @@ for (const width of [1440, 1024, 390])
       if (width === 1440) {
         // one row: the figures stand beside the main figure and its bars
         expect(errors.figures[0]!.box!.x).toBeGreaterThan(errors.trend!.right);
-        expect(errors.figures[0]!.box!.y).toBeLessThan(errors.value!.bottom);
+        expect(errors.figures[0]!.box!.y).toBeLessThan(errors.meta!.bottom);
         expect(errors.figures.map((figure) => figure.unit)).toEqual([true, true, true]);
       }
       if (width === 390) {
-        // the bars stand beside the main figure; the figures under it, without their quiet units
-        expect(errors.trend!.x).toBeGreaterThan(errors.label!.x);
-        expect(errors.figures[0]!.box!.y).toBeGreaterThanOrEqual(errors.value!.bottom);
+        // the figures under the main figure and its quiet line, without their quiet units
+        expect(errors.figures[0]!.box!.y).toBeGreaterThanOrEqual(errors.meta!.bottom);
         expect(errors.figures.map((figure) => figure.unit)).toEqual([false, false, false]);
       }
       // a figure with a state takes its colour, a way to what it counts follows it
