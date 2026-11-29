@@ -3311,9 +3311,9 @@ export const readCalendarSourcePage = async (params: {
       ? sql`UNION ALL
         SELECT ${candidateColumns} FROM running r JOIN spaces.items i ON i.id = r.id JOIN accessible_spaces s ON s.id = i.space_id`
       : sql``;
-  // Each set below is cheap in any plan: the period's tasks and the events running into it are read once on the
-  // global due-date and time-range indexes (MATERIALIZED, never once per Space), the events starting in the period
-  // per Space on idx_items_calendar.
+  // Each set below is cheap in any plan: the events starting in the period per Space on idx_items_calendar, the tasks
+  // due in it per Space on idx_items_space_due_timed and idx_items_space_due_date, and the few events running into it
+  // once on the global time-range index (MATERIALIZED, never once per Space).
   const rows = await sql<DbCalendarSourceRow[]>`
     WITH accessible_spaces AS (
       SELECT DISTINCT s.id, s.short_id
@@ -3332,21 +3332,19 @@ export const readCalendarSourcePage = async (params: {
         AND i.starts_at < ${from}::timestamptz AND i.ends_at > ${from}::timestamptz
         AND i.starts_at >= ${resume?.at ?? "-infinity"}::timestamptz
     ),
-    due AS MATERIALIZED (
-      SELECT i.id, i.space_id FROM spaces.items i
-      WHERE i.completed_at IS NULL AND (i.starts_at IS NULL OR i.ends_at IS NULL)
-        AND (
-          (i.deadline_date IS NULL AND i.deadline IS NOT NULL AND i.deadline >= ${remaining}::timestamptz AND i.deadline < ${to}::timestamptz)
-          OR (i.deadline_date IS NOT NULL AND i.deadline_date BETWEEN ${firstDay}::date AND ${lastDay}::date)
-        )
-    ),
     candidates AS (
       SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
       WHERE i.completed_at IS NULL
         AND i.starts_at >= ${remaining}::timestamptz AND i.starts_at < ${to}::timestamptz AND i.ends_at > ${from}::timestamptz
       ${running}
       UNION ALL
-      SELECT ${candidateColumns} FROM due d JOIN spaces.items i ON i.id = d.id JOIN accessible_spaces s ON s.id = d.space_id
+      SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
+      WHERE i.completed_at IS NULL AND (i.starts_at IS NULL OR i.ends_at IS NULL) AND i.deadline_date IS NULL
+        AND i.deadline IS NOT NULL AND i.deadline >= ${remaining}::timestamptz AND i.deadline < ${to}::timestamptz
+      UNION ALL
+      SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
+      WHERE i.completed_at IS NULL AND (i.starts_at IS NULL OR i.ends_at IS NULL)
+        AND i.deadline_date IS NOT NULL AND i.deadline_date BETWEEN ${firstDay}::date AND ${lastDay}::date
     ),
     singles AS (
       SELECT c.short_id AS id, c.space_short_id AS space_id, c.title, c.location, c.starts_at, c.ends_at, c.all_day, c.deadline,

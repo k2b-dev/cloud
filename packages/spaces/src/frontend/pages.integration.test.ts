@@ -369,10 +369,21 @@ suite("every Spaces page's first view (integration)", () => {
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.
-  test("the migrations apply again cleanly and keep the administration's name index", async () => {
+  test("the migrations apply again cleanly and keep the administration's name index and the calendar's due indexes", async () => {
+    await migrate();
     await migrate();
     const [index] = await sql<{ definition: string }[]>`
       SELECT indexdef AS definition FROM pg_indexes WHERE schemaname = 'spaces' AND indexname = 'idx_spaces_name_lower'`;
     expect(index?.definition).toContain("(lower(name), created_at)");
+    // The calendar source reads a reader's due tasks per Space on these (#4637).
+    const due = await sql<{ name: string; definition: string; valid: boolean }[]>`
+      SELECT c.relname AS name, pg_get_indexdef(c.oid) AS definition, x.indisvalid AS valid
+      FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'spaces' AND c.relname IN ('idx_items_space_due_timed', 'idx_items_space_due_date')
+      ORDER BY c.relname`;
+    expect(due).toEqual([
+      { name: "idx_items_space_due_date", definition: expect.stringContaining("(space_id, deadline_date) WHERE"), valid: true },
+      { name: "idx_items_space_due_timed", definition: expect.stringContaining("(space_id, deadline) WHERE"), valid: true },
+    ]);
   });
 });

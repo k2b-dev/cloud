@@ -1,5 +1,19 @@
 import { sql } from "@k2b/cloud";
+import { createIndexes, type MigrationIndex } from "@k2b/cloud/services/migration-ddl";
 import { backfillShortIds, type ShortIdTable } from "./lib/short-id";
+
+/** Open tasks without an event time, by Space and due time or due day, as the calendar source reads a period. */
+const CALENDAR_DUE_INDEXES: MigrationIndex[] = [
+  {
+    name: "idx_items_space_due_timed",
+    definition: "(space_id, deadline) WHERE completed_at IS NULL AND (starts_at IS NULL OR ends_at IS NULL) AND deadline IS NOT NULL",
+  },
+  {
+    name: "idx_items_space_due_date",
+    definition:
+      "(space_id, deadline_date) WHERE completed_at IS NULL AND (starts_at IS NULL OR ends_at IS NULL) AND deadline_date IS NOT NULL",
+  },
+];
 
 /** Converges both fresh and upgraded assignee tables; schema is injectable for isolated migration tests. */
 export const migrateAssigneePrincipals = async ({
@@ -462,6 +476,10 @@ export const migrate = async (): Promise<void> => {
   await sql`CREATE INDEX IF NOT EXISTS idx_items_due_date_events ON spaces.items(deadline_date, id)
     WHERE completed_at IS NULL AND (starts_at IS NULL OR ends_at IS NULL) AND deadline_date IS NOT NULL`.simple();
   console.log("  ✓ spaces.items table");
+  // The calendar reads a reader's tasks due in a period per Space. Built once when missing, under a bounded lock
+  // wait: not CONCURRENTLY, because this migration takes strong locks on spaces.items on every start, which a
+  // concurrent build on the same table would deadlock with or queue every write behind.
+  await createIndexes(sql, "spaces.items", CALENDAR_DUE_INDEXES);
 
   await sql`
     CREATE TABLE IF NOT EXISTS spaces.item_dependencies (
