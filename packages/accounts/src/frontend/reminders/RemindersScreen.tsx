@@ -1,13 +1,14 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Chip, Failed, FilterBar, Inline, Input, Notice, Pane, Table, Text, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Avatar, Bar, Button, Chip, Failed, FilterBar, HeadSearch, Inline, Notice, Pane, Table, Text, Workspace } from "@k2b/ui/v2";
+import { createMemo, createSignal, Show } from "solid-js";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
-import { kindHref } from "../activity/kind";
+import ActivityTabs from "../activity/ActivityTabs";
+import { kindHref, withKind } from "../activity/kind";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import { useReminderMessages } from "./messages";
-import { type RemindersState, remindersHref, remindersQuery } from "./query";
+import { REMINDERS_PATH, type RemindersState, remindersHref, remindersQuery } from "./query";
 
 export type ReminderRow = {
   id: string;
@@ -57,8 +58,6 @@ export default function RemindersScreen(props: RemindersScreenProps) {
 
   /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
   const change = (next: RemindersState) => {
-    // another kind is another list: it opens with its own filters, none of these
-    if (next.filters.kind !== "reminders") return void openPage(kindHref(next.filters.kind), { replace: true });
     setState(next);
     const params = new URLSearchParams(location.search);
     if (params.has("page")) {
@@ -66,22 +65,6 @@ export default function RemindersScreen(props: RemindersScreenProps) {
       history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
     }
     void showChanges();
-  };
-  /** Reminders that failed or still wait, as chips that filter to them; counted when every reminder is on this page. */
-  const attention = () => {
-    const base = query().reset();
-    return (
-      [
-        ["error", "bad", t().error],
-        ["pending", "warn", t().pending],
-      ] as const
-    ).flatMap(([value, status, label]) => {
-      const n = props.pages === 1 && props.rows ? props.rows.filter((row) => row.status === value).length : undefined;
-      const next = query().set({ ...base, filters: { ...base.filters, kind: "reminders" } }, "status", value);
-      return n === 0 || !next
-        ? []
-        : [{ value, status, href: remindersHref(query(), next), label: n === undefined ? label : `${n} ${label}` }];
-    });
   };
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
@@ -95,36 +78,30 @@ export default function RemindersScreen(props: RemindersScreenProps) {
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
       head={
         <Bar
-          // k2b-ui gap: head rows (lane DP). The statement and its chips stand in the head, the filters below: two rows.
-          start={
-            <Inline>
-              <Text weight="strong">{props.rows ? t().entryCount({ count: props.total }) : r().loadFailed}</Text>
-              <For each={attention()}>
-                {(item) => (
-                  <Chip status={item.status} href={item.href} pressed={state().filters.status === item.value}>
-                    {item.label}
-                  </Chip>
-                )}
-              </For>
-            </Inline>
-          }
+          start={<ActivityTabs kind="reminders" count={props.rows ? props.total : undefined} />}
           end={
-            <Input
-              type="search"
-              icon="search"
-              label={r().searchLabel}
-              placeholder={r().searchLabel}
-              value={state().search ?? ""}
-              onKeyDown={(event) => {
-                if (event.isComposing) return;
-                const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Enter") search(input.value);
-                if (event.key === "Escape" && input.value) {
-                  input.value = "";
-                  search("");
-                }
-              }}
-            />
+            <>
+              <HeadSearch
+                name="q"
+                label={r().searchLabel}
+                placeholder={r().searchLabel}
+                value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{
+                  action: REMINDERS_PATH,
+                  params: withKind("reminders", query().serialize({ ...state(), search: undefined })),
+                  onSearch: search,
+                }}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (event.key === "Escape" && input.value) {
+                    input.value = "";
+                    search("");
+                  }
+                }}
+              />
+            </>
           }
         />
       }
@@ -137,7 +114,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
             query={query()}
             state={state()}
             onChange={change}
-            icons={{ kind: "activity", status: "circle-dot" }}
+            icons={{ status: "circle-dot" }}
             results={t().entryCount({ count: props.total })}
           />
         }

@@ -164,7 +164,9 @@ const expectClean = async (tab: Page) => {
 };
 
 /** The entries a list shows: table rows, or the sentences of the audit log. */
-const ENTRY = '[data-k2-part=Table] tbody tr, [data-k2-part="Digest.Entry"]';
+// a table's rows, or the audit log's one-line rows under their day
+const ENTRY =
+  "[data-k2-part=Table] tbody tr, [data-k2-part=Section] > * [data-k2-part=List] > [data-k2-part=Row], [data-k2-part=Section] [data-k2-part=List] > [data-k2-part=Row]";
 const rows = (tab: Page) => tab.locator(ENTRY).count();
 
 describe("the activity page on v2", () => {
@@ -239,7 +241,7 @@ describe("the activity page on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("outcome") === "denied");
       await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector).length < count, [ENTRY, all] as const);
       expect(seen.pages.at(-1)).toContain("outcome=denied");
-      expect(await tab.locator("[data-k2-part=Digest]").first().textContent()).toContain("Abgelehnt");
+      expect(await tab.locator("[data-k2-part=List]").first().textContent()).toContain("Abgelehnt");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -249,8 +251,11 @@ describe("the activity page on v2", () => {
   test("another kind opens with its own filters and none of the audit log's", async () => {
     const { context, tab, errors } = await open(wide, "/app/accounts/activity?outcome=denied");
     try {
-      await tab.locator(".k2-stmt-b").filter({ hasText: "Protokoll" }).first().click();
-      await tab.getByRole("option", { name: /Benachrichtigungen/ }).click();
+      // the kinds are the head's tabs: another one opens its own list, without the audit log's filters
+      await tab
+        .locator("[data-k2-part=Tabs]")
+        .getByRole("link", { name: /Benachrichtigungen/ })
+        .click();
       await tab.waitForFunction(() => location.search === "?kind=notifications");
       await tab.getByRole("link", { name: "Neue Benachrichtigung" }).first().waitFor();
       expect(await tab.locator("[data-k2-part=Table]").textContent()).toContain("Wartungsfenster heute Nacht");

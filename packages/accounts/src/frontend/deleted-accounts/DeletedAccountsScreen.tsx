@@ -8,8 +8,8 @@ import {
   Facts,
   Failed,
   FilterBar,
+  HeadSearch,
   Inline,
-  Input,
   Notice,
   Pane,
   Section,
@@ -20,11 +20,12 @@ import {
 import { createMemo, createSignal, Show } from "solid-js";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
-import { kindHref } from "../activity/kind";
+import ActivityTabs from "../activity/ActivityTabs";
+import { kindHref, withKind } from "../activity/kind";
 import { useListMessages } from "../list-messages";
 import { type AccountsMessages, useAccountsMessages } from "../messages";
 import { useDeletedMessages } from "./messages";
-import { type DeletedState, deletedHref, deletedQuery } from "./query";
+import { DELETED_PATH, type DeletedState, deletedHref, deletedQuery } from "./query";
 
 export type DeletedRow = {
   id: string;
@@ -93,8 +94,6 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
 
   /** The bar wrote the address; a new filter starts at page 1 with nothing open, and the server shows the list. */
   const change = (next: DeletedState) => {
-    // another kind is another list: it opens with its own filters, none of these
-    if (next.filters.kind !== "deleted") return void openPage(kindHref(next.filters.kind), { replace: true });
     setState(next);
     const params = new URLSearchParams(location.search);
     params.delete("page");
@@ -114,19 +113,22 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
       head={
         <Bar
-          // k2b-ui gap: head rows (lane DP). The statement stands in the head, the filters below: two rows.
-          start={<Text weight="strong">{props.rows ? t().deletedAccountCount({ count: props.total }) : d().loadFailed}</Text>}
+          start={<ActivityTabs kind="deleted" count={props.rows ? props.total : undefined} />}
           end={
-            <Input
-              type="search"
-              icon="search"
+            <HeadSearch
+              name="q"
               label={d().searchLabel}
               placeholder={d().searchLabel}
               value={state().search ?? ""}
+              // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+              send={{
+                action: DELETED_PATH,
+                params: withKind("deleted", query().serialize({ ...state(), search: undefined })),
+                onSearch: search,
+              }}
               onKeyDown={(event) => {
                 if (event.isComposing) return;
                 const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Enter") search(input.value);
                 if (event.key === "Escape" && input.value) {
                   input.value = "";
                   search("");
@@ -146,7 +148,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
               query={query()}
               state={state()}
               onChange={change}
-              icons={{ kind: "activity", reason: "filter" }}
+              icons={{ reason: "filter" }}
               results={t().deletedAccountCount({ count: props.total })}
             />
           }
