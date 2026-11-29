@@ -369,8 +369,33 @@
   .ga-tbl .ga-wide {
     display: none;
   }
+  /* Without its head the table has no column widths: each row is the mockup's flex row, the name taking the room. */
+  .ga-tbl,
+  .ga-tbl tbody {
+    display: block;
+  }
+  .ga-tbl tr {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--k2-line-subtle);
+  }
+  .ga-tbl tr:last-child {
+    border-bottom: 0;
+  }
   .ga-tbl td {
+    display: flex;
+    align-items: center;
     height: 56px;
+    border-bottom: 0;
+  }
+  .ga-tbl td:first-child {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .ga-tbl td:not(:first-child) {
+    flex: none;
+    padding-left: 0;
   }
   .ga-tbl :is(td, th):first-child {
     padding-left: 16px;

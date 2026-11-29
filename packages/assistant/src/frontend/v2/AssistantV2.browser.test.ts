@@ -769,6 +769,10 @@ describe("Assistant on v2", () => {
         const titles = ["Wochenbericht Vertrieb", "Rückfragen sammeln", "Stoffpreise prüfen", "Angebote nachfassen"];
         expect(rows).toHaveLength(titles.length);
         for (const [index, title] of titles.entries()) expect(rows[index]).toContain(title);
+        // Every app's name has room in its row at every width (the phone's rows once squeezed it to nothing).
+        const nameWidths = await pane.locator(".ga-cellnm b").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().width));
+        expect(nameWidths).toHaveLength(titles.length);
+        for (const width of nameWidths) expect(width).toBeGreaterThan(60);
         expect(await layoutProblems(page)).toEqual([]);
         // "Im Chat erstellen" (a symbol with its name in the head) starts a new chat, and My apps gives way to it.
         await page.locator('[data-slot="head"]').getByRole("button", { name: "Im Chat erstellen" }).click();
