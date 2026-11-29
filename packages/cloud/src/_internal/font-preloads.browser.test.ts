@@ -15,9 +15,9 @@ import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
 // with the fonts a second late (packages/core/src/code/page.browser.test.ts) is the guard for that.
 
 const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
-const fonts = (await readFile(presetPath, "utf8"))
-  .replaceAll("./fonts/", "/public/fonts/")
-  .replace(/font-display:\s*swap/g, "font-display:optional");
+/** The preset's faces with `swap`, as an app outside Cloud or a test fixture serves them, and as Core serves them. */
+const swapFonts = (await readFile(presetPath, "utf8")).replaceAll("./fonts/", "/public/fonts/");
+const fonts = swapFonts.replace(/font-display:\s*swap/g, "font-display:optional");
 const v2 = await readFile(resolve(import.meta.dir, "../../../ui/src/v2/v2.css"), "utf8");
 const preloaded = [...FONT_PRELOAD_LINKS.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
 const words = [
@@ -46,6 +46,8 @@ const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_
 
 /** Delay in ms for each font file, by weight; a weight not named comes at once. */
 let delays: Record<string, number> = {};
+/** How the faces are served: `optional` as Core does, or the preset's `swap`. */
+let display: "optional" | "swap" = "optional";
 /** The preloaded faces served for the open page: `fonts.css` waits for them when every face is in time. */
 let served = Promise.withResolvers<void>();
 let count = 0;
@@ -62,7 +64,7 @@ beforeAll(async () => {
       if (path === "/public/fonts.css") {
         // in time means in time: the stylesheet, which the first frame waits for, comes after the preloaded faces
         if (Object.keys(delays).length === 0) await served.promise;
-        return new Response(fonts, { headers: { "Content-Type": "text/css" } });
+        return new Response(display === "swap" ? swapFonts : fonts, { headers: { "Content-Type": "text/css" } });
       }
       if (path.startsWith("/public/fonts/")) {
         const weight = /-(\d00)-/.exec(path)?.[1] ?? "";
@@ -156,3 +158,19 @@ for (const [name, late, fallback] of [
       if (fallback) expect(shown).toEqual(withoutPlex);
       else expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
     }, 30_000);
+
+// A `swap` face replaces the fallback on the whole page when it comes, so no page mixes: the check leaves it alone. It
+// had taken Plex away from a Chat fixture that serves the preset with `swap` and no preloads, which kept the wider
+// fallback and cut a dialog's button at 390 px (merge groups of #4634).
+test("faces served with swap, 1 s late: the check leaves them alone, and the page shows Plex once they came", async () => {
+  delays = { "400": 1000, "500": 1000, "600": 1000 };
+  display = "swap";
+  try {
+    const { server: shown, sans, mono, fallback: decided } = await visit(false);
+    expect(decided).toBe(false);
+    const withoutPlex = [...sans.slice(0, words.length), mono[words.length]!];
+    expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
+  } finally {
+    display = "optional";
+  }
+}, 30_000);
