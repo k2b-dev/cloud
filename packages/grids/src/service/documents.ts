@@ -1,13 +1,16 @@
 export {
   browseDocumentsForBase,
   browseDocumentsForTemplate,
+  countDocumentsByTemplate,
   listDocumentArchiveContents,
+  listDocumentMonthsForTemplate,
   listDocumentSummariesForRecordByTemplates,
   listDocumentsForBase,
   listDocumentsForRecord,
   listDocumentsForTemplate,
   listDocumentsForWorkflow,
   loadDocumentCatalogFacets,
+  loadPeopleNames,
 } from "./document-browse";
 export {
   createDocumentForRecord,

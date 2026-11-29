@@ -6,12 +6,15 @@ import { postgresTest, testShortId, testUuid } from "../integration-test-utils";
 import { migrate } from "../migrate";
 import {
   browseDocumentsForBase,
+  countDocumentsByTemplate,
   documentCursorMatchesSort,
   listDocumentArchiveContents,
+  listDocumentMonthsForTemplate,
   listDocumentsForBase,
   listDocumentsForWorkflow,
   loadDocumentCatalogFacets,
   loadDocumentWorkflowOrigins,
+  loadPeopleNames,
 } from "./document-browse";
 import { insertTestWorkflow, insertTestWorkflowRun } from "./workflow-test-fixture";
 
@@ -314,6 +317,22 @@ describe("Base document catalog", () => {
     expect(other.mediaTypes).toEqual(["application/pdf"]);
     const origins = await loadDocumentWorkflowOrigins([c.monthlyRun.runId]);
     expect(origins.get(c.monthlyRun.runId)).toEqual({ workflowId: c.monthly.shortId, runId: c.monthlyRun.runShortId });
+  });
+
+  postgresTest("counts the tabs of the documents screen per Base and template, its issued months, and names the people", async () => {
+    const c = await insertCatalog();
+    // five in Base A: two invoices, one receipt, two without a template (a workflow's CSV and its archive)
+    expect(await countDocumentsByTemplate(c.baseA)).toEqual({
+      total: 5,
+      templates: { [c.invoicePdf.shortId]: 2, [c.receipt.shortId]: 1 },
+    });
+    expect((await countDocumentsByTemplate(c.baseB)).total).toBe(1);
+    expect(await listDocumentMonthsForTemplate(c.invoicePdf.id, "Europe/Berlin")).toEqual([{ year: 2026, month: 9, count: 2 }]);
+    const person = testUuid();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${person}::uuid, ${person}, 'local', 'user', 'Mira Solberg', 'Mira', 'Solberg')`;
+    expect(await loadPeopleNames([person, null, person])).toEqual({ [person]: "Mira Solberg" });
+    expect(await loadPeopleNames([null])).toEqual({});
   });
 
   postgresTest("pages archive contents as provenance and reports none for other Documents", async () => {

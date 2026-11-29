@@ -79,10 +79,15 @@ export const createDocumentCollectionRoutes = () =>
           mode: query.mode,
           timeZone: (await getDateConfig(c)).timeZone,
         });
+        const [items, people] = await Promise.all([
+          projectDocuments(page.items),
+          gridsService.document.peopleNames(page.items.map((document) => document.createdBy)),
+        ]);
         return c.json({
           path: page.path,
           folders: page.folders,
-          items: await projectDocuments(page.items),
+          items,
+          people,
           hasMore: page.hasMore ?? false,
           cursor: page.nextCursor ?? null,
         });

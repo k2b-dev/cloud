@@ -2,8 +2,6 @@ import { AppWorkspace } from "@k2b/ui";
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { GridsWorkflowRun } from "../../../workflows/contracts";
 import CustomAppBuilder from "../custom-apps/CustomAppBuilder";
-import DocumentsWorkspace from "../documents/DocumentsWorkspace";
-import DocumentTemplateWorkspace from "../documents/DocumentTemplateWorkspace";
 import QueryResultView from "../query/QueryResultView";
 import QueryWorkspace from "../query/QueryWorkspace";
 import RecordsView from "../records-view/RecordsView";
@@ -16,7 +14,6 @@ import type {
   PublicWorkspaceRecordsRoute,
 } from "./workspace-public-state-model";
 
-type PublicWorkspaceDocumentTemplateRoute = Extract<PublicOkWorkspaceState["route"], { kind: "documentTemplate" }>;
 type PublicWorkspaceQueryRoute = Extract<PublicOkWorkspaceState["route"], { kind: "query" }>;
 type PublicWorkspaceWorkflowsRoute = Extract<PublicOkWorkspaceState["route"], { kind: "workflows" }>;
 
@@ -179,42 +176,6 @@ export default function GridsRoute(props: { state: PublicOkWorkspaceState; userI
                     [queryResult.activeTable.id]: queryResult.fields,
                   }}
                   editMode={state.adminModeRequested}
-                />
-              );
-            })()}
-          </Match>
-          <Match when={route.kind === "documentTemplate"}>
-            {(() => {
-              const document = route as PublicWorkspaceDocumentTemplateRoute;
-              return (
-                <DocumentTemplateWorkspace
-                  baseId={state.base.id}
-                  table={document.table}
-                  template={document.template}
-                  editableTemplate={document.editableTemplate}
-                  canWriteTemplate={document.canWriteTemplate}
-                  canManageTemplate={document.canManageTemplate}
-                  editMode={state.adminModeRequested}
-                  initialRecordId={document.initialRecordId}
-                  initialDocumentViewMode={document.initialDocumentViewMode}
-                  initialBrowserPage={document.initialBrowserPage}
-                  dateConfig={state.dateConfig}
-                />
-              );
-            })()}
-          </Match>
-          <Match when={route.kind === "documents"}>
-            {(() => {
-              if (route.kind !== "documents") return null;
-              return (
-                <DocumentsWorkspace
-                  baseId={state.base.id}
-                  canWriteDocuments={route.canWriteDocuments}
-                  documentTemplateLevels={state.catalog.documentTemplateLevels}
-                  linkableWorkflowIds={state.catalog.workflows.map((workflow) => workflow.id)}
-                  initialCatalog={route.initialCatalog}
-                  facets={route.facets}
-                  initialBrowserPage={route.initialBrowserPage}
                 />
               );
             })()}

@@ -281,7 +281,9 @@ const projectRoute = async (
         hasMore: route.initialBrowserPage.hasMore ?? false,
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
+        people: route.people,
       },
+      initialDocument: route.initialDocument ? ((await projectDocuments([route.initialDocument]))[0] ?? null) : null,
     };
   }
   if (route.kind === "documents")
@@ -293,7 +295,9 @@ const projectRoute = async (
         hasMore: route.initialBrowserPage.hasMore ?? false,
         path: route.initialBrowserPage.path,
         folders: route.initialBrowserPage.folders,
+        people: route.people,
       },
+      initialDocument: route.initialDocument ? ((await projectDocuments([route.initialDocument]))[0] ?? null) : null,
     };
   const workflows = await toPublicWorkflows(route.activeWorkflow ? [route.activeWorkflow] : []);
   const overviewRuns = await toPublicWorkflowRuns(route.initialOverview.runs.items);

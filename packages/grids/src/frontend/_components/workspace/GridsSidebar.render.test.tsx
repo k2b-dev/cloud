@@ -107,6 +107,9 @@ describe("GridsSidebar workflows", () => {
       initialCatalog: { q: "", view: "folders", path: [], workflow: null, template: null, table: null, mediaType: null, sort: "newest" },
       facets: { workflows: [], templates: [], tables: [], mediaTypes: [] },
       initialBrowserPage: { items: [], folders: [], path: [], cursor: null, hasMore: false },
+      documentCounts: { total: 0, templates: {} },
+      initialDocument: null,
+      people: {},
     };
     const active = renderToString(() => createComponent(GridsSidebar, { state }));
     expect(active).toContain('aria-expanded="true"');

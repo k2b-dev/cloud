@@ -20,6 +20,7 @@ import * as forms from "./forms";
 import * as formulaPreview from "./formula-preview";
 import * as htmlTemplatePreview from "./html-template-preview";
 import * as mutationPolicy from "./mutation-policy";
+import { loadDocumentNumberSeries } from "./number-series";
 import { getOperationalHealth } from "./operational-health";
 import {
   hasAtLeast,
@@ -281,6 +282,10 @@ export const gridsService = {
     browseDocumentsForTemplate: documents.browseDocumentsForTemplate,
     browseDocumentsForBase: documents.browseDocumentsForBase,
     catalogFacets: documents.loadDocumentCatalogFacets,
+    countByTemplate: documents.countDocumentsByTemplate,
+    monthsForTemplate: documents.listDocumentMonthsForTemplate,
+    peopleNames: documents.loadPeopleNames,
+    numberSeriesForTemplates: loadDocumentNumberSeries,
     listArchiveContents: documents.listDocumentArchiveContents,
     summarizeDocument: documents.summarizeDocument,
     getDocument: documents.getDocument,

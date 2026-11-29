@@ -439,6 +439,60 @@ export const browseDocumentsForBase = async (params: {
   };
 };
 
+/**
+ * How many Documents a Base holds, in all and per template (public template ids), for the tabs of its documents
+ * screen. One grouped statement; its rows grow with the Base's templates, not with its Documents.
+ * Base read permission is checked by API/SSR callers.
+ */
+export const countDocumentsByTemplate = async (baseId: string): Promise<{ total: number; templates: Record<string, number> }> => {
+  const rows = await sql<Array<{ template: string | null; count: number }>>`
+    SELECT template.short_id AS template, count(*)::int AS count
+    FROM grids.documents document
+    LEFT JOIN grids.document_templates template ON template.id = document.template_id
+    WHERE document.base_id = ${baseId}::uuid
+    GROUP BY template.short_id
+  `;
+  const templates: Record<string, number> = {};
+  let total = 0;
+  for (const row of rows) {
+    total += Number(row.count);
+    if (row.template) templates[row.template] = Number(row.count);
+  }
+  return { total, templates };
+};
+
+/**
+ * The months in which a template issued Documents, newest first, with their counts, in the viewer's time zone: the
+ * choices of the "issued" filter. One grouped statement; its rows grow with the calendar, not with the Documents.
+ */
+export const listDocumentMonthsForTemplate = async (
+  templateId: string,
+  timeZone?: string | null,
+): Promise<Array<{ year: number; month: number; count: number }>> => {
+  const zone = timeZone || "UTC";
+  const rows = await sql<Array<{ year: number; month: number; count: number }>>`
+    SELECT EXTRACT(YEAR FROM created_at AT TIME ZONE ${zone})::int AS year,
+      EXTRACT(MONTH FROM created_at AT TIME ZONE ${zone})::int AS month, count(*)::int AS count
+    FROM grids.documents
+    WHERE template_id = ${templateId}::uuid
+    GROUP BY year, month
+    ORDER BY year DESC, month DESC
+  `;
+  return rows.map((row) => ({ year: Number(row.year), month: Number(row.month), count: Number(row.count) }));
+};
+
+/** The names of the people who made a bounded page of Documents (or changed a template), by user id. */
+export const loadPeopleNames = async (userIds: readonly (string | null)[]): Promise<Record<string, string>> => {
+  const ids = [...new Set(userIds.filter((id): id is string => id !== null))];
+  if (ids.length === 0) return {};
+  const rows = await sql<Array<{ id: string; name: string }>>`
+    SELECT id::text, COALESCE(NULLIF(display_name, ''), uid) AS name
+    FROM auth.users
+    WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])
+  `;
+  return Object.fromEntries(rows.map((row) => [row.id, row.name]));
+};
+
 type CatalogFacetRow = { id: string; name: string };
 
 /**

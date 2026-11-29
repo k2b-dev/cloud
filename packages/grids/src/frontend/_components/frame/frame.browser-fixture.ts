@@ -4,6 +4,9 @@
  * missing descriptions, huge counts), `huge` a Grids with 1,000 bases and a base with 1,000 tables.
  */
 import type { PublicBase, PublicTable } from "../../../api/public-dto";
+import type { DocumentsScreenProps } from "../documents/DocumentsScreen";
+import { parseDocumentCatalogUrlState } from "../documents/document-catalog-url-state";
+import { parseTemplateDocumentsState } from "../documents/template-documents-state";
 import type { BasesOverviewProps } from "../overview/BasesOverview";
 import type { PublicOkWorkspaceState } from "../workspace/workspace-public-state-model";
 import type { HomeActivity } from "./base-activity-model";
@@ -347,3 +350,221 @@ export const homeActivityFixture = (variant: FixtureVariant): HomeActivity => {
     })),
   };
 };
+
+// ── the documents of the Werkstatt (mockup cloud-dev/w4-grids-rest v3, p-docs): invoices and work orders from its
+// orders, and a workflow's monthly bundle. `?none` gives a base without documents (the empty tab). ──
+const DOCUMENT_PEOPLE: Record<string, string> = {
+  "00000000-0000-4000-8000-00000000000a": "Jonas Kern",
+  "00000000-0000-4000-8000-00000000000b": "Sami Yilmaz",
+  "00000000-0000-4000-8000-00000000000c": "Felix Thal",
+  "00000000-0000-4000-8000-00000000000d": "Mira Solberg",
+};
+const DOCUMENT_PERSON_IDS = Object.keys(DOCUMENT_PEOPLE);
+const RECIPIENTS = ["Küche Lindqvist", "Campus-Café Nord", "Paula Brandt", "Haus Bergmann", "Tom Ochs", "Eva Vogt"];
+const DOCUMENT_STATES = ["valid", "warning", "valid", null, "valid", "unchecked"] as const;
+/** As the server pages a list: 100 documents a page, "Weitere laden" under them. */
+const DOCUMENT_PAGE = 100;
+
+/** The base's templates as tabs: "Rechnung" makes most, "Auftragsblatt" a few. */
+const documentTemplates = (variant: FixtureVariant) => [
+  {
+    id: "TPL001",
+    tableId: "table",
+    name: variant === "worst" ? "Rechnung-mit-Leistungsnachweis-und-Zahlungsplan-für-Großkunden" : "Rechnung",
+  },
+  { id: "TPL002", tableId: "table", name: variant === "worst" ? "作業指示書" : "Auftragsblatt" },
+];
+
+const fixtureDocument = (index: number, variant: FixtureVariant) => {
+  const worst = variant === "worst";
+  // every sixth is a workflow's bundle of several files, every fifth a work order, the others invoices
+  const kind = index % 6 === 5 ? "bundle" : index % 5 === 4 ? "order" : "invoice";
+  const recipient = RECIPIENTS[index % RECIPIENTS.length]!;
+  const serial = String(182 - (index % 182)).padStart(4, "0");
+  const number =
+    worst && index === 1
+      ? "物流-請求書-0001"
+      : kind === "bundle"
+        ? `EXP-2026-${String(index + 1).padStart(2, "0")}`
+        : kind === "order"
+          ? `AB-2026-${serial}`
+          : `RE-2026-${serial}`;
+  const name =
+    worst && index === 0
+      ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf"
+      : worst && index === 2
+        ? "🧾 Ö.pdf"
+        : kind === "bundle"
+          ? `Rechnungen-November-${String(index + 1).padStart(2, "0")}.zip`
+          : `${kind === "order" ? "Auftragsblatt" : "Rechnung"} ${recipient}.pdf`;
+  const template = kind === "bundle" ? null : kind === "order" ? "TPL002" : "TPL001";
+  return {
+    id: `D${String(index).padStart(5, "0")}`,
+    baseId: "Bas001",
+    // a template's documents belong to a record of its table; a bundle to the workflow run that made it
+    tableId: template ? "table" : null,
+    recordId: template ? `record-${index}` : null,
+    templateId: template,
+    workflowId: template ? null : "WFL001",
+    workflowRunId: template ? null : `RUN${index}`,
+    number,
+    filename: name,
+    // one every two days, from the morning of the fixture's day back
+    createdAt: minutesAgo(index * 2 * 24 * 60 + 7 * 60),
+    tags: [],
+    createdBy: DOCUMENT_PERSON_IDS[index % DOCUMENT_PERSON_IDS.length]!,
+    renderer: { kind: "html" as const },
+    validationStatus: DOCUMENT_STATES[index % DOCUMENT_STATES.length]!,
+    artifacts: [
+      {
+        key: kind === "bundle" ? "zip" : "pdf",
+        filename: name,
+        mimeType: kind === "bundle" ? "application/zip" : "application/pdf",
+        sizeBytes: 48_213 + index * 911,
+        sha256: "a".repeat(64),
+        downloadUrl: `/api/grids/documents/D${index}/artifacts/pdf`,
+      },
+    ],
+    primaryArtifactKey: kind === "bundle" ? "zip" : "pdf",
+    downloadUrl: `/api/grids/documents/D${index}/download`,
+    sourceRecordCount: null,
+    dataSnapshot: null,
+  };
+};
+type FixtureDocument = ReturnType<typeof fixtureDocument>;
+
+const documentCount = (variant: FixtureVariant, params: URLSearchParams) =>
+  params.has("none") ? 0 : variant === "huge" ? 1000 : variant === "worst" ? 12 : 18;
+const allDocuments = (variant: FixtureVariant, params: URLSearchParams) =>
+  Array.from({ length: documentCount(variant, params) }, (_, index) => fixtureDocument(index, variant));
+/** The tabs' counts as the server counts them: all documents and those of each template. */
+const documentCounts = (items: FixtureDocument[]) => {
+  const templates: Record<string, number> = {};
+  for (const item of items) if (item.templateId) templates[item.templateId] = (templates[item.templateId] ?? 0) + 1;
+  return { total: items.length, templates };
+};
+/** What both tabs share from the base page: frame, tabs, counts, people; `?document=` opens one. */
+const documentsShared = (variant: FixtureVariant, params: URLSearchParams) => {
+  const id = params.get("document");
+  const everything = allDocuments(variant, params);
+  return {
+    revision: FIXTURE_REVISION,
+    baseId: "Bas001",
+    templates: documentTemplates(variant),
+    counts: documentCounts(everything),
+    documentTemplateLevels: { TPL001: "admin" as const, TPL002: "write" as const },
+    linkableWorkflowIds: ["WFL001"],
+    initialDocument: id ? (everything.find((each) => each.id === id) ?? null) : null,
+    dateConfig: DATE_CONFIG,
+  };
+};
+const documentPage = (list: FixtureDocument[]) => ({
+  items: list.slice(0, DOCUMENT_PAGE),
+  path: [],
+  cursor: list.length > DOCUMENT_PAGE ? `c${DOCUMENT_PAGE}` : null,
+  hasMore: list.length > DOCUMENT_PAGE,
+  folders: [],
+  people: DOCUMENT_PEOPLE,
+});
+const documentsFrame = (variant: FixtureVariant, route: "documents" | "documentTemplate", activeKey: string) => {
+  const { route: _route, ...frame } = baseHomeFixture(variant, { edit: false, groups: false });
+  return { ...frame, route: { kind: route, activeKey } };
+};
+
+/** "Alle" of the fixture base: every document, filtered and searched as the address asks. */
+export const documentsFixture = (variant: FixtureVariant, params: URLSearchParams): DocumentsScreenProps => {
+  const catalog = { ...parseDocumentCatalogUrlState(params), view: "list" as const, path: [] };
+  const q = catalog.q.toLowerCase();
+  const items = allDocuments(variant, params).filter(
+    (each) =>
+      (!catalog.workflow || each.workflowId === catalog.workflow) &&
+      (!catalog.template || each.templateId === catalog.template) &&
+      (!q || `${each.number} ${each.filename}`.toLowerCase().includes(q)),
+  );
+  if (catalog.sort === "oldest") items.reverse();
+  return {
+    ...documentsShared(variant, params),
+    frame: documentsFrame(variant, "documents", "documentTemplate:all"),
+    initialBrowserPage: documentPage(items),
+    scope: {
+      kind: "all",
+      canWriteDocuments: true,
+      initialCatalog: catalog,
+      facets: {
+        workflows: [
+          { id: "WFL001", name: variant === "worst" ? "Monatsabschluss-und-Export-an-die-Steuerberatung-2026" : "Monatsabschluss" },
+        ],
+        templates: documentTemplates(variant).map(({ id, name }) => ({ id, name })),
+        tables: [{ id: "table", name: "Aufträge" }],
+        mediaTypes: ["application/pdf", "application/zip"],
+      },
+    },
+  };
+};
+
+/** The month a document was issued in, in the base's zone ("2026-11"); one formatter for all of them. */
+const DOCUMENT_MONTH_OF = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", timeZone: "Europe/Berlin" });
+
+/** The tab of the template "Rechnung": its documents newest first, by the month they were issued in as the address asks. */
+export const templateDocumentsFixture = (variant: FixtureVariant, params: URLSearchParams): DocumentsScreenProps => {
+  const state = parseTemplateDocumentsState(params);
+  const mine = allDocuments(variant, params).filter((each) => each.templateId === "TPL001");
+  const month = (iso: string) => DOCUMENT_MONTH_OF.format(new Date(iso));
+  const period = state.path.join("-");
+  const q = state.q.toLowerCase();
+  const items = mine.filter(
+    (each) => (!period || month(each.createdAt).startsWith(period)) && (!q || `${each.number} ${each.filename}`.toLowerCase().includes(q)),
+  );
+  const months = new Map<string, number>();
+  for (const each of mine) months.set(month(each.createdAt), (months.get(month(each.createdAt)) ?? 0) + 1);
+  const name = documentTemplates(variant)[0]!.name;
+  const template = {
+    id: "TPL001",
+    tableId: "table",
+    name,
+    description: null,
+    enabled: true,
+    issuancePolicy: "repeatable" as const,
+    position: 0,
+    createdAt: "2026-09-09T00:00:00Z",
+    updatedAt: "2026-11-20T00:00:00Z",
+    renderer: { kind: "html" as const },
+  };
+  return {
+    ...documentsShared(variant, params),
+    frame: documentsFrame(variant, "documentTemplate", "documentTemplate:TPL001"),
+    initialBrowserPage: documentPage(items),
+    scope: {
+      kind: "template",
+      table: table("table", "Aufträge", "ti ti-clipboard-list"),
+      template,
+      // the plain Werkstatt's person manages the template: "Vorlage bearbeiten" stands in the head's "…" menu
+      editableTemplate:
+        variant === "plain"
+          ? {
+              ...template,
+              source: "from table {table}",
+              renderer: {
+                kind: "html",
+                body: "<h1>{{ record.number }}</h1>",
+                numberTemplate: "RE-{{ year }}-{{ seq | pad: 4 }}",
+                filenameTemplate: "Rechnung {{ record.customer }}",
+              },
+              createdBy: null,
+              updatedBy: null,
+              deletedAt: null,
+              numberSeries: null,
+            }
+          : null,
+      canWriteTemplate: true,
+      initialRecordId: null,
+      initialState: state,
+      months: [...months].map(([key, count]) => ({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)), count })),
+      numberPreview: variant === "worst" ? "RE-2026-NORDHAUSEN-ERSATZTEILE-000183" : "RE-2026-0183",
+      updatedByName: variant === "worst" ? "Maximiliane Wolkenstein-Habsburg-Lothringen" : "Mira Solberg",
+    },
+  };
+};
+
+/** A first page to show in the preview: a drawn invoice, invented, as the platform's picture of a PDF would be. */
+export const DOCUMENT_PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" viewBox="0 0 595 842"><rect width="595" height="842" fill="#fff"/><rect x="56" y="64" width="150" height="18" rx="3" fill="#1f2937"/><g fill="#9ca3af"><rect x="56" y="100" width="210" height="8" rx="4"/><rect x="56" y="116" width="160" height="8" rx="4"/><rect x="380" y="64" width="160" height="8" rx="4"/><rect x="380" y="80" width="120" height="8" rx="4"/></g><g fill="#e5e7eb"><rect x="56" y="180" width="484" height="10" rx="5"/><rect x="56" y="200" width="484" height="10" rx="5"/><rect x="56" y="220" width="340" height="10" rx="5"/></g><rect x="56" y="270" width="484" height="1" fill="#d1d5db"/><g fill="#d1d5db"><rect x="56" y="290" width="260" height="9" rx="4"/><rect x="400" y="290" width="50" height="9" rx="4"/><rect x="480" y="290" width="60" height="9" rx="4"/><rect x="56" y="314" width="220" height="9" rx="4"/><rect x="400" y="314" width="50" height="9" rx="4"/><rect x="480" y="314" width="60" height="9" rx="4"/></g><rect x="420" y="384" width="120" height="12" rx="4" fill="#1f2937"/></svg>`;

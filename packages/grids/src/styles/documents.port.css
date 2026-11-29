@@ -1,0 +1,441 @@
+/* cloud-dev/w4-grids-rest v3, section p-docs: the documents of a base, "Alle" and one tab per template, the list
+   beside the open document; the mockup's markup and CSS (taste.css and the page's own style, the parts p-docs uses)
+   ported nearly 1:1 into the screen's three Canvases: the template's line over both columns, the rows, and the open
+   document with its tinted head, four facts and its first page. Every value maps to an @k2b/ui v2 token where one
+   exists; the rest keep the mockup's number. It only reads tokens and never names a v2 class.
+   Scope: `.gd-docs`, the root of each Canvas (documents/DocumentsScreen.tsx, documents/DocumentDetail.tsx). */
+
+.gd-docs {
+  container: gd-docs / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gd-docs :where(h1, h2, p, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gd-docs :where(ol) {
+  list-style: none;
+}
+.gd-docs :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gd-docs :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.gd-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+
+/* ── the line under the tabs: where the template comes from, the filter's statements, how many ── */
+.gd-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px var(--k2-edge) 12px;
+}
+.gd-tool > * {
+  flex: none;
+}
+.gd-tpl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-tpl b {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.gd-sp {
+  flex: 1 1 0;
+}
+.gd-fbar {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.gd-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gd-count b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+/* the order stands on the phone; "Alle" keeps its sort on every width */
+.gd-order[data-fixed] {
+  display: none;
+}
+
+/* ── marks: the type's sign on a tint of its colour; 28 in a row, 32 on the phone, 40 in the document's head ── */
+.gd-mark {
+  --c: var(--k2-app, var(--k2-blue));
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+  flex: none;
+}
+.gd-mark.gd-m40 {
+  width: 40px;
+  height: 40px;
+  font-size: 21px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
+}
+
+/* ── a document's state: a dot and its word ── */
+.gd-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gd-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gd-state[data-tone="ok"] .gd-dot {
+  background: var(--k2-ok-dot);
+}
+.gd-state[data-tone="warn"] .gd-dot {
+  background: var(--k2-warn-dot);
+}
+
+/* ── the rows: sign · number and name · where from, who, when · state ── */
+.gd-rows {
+  display: flex;
+  flex-direction: column;
+}
+.gd-r {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gd-r:first-child {
+  border-top: 0;
+}
+.gd-r:hover {
+  background: var(--k2-n50);
+}
+.gd-r[aria-current] {
+  background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+}
+.gd-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gd-nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+/* the number and name open the document from anywhere in the row */
+.gd-nm::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.gd-docs .gd-nm:focus-visible {
+  outline: 0;
+}
+.gd-docs .gd-nm:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.gd-nm-p,
+.gd-meta-p {
+  display: none;
+}
+.gd-meta {
+  color: var(--k2-subtle);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.gd-end {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: none;
+  font-size: 12px;
+}
+.gd-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+
+/* ── the open document: a tinted head with its deeds and four facts, then its first page ── */
+.gd-doc {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.gd-dhead {
+  background: var(--k2-app-tint);
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.gd-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.gd-title {
+  min-width: 0;
+}
+.gd-dhead h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.gd-dhead h1 .gd-mono {
+  font-size: inherit;
+  font-weight: 600;
+}
+.gd-ometa {
+  font-size: 12px;
+  color: var(--k2-n600);
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.gd-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+.gd-facts {
+  display: flex;
+  gap: 28px;
+  margin: 16px 0 0 54px;
+  min-width: 0;
+}
+.gd-facts > div {
+  min-width: 0;
+}
+.gd-facts dt {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gd-facts dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gd-facts dd a {
+  color: var(--k2-blue-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gd-facts dd a:hover {
+  text-decoration: underline;
+}
+
+.gd-prev {
+  flex: 1;
+  min-height: 0;
+  background: var(--k2-n50);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 0 0;
+  gap: 8px;
+  overflow: hidden;
+}
+.gd-a4 {
+  width: 300px;
+  height: 424px;
+  flex: none;
+  background: var(--k2-white);
+  border: 1px solid var(--k2-line);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+.gd-a4[data-picture] {
+  padding: 0;
+}
+.gd-a4 img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gd-l {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+  width: 100%;
+  flex: none;
+}
+.gd-l[data-k="t"] {
+  height: 10px;
+  width: 46%;
+  background: var(--k2-n200);
+}
+.gd-l[data-k="s"] {
+  width: 58%;
+}
+.gd-l[data-k="r"] {
+  width: 34%;
+  align-self: flex-end;
+  background: var(--k2-n200);
+  height: 8px;
+}
+.gd-gap {
+  height: 12px;
+  flex: none;
+}
+.gd-lrow {
+  display: grid;
+  grid-template-columns: 3fr 1fr 1fr;
+  gap: 10px;
+}
+.gd-lrow > span {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+}
+.gd-pg {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+
+/* ── 1024: the document's head keeps its deeds; its facts wrap between whole facts ── */
+@container gd-docs (max-width: 560px) {
+  .gd-facts {
+    flex-wrap: wrap;
+    row-gap: 12px;
+    gap: 12px 22px;
+  }
+}
+
+/* ── the phone: the list is the page, a row of two lines; the document opens as its own page ── */
+@media not all and (min-width: 768px) {
+  .gd-tool {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 0;
+    padding: 8px 16px 10px;
+  }
+  .gd-tpl {
+    display: none;
+  }
+  .gd-sp {
+    display: none;
+  }
+  .gd-fbar {
+    flex: 1 1 100%;
+    overflow: hidden;
+  }
+  .gd-count {
+    margin-right: auto;
+  }
+  .gd-order[data-fixed] {
+    display: inline-flex;
+  }
+  .gd-r {
+    padding: 9px 16px;
+  }
+  .gd-r > .gd-mark {
+    width: 32px;
+    height: 32px;
+    font-size: 18px;
+    border-radius: 9px;
+  }
+  .gd-nm-w,
+  .gd-meta-w {
+    display: none;
+  }
+  .gd-nm-p,
+  .gd-meta-p {
+    display: inline;
+  }
+  .gd-dhead {
+    padding: 14px 16px;
+  }
+  .gd-top {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .gd-acts {
+    margin-left: 54px;
+    flex-basis: 100%;
+  }
+  /* the phone's floating button downloads; the way back is the page's Back */
+  .gd-acts > [data-desk] {
+    display: none;
+  }
+  .gd-facts {
+    margin: 14px 0 0;
+    gap: 12px 22px;
+    flex-wrap: wrap;
+  }
+  .gd-prev {
+    padding: 16px 16px 0;
+  }
+  .gd-a4 {
+    width: min(300px, 100%);
+    height: auto;
+    aspect-ratio: 300 / 424;
+  }
+}

@@ -143,7 +143,17 @@ type WorkspaceEmptyRoute = {
   kind: "empty";
 };
 
-type WorkspaceDocumentsRoute = {
+/** What both document routes carry for their one screen (see `workspace-document-state.ts`). */
+export type WorkspaceDocumentsCommon = {
+  /** Documents of the base in all and per template (public template ids), for the tabs. */
+  documentCounts: { total: number; templates: Record<string, number> };
+  /** The document the address opens (`?document=`), when it belongs to the tab. */
+  initialDocument: DocumentSummary | null;
+  /** The names of the people who made the first page's documents and the open one, by user id. */
+  people: Record<string, string>;
+};
+
+type WorkspaceDocumentsRoute = WorkspaceDocumentsCommon & {
   kind: "documents";
   canWriteDocuments: boolean;
   initialCatalog: DocumentCatalogState;
@@ -199,7 +209,7 @@ type WorkspaceQueryRoute = {
     | { kind: "view"; viewId: string; label: string; ref: string };
 };
 
-type WorkspaceDocumentTemplateRoute = {
+type WorkspaceDocumentTemplateRoute = WorkspaceDocumentsCommon & {
   kind: "documentTemplate";
   table: Table;
   template: DocumentTemplateSummary;
@@ -207,8 +217,16 @@ type WorkspaceDocumentTemplateRoute = {
   canWriteTemplate: boolean;
   canManageTemplate: boolean;
   initialRecordId: string | null;
-  initialDocumentViewMode: GridsDocumentViewMode;
+  /** The search and the month the documents were issued in, as the address names them (`q`, `path=2026/11`). */
+  initialSearch: string;
+  initialPath: string[];
   initialBrowserPage: DocumentBrowseResponse;
+  /** The months the template issued documents in, newest first: the choices of the issued filter. */
+  months: Array<{ year: number; month: number; count: number }>;
+  /** The next number of the template's series ("RE-2026-0183"), if it numbers. */
+  numberPreview: string | null;
+  /** Who changed the template last (or made it). */
+  updatedByName: string | null;
 };
 
 type WorkspaceCustomAppRoute = {

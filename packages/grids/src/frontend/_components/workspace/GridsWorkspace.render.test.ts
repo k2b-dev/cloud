@@ -55,6 +55,9 @@ describe("GridsWorkspace", () => {
       initialCatalog: { q: "", view: "folders", path: [], workflow: null, template: null, table: null, mediaType: null, sort: "newest" },
       facets: { workflows: [], templates: [], tables: [], mediaTypes: [] },
       initialBrowserPage: { items: [], folders: [], path: [], cursor: null, hasMore: false },
+      documentCounts: { total: 0, templates: {} },
+      initialDocument: null,
+      people: {},
     };
     state.catalog.documentTemplateLevels = { TMPL01: "admin", TMPL02: "write", TMPL03: "read" };
     expect(routeClientState(state).catalog.documentTemplateLevels).toEqual(state.catalog.documentTemplateLevels);

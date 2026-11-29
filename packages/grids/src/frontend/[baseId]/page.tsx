@@ -5,6 +5,8 @@ import { currentActorUser } from "../../api/permissions";
 import { withInitialGqlResults } from "../../api/workspace-query-preview";
 import { ssr } from "../../config";
 import { getBaseActivity } from "../../service/base-activity";
+import DocumentsScreen from "../_components/documents/DocumentsScreen.island";
+import DocumentTemplateScreen from "../_components/documents/DocumentTemplateScreen.island";
 import BaseHome from "../_components/frame/BaseHome.island";
 import { toHomeActivity } from "../_components/frame/base-activity-model";
 import { homeTab, resourcesQuery } from "../_components/frame/resources-query";
@@ -113,6 +115,17 @@ export default ssr<AuthContext>(async (c) => {
           activity={activity}
           now={now.toISOString()}
         />
+      </Layout>
+    );
+  }
+
+  // all documents and a template's documents are one v2 screen: "Alle" and one tab per template
+  if (state.route.kind === "documents" || state.route.kind === "documentTemplate") {
+    const all = state.route.kind === "documents";
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={state.title} context={{ scope }}>
+        <RememberGridsPath />
+        {all ? <DocumentsScreen state={state} /> : <DocumentTemplateScreen state={state} />}
       </Layout>
     );
   }

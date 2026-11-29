@@ -107,6 +107,8 @@ export const PublicDocumentBrowseResponseSchema = PublicDocumentListSchema.exten
       count: z.number().int().nonnegative(),
     }),
   ),
+  /** The names of the people who made the page's Documents, by `createdBy` user id; a missing name shows no one. */
+  people: z.record(z.string(), z.string()).optional(),
 });
 
 export const PublicDocumentLinkSchema = z.object({

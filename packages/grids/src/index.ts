@@ -1,4 +1,5 @@
 import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
+import { previews } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
@@ -9,6 +10,7 @@ import { gridsHelp } from "./help";
 import { migrate } from "./migrate";
 import { gridsRuntime } from "./runtime";
 import { gridsService } from "./service";
+import { readDocumentPreview } from "./service/document-previews";
 
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
@@ -33,7 +35,11 @@ const result = await app.start({
     setup: async () => {
       await migrate();
     },
-    start: gridsRuntime.start,
+    start: async () => {
+      // the first page of a document as a picture: the platform renders, bounds and caches it from what this reads
+      previews.reader(readDocumentPreview);
+      await gridsRuntime.start();
+    },
     stop: gridsRuntime.stop,
   },
 });

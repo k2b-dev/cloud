@@ -131,6 +131,11 @@ describe("loadGridsWorkspaceState — document templates use Base access", () =>
         }) as never,
     );
     spyOn(gridsService.document, "summarizeTemplate").mockImplementation(() => templateSummary as never);
+    // the one documents screen: the tabs' counts, the issued months, the people and the template's number series
+    spyOn(gridsService.document, "countByTemplate").mockResolvedValue({ total: 0, templates: {} });
+    spyOn(gridsService.document, "monthsForTemplate").mockResolvedValue([]);
+    spyOn(gridsService.document, "peopleNames").mockResolvedValue({});
+    spyOn(gridsService.document, "numberSeriesForTemplates").mockResolvedValue(new Map());
     spyOn(gridsService.view, "getByShortIdForTable").mockImplementation(async () => null);
     spyOn(gridsService.workflow.launcher, "listForBase").mockImplementation(async () => []);
   });
@@ -161,6 +166,24 @@ describe("loadGridsWorkspaceState — document templates use Base access", () =>
     expect(browse.mock.calls.at(-1)?.[0]).toMatchObject({ filters: { mediaType: "application/zip" }, sort: "oldest" });
   });
 
+  test("a folder link from before the one documents screen opens the template's tab or the workflow filter", async () => {
+    spyOn(gridsService.document, "browseDocumentsForBase").mockResolvedValue({ path: [], folders: [], items: [] });
+    spyOn(gridsService.document, "catalogFacets").mockResolvedValue({ workflows: [], templates: [], tables: [], mediaTypes: [] });
+    baseLevel = "read";
+    const at = (search: string) =>
+      loadWorkspaceState({
+        user: { id: "44444444-4444-4444-8444-444444444444", memberofGroupIds: [] },
+        baseShortId: base.shortId,
+        href: `http://localhost/app/grids/BASE01/documents?${search}`,
+        documentsRequested: true,
+      });
+    expect(await at(`path=${template.shortId}/2026`)).toEqual({
+      kind: "redirect",
+      href: `/app/grids/${base.shortId}/document/${documentTable.shortId}/${template.shortId}?path=2026`,
+    });
+    expect(await at("path=workflow:WFL001")).toEqual({ kind: "redirect", href: "/app/grids/BASE01/documents?workflow=WFL001" });
+  });
+
   test("rejects a document template route without Base read access", async () => {
     const state = await loadWorkspaceState({
       user: {
@@ -188,7 +211,6 @@ describe("loadGridsWorkspaceState — document templates use Base access", () =>
       href: `/app/grids/${base.shortId}/document/${documentTable.shortId}/${template.shortId}`,
       activeDocumentTableSlug: documentTable.shortId,
       activeDocumentTemplateSlug: template.shortId,
-      initialDocumentViewMode: "folders",
     });
 
     expect(state.kind).toBe("ok");
@@ -196,6 +218,6 @@ describe("loadGridsWorkspaceState — document templates use Base access", () =>
     expect(state.route.kind).toBe("documentTemplate");
     if (state.route.kind !== "documentTemplate") return;
     expect(state.route.canWriteTemplate).toBe(true);
-    expect(state.route.initialDocumentViewMode).toBe("folders");
+    expect(state.route).toMatchObject({ months: [], documentCounts: { total: 0, templates: {} }, initialDocument: null });
   });
 });

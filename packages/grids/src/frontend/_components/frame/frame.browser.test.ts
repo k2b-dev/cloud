@@ -6,7 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
-import { FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant } from "./frame.browser-fixture";
+import { DOCUMENT_PAGE_SVG, FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant } from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
 // rules of v2 hold at 1920, 1440, 1024 and 390 px, the worst-case data breaks nothing, and 1,000 bases or tables stay
@@ -163,6 +163,9 @@ const open = async (view: View, address: string, variant: FixtureVariant = "plai
       seen.created.push(route.request().postDataJSON());
       return route.fulfill({ status: 503, json: { message: "Base creation unavailable" } });
     }
+    // the first page of a document, as the platform's preview service pictures it
+    if (/^\/api\/grids\/documents\/[^/]+\/preview$/.test(url.pathname))
+      return route.fulfill({ contentType: "image/svg+xml", body: DOCUMENT_PAGE_SVG });
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
@@ -419,4 +422,216 @@ describe("a base home on v2", () => {
   // change grows the row past 52 px; a three-line Row already cuts each line with an ellipsis.
   // A Spark (from #4208) scales to its own highest bar, so a table with 2 new records a day
   // looks as busy as one with 11; the rows of one list need one shared top to be told apart at a glance.
+});
+
+/** The rows of the documents screen's ported list (mockup w4-grids-rest v3, p-docs). */
+const DOCUMENT_ROWS = "[data-k2-canvas] .gd-rows > .gd-r";
+
+describe("the documents of a base on v2", () => {
+  const documents = "/app/grids/Bas001/documents";
+  const template = "/app/grids/Bas001/document/table/TPL001";
+  for (const variant of ["plain", "worst"] as const)
+    test(`keeps the v2 rules at 1440, 1024 and 390 px, with and without an open document (${variant})`, async () => {
+      for (const view of [wide, narrow, phone])
+        for (const [name, address] of [
+          ["all", documents],
+          ["all-open", `${documents}?document=D00000`],
+          ["template", template],
+          ["template-filtered", `${template}?path=2026/11`],
+          ["template-open", `${template}?path=2026/11&document=D00000`],
+        ] as const) {
+          const { context, tab, errors } = await open(view, address, variant);
+          try {
+            await expectClean(tab);
+            await shoot(tab, `grids-documents-${name}-${variant}-light-${view.name}`);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+    }, 240_000);
+
+  test("the ported body passes axe at 1440, 1024 and 390 px, with the list, a filter and an open document", async () => {
+    for (const variant of ["plain", "worst"] as const)
+      for (const view of [wide, narrow, phone])
+        for (const address of [`${documents}?workflow=WFL001`, `${template}?document=D00000`]) {
+          const { context, tab, errors } = await open(view, address, variant);
+          try {
+            expect(await axeViolations(tab)).toEqual([]);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+  }, 180_000);
+
+  test("Alle and one tab per template stand in the head with their counts; '+ Filter' stands there while none is set", async () => {
+    const { context, tab, errors } = await open(wide, documents);
+    try {
+      const tabs = await tab.locator("[data-slot=head] [data-k2-part=Tabs]").first().textContent();
+      expect(tabs).toContain("Alle");
+      expect(tabs).toContain("Rechnung");
+      expect(tabs).toContain("Auftragsblatt");
+      // no filter: "+ Filter" is the head's, and no statement stands under the head
+      expect(await tab.locator("[data-slot=head]").getByRole("button", { name: "Filter" }).count()).toBe(1);
+      expect(await tab.locator("[data-k2-part=FilterBar]").count()).toBe(0);
+      // a row: the type's sign, the number and the name, where from, who, when, and its state
+      const first = tab.locator(DOCUMENT_ROWS).first();
+      expect(await first.locator(".gd-mark").count()).toBe(1);
+      expect(await first.textContent()).toContain("RE-2026-0182");
+      expect(await first.textContent()).toContain("Jonas Kern");
+      expect(await tab.locator(".gd-count").textContent()).toBe("18 Dokumente");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the keyboard goes from the head into the rows, and Enter opens the document beside the list; Back closes it", async () => {
+    const { context, tab, errors } = await open(wide, documents);
+    try {
+      const focused = () => tab.evaluate(() => document.activeElement?.closest(".gd-r")?.querySelector(".gd-mono")?.textContent ?? null);
+      await tab.locator("[data-slot=head]").getByRole("button", { name: "Filter" }).focus();
+      let seen = await focused();
+      for (let step = 0; step < 12 && !seen; step++) {
+        await tab.keyboard.press("Tab");
+        seen = await focused();
+      }
+      expect(seen).toBe("RE-2026-0182");
+      await tab.keyboard.press("Tab");
+      expect(await focused()).toBe("RE-2026-0181");
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("document") === "D00001");
+      const detail = tab.locator("[data-k2-part=Pane][data-detail]");
+      await detail.waitFor();
+      expect(await detail.locator("h1").textContent()).toBe("RE-2026-0181");
+      expect(await detail.locator(".gd-facts dt").count()).toBe(4);
+      expect(await detail.getByRole("button", { name: "Herunterladen" }).count()).toBe(1);
+      expect(await tab.locator(".gd-r[aria-current]").count()).toBe(1);
+      // the first page stands as a picture once the preview has come
+      await detail.locator(".gd-a4 img").waitFor();
+      await shoot(tab, "grids-documents-all-opened-plain-light-1440");
+      await tab.goBack();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("document"));
+      expect(await tab.locator("[data-k2-part=Pane][data-detail]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone a tap opens the document as its page, and its Back returns to the same place in the list", async () => {
+    const { context, tab, errors } = await open(phone, documents);
+    try {
+      const row = tab.locator(DOCUMENT_ROWS).nth(10);
+      await row.scrollIntoViewIfNeeded();
+      const before = await row.boundingBox();
+      await row.locator("a").first().click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("document") === "D00010");
+      // the document is the page: the list and the line under the head give way
+      await tab.locator("[data-k2-part=Pane][data-detail] h1").waitFor();
+      expect(await tab.locator(DOCUMENT_ROWS).first().isVisible()).toBe(false);
+      await shoot(tab, "grids-documents-all-opened-plain-light-390");
+      await tab.locator("[data-k2-part=Back]").getByRole("link", { name: "Alle" }).click();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("document"));
+      await settled(tab);
+      const after = await tab.locator(DOCUMENT_ROWS).nth(10).boundingBox();
+      expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(4);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a filter from the address stands as a statement under the head, and its count says how many of all", async () => {
+    const { context, tab, errors } = await open(wide, `${documents}?workflow=WFL001&sort=created.asc`);
+    try {
+      const bar = tab.locator("[data-k2-part=FilterBar]");
+      expect(await bar.textContent()).toContain("Monatsabschluss");
+      expect(await tab.locator(".gd-count").textContent()).toBe("3 von 18");
+      // with a filter set, "+ Filter" lives in the bar, not in the head
+      expect(await tab.locator("[data-slot=head]").getByRole("button", { name: "Filter" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a template's tab says where it comes from; '+ Filter' in the head sets the issued month in the address", async () => {
+    const { context, tab, errors } = await open(wide, template);
+    try {
+      const current = tab.locator("[data-slot=head] [data-k2-part=Tabs] [aria-current]");
+      expect(await current.first().textContent()).toContain("Rechnung");
+      const line = await tab.locator(".gd-tpl").textContent();
+      expect(line).toBe("Aus Aufträge · nächste Nr. RE-2026-0183 · zuletzt geändert von Mira Solberg");
+      await tab.locator("[data-slot=head]").getByRole("button", { name: "Filter" }).click();
+      await tab.getByRole("menuitem", { name: /Ausgestellt/ }).click();
+      await tab.locator("[role^=menuitem]", { hasText: "Oktober 2026" }).first().click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("path") === "2026/10");
+      const bar = tab.locator("[data-k2-part=FilterBar]");
+      await bar.waitFor();
+      expect(await bar.textContent()).toContain("Oktober 2026");
+      expect(await tab.locator("[data-slot=head]").getByRole("button", { name: "Filter" }).count()).toBe(0);
+      // Back returns to the tab without the filter
+      await tab.goBack();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("path"));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone too the head's '…' menu offers 'Vorlage bearbeiten' to the person who manages the template", async () => {
+    const { context, tab, errors } = await open(phone, template);
+    try {
+      await tab.locator("[data-slot=head]").getByRole("button", { name: "Weitere Aktionen" }).filter({ visible: true }).first().click();
+      await tab.getByRole("menuitem", { name: "Vorlage bearbeiten" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a search stands in the address and lists what matches", async () => {
+    const { context, tab, errors } = await open(wide, template);
+    try {
+      await tab.keyboard.press("/");
+      const search = tab.getByRole("searchbox", { name: "Dokumente durchsuchen" });
+      await search.fill("Lindqvist");
+      await search.press("Enter");
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Lindqvist");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a tab without documents says so and offers to make the first", async () => {
+    const { context, tab, errors } = await open(wide, `${template}?none`);
+    try {
+      await tab.getByText("Noch keine Dokumente aus „Rechnung“.").waitFor();
+      expect(await tab.getByRole("button", { name: "Rechnung erstellen" }).count()).toBe(1);
+      await shoot(tab, "grids-documents-template-empty-plain-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,000 documents stay bounded: 100 rows a page with 'Weitere laden', ready quickly", async () => {
+    for (const address of [documents, template]) {
+      const { context, tab, errors, readyMs } = await open(wide, address, "huge");
+      try {
+        const count = await tab.locator(DOCUMENT_ROWS).count();
+        console.info(`grids documents huge ${address}: ${await elements(tab)} elements, ${count} rows, ready ${readyMs} ms`);
+        expect(count).toBe(100);
+        expect(await tab.getByRole("button", { name: "Weitere laden" }).count()).toBe(1);
+        expect(await tab.locator(".gd-count").textContent()).toMatch(/^100\+ von /);
+        expect(readyMs).toBeLessThan(1500);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 });

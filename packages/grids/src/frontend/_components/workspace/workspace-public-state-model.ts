@@ -34,7 +34,6 @@ import type {
   PublicRecordSnapshotSummary,
 } from "../documents/public-document-types";
 import type { RecordsState } from "../records-view/query-url";
-import type { GridsDocumentViewMode } from "../sidebar/GridsSettingsStore";
 import type { WorkflowUrlState } from "../workflows/workflow-url-state";
 import type { WorkspaceGroupBucket } from "./workspace-state-model";
 
@@ -46,6 +45,13 @@ export type PublicWorkflowRun = z.infer<typeof PublicGridsWorkflowRunSchema>;
 export type PublicWorkflowStepRun = z.infer<typeof PublicGridsWorkflowStepRunSchema>;
 export type PublicWorkflowRunStats = z.infer<typeof PublicGridsWorkflowRunStatsSchema>;
 export type PublicWorkflowTriggerRuntimeState = z.infer<typeof PublicWorkflowTriggerRuntimeStateSchema>;
+
+/** What both document routes carry for their one screen: the counts of its tabs, the open document, the people. */
+export type PublicDocumentsCommon = {
+  documentCounts: { total: number; templates: Record<string, number> };
+  initialDocument: PublicDocument | null;
+  people: Record<string, string>;
+};
 
 export type PublicWorkspaceCatalog = {
   customApps: PublicCustomAppSummary[];
@@ -177,7 +183,7 @@ export type PublicWorkspaceRoute =
         | { kind: "table"; tableId: string; label: string; ref: string }
         | { kind: "view"; viewId: string; label: string; ref: string };
     }
-  | {
+  | ({
       kind: "documentTemplate";
       table: PublicTable;
       template: PublicDocumentTemplateSummary;
@@ -185,16 +191,20 @@ export type PublicWorkspaceRoute =
       canWriteTemplate: boolean;
       canManageTemplate: boolean;
       initialRecordId: string | null;
-      initialDocumentViewMode: GridsDocumentViewMode;
+      initialSearch: string;
+      initialPath: string[];
       initialBrowserPage: PublicDocumentBrowseResponse;
-    }
-  | {
+      months: Array<{ year: number; month: number; count: number }>;
+      numberPreview: string | null;
+      updatedByName: string | null;
+    } & PublicDocumentsCommon)
+  | ({
       kind: "documents";
       canWriteDocuments: boolean;
       initialCatalog: DocumentCatalogState;
       facets: PublicDocumentCatalogFacets;
       initialBrowserPage: PublicDocumentBrowseResponse;
-    }
+    } & PublicDocumentsCommon)
   | { kind: "overview" }
   | { kind: "empty" };
 
