@@ -28,6 +28,8 @@ describe("a Space's settings on v2", () => {
           const links = head.getByRole("navigation", { name: "Space settings" }).getByRole("link");
           expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
           expect(await head.locator('a[aria-current="page"]').textContent()).toBe("General");
+          // the port's two roots carry data-port, so the v2 measurement and rows treat them as ported markup (#4721, #4731)
+          expect(await tab.locator(".sp-set[data-port]").count()).toBe(2);
           await head.getByRole("heading", { name: "Space settings" }).waitFor({ state: view === phone ? "hidden" : "visible" });
           // Every tab stands whole on the screen, in the head's one row.
           const box = await head.boundingBox();

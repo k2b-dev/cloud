@@ -1064,6 +1064,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       const page = await open(desktop, { locale: "en", noFoldChoice: true }, { javaScript });
       try {
         await page.locator('[data-spaces-kanban-fold="column:Col004"][aria-expanded="false"]').waitFor();
+        // the port's root carries data-port, so the v2 measurement treats it as ported markup (#4721)
+        expect(await page.locator(".sp-board[data-port]").count()).toBe(1);
         const strip = page.locator('[data-spaces-kanban-fold="column:Col004"]');
         expect(await strip.getAttribute("aria-label")).toMatch(/^Done \d+, unfold$/);
         // the strip's visible text, read as one string, starts its name (axe label-content-name-mismatch)
