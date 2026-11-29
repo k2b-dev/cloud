@@ -36,6 +36,8 @@ on:
 
 permissions:
   contents: read
+  # Only for the step that ends every job: it cancels a failed merge group run.
+  actions: write
 
 concurrency:
   # PRs share a group; other events have a unique group so even pending merge
@@ -123,6 +125,14 @@ jobs:
             echo "webkit=$(match "$shared|^tests/fixtures/|^($browser)/")"
             echo "bundles=${bundles[*]}"
           } | tee -a "$GITHUB_OUTPUT"
+      # A failed merge group cannot merge: stop its remaining jobs, which
+      # would only hold runners. Pull requests keep running every job.
+      - &stop-merge-group
+        name: Stop the merge group run after a failure
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # Copies listed images that the mirror lacks; every job that pulls a Docker Hub image needs it.
   # Drafts run only changes, setup, check, and gate. Keep the full-CI condition
@@ -151,6 +161,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 1
+      - *stop-merge-group
 
   check:
     needs: setup
@@ -159,6 +170,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require a Conventional Commit pull request title
@@ -185,6 +197,7 @@ jobs:
           name: ui-dist
           path: packages/ui/dist
       - run: bun run check
+      - *stop-merge-group
 
   unit:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
@@ -246,6 +259,7 @@ jobs:
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
           APP_SECRET: ${{ env.TEST_SECRET }}
+      - *stop-merge-group
 
   # The browser tests again in WebKit, the engine of Safari and of every
   # browser on iOS. The Playwright image of the catalog's version serves it
@@ -295,6 +309,7 @@ jobs:
           "$GITHUB_WORKSPACE/.github/process-crashes.sh" report
           docker logs playwright 2>&1 | tail -50
           docker rm --force playwright
+      - *stop-merge-group
 
   integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
@@ -482,6 +497,7 @@ jobs:
           docker compose -f compose.test-s3.yml logs
           docker compose -f compose.test-s3.yml down --volumes
           docker rm --force ci-nats
+      - *stop-merge-group
 
   grids:
     needs: [changes, setup, mirror]
@@ -563,6 +579,7 @@ jobs:
           docker logs grids-postgres 2>&1 || true
           echo "::endgroup::"
           docker rm --force grids-postgres grids-nats
+      - *stop-merge-group
 
   # @k2b/stdlib's finance generators are checked against independent validators (Saxon with the
   # EN16931 Schematron on Java, Python), DATEV's pinned schemas, and original CII invoices.
@@ -581,6 +598,7 @@ jobs:
       - run: bun run --cwd packages/stdlib datev:fixtures
       - run: bun run --cwd packages/stdlib test:finance-conformance
       - run: bun run --cwd packages/stdlib test:einvoice-external
+      - *stop-merge-group
 
   ui:
     needs: [changes, setup]
@@ -597,6 +615,7 @@ jobs:
       - run: bun run --cwd packages/ui typecheck
       - run: bun run --cwd packages/ui fixture:typecheck
       - run: bun run --cwd packages/ui fixture:build
+      - *stop-merge-group
 
   docs:
     needs: [changes, setup, mirror]
@@ -652,6 +671,7 @@ jobs:
             CLOUD_DOCS_SITE_URL=http://localhost:3000
           cache-from: type=gha,scope=ci-website
           cache-to: type=gha,mode=max,scope=ci-website,ignore-error=true
+      - *stop-merge-group
 
   # Release PRs resolve already published sibling pins from npm, as app authors do.
   # Normal PRs use workspace tarballs because their changes get version bumps in the release PR.
@@ -709,6 +729,7 @@ jobs:
           fi
       - if: always()
         run: docker rm --force packed-nats
+      - *stop-merge-group
 
   # HTML-like release notes can swallow another release section (#1298).
   release-body:
@@ -719,6 +740,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -731,6 +753,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/check-release-pr-body.ts --pr
+      - *stop-merge-group
 
   # The production build rejects what development and the tests accept, such
   # as a Bun builtin reaching browser code. Run the build step of each affected
@@ -763,6 +786,7 @@ jobs:
             echo "::endgroup::"
           done
           [[ ${#failed[@]} -eq 0 ]] || { echo "::error::Production bundle failed for: ${failed[*]}"; exit 1; }
+      - *stop-merge-group
 
   images:
     needs: [changes, mirror]
@@ -983,6 +1007,7 @@ jobs:
             | jq -e '.databases | length == 2 and all(.[]; .source == "bundled" and .bundled == true and (.databaseType | type == "string"))'
       - if: always()
         run: docker rm --force notes app-core gateway postgres nats valkey || true
+      - *stop-merge-group
 
   runner-attacks:
     needs: [changes, setup, mirror]
@@ -1063,6 +1088,7 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
+      - *stop-merge-group
 
   gate:
     needs: [changes, mirror, setup, check, unit, webkit, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]

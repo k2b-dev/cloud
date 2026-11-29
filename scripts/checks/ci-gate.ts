@@ -4,13 +4,25 @@ import { z } from "zod";
 import type { Finding, Rule } from "./rule";
 
 /** The parts of ci.yml the gate depends on. Actions turns every `env` value into a string. */
+const permissionsSchema = z.record(z.string(), z.string()).optional();
+
 export const workflowSchema = z.object({
+  permissions: permissionsSchema,
   jobs: z.record(
     z.string(),
     z.object({
       needs: z.union([z.string().transform((id) => [id]), z.array(z.string())]).default([]),
       if: z.union([z.string(), z.boolean()]).optional(),
-      steps: z.array(z.object({ env: z.record(z.string(), z.coerce.string()).optional(), run: z.string().optional() })).default([]),
+      permissions: permissionsSchema,
+      steps: z
+        .array(
+          z.object({
+            if: z.string().optional(),
+            env: z.record(z.string(), z.coerce.string()).optional(),
+            run: z.string().optional(),
+          }),
+        )
+        .default([]),
     }),
   ),
 });
@@ -33,6 +45,14 @@ const isPathFiltered = (job: Job) =>
 const isDraftFiltered = (job: Job) =>
   typeof job.if === "string" && (job.if === fullCiCondition || (hasDraftPrefix(job.if) && isPathFiltered(job)));
 
+/** The step that ends every job with steps: a failed merge group stops its run; pull requests run every job. */
+export const stopCondition = "failure() && github.event_name == 'merge_group'";
+export const stopCommand = 'gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"';
+const endsWithStop = (job: Job) => {
+  const last = job.steps.at(-1);
+  return last?.if === stopCondition && last.run === stopCommand && last.env?.GH_TOKEN === "${{ github.token }}";
+};
+
 const differences = (subject: string, expected: string[], actual: string[]): string[] => [
   ...expected.filter((id) => !actual.includes(id)).map((id) => `${subject} is missing ${id}`),
   ...actual.filter((id) => !expected.includes(id)).map((id) => `${subject} lists ${id}, which it must not`),
@@ -46,11 +66,12 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
  * accept a skip only where the job's own path filter caused it. Draft gates
  * always fail so a light result cannot authorize a PR after it becomes ready. A skip that
  * cascades from a failed or abandoned upstream job is then always visible as
- * that upstream job's result.
+ * that upstream job's result. In a merge group the first failure decides the
+ * result, so every job ends with a step that cancels the rest of a failed run.
  */
 export const rule: Rule = {
   name: "ci-gate",
-  description: "the CI gate needs every job and allows only path-filter skips outside draft PRs",
+  description: "the CI gate needs every job, allows only path-filter skips outside draft PRs, and every job stops a failed merge group run",
   run: async ({ workspaceRoot }) => {
     const file = join(workspaceRoot, ".github", "workflows", "ci.yml");
     const parsed = workflowSchema.safeParse(Bun.YAML.parse(readFileSync(file, "utf8")));
@@ -94,6 +115,12 @@ export const rule: Rule = {
             .filter((need) => maySkip.includes(need))
             .map((need) => `${id} needs ${need}, which may be skipped; a cascading skip would hide in the gate`),
         ),
+      ...jobs
+        .filter(([, job]) => job.steps.length > 0 && !endsWithStop(job))
+        .map(([id]) => `${id} must end with the step that stops a failed merge group run (\`if: ${stopCondition}\`)`),
+      ...jobs
+        .filter(([, job]) => job.steps.length > 0 && (job.permissions ?? workflow.permissions)?.actions !== "write")
+        .map(([id]) => `${id} needs \`actions: write\` so its stop step may cancel a failed merge group run`),
     ];
     return messages.map((message): Finding => ({ file, message }));
   },

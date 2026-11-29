@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, rule, workflowSchema } from "./ci-gate";
+import { gateStep, rule, stopCommand, stopCondition, workflowSchema } from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
@@ -152,6 +152,20 @@ test("a .github file that a ci.yml step runs is a shared input, so changing it r
   expect([...files].filter((file) => !new RegExp(shared).test(file))).toEqual([]);
 });
 
+test("a failed merge group stops its run; a pull request and a passing merge group run every job", () => {
+  const stops = (eventName: string, failed: boolean) =>
+    new Function("failure", "github", `return (${stopCondition})`)(() => failed, { event_name: eventName }) === true;
+  expect(stops("merge_group", true)).toBeTrue();
+  expect(stops("merge_group", false)).toBeFalse();
+  expect(stops("pull_request", true)).toBeFalse();
+  expect(stops("workflow_dispatch", true)).toBeFalse();
+  const ends = Object.entries(workflow.jobs)
+    .filter(([id, job]) => id !== "gate" && job.steps.length > 0)
+    .map(([id, job]) => [id, job.steps.at(-1)?.run]);
+  expect(ends.length).toBeGreaterThan(10);
+  expect(ends.filter(([, run]) => run !== stopCommand)).toEqual([]);
+});
+
 test("ci.yml passes the rule", async () => {
   expect(await rule.run({ workspaceRoot, fix: false, flags: new Set() })).toEqual([]);
 });
@@ -181,6 +195,18 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
         "IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}",
         "IS_DRAFT: ${{ github.event.pull_request.draft == true }}",
         "the gate step must restrict IS_DRAFT to an actual draft pull_request event",
+      ],
+      ["      - *stop-merge-group\n", "", `setup must end with the step that stops a failed merge group run (\`if: ${stopCondition}\`)`],
+      [
+        `if: ${stopCondition}`,
+        "if: failure()",
+        `changes must end with the step that stops a failed merge group run (\`if: ${stopCondition}\`)`,
+      ],
+      ["\n  actions: write\n", "\n", "unit needs `actions: write` so its stop step may cancel a failed merge group run"],
+      [
+        "      pull-requests: read\n      actions: write\n",
+        "      pull-requests: read\n",
+        "check needs `actions: write` so its stop step may cancel a failed merge group run",
       ],
     ]) {
       expect(sourceText).toContain(before);

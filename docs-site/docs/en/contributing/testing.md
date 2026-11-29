@@ -1412,6 +1412,13 @@ never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
 
+A failed merge queue run cancels itself: every job ends with a step
+that cancels the run after a failure in a `merge_group` event, so the
+remaining jobs free their runners and the `gate` reports the first failure
+and the cancelled jobs. The pull request run has already shown every
+failure, so pull requests keep running every job. The `ci-gate` check
+requires that step and the `actions: write` permission it needs.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
