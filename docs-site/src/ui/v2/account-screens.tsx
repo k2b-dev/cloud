@@ -151,7 +151,11 @@ const members = [
 
 /** Zugänge › Gruppen › Engineering (mockup screen 2). */
 export const GroupRecordScreen = () => (
-  <Workspace sidebarLabel="Breite der Seitenleiste" sidebar={<AccountsNav current="Gruppen" />}>
+  <Workspace
+    sidebarLabel="Breite der Seitenleiste"
+    sidebar={<AccountsNav current="Gruppen" />}
+    primary={{ label: "Mitglied hinzufügen", icon: "user-plus" }}
+  >
     <Pane
       label="Engineering"
       head={
@@ -163,7 +167,7 @@ export const GroupRecordScreen = () => (
             <>
               <Button variant="ghost" icon="search" label="Mitglieder suchen" />
               <Button icon="pencil">Bearbeiten</Button>
-              <Button variant="primary" icon="user-plus">
+              <Button variant="primary" icon="user-plus" floats>
                 Mitglied hinzufügen
               </Button>
               <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />
