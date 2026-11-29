@@ -415,7 +415,7 @@ describe("Mail on the v2 pilot", () => {
       const foot = phone.getByRole("toolbar", { name: "Antworten" });
       await foot.waitFor({ state: "visible" });
       // the resting composer gives way to the foot, and the floating New belongs to the list
-      expect(await phone.locator('[data-k2-part="Composer"]').isVisible()).toBe(false);
+      await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
       await foot.getByRole("button", { name: "Antworten" }).click();
       await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
@@ -426,7 +426,7 @@ describe("Mail on the v2 pilot", () => {
     const wide = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
     try {
       await wide.locator('[data-k2-part="Composer"]').first().waitFor({ state: "visible" });
-      expect(await wide.getByRole("toolbar", { name: "Antworten" }).isVisible()).toBe(false);
+      await wide.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
     } finally {
       await wide.close();
     }
@@ -636,7 +636,7 @@ describe("Mail on the v2 pilot", () => {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
       // the main action stands in the sidebar (HEAD RULE), so the head holds the four views and folds the rest
-      expect(await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).isVisible()).toBe(true);
+      await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).waitFor({ state: "visible" });
       const more = tabs.getByRole("button", { name: /Weitere/ });
       expect(await more.textContent()).toContain("+8");
       await more.click();
