@@ -232,7 +232,9 @@
   padding: 14px 0;
   border-bottom: 1px solid var(--k2-line-subtle);
 }
-.mail-rp .msg:last-child {
+.mail-rp .msg:last-child,
+/* a note's own box separates it from the message above (maintainer, 29.11.) */
+.mail-rp .msg:has(+ .note) {
   border-bottom: 0;
 }
 .mail-rp .mh {
