@@ -29,6 +29,8 @@ const settings: SpaceSettingsContext = {
   apiKeys: [],
   wormholes: [],
   githubTokenConfigured: false,
+  // what deleting takes away: the mockup's Space, and a Space of many years in the worst case
+  deletion: worst ? { open: 12480, done: 98120, tags: 30, templates: 40 } : { open: 41, done: 318, tags: 12, templates: 2 },
 };
 const locale = document.documentElement.lang;
 render(

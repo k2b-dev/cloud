@@ -638,6 +638,8 @@ export const spaceMessages = i18n.define({
       deleteSpaceConfirm: ({ name }: { name: string }) =>
         `Are you sure you want to delete "${name}"? This permanently deletes all items, tags, and comments. This action cannot be undone.`,
       deleteSpaceDescription: "Permanently delete this Space, its items, tags, and comments. This cannot be undone.",
+      deleteSpaceScope: ({ open, done, tags, templates }: { open: number; done: number; tags: number; templates: number }) =>
+        `Deletes ${open} open and ${done} done ${done === 1 ? "item" : "items"}, ${tags} ${tags === 1 ? "tag" : "tags"}, ${templates} ${templates === 1 ? "template" : "templates"} and every comment. This cannot be undone.`,
       threeDays: "3 days",
       oneWeek: "1 week",
       twoWeeks: "2 weeks",
@@ -1528,6 +1530,8 @@ export const spaceMessages = i18n.define({
         `„${name}“ endgültig löschen? Dabei werden alle Einträge, Tags und Kommentare gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.`,
       deleteSpaceDescription:
         "Diesen Space mit allen Einträgen, Tags und Kommentaren endgültig löschen. Diese Aktion kann nicht rückgängig gemacht werden.",
+      deleteSpaceScope: ({ open, done, tags, templates }) =>
+        `Löscht ${open} ${open === 1 ? "offenen" : "offene"} und ${done} ${done === 1 ? "erledigten Eintrag" : "erledigte Einträge"}, ${tags} ${tags === 1 ? "Tag" : "Tags"}, ${templates} ${templates === 1 ? "Vorlage" : "Vorlagen"} und jeden Kommentar. Das lässt sich nicht rückgängig machen.`,
       threeDays: "3 Tage",
       oneWeek: "1 Woche",
       twoWeeks: "2 Wochen",

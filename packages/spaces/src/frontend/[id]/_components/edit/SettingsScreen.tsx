@@ -196,7 +196,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
     "api-keys": () => <ApiKeysSection spaceId={space().id} apiKeys={current().apiKeys} />,
     access: () => <PermissionsSection spaceId={space().id} spaceName={space().name} accessEntries={current().accessEntries} />,
-    danger: () => <DangerSection spaceId={space().id} spaceName={space().name} />,
+    danger: () => <DangerSection spaceId={space().id} spaceName={space().name} deletion={current().deletion} />,
   };
 
   return (

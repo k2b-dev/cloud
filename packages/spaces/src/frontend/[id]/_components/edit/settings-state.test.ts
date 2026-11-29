@@ -47,6 +47,10 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
             return true;
           },
         },
+        deletionScope: async () => {
+          calls.push("space.deletionScope");
+          return { open: 3, done: 1, tags: 1, templates: 2 };
+        },
       },
       access: {
         list: async () => {
@@ -102,6 +106,8 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       expect(result.data.apiKeys).toEqual([]);
       expect(result.data.wormholes).toEqual([]);
       expect(result.data.githubTokenConfigured).toBe(false);
+      // what deleting would take away is for those who may delete: no count for a member
+      expect(result.data.deletion).toBeNull();
       expect(calls).toEqual(["space.getDetail"]);
     });
 
@@ -113,7 +119,15 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       if (!result.ok) return;
       expect(result.data.permission).toBe("admin");
       expect(result.data.githubTokenConfigured).toBe(true);
-      expect(calls).toEqual(["space.getDetail", "access.list", "apiKeys.list", "wormholes.listConfigured", "githubToken.has"]);
+      expect(result.data.deletion).toEqual({ open: 3, done: 1, tags: 1, templates: 2 });
+      expect(calls).toEqual([
+        "space.getDetail",
+        "access.list",
+        "apiKeys.list",
+        "wormholes.listConfigured",
+        "githubToken.has",
+        "space.deletionScope",
+      ]);
     });
 
     test("fails closed before loading settings data", async () => {

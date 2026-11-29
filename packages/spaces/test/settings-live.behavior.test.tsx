@@ -62,6 +62,7 @@ const context = (name: string): SpaceSettingsContext => ({
   apiKeys: [],
   wormholes: [],
   githubTokenConfigured: false,
+  deletion: null,
 });
 if (!isServer) {
   mock.module("@/api/client", () => ({

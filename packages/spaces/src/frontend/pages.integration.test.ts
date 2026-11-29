@@ -213,7 +213,8 @@ const STATEMENTS = {
   week: 35,
   day: 47,
   "list with item": 56,
-  settings: 27,
+  // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
+  settings: 28,
   calendar: 19,
   admin: 16,
 };
@@ -374,6 +375,25 @@ suite("every Spaces page's first view (integration)", () => {
       // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
       expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
     }
+  });
+
+  // The danger zone names what deleting the Space takes away (mockup v6): its open and done items, tags and templates,
+  // counted on the server. The one-column Space holds three open tasks; the test adds one done task, a tag and two
+  // templates, so the line shows singular and plural.
+  test("the danger zone names what deleting the Space takes away, counted on the server", async () => {
+    const fixture = await seed(USUAL);
+    const [space] = await sql<{ id: string; column_id: string }[]>`
+      SELECT s.id, c.id AS column_id FROM spaces.spaces s JOIN spaces.columns c ON c.space_id = s.id WHERE s.short_id = ${fixture.single}`;
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, rank, completed_at)
+      VALUES (${shortId()}, ${space!.id}::uuid, ${space!.column_id}::uuid, 'Finished', 9 * 1024, ${NOW}::timestamptz)`;
+    await sql`INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${shortId()}, ${space!.id}::uuid, 'Only tag', '#6366f1')`;
+    await sql`INSERT INTO spaces.item_templates (short_id, space_id, kind, name)
+      VALUES (${shortId()}, ${space!.id}::uuid, 'task', 'Weekly'), (${shortId()}, ${space!.id}::uuid, 'event', 'Review')`;
+    const response = await server.request(`${origin}/app/spaces/${fixture.single}/settings?tab=general`, {
+      headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Deletes 3 open and 1 done item, 1 tag, 2 templates and every comment. This cannot be undone.");
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.

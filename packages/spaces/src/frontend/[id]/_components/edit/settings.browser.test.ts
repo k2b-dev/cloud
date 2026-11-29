@@ -81,9 +81,9 @@ describe("a Space's settings on v2", () => {
       try {
         const zone = tab.locator("#danger").getByRole("group", { name: "Danger zone" });
         expect(await zone.getAttribute("data-k2-part")).toBe("DangerZone");
-        await expect(
-          zone.getByText("Permanently delete this Space, its items, tags, and comments. This cannot be undone.").count(),
-        ).resolves.toBe(1);
+        // the row names what deleting takes away, as the mockup does
+        const line = "Deletes 41 open and 318 done items, 12 tags, 2 templates and every comment. This cannot be undone.";
+        await expect(zone.getByText(line).count()).resolves.toBe(1);
         const remove = zone.getByRole("button", { name: "Delete Space" });
         expect(await remove.count()).toBe(1);
         expect(await tab.getByRole("button", { name: "Delete Space" }).count()).toBe(1);

@@ -21,6 +21,7 @@ import {
 import { createEffect, createSignal, on, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
+import type { SpaceSettingsContext } from "@/settings-context";
 import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-colors";
 import { useSpaceMessages } from "../../messages";
 import {
@@ -284,7 +285,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
 }
 
 /** Deleting the Space with everything in it, after one question. */
-export function DangerSection(props: { spaceId: string; spaceName: string }) {
+export function DangerSection(props: { spaceId: string; spaceName: string; deletion: SpaceSettingsContext["deletion"] }) {
   const m = useSpaceMessages();
   const toast = useToast();
   const remove = mutations.create<void, void>({
@@ -312,7 +313,8 @@ export function DangerSection(props: { spaceId: string; spaceName: string }) {
         items={[
           {
             title: m.deleteSpace,
-            text: m.deleteSpaceDescription,
+            // what deleting takes away, counted by the server; the general sentence where no count came
+            text: props.deletion ? m.deleteSpaceScope(props.deletion) : m.deleteSpaceDescription,
             action: { label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() },
           },
         ]}

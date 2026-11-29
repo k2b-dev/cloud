@@ -78,6 +78,7 @@ export const spacesService = {
     },
     get: spaces.get,
     getDetail: spaces.getDetail,
+    deletionScope: spaces.getDeletionScope,
     create: spaces.create,
     update: spaces.update,
     remove: spaces.remove,
