@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { closePlatformClients, sql } from "../../packages/cloud/src/runtime/clients";
 import { connections } from "../../packages/cloud/src/runtime/connections";
+import { requireDatabaseUrl, suiteFor } from "../../scripts/fixtures/test-infra";
 import { migrateIntegrationDatabase } from "./integration-migrations";
-import { requireDatabaseUrl, suiteFor } from "./test-infra";
 
 afterAll(closePlatformClients);
 
