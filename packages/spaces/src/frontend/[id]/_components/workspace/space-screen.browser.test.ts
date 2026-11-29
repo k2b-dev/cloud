@@ -422,6 +422,33 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The frame's facts (spaces.css `.dfacts`, coordinator review 29.11.): Due, Assigned and Status in ONE row at 1440, also
+  // for three people, and they read as values: no chevron at rest; it shows under the pointer and with the focus, and
+  // the value itself opens its editor.
+  for (const id of ["Item01", "Item05"])
+    test(`1440 ${id}: an open task's three facts stand in one row and read as values`, async () => {
+      const { context, tab, errors } = await open(wide, `/app/spaces/Space1?view=list&item=${id}`);
+      try {
+        const facts = tab.locator('[data-k2-part="Pane"][data-detail] .it-dfacts > div');
+        await facts.first().waitFor();
+        expect(await facts.locator("dt").allTextContents()).toEqual(["Due", "Assigned", "Status"]);
+        const tops = await facts.evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+        expect(new Set(tops).size).toBe(1);
+        const chevrons = facts.locator('[data-name="chevron-down"]');
+        expect(await chevrons.count()).toBe(3);
+        const shown = () => chevrons.evaluateAll((all) => all.map((icon) => getComputedStyle(icon).display !== "none"));
+        expect(await shown()).toEqual([false, false, false]);
+        const status = facts.nth(2).locator("dd").getByRole("button");
+        await status.hover();
+        expect((await shown())[2]).toBe(true);
+        await status.click();
+        await tab.getByRole("menu").waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // The frame's body under the identity head (item.port.css): Properties as a label column with its values and the
   // item's reactions under them, its deed ("Edit item") in its head.
   test("an open task's properties stand in the frame's section: a label column, Edit item in the head", async () => {

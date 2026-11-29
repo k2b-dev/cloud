@@ -89,12 +89,13 @@
   text-decoration: underline;
 }
 
-/* the three key facts beside each other, under the name; where a value is too long for one row they wrap, never overlap
-   (the mockup's grid of three columns, as a wrapping row) */
+/* the three key facts beside each other in ONE row under the name (spaces.css: `.dfacts`, a grid of three columns that
+   may give way, 32 px apart); a value too long for its column is cut, never wrapped under the others */
 .it-dfacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  justify-content: start;
+  gap: 0 32px;
   margin: 14px 0 0 54px;
 }
 .it-dfacts > div {
@@ -116,6 +117,22 @@
   white-space: nowrap;
   min-width: 0;
   color: var(--k2-n950);
+}
+/* the facts read as values (mockup v6: no control chrome at rest): the value stands on its label's edge, and the chevron
+   of its editor shows only under the pointer and with the focus, beside the value in the column's gap, so it takes no
+   width and nothing moves */
+:root .it-dfacts dd [data-k2-part="Button"] {
+  position: relative;
+  padding-inline: 0;
+}
+.it-dfacts dd [data-name="chevron-down"] {
+  display: none;
+}
+:root .it-dfacts dd :is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
+  display: inline-block;
+  position: absolute;
+  left: 100%;
+  margin-left: 2px;
 }
 .it-state {
   display: inline-flex;
@@ -377,8 +394,10 @@
     font-size: 17px;
     line-height: 22px;
   }
+  /* the phone's facts: two columns, Status under Due (spaces.css at 600 px) */
   .it-dfacts {
     margin: 14px 0 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px 16px;
   }
 }
