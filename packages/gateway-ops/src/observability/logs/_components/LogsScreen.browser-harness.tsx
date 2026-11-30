@@ -5,6 +5,5 @@ import { LogsScreenFixture } from "./logs-screen.fixture";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = document.documentElement.dataset.state === "loadfail" ? "loadfail" : "normal";
-const fixture = document.documentElement.dataset.fixture === "worst" ? "worst" : undefined;
-render(() => <LogsScreenFixture search={location.search} locale={document.documentElement.lang} state={state} fixture={fixture} />, host);
+render(() => <LogsScreenFixture search={location.search} locale={document.documentElement.lang} state={state} />, host);
 document.body.dataset.ready = "true";

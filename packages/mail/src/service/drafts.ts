@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
-import { logger } from "@k2b/cloud/services";
+import { logger, toPgTextArray } from "@k2b/cloud/services";
 import { SharedTextBoundaryError } from "@k2b/cloud/shared-text";
 import { err, fail, isServiceError, ok, type Result } from "@k2b/stdlib";
 import { ConflictError, CursorMismatchError } from "@k2b/sync";
@@ -69,7 +69,7 @@ import {
 } from "./draft-document-log";
 import { withDraftDocumentReplacement } from "./draft-document-replacement";
 import { recordDraftDocumentRevision } from "./draft-document-revision";
-import { lockDraftDocumentInTransaction } from "./draft-documents";
+import { lockDraftDocumentInTransaction, readDraftDocument as readSharedDraftDocument } from "./draft-documents";
 import { newDraftEditMode } from "./draft-edit-mode";
 import { proveQuarantinedDraftHistory } from "./draft-quarantine-proof";
 import { retireDraftInTransaction } from "./draft-retirement";
@@ -81,10 +81,16 @@ export { hasDraftCreationContent } from "./reply-draft-box";
 
 import { requireDraftLeaseAvailable, withOwnedDraftLease } from "./draft-leases";
 import { MAX_DRAFT_ATTACHMENTS } from "./draft-provider-mime";
-import { enqueueDraftProjection, enqueueDraftProjectionSnapshot, queueDraftProjectionInTransaction } from "./draft-provider-projection";
+import {
+  enqueueDraftProjection,
+  enqueueDraftProjectionSnapshot,
+  queueDraftProjectionInTransaction,
+  retireDraftProjectionInTransaction,
+} from "./draft-provider-projection";
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { stripMailSubjectPrefixes } from "./message-threading";
 import type { AttachmentDownload } from "./messages";
+import { assessMessages, attachmentsBlocked, sourceMessageLinksDisabled } from "./security";
 
 const InternalIdSchema = z.string().uuid();
 /**
@@ -335,6 +341,8 @@ const actorFromColumns = (kind: DraftActor["kind"], id: string | null): DraftAct
         : { kind: "system" };
 
 const conflict = (message: string): Result<never> => fail({ code: "CONFLICT", message, status: 409 });
+/** A refused revision write names the draft's current revision, so a client can reread and retry. */
+const revisionConflict = (message: string, revision: number): Result<never> => fail({ code: "CONFLICT", message, status: 409, revision });
 
 const mapDraft = (row: DbDraft): MailDraft => ({
   id: row.id,
@@ -543,6 +551,10 @@ const copyForwardAttachments = async (params: {
   sourceMessageId: string;
   forwarded: boolean;
 }): Promise<Result<number>> => {
+  // The attachments of a message whose links a policy turns off stay closed: a forward or copy leaves them out.
+  const blocked = await sourceMessageLinksDisabled(params.sourceMessageId);
+  if (!blocked.ok) return blocked;
+  if (blocked.data) return ok(0);
   const [invalid] = await params.db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -594,6 +606,12 @@ const copyForwardAttachments = async (params: {
   return ok(source.length);
 };
 
+/** The copies of a source message's attachments into a draft, for tests of what they leave out. */
+export const __test = {
+  copyForwardAttachments: (params: Parameters<typeof copyForwardAttachments>[0]) => copyForwardAttachments(params),
+  prepareSourceAttachments: (db: typeof sql, sourceMessageId: string) => prepareSourceAttachments(db, sourceMessageId),
+};
+
 const storeRecoveryCopy = async (params: {
   db: typeof sql;
   draftId: string;
@@ -622,8 +640,10 @@ const storeRecoveryCopy = async (params: {
   `;
   if (stored && params.includeAttachments)
     await params.db`
-      INSERT INTO mail.draft_recovery_attachments (recovery_copy_id, blob_id, filename, content_type, byte_length, content_hash, position)
-      SELECT ${stored.id}::uuid, blob_id, filename, content_type, byte_length, content_hash, position
+      INSERT INTO mail.draft_recovery_attachments (
+        recovery_copy_id, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
+      )
+      SELECT ${stored.id}::uuid, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
       FROM mail.draft_attachments WHERE draft_id = ${params.draftId}::uuid AND removed_at IS NULL
     `;
 };
@@ -686,6 +706,10 @@ export const draftAttachmentCapacity = (totals: { count: number; bytes: number }
 
 const prepareSourceAttachments = async (db: typeof sql, sourceMessageId: string | null): Promise<Result<DraftAttachment[]>> => {
   if (!sourceMessageId) return ok([]);
+  // as copyForwardAttachments: a source whose links a policy turns off brings no attachments
+  const blocked = await sourceMessageLinksDisabled(sourceMessageId);
+  if (!blocked.ok) return blocked;
+  if (blocked.data) return ok([]);
   const [invalid] = await db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -861,7 +885,7 @@ const insertComposeDraftInTransaction = async (params: {
     if (existing) {
       const access = await requireDraftAccess(params.context, params.mailboxId, existing.id, "write", params.db);
       if (!access.ok) return access;
-      if (params.rejectOccupiedContent) return fail(replyDraftOccupied(existing.short_id));
+      if (params.rejectOccupiedContent) return fail(replyDraftOccupied(existing, params.prepared.intent));
       if (params.rejectDifferentContent) {
         const storedDraft = mapDraft(existing);
         const stored = internalDraftEditableContentSchema.strip().parse(storedDraft);
@@ -890,7 +914,7 @@ const insertComposeDraftInTransaction = async (params: {
           (await sha256Json(quoteHashContent({ ...stored, ...storedSignature.data }))) !==
           (await sha256Json(quoteHashContent({ ...incoming, ...incomingSignature.data })))
         )
-          return fail(replyDraftOccupied(existing.short_id));
+          return fail(replyDraftOccupied(existing, params.prepared.intent));
       }
       const adopted = await refreshDraftAdoption({ db: params.db, draftId: existing.id });
       const suggestionRequest = params.actor.kind === "service_account" && !humanDraftEditor(params.context) && !params.adopted;
@@ -1854,6 +1878,199 @@ export const switchDraftIntent = async (params: {
   }
 };
 
+/** Outbox states in which a send of the draft is still pending or unresolved. */
+const PENDING_SEND_STATES = toPgTextArray([
+  "scheduled",
+  "undo_window",
+  "sending",
+  "accepted",
+  "sent_sync_pending",
+  "unknown",
+  "needs_attention",
+]);
+/** Why a draft cannot move; the client words the refusal and disables what cannot move up front. */
+export type DraftMoveRefusal = "not_new_message" | "not_draft_state" | "send_pending" | "same_mailbox";
+const moveRefused = (reason: DraftMoveRefusal, message: string): Result<never> =>
+  fail({ code: "DRAFT_MOVE_NOT_ALLOWED", message, status: 409, reason });
+
+/**
+ * Moves a new-message draft to another mailbox, sent from one of that mailbox's verified senders: picking an
+ * address of another mailbox in "From" takes the draft there. It needs mailbox-wide write in both mailboxes. The
+ * attachments stay; a copy from a message whose attachments a policy blocks refuses the move. The source mailbox's
+ * signature leaves the body and the target sender's default signature takes its place. A provider copy in the
+ * source mailbox retires and the draft exports to the target. A repeat with the same revision returns the moved draft.
+ */
+export const moveDraft = async (params: {
+  context: MailRequestContext;
+  mailboxId: string;
+  draftId: string;
+  targetMailboxId: string;
+  senderIdentityId: string;
+  expectedRevision: number;
+}): Promise<Result<MailDraft>> => {
+  if (!Number.isSafeInteger(params.expectedRevision) || params.expectedRevision < 1) return fail(err.badInput("Invalid draft revision"));
+  if (params.targetMailboxId === params.mailboxId) return moveRefused("same_mailbox", "The draft is already in this mailbox");
+  const actor = mutableActor(params.context);
+  if (!actor) return fail(err.forbidden("Draft editor is invalid"));
+  const moved = (row: { mailbox_id: string; sender_identity_id: string; revision: string | number }) =>
+    row.mailbox_id === params.targetMailboxId &&
+    row.sender_identity_id === params.senderIdentityId &&
+    Number(row.revision) === params.expectedRevision + 1;
+  const [before] = await sql<{ mailbox_id: string; sender_identity_id: string; revision: string | number }[]>`
+    SELECT mailbox_id, sender_identity_id, revision FROM mail.drafts WHERE id = ${params.draftId}::uuid AND origin = 'user'`;
+  if (!before || (before.mailbox_id !== params.mailboxId && !moved(before))) return fail(err.notFound("Draft"));
+  // A repeat after a lost response finds the draft moved already; the lease check below reads the source mailbox.
+  if (!moved(before)) {
+    const lease = await requireDraftLeaseAvailable(params);
+    if (!lease.ok) return lease;
+  }
+  try {
+    let retirementSnapshotId: string | null = null;
+    const result = await withDraftDocumentReplacement(params.draftId, async (tx, replace) => {
+      for (const mailboxId of [params.mailboxId, params.targetMailboxId]) {
+        const allowed = await requireMailboxPermission(params.context, mailboxId, "write", tx);
+        if (!allowed.ok) return allowed;
+      }
+      let [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+        WHERE d.id = ${params.draftId}::uuid AND d.origin = 'user' FOR UPDATE OF d`;
+      if (!row) return fail(err.notFound("Draft"));
+      if (moved(row)) return ok(mapDraft(row));
+      if (row.mailbox_id !== params.mailboxId) return fail(err.notFound("Draft"));
+      if (Number(row.revision) !== params.expectedRevision)
+        return revisionConflict("Draft changed before it could move", Number(row.revision));
+      if (row.intent !== "new" || row.conversation_id || row.source_message_id)
+        return moveRefused("not_new_message", "Only a new message can move to another mailbox");
+      if (row.state !== "draft") return moveRefused("not_draft_state", "Only an unsent draft can move to another mailbox");
+      const [pending] = await tx<{ pending: boolean }[]>`SELECT
+        (SELECT doc_frozen_cursor IS NOT NULL FROM mail.drafts WHERE id = ${row.id}::uuid)
+        OR EXISTS (SELECT 1 FROM mail.outbox_submissions WHERE draft_id = ${row.id}::uuid AND state = ANY(${PENDING_SEND_STATES}::text[]))
+        OR EXISTS (SELECT 1 FROM mail.draft_document_sends WHERE draft_id = ${row.id}::uuid AND close_pending) AS pending`;
+      if (pending?.pending) return moveRefused("send_pending", "A send of this draft is pending");
+      const writable = await requireDraftContentWrite({ db: tx, context: params.context, draftId: row.id });
+      if (!writable.ok) return writable;
+      if (row.edit_mode === "shared") {
+        const locked = await lockDraftDocumentInTransaction({ ...params, db: tx });
+        if (!locked.ok) return locked;
+        const projected = await locked.data.project();
+        if (!projected.ok) return projected;
+        // Pending browser edits must be saved before the person retries the move.
+        if (projected.data.revision !== params.expectedRevision)
+          return revisionConflict("Draft changed before it could move", projected.data.revision);
+        [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
+        if (!row) return fail(err.notFound("Draft"));
+      }
+      // The target mailbox's people must not receive what a policy keeps closed in the source mailbox.
+      // One assessment per source mailbox, in this transaction; a purged source message has nothing left to close.
+      const sources = await tx<{ id: string; mailbox_id: string }[]>`SELECT DISTINCT message.id, message.mailbox_id
+        FROM mail.draft_attachments attachment JOIN mail.message_contents message ON message.id = attachment.copied_source_message_id
+        WHERE attachment.draft_id = ${row.id}::uuid AND attachment.removed_at IS NULL`;
+      for (const mailboxId of new Set(sources.map((source) => source.mailbox_id))) {
+        const ids = sources.filter((source) => source.mailbox_id === mailboxId).map((source) => source.id);
+        const assessed = await assessMessages(mailboxId, ids, tx);
+        if (!assessed.ok) return assessed;
+        if ([...assessed.data.values()].some((assessment) => assessment.linksDisabled)) return attachmentsBlocked();
+      }
+      const identity = await validateIdentity({ mailboxId: params.targetMailboxId, senderIdentityId: params.senderIdentityId, db: tx });
+      if (!identity.ok) return identity;
+      // The source mailbox's signature leaves the body; the target sender's default signature follows it, when selectable.
+      const stripped = await resolveDraftSignature({
+        db: tx,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        stored: { body: row.body_markdown, signatureTemplateId: row.signature_template_id },
+        body: row.body_markdown,
+        requested: undefined,
+      });
+      if (!stripped.ok) return stripped;
+      const defaultSignature = await resolveDefaultSignatureTemplateId({
+        db: tx,
+        context: params.context,
+        mailboxId: params.targetMailboxId,
+        senderIdentityId: params.senderIdentityId,
+      });
+      const signatureTemplateId =
+        defaultSignature && (await requireSelectableSignature(tx, params.context, params.targetMailboxId, defaultSignature)).ok
+          ? defaultSignature
+          : null;
+      const content: DraftEditableContent = {
+        ...internalDraftEditableContentSchema.strip().parse(mapDraft(row)),
+        senderIdentityId: params.senderIdentityId,
+        signatureTemplateId,
+        body: stripped.data.body,
+      };
+      let state: Uint8Array | null = null;
+      let cursor: string | null = null;
+      if (row.edit_mode === "shared") {
+        // The document names the source mailbox's sender and signature, so the target mailbox gets a new generation.
+        const publicContent = await publicDraftContent(tx, params.targetMailboxId, content);
+        if (!publicContent.ok) return publicContent;
+        const doc = createDraftDocument(publicContent.data);
+        try {
+          state = Y.encodeStateAsUpdate(doc);
+        } finally {
+          doc.destroy();
+        }
+        if (!replace) throw new Error("Draft editing mode changed; retry the replacement");
+        cursor = await replace(String(row.doc_generation));
+      }
+      // The source mailbox's provider copy retires there; the next export goes to the target mailbox.
+      retirementSnapshotId = await retireDraftProjectionInTransaction({ db: tx, draftId: row.id });
+      await tx`UPDATE mail.drafts SET mailbox_id = ${params.targetMailboxId}::uuid,
+        sender_identity_id = ${params.senderIdentityId}::uuid, signature_template_id = ${signatureTemplateId}::uuid,
+        body_markdown = ${content.body},
+        derived_from_message_id = NULL, derivation_kind = NULL, derivation_key = NULL, derivation_request_hash = NULL,
+        revision = revision + 1, last_editor_kind = ${actor.kind}, last_editor_id = ${actorId(actor)}::uuid,
+        adopted_at = CASE WHEN ${humanDraftEditor(params.context)} THEN coalesce(adopted_at, now()) ELSE adopted_at END,
+        doc_generation = doc_generation + CASE WHEN edit_mode = 'shared' THEN 1 ELSE 0 END,
+        doc_cursor = CASE WHEN edit_mode = 'shared' THEN ${cursor} ELSE doc_cursor END,
+        doc_seq = CASE WHEN edit_mode = 'shared' THEN ${cursor ? mailDraftDocumentLog.topic().cursorSequence(cursor) : null} ELSE doc_seq END,
+        doc_state = CASE WHEN edit_mode = 'shared' THEN ${state ? Buffer.from(state) : null} ELSE doc_state END
+        WHERE id = ${row.id}::uuid`;
+      // Each mailbox shows the move in its events: the draft leaves one and arrives in the other. The existing feed actions
+      // keep the feed's partial index in use. The other mailbox stays an internal ID for the audit, which the public
+      // projection drops, so neither mailbox's readers learn it; `reason` and `moved` mark the move for the presentation.
+      const revision = params.expectedRevision + 1;
+      await insertActivity({
+        db: tx,
+        mailboxId: params.mailboxId,
+        conversationId: null,
+        actor,
+        action: "draft.discarded",
+        targetType: "draft",
+        targetId: row.id,
+        metadata: { revision, reason: "moved", movedToMailboxId: params.targetMailboxId },
+      });
+      await insertActivity({
+        db: tx,
+        mailboxId: params.targetMailboxId,
+        conversationId: null,
+        actor,
+        action: "draft.created",
+        targetType: "draft",
+        targetId: row.id,
+        metadata: { revision, moved: "in", movedFromMailboxId: params.mailboxId },
+      });
+      // Recovery copies hold the source mailbox's text, which its people may have removed on purpose; they stay behind.
+      await tx`DELETE FROM mail.draft_recovery_copies WHERE draft_id = ${row.id}::uuid`;
+      // An agent's idempotent retry in the source mailbox must create a new draft there, not find this one.
+      await tx`DELETE FROM mail.draft_suggestion_requests WHERE draft_id = ${row.id}::uuid`;
+      await recordDraftDocumentRevision({ db: tx, context: params.context, mailboxId: params.targetMailboxId, draftId: row.id });
+      await queueDraftProjectionInTransaction({ db: tx, draftId: row.id });
+      await enqueueMailInvalidation(tx, { mailboxId: params.mailboxId, conversationId: null });
+      await enqueueMailInvalidation(tx, { mailboxId: params.targetMailboxId, conversationId: null });
+      const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${row.id}::uuid`;
+      return saved ? ok(mapDraft(saved)) : fail(err.internal("Draft move returned no row"));
+    });
+    if (result.ok) mailLive.wake();
+    if (result.ok && retirementSnapshotId) await enqueueDraftProjectionSnapshot(retirementSnapshotId);
+    return wakeDraftProjection(result);
+  } catch (error) {
+    if (isDraftDocumentStreamFull(error)) return draftDocumentStreamFull();
+    log.error("Failed to move draft", { draftId: params.draftId, error });
+    return fail(err.internal("Failed to move draft"));
+  }
+};
+
 export const acknowledgeDraftConsolidation = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1920,7 +2137,10 @@ export const updateDraft = async (params: {
       if (!writable.ok) return writable;
       if (current.state !== "draft") {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Draft can no longer be edited; the submitted content was saved as a recovery copy");
+        return revisionConflict(
+          "Draft can no longer be edited; the submitted content was saved as a recovery copy",
+          Number(current.revision),
+        );
       }
       if (current.edit_mode === "shared") {
         // Normalize legacy PUTs before compiling their document update, just as
@@ -1936,7 +2156,10 @@ export const updateDraft = async (params: {
         if (!signature.ok) {
           if (Number(current.revision) === params.expectedRevision) return signature;
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         const content = await publicDraftContent(tx, params.mailboxId, {
           ...parsed.data,
@@ -1948,7 +2171,10 @@ export const updateDraft = async (params: {
           : content;
         if (!locked.ok) {
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         if (!content.ok) return content;
         const merged = await locked.data
@@ -1964,7 +2190,10 @@ export const updateDraft = async (params: {
         if (!merged.ok && (merged.error.code === "DRAFT_DOCUMENT_STREAM_FULL" || merged.error.code === "DRAFT_ADOPTED")) return merged;
         if (!merged.ok || merged.data.status === "recoveryRequired") {
           await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-          return conflict("Draft update requires recovery; the submitted content was saved as a recovery copy");
+          return revisionConflict(
+            "Draft update requires recovery; the submitted content was saved as a recovery copy",
+            Number(current.revision),
+          );
         }
         if (merged.data.status === "pendingPersistence") return pending();
         const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
@@ -1972,12 +2201,15 @@ export const updateDraft = async (params: {
       }
       const staleRecovery = async () => {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Draft changed; the submitted content was saved as a recovery copy");
+        return revisionConflict("Draft changed; the submitted content was saved as a recovery copy", Number(current.revision));
       };
       const identity = await validateIdentity({ mailboxId: params.mailboxId, senderIdentityId: parsed.data.senderIdentityId, db: tx });
       if (!identity.ok) {
         await storeRecoveryCopy({ db: tx, draftId, baseRevision: params.expectedRevision, content: parsed.data, actor });
-        return conflict("Sender identity is no longer available; the submitted content was saved as a recovery copy");
+        return revisionConflict(
+          "Sender identity is no longer available; the submitted content was saved as a recovery copy",
+          Number(current.revision),
+        );
       }
       const signature = await resolveDraftSignature({
         db: tx,
@@ -2285,6 +2517,9 @@ const readDraft = async (context: MailRequestContext, mailboxId: string, draftId
     return ok({ ...mapDraft(row), ...(moved ?? {}) });
   });
 
+/** The recovery list shows this many copies; a copy beyond it would be unreachable. */
+export const MAX_DRAFT_RECOVERY_COPIES = 100;
+
 export const listDraftRecoveryCopies = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -2300,7 +2535,7 @@ export const listDraftRecoveryCopies = async (params: {
       AND draft.mailbox_id = ${params.mailboxId}::uuid
       AND draft.origin = 'user'
     ORDER BY recovery.created_at DESC, recovery.id DESC
-    LIMIT 100
+    LIMIT ${MAX_DRAFT_RECOVERY_COPIES}
   `;
   return ok(rows.map(mapRecoveryCopy));
 };
@@ -2422,9 +2657,10 @@ export const restoreDraftRecoveryCopy = async (params: {
                 byte_length: string | number;
                 content_hash: string;
                 position: number;
+                copied_source_message_id: string | null;
               }[]
             >`
-                SELECT blob_id, filename, content_type, byte_length, content_hash, position
+                SELECT blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
                 FROM mail.draft_recovery_attachments
                 WHERE recovery_copy_id = ${copy.id}::uuid
                 ORDER BY position
@@ -2443,7 +2679,7 @@ export const restoreDraftRecoveryCopy = async (params: {
               "draftAttachment",
               (db, shortId) => db`
                 INSERT INTO mail.draft_attachments (
-                  short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position
+                  short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position, copied_source_message_id
                 ) VALUES (
                   ${shortId},
                   ${draftId}::uuid,
@@ -2452,7 +2688,8 @@ export const restoreDraftRecoveryCopy = async (params: {
                   ${attachment.content_type},
                   ${Number(attachment.byte_length)},
                   ${attachment.content_hash},
-                  ${firstPosition + attachment.position}
+                  ${firstPosition + attachment.position},
+                  ${attachment.copied_source_message_id}::uuid
                 )
               `,
             );
@@ -3032,7 +3269,16 @@ export const recoverQuarantinedDraft = async (params: {
   }
 };
 
-/** Preserve the device's whole document, including deletions, after its generation was sent. */
+type RestOutcome =
+  | { status: "unchanged"; durableSourceState: Uint8Array }
+  | { status: "kept" | "recovered"; draft: MailDraft; durableSourceState: Uint8Array };
+
+/**
+ * Preserve the device's whole document, including deletions, after its generation was sent or discarded,
+ * or when the room refused it on the open generation. The outcome says where the text went:
+ * `unchanged` (nothing beyond the stored draft), `kept` (a recovery copy of the existing `draft`),
+ * or `recovered` (a separate new `draft`).
+ */
 export const recoverDraftDocumentRest = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -3040,11 +3286,7 @@ export const recoverDraftDocumentRest = async (params: {
   generation: string;
   clientId: string;
   state: Uint8Array;
-}): Promise<
-  Result<
-    { status: "unchanged"; durableSourceState: Uint8Array } | { status: "recovered"; draft: MailDraft; durableSourceState: Uint8Array }
-  >
-> => {
+}): Promise<Result<RestOutcome>> => {
   const local = new Y.Doc();
   const frozen = new Y.Doc();
   try {
@@ -3052,7 +3294,12 @@ export const recoverDraftDocumentRest = async (params: {
     const content = draftDocumentContent(local);
     const actor = mutableActor(params.context);
     if (!actor) return fail(err.forbidden("Draft editor is invalid"));
-    return await sql.begin(async (db) => {
+    // An open draft's current text is its SQL snapshot plus the retained log, as every editor reads it.
+    // Read it before the row lock: the document read takes that lock in its own transaction.
+    const live = await readSharedDraftDocument({ context: params.context, mailboxId: params.mailboxId, draftId: params.draftId }).catch(
+      () => null,
+    );
+    const result = await sql.begin(async (db) => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
       if (!allowed.ok) return allowed;
       const [source] = await db<
@@ -3063,19 +3310,35 @@ export const recoverDraftDocumentRest = async (params: {
           state: string;
           edit_mode: string;
           doc_generation: string | number;
+          doc_history_complete: boolean;
+          revision: string | number;
         }[]
       >`
-        SELECT conversation_id, intent, source_message_id, state, edit_mode, doc_generation FROM mail.drafts
+        SELECT conversation_id, intent, source_message_id, state, edit_mode, doc_generation, doc_history_complete, revision
+        FROM mail.drafts
         WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid AND origin = 'user' FOR UPDATE
       `;
       if (!source) return fail(err.notFound("Draft"));
       const currentAccess = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
       if (!currentAccess.ok) return currentAccess;
-      const [existing] = await db<{ rest_draft_id: string | null; source_state: Uint8Array }[]>`
-        SELECT rest_draft_id, source_state FROM mail.draft_document_rests
+      const [existing] = await db<{ rest_draft_id: string | null; kept_draft_id: string | null; source_state: Uint8Array }[]>`
+        SELECT rest_draft_id, kept_draft_id, source_state FROM mail.draft_document_rests
         WHERE source_draft_id = ${params.draftId}::uuid AND generation = ${params.generation}::bigint
           AND actor_kind = ${actor.kind} AND actor_id = ${actorId(actor)}::uuid AND client_id = ${params.clientId}::uuid
       `;
+      const remember = async (target: { rest?: string; kept?: string }) => {
+        await db`
+          INSERT INTO mail.draft_document_rests
+            (source_draft_id, generation, actor_kind, actor_id, client_id, rest_draft_id, kept_draft_id, source_state)
+          VALUES (${params.draftId}::uuid, ${params.generation}::bigint, ${actor.kind}, ${actorId(actor)}::uuid,
+            ${params.clientId}::uuid, ${target.rest ?? null}::uuid, ${target.kept ?? null}::uuid, ${Buffer.from(params.state)})
+        `;
+      };
+      const answer = async (status: "kept" | "recovered", draftId: string): Promise<Result<RestOutcome>> => {
+        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
+        if (!draft) throw new Error("Recovery draft was not retained");
+        return ok({ status, draft: mapDraft(draft), durableSourceState: params.state });
+      };
       if (existing) {
         const old = new Y.Doc();
         try {
@@ -3088,12 +3351,17 @@ export const recoverDraftDocumentRest = async (params: {
         } finally {
           old.destroy();
         }
-        if (!existing.rest_draft_id) return ok({ status: "unchanged" as const, durableSourceState: existing.source_state });
-        const access = await requireDraftAccess(params.context, params.mailboxId, existing.rest_draft_id, "read", db);
+        const target = existing.rest_draft_id ?? existing.kept_draft_id;
+        if (!target) return ok({ status: "unchanged" as const, durableSourceState: existing.source_state });
+        const access = await requireDraftAccess(params.context, params.mailboxId, target, "read", db);
         if (!access.ok) return access;
-        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${existing.rest_draft_id}::uuid`;
+        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${target}::uuid`;
         return draft
-          ? ok({ status: "recovered" as const, draft: mapDraft(draft), durableSourceState: existing.source_state })
+          ? ok({
+              status: existing.rest_draft_id ? ("recovered" as const) : ("kept" as const),
+              draft: mapDraft(draft),
+              durableSourceState: existing.source_state,
+            })
           : fail(err.notFound("Rest draft"));
       }
       const [boundary] = await db<{ state: Uint8Array }[]>`
@@ -3104,19 +3372,42 @@ export const recoverDraftDocumentRest = async (params: {
       // ever existed; an equal discarded body still deserves a new draft.
       const discarded =
         source.state === "discarded" && source.edit_mode === "shared" && String(source.doc_generation) === params.generation;
-      if (!boundary && !discarded) return conflict("The send boundary is unavailable. Keep the device's text for recovery.");
+      // The room refused the device's input on its still-open generation, for
+      // example a base behind the pruned log prefix. Every reload sends the same
+      // stored input again, so it leaves only as a copy; it never enters the
+      // generation unvalidated. A reply keeps it as a recovery copy of itself.
+      // Incomplete history keeps its explicit recovery; only a person's device refuses input.
+      const open =
+        !boundary &&
+        source.state === "draft" &&
+        source.edit_mode === "shared" &&
+        source.doc_history_complete &&
+        String(source.doc_generation) === params.generation &&
+        live?.ok === true &&
+        live.data.lifecycle === "draft" &&
+        live.data.historyComplete &&
+        live.data.generation === params.generation;
+      if (!boundary && !discarded && !open) return conflict("The send boundary is unavailable. Keep the device's text for recovery.");
+      if (open && !humanDraftEditor(params.context)) return fail(err.forbidden("Only a person's device can keep refused draft input"));
       if (boundary) Y.applyUpdate(frozen, boundary.state);
+      else if (open && live?.ok) Y.applyUpdate(frozen, live.data.fresh.state);
       if (!discarded && JSON.stringify(content) === JSON.stringify(draftDocumentContent(frozen))) {
         // Equal visible content can still contain newer item identities and
         // deletions (type then undo). Commit that exact source before allowing
         // the device to clear it; the send snapshot cannot cover those bytes.
-        await db`
-          INSERT INTO mail.draft_document_rests (source_draft_id, generation, actor_kind, actor_id, client_id, rest_draft_id, source_state)
-          VALUES (${params.draftId}::uuid, ${params.generation}::bigint, ${actor.kind}, ${actorId(actor)}::uuid,
-            ${params.clientId}::uuid, NULL, ${Buffer.from(params.state)})
-        `;
+        await remember({});
         return ok({ status: "unchanged" as const, durableSourceState: params.state });
       }
+      // The recovery list shows the newest MAX_DRAFT_RECOVERY_COPIES copies of a draft, restored or not.
+      // Count exactly those rows before adding one: a copy beyond them would be unreachable.
+      const copiesFull = async (draftId: string) => {
+        const [held] = await db<{ copies: number }[]>`SELECT count(*)::int AS copies
+          FROM mail.draft_recovery_copies WHERE draft_id = ${draftId}::uuid`;
+        return (held?.copies ?? 0) >= MAX_DRAFT_RECOVERY_COPIES;
+      };
+      const tooManyCopies = () =>
+        conflict("This draft holds too many recovery copies. Restore or discard some, then retry; keep the device's text");
+      if (open && (await copiesFull(params.draftId))) return tooManyCopies();
       const [sender] = await db<{ id: string }[]>`
         SELECT id FROM mail.sender_identities WHERE short_id = ${content.senderIdentityId} AND mailbox_id = ${params.mailboxId}::uuid
       `;
@@ -3141,31 +3432,56 @@ export const recoverDraftDocumentRest = async (params: {
       // Recovery keeps the exact source, never signature-strips or appends defaults.
       if (signature.data.body !== content.body) return conflict("The recovery text requires review; keep the device's text");
       const restored = { ...content, senderIdentityId: sender.id, signatureTemplateId };
+      if (open) {
+        // Refused input on the open draft stays with it, whatever its intent, as one recovery copy.
+        // This path takes only the draft's row lock, never its conversation's.
+        await storeRecoveryCopy({ db, draftId: params.draftId, baseRevision: Number(source.revision), content: restored, actor });
+        await enqueueMailInvalidation(db, { mailboxId: params.mailboxId, conversationId: source.conversation_id });
+        await remember({ kept: params.draftId });
+        return answer("kept", params.draftId);
+      }
+      // A reply lands in its conversation's reply slot. When a draft holds that slot (this one or another),
+      // the input becomes a recovery copy of the holder. A scheduled or sending holder cannot restore it:
+      // a mailbox-wide writer then gets a separate new message, as quarantine recovery does, while an
+      // assigned-only writer may not start one and keeps the copy on the holder.
+      // Same lock order as before this path existed: the source row, then the conversation's slot.
+      const holder =
+        source.intent !== "new" && source.conversation_id !== null ? await lockConversationReplyDraft(db, source.conversation_id) : null;
+      const [holderState] = holder ? await db<{ state: string }[]>`SELECT state FROM mail.drafts WHERE id = ${holder.id}::uuid` : [];
+      const closedHolder = holderState !== undefined && holderState.state !== "draft";
+      const access = closedHolder ? await requireMailboxAccess(params.context, params.mailboxId, "write", db) : null;
+      if (access && !access.ok) return access;
+      const detached = access?.ok === true && access.data.scope !== "assigned";
+      if (holder && !detached && (await copiesFull(holder.id))) return tooManyCopies();
+      const placed = detached ? { ...restored, quoteSource: null } : restored;
       const created = await insertComposeDraftInTransaction({
         db,
         context: params.context,
         adopted: true,
         mailboxId: params.mailboxId,
         actor,
-        content: restored,
-        prepared: {
-          conversationId: source.conversation_id,
-          intent: source.intent,
-          sourceMessageId: source.source_message_id,
-          content: restored,
-          attachments: [],
-        },
+        content: placed,
+        prepared: detached
+          ? { conversationId: null, intent: "new", sourceMessageId: null, content: placed, attachments: [] }
+          : {
+              conversationId: source.conversation_id,
+              intent: source.intent,
+              sourceMessageId: source.source_message_id,
+              content: placed,
+              attachments: [],
+            },
       });
       if (!created.ok) return created;
-      await db`
-        INSERT INTO mail.draft_document_rests (source_draft_id, generation, actor_kind, actor_id, client_id, rest_draft_id, source_state)
-        VALUES (${params.draftId}::uuid, ${params.generation}::bigint, ${actor.kind}, ${actorId(actor)}::uuid,
-          ${params.clientId}::uuid, ${created.data.id}::uuid, ${Buffer.from(params.state)})
-      `;
-      const [rest] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${created.data.id}::uuid`;
-      if (!rest) throw new Error("Rest draft was not retained");
-      return ok({ status: "recovered" as const, draft: mapDraft(rest), durableSourceState: params.state });
+      // An occupied reply slot stores the input as a copy of the draft holding it, not as a new draft.
+      if (created.data.creationOutcome === "existing") {
+        await remember({ kept: created.data.id });
+        return answer("kept", created.data.id);
+      }
+      await remember({ rest: created.data.id });
+      return answer("recovered", created.data.id);
     });
+    if (result.ok) mailLive.wake();
+    return result;
   } catch {
     return conflict("Recovery could not be confirmed. Keep the device's text and retry the same request.");
   } finally {

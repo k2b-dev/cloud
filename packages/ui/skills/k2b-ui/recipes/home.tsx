@@ -2,9 +2,6 @@
 // as they are arranged, each with its mark, its figures and its state, then who changed what.
 import { Bar, Button, Cells, Chip, Digest, Input, Mark, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
-// The app this screen belongs to: its colour tints the page and marks it in the host's rail.
-export const app = { color: "#047857", icon: "table" };
-
 // Each kind of thing has one colour, so a table looks like a table in the sidebar, in a row and in a sentence.
 const kind = {
   table: { icon: "table", color: "#008f4c" },
@@ -74,7 +71,7 @@ export default function PlaceHome(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="In Werkstatt suchen" placeholder="In Werkstatt suchen" />
-              <Button variant="primary" icon="plus" menu>
+              <Button variant="primary" floats icon="plus" menu>
                 Neu
               </Button>
             </>
@@ -91,7 +88,7 @@ export default function PlaceHome(props: Props) {
             label="Offene Aufträge"
             value="41"
             meta="+12 heute · 7 über das Formular"
-            trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Offene Aufträge der letzten 7 Tage" }}
+            trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Offene Aufträge: in 7 Tagen von 22 auf 41 gestiegen" }}
             href="#offen"
           />
           <Cells.Cell

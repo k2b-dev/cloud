@@ -326,7 +326,9 @@ describe("Cloud layouts SSR", () => {
     // The scope sets the v2 type and ink, so it never reaches the body, the shell or a v1 page.
     const html = await (await server.request("/layout?ui=v2")).text();
     expect(html.match(/<body[^>]*class="([^"]*)"/)?.[1]?.split(" ")).not.toContain("k2-ui");
-    const css = await Bun.file(new URL("../styles/global.css", import.meta.url)).text();
+    // The inks live in v2-app-ink.css, which global.css and Core's v2.css both import.
+    const css = await Bun.file(new URL("../styles/v2-app-ink.css", import.meta.url)).text();
+    expect(await Bun.file(new URL("../styles/global.css", import.meta.url)).text()).toContain('@import "./v2-app-ink.css";');
     // Cloud sets the app colour and the server-computed ink of each theme; v2 derives the tint, never Cloud.
     const scope = css.slice(css.indexOf(".app-accent-scope .k2-ui {"), css.indexOf("}", css.indexOf(".app-accent-scope .k2-ui {")));
     expect(scope).toContain("--k2-app: var(--app-accent");
@@ -418,14 +420,13 @@ describe("Cloud layouts SSR", () => {
       };
       expect(await trailOf("/admin/settings")).toEqual({ title: "Settings", ancestors: [] });
       expect(await trailOf("/admin/mail-probe/security?title=Mail%20security")).toEqual({ title: "Mail security", ancestors: [] });
-      expect(await trailOf("/admin/overview?title=Overview")).toEqual({ title: "Admin", ancestors: [] });
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
   });
 
   test("a page let past the maintenance wall tells the shell that only this person sees the Cloud", async () => {
-    const props = (html: string) => [...html.matchAll(/data-props="([^"]*)"/g)].map((match) => match[1]).join(" ");
+    const props = (html: string) => [...html.matchAll(/<!--ssr-props:([^>]*)-->/g)].map((match) => match[1]).join(" ");
     const bypassed = await (await server.request("/layout", { headers: { "X-Cloud-Maintenance-Bypass": "1" } })).text();
     expect(props(bypassed)).toContain("bypass");
     // Not an administrator: nothing offers to end the maintenance.
@@ -503,7 +504,7 @@ describe("Cloud layouts SSR", () => {
     const chrome = withoutIslands(html);
     // The saved names setting is on by default; the installation's name beside the logo is part of Home's name.
     expect(chrome).toMatch(
-      /<aside class="layout-rail[^"]*" data-rail-names=""><div class="layout-rail-logo[^"]*"><a href="\/" aria-label="Cloud, Home">/,
+      /<aside aria-label="Navigation" class="layout-rail[^"]*" data-rail-names=""><div class="layout-rail-logo[^"]*"><a href="\/" aria-label="Cloud, Home">/,
     );
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
     expect(withoutIslands(header)).not.toContain('href="/"');

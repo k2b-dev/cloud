@@ -21,45 +21,15 @@ That is the point: two agents building the same screen get the same result.
 `@k2b/ui/v2` is **provisional** until the maintainer approves it. Names and
 props may change in any release; check the types of the installed version.
 
-## The look
+## The look is part of done
 
-People reject screens that are clean but bare: grey text between lines, a
-white page, a counter as the biggest word, an empty half. The recipes follow
-the approved design pass (bases overview, a base's home, a folder with an
-open file, a file selection, a settings page). These rules bind every
-screen, recipe, test screen and documentation example:
-
-1. **Each thing carries its sign.** Every row, card and sidebar entry for
-   a thing leads with its `Mark` (symbol on its colour, or a thumbnail) or
-   a person's `Avatar`. Without a colour of its own a thing takes its
-   kind's colour (table, form, PDF), never grey without a reason.
-2. **The first line says what counts today:** a statement with a number
-   (`StatusRow` lead or `Cells`), plus chips with a tone for what lets a
-   person act. A count such as "6 Einträge" is quiet meta text, never the
-   biggest text.
-3. **A state is colour, sign and word:** a status `Chip`, a dot or symbol
-   with its word in the tone, never a bare word. A value with a limit gets
-   a `Progress` bar, a short history a `Spark`.
-4. **Space structures; lines only separate groups.** Group heads are text
-   (title and count), not grey bands; no line under the last row.
-5. **No empty half.** A detail pane only while something is open; a side
-   column only when it is full of useful things (activity, rules, people).
-6. **People are visible:** avatars, `Avatar.Stack` with "+n", activity as
-   a sentence of avatar, verb and the thing's mark (`Digest activity`).
-7. **Four type sizes, dense.** 12 meta, 13 row, 14 title, 18 statement,
-   set by the primitives; more information per screen than a classic
-   admin page. Dense is not busy and never says a thing twice.
-8. **Real dense sample data** in recipes, fixtures and tests: German
-   names, colours, people, states, ten rows and more; never "Tabelle 1".
-9. **The page head has at most two full-width rows** above list and
-   detail: path or views with the actions, then filters with count, order
-   and view. Never four rows of head.
-10. **Settings are rows, not a form letter:** label and hint on the left,
-    the value at a fixed width beside it, its current state visible at a
-    glance; never full-width fields stacked one under the other.
-
-Prove it before you show it: put your 1440 and 390 px pictures beside the
-recipe's ([seeing](references/seeing.md)); fix every difference in faces.
+Every screen follows [the look](references/look.md): a screen brief before
+code, one hero with its real trend, the app's colour where it means
+something, one data picture per row, a tinted head for the open object, a
+large screen that uses its room; dense, not busy: each thing has its mark
+(`Mark`, a person's `Avatar`), a state is a dot and its word, colour only
+for problems, people stand beside what they did. Run its wireframe check on
+your pictures: a screen that fails it is not done, however clean it is.
 
 ## Start here
 
@@ -69,8 +39,7 @@ recipe's ([seeing](references/seeing.md)); fix every difference in faces.
    recipes stand live, with their states and generated props, on the topic
    pages of the UI section in Fibel (`/en/ui/v2/<topic>`; `read_doc`
    returns each as Markdown with the code).
-2. Copy the recipe, keep its structure and its look (marks, people,
-   states, a sidebar with the app's places), replace the data. Change the
+2. Copy the recipe, keep its structure, replace the data. Change the
    arrangement only where the task really differs.
 3. Check it, cheapest first (see "See what you built"). Fix every finding
    before you look at a picture.
@@ -86,7 +55,7 @@ Read [primitives](references/primitives.md) for every prop and place,
 ## Set up
 
 ```tsx
-import { Workspace, Pane, Bar, List, Row, Mark, Avatar } from "@k2b/ui/v2";
+import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
 ```
 
 - Styles: `@k2b/ui/v2.css`. Every v2 class lives under the scope class
@@ -95,11 +64,12 @@ import { Workspace, Pane, Bar, List, Row, Mark, Avatar } from "@k2b/ui/v2";
   puts `k2-ui` on the page's main area and loads v2.css with the app's accent
   tokens. Outside Cloud, the page template puts `class="k2-ui"` on `<body>`
   and loads `@k2b/ui/v2.css`.
-- A screen is a component that returns one `Workspace`, rendered on the
-  server; only parts that need the browser (a button's action, a field, a
-  filter bar) are islands (`.island.tsx`), each where its primitive stands:
-  v2.css and `describeV2` look through the `<solid-island>` and
-  `<solid-client>` wrappers. Never make the whole screen one island.
+- A screen is a component that returns one `Workspace`. It renders on the
+  server; only the parts that need the browser are islands (`.island.tsx`):
+  a button with its action, a field, a row's actions, a filter bar. An island
+  stands wherever its primitive stands. v2.css and `describeV2` look through
+  the `<solid-island>` and `<solid-client>` wrappers, so the layout stays the
+  same. Never make the whole screen one island: the frame is server markup that `attachWorkspaces()` brings alive (Workspace in [primitives](references/primitives.md)).
 - Strings come from the app's message catalog; recipes inline German sample
   text only to look like the real thing.
 - A v2 island imports only from `@k2b/ui/v2`, including `useLocale` for the
@@ -111,23 +81,25 @@ import { Workspace, Pane, Bar, List, Row, Mark, Avatar } from "@k2b/ui/v2";
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
 | the app's sections in the sidebar | `Nav` | `list-detail.tsx` |
+| folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
+| the app's own rows in the sidebar (conversations), the phone's page | `Nav` `list` with `phone: "page"`, `search` and `primary` | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` (in the head `Bar`, or as `Pane` head) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
+| an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
 | many like things, one per line | `List` of `Row` | `mail.tsx` |
-| a thing with a face (a base, a file, a table, a storage) | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`) | `overview.tsx` |
-| an overview of things with figures, people and a history | `Tiles variant="card"` (+ `create` for the new one) | `overview.tsx` |
-| who did what | `Digest activity` | `overview.tsx`, `home.tsx` |
-| several people at once (a team, who has access) | `Avatar.Stack` | `overview.tsx` |
+| a thing with a face (a base, a file, a table); an overview of such things with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
+| who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
 | many like things with columns | `Table` | `table.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `StatusRow selection` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
-| a list or table people filter, sort or group | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` above the `StatusRow` and `ListOrder` in its `filters` | `filtered-table.tsx` |
+| a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
-| a record (customer, contact) | `RecordHead` in the head, `Tabs`, `Pane side` | `record.tsx` |
+| a record (customer, contact) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name) | `record.tsx` |
+| a thing's record with a quiet line (a run) | `RecordHead mark meta`: the mark, the name, a quiet line under it ("Job · Mail · mail:import") in the head's 56 px; the line gives way on the phone | – |
 | 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
 | what belongs together (a delivery, a thread) | `Group`; `folded` when done | `record-groups.tsx` |
@@ -138,19 +110,26 @@ import { Workspace, Pane, Bar, List, Row, Mark, Avatar } from "@k2b/ui/v2";
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `Check`, `Choice` | `form.tsx` |
+| several short values (domains, addresses), an image, a one-time code | `TagsInput`, `ImageInput`, `CodeInput` in a `Field` | `settings.tsx` |
+| a number on a range, a colour | `Slider`, `ColorInput` in a `Field` | `settings.tsx` |
+| stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |
+| a settings page; a field that goes back to its default | `Cells` for the state over `Setting` rows (`was` for an unsaved change); `Field action` or `Setting action` ("Auf Standard zurücksetzen") | `settings-page.tsx`, `settings.tsx` |
+| an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like things to press | `Tiles` | `content.tsx`, `mail.tsx` |
 | a state, tag, amount, count | `Chip` | `table.tsx` |
+| a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy | `Facts` item with `mono` and `copy` | – |
-| a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx` |
+| a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` where the data would stand; a table takes `empty` | `states.tsx`, `table.tsx` |
 | data still loading | `Loading` where the list will stand; a table, `Facts` and `Cells.Cell` take `loading` | `states.tsx` |
 | data that failed to load once | `Failed` with "Erneut versuchen", in place of the data only | `states.tsx` |
-| a search in a head or status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
+| a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
+| a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
 | more deeds behind "…", or a choice of deeds behind a button | `Menu` with `items` (submenus, ticks, `danger`) | `actions.tsx` |
 | the same deeds on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
@@ -184,14 +163,14 @@ import { Workspace, Pane, Bar, List, Row, Mark, Avatar } from "@k2b/ui/v2";
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines separate groups, not entries or the parts of one thing.** No
    line under a section head, none between its entries, none inside a
-   `Group`.
+   `Group`. A list's head and its status row are one block: give the head
+   to the list's `Pane` with its `status`, and the block draws one line.
 
 One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. A form page
-without a head action has its "Save" as the one primary in its footer
-`Bar`; a form shown beside a page that has a head primary saves with a
-default (framed) button. An open dialog or sheet is a surface of its own
-and has its own one primary (such as "Erstellen").
+head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+`UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
+the one primary in its footer `Bar`; beside a page with a head primary it saves with a default (framed) button. An
+open dialog or sheet is a surface of its own and has its own one primary (such as "Erstellen").
 
 What a list has open belongs in the address: render the `Pane detail` only
 while the address names an entry, give its `back` an `href` to the list
@@ -203,27 +182,47 @@ that failed to load once would stand. A connection that retries on its own
 says so in the `StatusRow` without a button; something a person must fix is
 a `Notice` that names the deed.
 
-## Primitives
+## Primitives in one line each
 
-Every part with its props and place: [primitives](references/primitives.md).
+- **Frame:** `Workspace` (sidebar, head, primary), `Pane` (head, status,
+  `width`, `detail`, `side`), `Pane.Split`, `Bar` (start, end), `Band`
+  (`tone`), `Cells`, `Tiles`, `Board`, `Canvas`, `Cover`. **Structure:** `Section`,
+  `Group`, `Disclosure`.
+- **Content:** `List`, `Row`, `Table`, `Facts`, `Text` (`type` meta, row,
+  body, lead; `mono` for routes, paths and IDs), `Prose`, `Inline`, `Icon`, `Mark`, `Avatar`, `Avatar.Stack`,
+  `Chip`, `Progress`, `Spark`, `Ticks`, `RangeBar`, `Heat`, `Steps`, `Preview`.
+- **Controls:** `Button`, `Field`, `Field.Row`, `Setting`, `Input`, `Select`,
+  `DateInput`, `DatePicker`, `Check`, `Choice`, `TagsInput`, `ImageInput`,
+  `CodeInput`, `Slider`, `ColorInput`, `Rating`, `UnsavedBar` with `createDraft`.
+- **Components:** `Nav`, `Tabs`, `Path`, `StatusRow`, `Notice`, `Digest`,
+  `RecordHead`, `FilterBar`, `ListOrder`, `Lookup`.
+- **Overlays:** `Dialog`, `Dialog.confirm`, `Menu`, `Menu.Context`,
+  `Popover` (panel or `tip`), `useToast`. **States:** `Empty`, `Loading`, `Failed`.
+- **Tools:** `describeV2`, the tokens (`typeRoles`, `heights`, `textEdge`),
+  and `@k2b/ui/v2/testing` for Playwright tests.
+
 Not there yet (write a `k2b-ui gap` comment, never a replacement):
-the mail and chat composer and a Markdown editor (come from `@k2b/editor`),
-a code block with highlighting, an image or video viewer, and an assistant
+the mail and chat composer (comes from `@k2b/editor`), the menus of the
+Markdown editor (the editor itself goes into a `Canvas`, where its toolbar
+follows v2), a code block with highlighting, an image or video viewer, and an assistant
 message or answer card.
 
-Filters, sorts and groups have exactly one way: declare them with
-`defineListQuery`, show them with `FilterBar` and `ListOrder`; the address
-holds the state. Read [list queries](references/list-queries.md).
+Filters, sorts and groups have exactly one way: declare them once with
+`defineListQuery`, show them with `FilterBar` and `ListOrder`; the app
+filters on its server. The rules (one signal, no own parsing, no filter chips
+by hand): [list queries](references/list-queries.md).
 
 ## See what you built
 
 Cheapest first; stop at the first step that finds something, fix, repeat.
 
-1. **Types** reject wrong props (an icon `Button` without a `label`).
+1. **Types** reject wrong props (a `Button` with only an icon and no
+   `label`, a `Chip` with two kinds).
 2. **The rule `v2-app-layout-css`** (`bun run check` in the Cloud monorepo)
    reports `class`, `style`, spreads and stylesheets outside `Canvas`.
 3. **The outline** from `describeV2` lists every part with its text and
-   count, and ends with `Problems` when something is off; no picture.
+   count, and ends with `Problems` when something is off. About 30 lines,
+   no picture.
 4. **The layout measurement** (`measureV2Layout`) checks edges, double
    lines, type roles and grips at 1440 and 390 px.
 5. **A screenshot** only when the outline leaves a doubt.
@@ -235,13 +234,13 @@ bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --text   # 1-3, no brow
 bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --png out # 1-5
 ```
 
-Details and use outside the monorepo: [seeing](references/seeing.md).
+Details, the outline format and use outside the monorepo:
+[seeing](references/seeing.md).
 
 ## Most common mistakes
 
 | Finding | Fix |
 | --- | --- |
-| a list of grey text rows with a quiet `icon`, a state as a bare word, a white page | `Row mark` (the thing's colour and symbol) or `avatar`; a status `Chip`; the picture in the host frame of `v2-preview` ("The look") |
 | `class on <div> in a v2 screen` | delete it; pick the primitive that owns that look |
 | a segmented control (or a row of pressed buttons or chips) that switches views or panels | `Tabs`; a segmented control only chooses a value, such as a state or a width |
 | own `URLSearchParams`, filter state beside the address, a row of filter `Chip`s or a filter `Popover` | declare the list with `defineListQuery`; show it with `FilterBar` and `ListOrder` (`filtered-table.tsx`) |

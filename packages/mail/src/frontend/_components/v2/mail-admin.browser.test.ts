@@ -154,7 +154,8 @@ const open = async (context: BrowserContextOptions, options: KeptHarnessOptions,
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   await page.goto(`${server.url.href}admin/mail/kept`);
-  await page.evaluate((harnessOptions) => window.mountKept(harnessOptions), options);
+  // the props cross into the page as JSON, as the server hands an island its props
+  await page.evaluate((json) => window.mountKept(json), JSON.stringify(options));
   await settled(page);
   return Object.assign(page, { errors });
 };

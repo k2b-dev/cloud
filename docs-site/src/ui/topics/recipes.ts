@@ -1,8 +1,9 @@
 import { createComponent, type JSX } from "solid-js";
-import type { ScreenApp } from "../../../../packages/ui/scripts/screen-frame";
 import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions";
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
+import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
+import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
 import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
 import * as formDetail from "../../../../packages/ui/skills/k2b-ui/recipes/form-detail";
@@ -11,10 +12,15 @@ import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
+import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
 import * as record from "../../../../packages/ui/skills/k2b-ui/recipes/record";
 import * as recordGroups from "../../../../packages/ui/skills/k2b-ui/recipes/record-groups";
+import * as settings from "../../../../packages/ui/skills/k2b-ui/recipes/settings";
+import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/settings-page";
+import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
+import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 /**
  * One state a recipe offers beside its default screen, such as `empty`, `loading` or `failed`.
@@ -37,8 +43,6 @@ export type RecipeModule = {
   states?: Readonly<Record<string, RecipeState>>;
   /** The language of the recipe's sample text, so the library's own words ("Erneut versuchen") match it. */
   locale?: string;
-  /** The app the screen belongs to (its colour and symbol); its frame marks it in the rail and tints the page. */
-  app?: ScreenApp;
 };
 
 /** Recipes write their sample text in German (see the skill), so German is the default for the library's words. */
@@ -48,7 +52,9 @@ const RECIPE_LOCALE = "de";
 export const recipes = {
   actions,
   content,
+  conversations,
   dialogs,
+  files,
   "filtered-table": filteredTable,
   form,
   "form-detail": formDetail,
@@ -56,11 +62,16 @@ export const recipes = {
   home,
   "list-detail": listDetail,
   mail,
+  "public-page": publicPage,
   overview,
   record,
   "record-groups": recordGroups,
+  "settings-page": settingsPage,
+  settings,
+  start,
   states,
   table,
+  tree,
 } satisfies Record<string, RecipeModule>;
 
 export type RecipeName = keyof typeof recipes;
@@ -74,12 +85,6 @@ export const recipeNames: readonly RecipeName[] = Object.keys(recipes).filter(is
 export const recipeStates = (name: RecipeName): Readonly<Record<string, RecipeState>> => {
   const recipe: RecipeModule = recipes[name];
   return recipe.states ?? {};
-};
-
-/** The app a recipe's frame shows: its own `app`, else none (v2's blue, nothing marked in the rail). */
-export const recipeApp = (name: RecipeName): ScreenApp | undefined => {
-  const recipe: RecipeModule = recipes[name];
-  return recipe.app;
 };
 
 /** The language a recipe renders in: its own `locale`, else German. */

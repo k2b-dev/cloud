@@ -68,7 +68,7 @@ describe("v2.css in a browser", () => {
     [390, textEdge.phone],
   ] as const)
     test(
-      `${width} px: four type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
+      `${width} px: the type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
       async () => {
         const page = await open(
           `${Object.keys(typeRoles)
@@ -164,6 +164,39 @@ describe("v2.css in a browser", () => {
 });
 
 describe("measureV2Layout", () => {
+  // W5 (Pulse): a table wider than its column scrolls inside it, and what it holds is cut at the column's line, right
+  // beside the grip's pill. That content is not the pill: it made the pill look 0.5 to 1 px off its line at DPR 1.
+  const overflowing = columns(
+    '<div class="row">Leser</div>',
+    '<div style="overflow-x: auto"><table style="width: 600px; border-spacing: 0">' +
+      '<tr style="height: 186px"><td></td></tr>' +
+      '<tr style="height: 20px"><td style="padding: 0 0 0 241px"><span data-probe="cut" style="display: inline-block; width: 40px; height: 20px; vertical-align: top; background: var(--k2-text)"></span></td></tr>' +
+      "</table></div>",
+  );
+  for (const scale of [1, 2])
+    test(
+      `green at DPR ${scale}: an overflowing table cut at the line beside the grip is not the pill`,
+      async () => {
+        const page = await open(overflowing, { scale });
+        try {
+          // the table's content reaches the line at the pill's height, cut by its column
+          const cut = await page.$eval('[data-probe="cut"]', (span) => {
+            const r = span.getBoundingClientRect();
+            const grip = document.querySelector('[data-probe="grip"]')!.getBoundingClientRect();
+            return { right: r.right, gripLeft: grip.left, inside: r.top <= grip.top + 3 && r.bottom >= grip.top + 4 };
+          });
+          expect(cut.inside).toBe(true);
+          expect(cut.right).toBeGreaterThan(cut.gripLeft);
+          const result = await measureV2Layout(page);
+          expect(result.problems).toEqual([]);
+          expect(result.grips).toEqual([{ grip: '[data-probe="grip"]', dom: 0, pixels: 0, lineWidth: 1 }]);
+        } finally {
+          await page.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+
   for (const scale of [1, 2])
     test(
       `green at DPR ${scale}: lines reach their edges, no double line, roles only, the grip centred on its line`,
@@ -197,6 +230,25 @@ describe("measureV2Layout", () => {
         expect(edge).toHaveLength(2);
         expect(edge[0]).toMatch(/^line div\.row border-bottom at y 39 stops 8 px short of the left and 8 px short of the right edge/);
         expect(edge[1]).toMatch(/^band div\.tint at y 40 stops 8 px short of the left and 8 px short of the right edge/);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
+    async () => {
+      const row = (inset: string) =>
+        `<div class="k2-row" data-k2-part="Row" data-lines="1" style="position: relative; border-bottom: 0"><span class="k2-row-lead" style="width: 32px"><i class="k2-icon"></i></span><span class="k2-row-l1"><span class="k2-row-title">Nora Weber</span></span><span style="position: absolute; left: ${inset}; right: 0; bottom: 0; height: 1px; background: var(--k2-line)"></span></div>`;
+      // the line at the text column (edge 20 px + face 32 px + gap 8 px) is the row's own; 30 px is nobody's
+      const page = await open(columns(`${row("60px")}${row("30px")}`));
+      try {
+        const { edge } = await measureV2Layout(page);
+        expect(edge).toEqual([
+          expect.stringMatching(/^line span box at y \d+ stops 30 px short of the left and 0 px short of the right edge/),
+        ]);
       } finally {
         await page.close();
       }
@@ -398,6 +450,35 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  test(
+    "green: a danger zone in a section keeps the line between its deeds; red: the same line on a plain part of the section",
+    async () => {
+      const zone = (part: string) =>
+        columns(
+          `<section class="k2-sec" data-k2-part="Section"><div class="k2-sh"><h3>Gefahrenzone</h3></div>` +
+            `<div ${part} style="margin:0 var(--k2-edge);border:1px solid var(--k2-line);border-radius:var(--k2-r-control)">` +
+            '<div class="row" style="border-bottom:0">Space löschen</div>' +
+            '<div class="row" style="border-top:var(--k2-hairline);border-bottom:0">Archivieren</div>' +
+            "</div></section>",
+        );
+      const kept = await open(zone('data-k2-part="DangerZone"'));
+      try {
+        expect((await measureV2Layout(kept)).inside).toEqual([]);
+      } finally {
+        await kept.close();
+      }
+      const loose = await open(zone('data-probe="loose"'));
+      try {
+        expect((await measureV2Layout(loose)).inside).toEqual([
+          expect.stringMatching(/^line inside section\.k2-sec: div\.row border-top at y \d+ separates parts of one thing/),
+        ]);
+      } finally {
+        await loose.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   // A control with too little room for its label, and the lines of v2 rows: a row of three lines cuts each line with
   // "…" (its stylesheet does); `line` overrides that the way a broken rule would.
   const cutPage = (room: string, line: string) =>
@@ -512,6 +593,198 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // A control that sticks out of its bar or pane: the actions of a head squeezed by a long subject ran over the card's
+  // edge (break-ui of Mail's admin), and neither the cut rule nor any other saw it.
+  const outPage = (bar: string, extra = "") =>
+    columns(
+      `<div class="k2-bar" style="${bar}"><div class="k2-bar-start"><span class="k2-text k2-t-body">Rückfrage</span></div>` +
+        `<div class="k2-bar-end"><button type="button" class="k2-btn" data-probe="done" style="width:240px">Erledigt</button></div></div>${extra}`,
+    );
+
+  test(
+    "red: a control that sticks out of its bar",
+    async () => {
+      const page = await open(outPage("width:200px"));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.out).toEqual([
+          expect.stringMatching(
+            /^control \[data-probe="done"\] "Erledigt" sticks \d+(\.\d+)? px out of div\.k2-bar; the bar gives it its room$/,
+          ),
+        ]);
+        expect(result.problems).toContain(result.out[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a control with room in its bar, one in a scroller of the bar, one in a layer of its own",
+    async () => {
+      const page = await open(
+        outPage(
+          "width:400px",
+          `<div class="k2-bar" style="width:200px"><div style="overflow-x:auto;min-width:0;flex:1"><button type="button" class="k2-btn" style="width:320px">Weiterleiten</button></div></div>` +
+            `<div class="k2-bar" style="width:200px"><div popover="manual" data-probe="layer" style="margin:0;inset:auto;position:fixed;left:0;top:0;width:300px"><button type="button" class="k2-btn" style="width:280px">Löschen</button></div></div>`,
+        ),
+      );
+      try {
+        await page.evaluate(() => document.querySelector<HTMLElement>('[data-probe="layer"]')?.showPopover());
+        expect((await measureV2Layout(page)).out).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Panes side by side draw their first line at one height (K1): Chat's head (56 px) stood beside its info's (52 px),
+  // and their lines missed each other by 4 px across the seam.
+  const panes = (first: string, second: string) =>
+    `<div style="display:flex;height:300px">` +
+    `<section class="k2-pane" aria-label="Chat" style="flex:1;display:flex;flex-direction:column">${first}</section>` +
+    `<section class="k2-pane" aria-label="Info" style="width:400px;display:flex;flex-direction:column;border-left:var(--k2-hairline)">${second}</section></div>`;
+  const paneHead = (style: string) =>
+    `<div class="k2-slot" data-slot="head"><div class="k2-bar" style="${style}"><div class="k2-bar-start"><span class="k2-text k2-t-lead">Werkstatt</span></div></div></div>`;
+  const statusRow = '<div class="k2-slot" data-slot="status"><div class="k2-bar" style="height:52px"></div></div>';
+
+  test(
+    "red: two heads side by side whose lines miss each other",
+    async () => {
+      const page = await open(panes(paneHead("height:56px"), paneHead("height:auto;min-height:52px")));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.heads).toEqual([
+          'the first lines of pane "Chat" (y 56) and pane "Info" (y 52) side by side are 4 px apart; they meet across the seam',
+        ]);
+        expect(result.problems).toContain(result.heads[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: heads that meet, a head beside a status row of its height, a head grown for a title of two lines",
+    async () => {
+      for (const body of [
+        panes(paneHead("height:56px"), paneHead("height:auto;min-height:56px")),
+        panes(statusRow, paneHead("height:auto;min-height:52px")),
+        // grown past its least height: two lines of 24 px, 8 px above and below, and its line
+        panes(statusRow, paneHead("height:65px;min-height:52px")),
+      ]) {
+        const page = await open(body);
+        try {
+          expect((await measureV2Layout(page)).heads).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Two lines 8 px apart read as one doubled line: a Bar at the end of a Section drew its line above the Section's own
+  // (Spaces' "Blocked by", Valentin 28.11.), and the double rule saw only lines at most 1 px apart.
+  test(
+    "red: two dividers 8 px apart over the same width",
+    async () => {
+      const page = await open(
+        columns(
+          '<div data-probe="upper" style="height:40px;border-bottom:var(--k2-hairline)"></div><div data-probe="lower" style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.near).toEqual([
+          expect.stringMatching(
+            /^near lines: \[data-probe="upper"\] border-bottom at y [\d.]+ and \[data-probe="lower"\] border-bottom at y [\d.]+ are 8 px apart over [\d.]+ px; one of them owns the edge$/,
+          ),
+        ]);
+        expect(result.problems).toContain(result.near[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: dividers 16 px apart, a frame near a divider, and a short line beside a long one",
+    async () => {
+      const page = await open(
+        columns(
+          '<div style="height:40px;border-bottom:var(--k2-hairline)"></div><div style="height:16px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="margin:4px 20px;height:40px;border:var(--k2-hairline)"></div><div style="height:4px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="width:40px;height:8px;border-bottom:var(--k2-hairline)"></div><div style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).near).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // v2's own parts: a Section owns one line, as a Band does; a Bar, a notice in it draw none, and a notice that ends
+  // a Band or a Section meets its line (Chat's info, Valentin 28.11.: the filters on the line, the strip under the notice).
+  const section = (content: string) =>
+    `<section class="k2-sec" data-k2-part="Section" aria-label="Blocked by"><div class="k2-sh"><h3>Blocked by</h3></div>${content}</section>`;
+  const addBar =
+    '<div class="k2-bar"><div class="k2-bar-start"></div><div class="k2-bar-end"><button type="button" class="k2-btn" data-variant="secondary">Task</button></div></div>';
+  const notice =
+    '<div class="k2-notice" data-k2-part="Notice" data-tone="warn" data-probe="notice"><span class="k2-notice-text">Your browser blocks notifications.</span></div>';
+
+  test(
+    "green: a Section that ends with a Bar, and one with a Bar of filters before its rows, draw one line each",
+    async () => {
+      const page = await open(
+        columns(
+          section(`<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 1</div>${addBar}`) +
+            section(`${addBar}<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 2</div>`),
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect({ near: result.near, inside: result.inside }).toEqual({ near: [], inside: [] });
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a notice that ends a Band or a Section meets its line",
+    async () => {
+      for (const body of [
+        `<section class="k2-band" data-k2-part="Band" data-probe="owner"><span class="k2-text k2-t-body">Notifications</span>${notice}</section>`,
+        section(`<span class="k2-text k2-t-body">Notifications</span>${notice}`).replace(
+          'class="k2-sec"',
+          'class="k2-sec" data-probe="owner"',
+        ),
+      ]) {
+        const page = await open(columns(body));
+        try {
+          const gap = await page.evaluate(() => {
+            const owner = document.querySelector('[data-probe="owner"]')!.getBoundingClientRect();
+            const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
+            return Math.round((owner.bottom - 1 - box.bottom) * 100) / 100;
+          });
+          expect(gap).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "green: v2's own Band with a Canvas in it; the band's line closes both",
     async () => {
@@ -579,6 +852,28 @@ describe("measureV2Layout", () => {
         ]);
       } finally {
         await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A control that gave way to its symbol keeps its words only as its name (sr-only, 1 px, clipped): the outline does
+  // not take that for a cut label. A label squeezed to 1 px without being hidden so is still cut.
+  test(
+    "the outline takes a visually hidden label as a name, and a label squeezed to 1 px as cut",
+    async () => {
+      const button = (probe: string, label: string) =>
+        `<button type="button" class="k2-btn" data-probe="${probe}"><i class="ti ti-plus k2-icon" aria-hidden="true"></i><span class="k2-btn-label" style="${label}">Todo anlegen</span></button>`;
+      const folded = await open(
+        columns(button("folded", "position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap")),
+      );
+      const squeezed = await open(columns(button("squeezed", "display:inline-block; width:1px; overflow:hidden; white-space:nowrap")));
+      try {
+        expect(await describeV2Page(folded)).not.toContain("cuts its label");
+        expect(await describeV2Page(squeezed)).toContain('"Todo anlegen" cuts its label');
+      } finally {
+        await folded.close();
+        await squeezed.close();
       }
     },
     TEST_TIMEOUT,
@@ -663,6 +958,112 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // A lead that keeps its width in a start that gave way runs out of it and under the chip beside it: cut mid-word,
+  // no "…" (the status rows of ipa-hosts and proxy-auth with a detail open, 26.11.).
+  const leadRow = (lead: string) =>
+    columns(
+      '<div class="row" style="display:flex; width:300px">' +
+        `<div data-probe="start" style="display:flex; flex:1 1 0; min-width:0"><span class="k2-t-row" data-probe="lead" style="${lead}">1 Client ist bis zur Konfiguration gesperrt</span></div>` +
+        '<span class="k2-t-meta" style="flex:none">bis zur Konfiguration gesperrt</span></div>',
+    );
+
+  test(
+    'red: a text that runs out of a box that does not clip it is cut mid-word under its neighbour; green with "…"',
+    async () => {
+      const page = await open(leadRow("flex:none; white-space:nowrap"));
+      const ellipsis = await open(leadRow("flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"));
+      try {
+        expect((await measureV2Layout(page)).cut).toEqual([
+          expect.stringMatching(
+            /^\[data-probe="lead"\] "1 Client ist bis zur Konfiguration ges\w*" runs \d+ px out of \[data-probe="start"\] and under what stands beside it/,
+          ),
+        ]);
+        expect((await measureV2Layout(ellipsis)).cut).toEqual([]);
+      } finally {
+        await page.close();
+        await ellipsis.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A start that cuts its content with a clip path, as `Inline` does so the focus rings of its controls stand whole
+  // (#4609), cuts like one that clips by its overflow: what runs out of it is cut there, not under the chip beside it.
+  test(
+    "green: a text that runs out of a box that cuts with a clip path is cut by that box, like by an overflow clip",
+    async () => {
+      const row = (start: string) =>
+        columns(
+          '<div class="row" style="display:flex; width:300px">' +
+            `<div data-probe="start" style="display:flex; flex:1 1 0; min-width:0; ${start}"><span class="k2-t-row" data-probe="lead" style="flex:none; white-space:nowrap">1 Client ist bis zur Konfiguration gesperrt</span></div>` +
+            '<span class="k2-t-meta" style="flex:none">bis zur Konfiguration gesperrt</span></div>',
+        );
+      const clipPath = await open(row("clip-path: inset(-4px)"));
+      const overflow = await open(row("overflow: hidden"));
+      try {
+        const runs = async (page: Page) => (await measureV2Layout(page)).cut.filter((line) => line.includes(" runs "));
+        expect(await runs(clipPath)).toEqual([]);
+        expect(await runs(overflow)).toEqual([]);
+      } finally {
+        await clipPath.close();
+        await overflow.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: text that scrolls in its own box, or stands out of its place on purpose, does not run under a neighbour",
+    async () => {
+      const long = "zeile_eins = holeDieEinträgeAusDemProtokollUndSortiereSie(nachDerZeit)";
+      const page = await open(
+        columns(
+          [
+            // code that scrolls sideways in its own box, and a bar of words that scrolls
+            `<div class="row" style="width:240px"><pre class="k2-t-row" data-probe="code" style="margin:0; overflow-x:auto">${long}</pre></div>`,
+            '<div class="row" style="width:240px"><div class="k2-t-row" data-probe="bar" style="overflow-x:auto; white-space:nowrap">Alle · Fehler · Warnungen · Hinweise · Gateway · Mail · Zustellung</div></div>',
+            // moved on purpose: a transform, a negative margin, an indent
+            '<div class="row" style="width:240px"><span class="k2-t-row" data-probe="moved" style="display:inline-block; transform:translateX(-24px)">Verschoben</span></div>',
+            '<div class="row" style="width:240px"><span class="k2-t-row" data-probe="pulled" style="display:inline-block; margin-left:-8px">Eingerückt</span></div>',
+            '<div class="row" style="width:240px"><div class="k2-t-row" data-probe="indent" style="text-indent:-12px">Hängend</div></div>',
+            '<div class="row" style="width:240px"><span class="k2-t-row" data-probe="placed" style="display:inline-block; position:relative; left:-16px">Versetzt</span></div>',
+          ].join(""),
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).cut.filter((line) => line.includes("runs"))).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A small move is no licence to run far out: a long word shifted by 4 px still runs out by much more than 4 px, and a
+  // box that scrolls its text still must stand in its place.
+  test(
+    "red: a long word moved by 4 px still runs out of its row, and a scroller wider than its row sticks out",
+    async () => {
+      const word = "Protokolleintragszusammenfassungsübersichtsseitenkopfzeilenbeschriftungstextfeld";
+      const page = await open(
+        columns(
+          `<div class="row" style="width:240px"><span class="k2-t-row" data-probe="shifted" style="display:inline-block; white-space:nowrap; transform:translateX(-4px)">${word}</span></div>` +
+            '<div class="row" style="width:240px"><div class="k2-t-row" data-probe="wide" style="width:400px; overflow-x:auto; white-space:nowrap">Alle · Fehler · Warnungen · Hinweise · Gateway · Mail · Zustellung</div></div>',
+        ),
+      );
+      try {
+        const runs = (await measureV2Layout(page)).cut.filter((line) => line.includes(" runs "));
+        expect(runs).toEqual([
+          expect.stringMatching(/^\[data-probe="shifted"\] "Protokoll\S*" runs \d+ px out of/),
+          expect.stringMatching(/^\[data-probe="wide"\] "Alle · Fehler[^"]*" runs \d+ px out of/),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "free drawing in Canvas is never measured",
     async () => {
@@ -674,262 +1075,6 @@ describe("measureV2Layout", () => {
       } finally {
         await page.close();
       }
-    },
-    TEST_TIMEOUT,
-  );
-});
-
-// The text checks (break-ui, 25.11.): each proved red on the case that slipped through and green on its fix.
-describe("text a person cannot read", () => {
-  const measure = async (body: string, width = 1440) => {
-    const page = await open(columns(body), { width });
-    try {
-      return await measureV2Layout(page);
-    } finally {
-      await page.close();
-    }
-  };
-
-  test(
-    "red: a key figure that runs under a switch; green: the same figure beside it",
-    async () => {
-      const under = await measure(
-        '<div class="row" style="position:relative;height:40px"><span class="k2-t-row" style="position:absolute;left:20px;top:10px">321 Warnungen</span><button type="button" role="switch" aria-checked="true" aria-label="Live" style="position:absolute;left:60px;top:8px;width:60px;height:24px"></button></div>',
-      );
-      expect(under.overlap.length).toBe(1);
-      expect(under.overlap[0]).toContain('"321 Warnungen"');
-      const beside = await measure(
-        '<div class="row" style="display:flex;gap:8px"><span class="k2-t-row">321 Warnungen</span><button type="button" role="switch" aria-checked="true" aria-label="Live" style="width:60px;height:24px"></button></div>',
-      );
-      expect(beside.overlap).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // content.tsx at 320 px: a link in running text that wraps has a box around both its lines, which the text beside
-  // it on those lines fills; only its pieces on each line are the control
-  test(
-    "green: a link that wraps in running text shares no place with the words around it",
-    async () => {
-      const prose = await measure(
-        '<p class="k2-t-body" style="width:180px;margin:0">Bitte lesen Sie vorher <a href="#">die Annahme und ihre Bedingungen</a> und Fragen zur Annahme beantwortet.</p>',
-      );
-      expect(prose.overlap).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "red: an amount in a cut table cell; green: the cell holds the whole amount",
-    async () => {
-      const cell = (width: number) =>
-        `<table class="k2-table" data-sized style="width:${width}px"><colgroup><col style="width:${width}px"></colgroup><tbody><tr><td data-numeric><span class="k2-cell-line">12.345.678,90 €</span></td></tr></tbody></table>`;
-      const cut = await measure(cell(80));
-      expect(cut.number.length).toBe(1);
-      expect(cut.number[0]).toContain('"12.345.678,90 €"');
-      expect((await measure(cell(200))).number).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "red: a name in a line of things cut through a sign; green: the name cut with an ellipsis",
-    async () => {
-      const line = (text: string) =>
-        `<div class="row" style="width:160px"><div class="k2-inline"><span class="k2-av" data-k2-avatar style="--k2-c:#7c2d12">NO</span><span class="k2-text" style="${text}">Nachlassverwaltung Oberhauser-Wettstein</span></div></div>`;
-      const cut = await measure(line(""));
-      expect(cut.clip.length).toBe(1);
-      expect(cut.clip[0]).toContain("without");
-      expect((await measure(line("flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"))).clip).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // Spaces home on the phone (W3, 26.11.): "Weiter" under the floating main action is reached once the column scrolls
-  // it above the button; only a control that no scroller can lift is covered.
-  test(
-    "red: the pages under the floating main action at the end of a column; green: the column keeps room to lift them",
-    async () => {
-      const screen = (room: number) =>
-        `<div data-k2-workspace data-k2-part="Workspace" style="position:relative;width:390px;height:300px">` +
-        `<div style="overflow-y:auto;height:300px"><div style="height:260px"></div>` +
-        `<div data-k2-part="Bar" style="height:40px;display:flex;justify-content:flex-end"><button type="button" class="k2-btn">Weiter</button></div>` +
-        `<div style="height:${room}px"></div></div>` +
-        `<button type="button" class="k2-btn k2-fab" style="position:absolute;right:16px;bottom:16px;height:48px">Neu</button></div>`;
-      const outline = async (room: number) => {
-        const page = await open(screen(room), { width: 390 });
-        try {
-          return await describeV2Page(page, "#app");
-        } finally {
-          await page.close();
-        }
-      };
-      expect(await outline(0)).toContain('the floating main action "Neu" covers "Weiter"');
-      expect(await outline(72)).not.toContain("floating main action");
-    },
-    TEST_TIMEOUT,
-  );
-
-  // Codex review of #4209: text a control covers whole is lost as well; only a control named in `covers` may lie over
-  // the page on purpose.
-  test(
-    "red: a figure hidden whole under an opaque button; green: the same button named as a cover on purpose",
-    async () => {
-      const page = await open(
-        columns(
-          '<div class="row" style="position:relative;height:40px"><span class="k2-t-row" style="position:absolute;left:24px;top:10px">321</span><button type="button" aria-label="Live" data-probe="live" style="position:absolute;left:12px;top:4px;width:80px;height:32px;background:white;border:0"></button></div>',
-        ),
-      );
-      try {
-        expect((await measureV2Layout(page)).overlap).toEqual([expect.stringContaining('text "321"')]);
-        expect((await measureV2Layout(page, { covers: "[data-probe='live']" })).overlap).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "red: amounts of en-US and ar-EG cut in a cell that is not marked numeric",
-    async () => {
-      const amounts = [
-        new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(12345678.9),
-        new Intl.NumberFormat("ar-EG", { style: "currency", currency: "EGP" }).format(12345678.9),
-      ];
-      const found = await measure(
-        `<table class="k2-table" data-sized style="width:70px"><colgroup><col style="width:70px"></colgroup><tbody>${amounts
-          .map((amount) => `<tr><td><span class="k2-cell-line">${amount}</span></td></tr>`)
-          .join("")}</tbody></table>`,
-      );
-      expect(found.number.length).toBe(2);
-      // an ID is no number: cut with "…" it is the table's own way
-      const id = await measure(
-        '<table class="k2-table" data-sized style="width:70px"><colgroup><col style="width:70px"></colgroup><tbody><tr><td><span class="k2-cell-line">RE-2611-0042-NACHLASS</span></td></tr></tbody></table>',
-      );
-      expect(id.number).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // delta review r3: negative amounts with the currency first, in brackets, or joined to a currency code
-  test(
-    "red: negative amounts of en-US, en-GB, ja-JP and de-CH cut in a cell that is not marked numeric",
-    async () => {
-      const money = (locale: string, currency: string, sign?: "accounting") =>
-        new Intl.NumberFormat(locale, { style: "currency", currency, currencySign: sign }).format(-1234567.5);
-      const amounts = [
-        money("en-US", "USD"),
-        money("en-US", "USD", "accounting"),
-        money("en-GB", "GBP"),
-        money("ja-JP", "JPY"),
-        money("de-CH", "CHF"),
-      ];
-      const found = await measure(
-        `<table class="k2-table" data-sized style="width:60px"><colgroup><col style="width:60px"></colgroup><tbody>${amounts
-          .map((amount) => `<tr><td><span class="k2-cell-line">${amount}</span></td></tr>`)
-          .join("")}</tbody></table>`,
-      );
-      expect(found.number.length).toBe(amounts.length);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // delta review r3: a number the edge of a scrolling place cuts reads as another number
-  test(
-    "red: an amount cut by the edge of a table that scrolls sideways",
-    async () => {
-      const found = await measure(
-        '<div style="width:200px;overflow-x:auto"><table class="k2-table" style="width:320px"><tbody><tr><td style="width:150px">Kunde</td><td data-numeric><span class="k2-cell-line">12.345.678,90 €</span></td></tr></tbody></table></div>',
-      );
-      expect(found.number).toEqual([expect.stringContaining('"12.345.678,90 €"')]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // delta review r3: only the search of a head opened over its tabs covers text on purpose, with its end (a clear ×)
-  test(
-    "red: a focused search outside a head lies on text; green: the open search of a head with its end",
-    async () => {
-      const search = (place: string) =>
-        `<div ${place} style="position:relative;height:40px"><span class="k2-t-row" style="position:absolute;left:24px;top:10px">Fehler</span>` +
-        '<div class="k2-input" data-search style="position:absolute;left:12px;top:4px;width:200px;height:32px;background:white;display:flex"><input aria-label="Suchen" style="flex:1;border:0"><span class="k2-input-end"><button type="button" aria-label="Leeren" style="width:24px;height:24px"></button></span></div></div>';
-      const outline = async (place: string) => {
-        const page = await open(columns(search(place)));
-        try {
-          await page.locator("input[aria-label='Suchen']").focus();
-          return (await measureV2Layout(page)).overlap;
-        } finally {
-          await page.close();
-        }
-      };
-      expect((await outline('class="row"')).length).toBeGreaterThan(0);
-      expect(await outline('data-slot="head"')).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "green: text a machine wrote stands in a type role, its line breaks kept",
-    async () => {
-      const found = await measure('<p class="k2-text" data-mono>Error: boom\n    at handler (rows.ts:80)</p>');
-      expect(found.type).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "red: identifiers of a record head cut through a sign where the head has no room; green: cut with an ellipsis",
-    async () => {
-      const found = await measure(
-        '<div data-slot="head"><div class="k2-bar" style="width:520px"><div class="k2-bar-start"><h1 class="k2-record-name">Nachlassverwaltung Oberhauser</h1><span class="k2-chip"><span class="k2-chip-text">Gewerblich</span></span><span class="k2-record-id" title="Kunde K-1042">Kunde <b>K-1042</b></span><span class="k2-record-id" title="USt-IdNr. DE123456789">USt-IdNr. <b>DE123456789</b></span></div></div></div>',
-      );
-      expect(found.clip.filter((line) => line.includes("Kunde") || line.includes("USt-IdNr."))).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
-
-  // Codex review of #4209: a scroller that holds the control and the floating button moves both; scrolling it lifts
-  // nothing.
-  test(
-    "red: a control under the floating main action that scrolls together with it",
-    async () => {
-      const page = await open(
-        `<div data-k2-workspace data-k2-part="Workspace" style="width:390px;height:300px;overflow-y:auto;position:relative">` +
-          `<div style="height:240px"></div><div data-k2-part="Bar" style="height:40px;display:flex;justify-content:flex-end"><button type="button" class="k2-btn">Weiter</button></div>` +
-          `<div style="height:400px"></div>` +
-          `<button type="button" class="k2-btn k2-fab" style="position:absolute;right:16px;top:236px;height:48px">Neu</button></div>`,
-        { width: 390 },
-      );
-      try {
-        expect(await describeV2Page(page, "#app")).toContain('the floating main action "Neu" covers "Weiter"');
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  // Spaces at 1024 px (W3, 26.11.): a narrow status row keeps the symbol of ListOrder and hides its words with a clip;
-  // the words stay its name, so the label is not cut. A label that has room to show and is cut still is.
-  test(
-    "red: a button whose shown label is cut; green: a button whose label is hidden on purpose and stays its name",
-    async () => {
-      const outline = async (label: string) => {
-        const page = await open(
-          `<div data-k2-workspace data-k2-part="Workspace"><div data-k2-part="Bar" style="display:flex"><button type="button" class="k2-btn" style="width:48px;overflow:hidden"><span class="k2-btn-label" style="${label}">Sortiert nach Fälligkeit</span></button></div></div>`,
-          { width: 390 },
-        );
-        try {
-          return await describeV2Page(page, "#app");
-        } finally {
-          await page.close();
-        }
-      };
-      expect(await outline("white-space:nowrap")).toContain('"Sortiert nach Fälligkeit" cuts its label');
-      expect(await outline("position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap")).not.toContain(
-        "cuts its label",
-      );
     },
     TEST_TIMEOUT,
   );

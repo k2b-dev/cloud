@@ -123,8 +123,8 @@ export const LayoutFixture = (props: { open?: boolean; back?: string }) =>
               end={
                 <>
                   <Button icon="check">Erledigt</Button>
-                  <Button variant="ghost" icon="dots" label="Weitere Aktionen" keep />
-                  <Button variant="ghost" icon="x" label="Schließen" href="#posteingang" />
+                  <Button variant="ghost" icon="dots" label="Weitere Aktionen" />
+                  <Button variant="ghost" icon="x" label="Schließen" href="#posteingang" closes />
                 </>
               }
             />
@@ -194,7 +194,7 @@ export const LayoutFixture = (props: { open?: boolean; back?: string }) =>
         />
       }
       end={
-        <Button variant="primary" icon="pencil">
+        <Button variant="primary" icon="pencil" floats>
           Neue Nachricht
         </Button>
       }
@@ -352,7 +352,7 @@ export const StructureFixture = () =>
         />
       }
       end={
-        <Button variant="primary" icon="plus" menu>
+        <Button variant="primary" icon="plus" menu floats>
           Neu
         </Button>
       }
@@ -455,6 +455,51 @@ export const GridFixture = () =>
       />
     </Pane>,
     <Bar start={<Path label="Ort" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Aufträge" }]} />} />,
+  );
+
+const sources = Array.from({ length: 16 }, (_, index) => ({
+  name: ["Werkstatt Nord", "Montage Süd", "Lager Haus am Hang", "Büro"][index % 4]!,
+  endpoint: `https://pulse.example/ingest/${index + 1}/events?stream=werkstatt`,
+}));
+
+/**
+ * A list whose table is wider than its pane, beside a reader (W5, Pulse): the table scrolls sideways inside the list,
+ * its cut text reaches the line between the panes at the grip's height, and the grip's pill stays on its line.
+ */
+export const SplitWideTableFixture = () =>
+  shell(
+    <Pane.Split>
+      <Pane label="Breite der Quellen" width={{ min: 360, default: 720 }}>
+        <Table
+          label="Quellen"
+          rows={sources}
+          phone={(source) => ({ lines: [source.name, source.endpoint] })}
+          columns={[
+            { title: "Quelle", width: { min: 200, default: 380 }, cell: (source) => source.name },
+            { title: "Status", width: { min: 110, default: 120 }, cell: () => <Chip status="ok">Aktiv</Chip> },
+            { title: "Zuletzt", width: { min: 140, default: 170 }, cell: () => "vor 3 Minuten" },
+            { title: "Endpunkt", width: { min: 120, default: 200 }, cell: (source) => source.endpoint },
+            { title: "Ereignisse", align: "end", cell: () => "12.345" },
+          ]}
+        />
+      </Pane>
+      <Pane label="Quelle" detail back={{ label: "Quellen", href: "#quellen" }}>
+        <Band>
+          <Text type="lead">Werkstatt Nord</Text>
+        </Band>
+        <Section title="Angaben">
+          <Facts
+            items={[
+              { label: "Endpunkt", value: "https://pulse.example/ingest/1/events" },
+              { label: "Status", value: "Aktiv" },
+              { label: "Zuletzt", value: "vor 3 Minuten" },
+              { label: "Ereignisse", value: "12.345" },
+              { label: "Aufbewahrung", value: "30 Tage" },
+            ]}
+          />
+        </Section>
+      </Pane>
+    </Pane.Split>,
   );
 
 /** Field, Field.Row, Input, Select, DateInput, Check (box, switch; empty, set, mixed), Choice, Button variants. */
@@ -584,171 +629,107 @@ export const fixtures = {
   list: () => <LayoutFixture open={false} />,
   // the way back to a list with a long name, such as a search
   longBack: () => <LayoutFixture back="Suchergebnisse für „Eichenplatten Lieferung KW 49“ in allen Postfächern und Ordnern" />,
-  structure: StructureFixture,
-  table: TableFixture,
-  // fixed widths without grips (W2, Notebooks admin): a narrow number and a deed column, the text columns take the rest
-  tableFixed: () =>
-    shell(
-      <Pane label="Notizbücher">
-        <Table
-          label="Notizbücher"
-          rows={[
-            { name: "Werkstatt", owner: "Mira Solberg", pages: "1.284" },
-            { name: "Kundenakten Nord", owner: "Felix Thal", pages: "36" },
-            { name: "Rezepte", owner: "Jule Amsel", pages: "4" },
-          ]}
-          columns={[
-            { title: "Notizbuch", cell: (row) => row.name },
-            { title: "Besitzer", cell: (row) => row.owner },
-            { title: "Seiten", width: { fixed: 100 }, align: "end", cell: (row) => row.pages },
-            {
-              title: "Aktion",
-              width: { fixed: 56 },
-              cell: (row) => <Button variant="ghost" icon="dots" label={`Weitere Aktionen für ${row.name}`} />,
-            },
-          ]}
-        />
-      </Pane>,
-    ),
-  // number, text and deeds (Notebooks admin #4264): the description takes the room, the deed keeps its narrow width
-  tableFixedText: () =>
-    shell(
-      <Pane label="Notizbücher">
-        <Table
-          label="Notizbücher"
-          rows={[
-            { pages: "1.284", name: "Werkstatt", place: "Küche Lindqvist, Obergeschoss links neben dem Lager" },
-            { pages: "36", name: "Kundenakten Nord", place: "Büro" },
-            { pages: "4", name: "Rezepte", place: "Küche Lindqvist, Erdgeschoss" },
-            { pages: "212", name: "Lieferanten", place: "Archiv, Regal 3" },
-            { pages: "18", name: "Messen", place: "Halle 2" },
-          ]}
-          columns={[
-            { title: "Seiten", width: { fixed: 100 }, align: "end", cell: (row) => row.pages },
-            { title: "Name", cell: (row) => row.name },
-            { title: "Ort", cell: (row) => row.place },
-            {
-              title: "Aktionen",
-              width: { fixed: 72 },
-              cell: (row) => <Button variant="ghost" icon="dots" label={`Weitere Aktionen für Notizbuch ${row.pages}`} />,
-            },
-          ]}
-        />
-      </Pane>,
-    ),
-  // a small table with groups and rows of two lines (public page, PS #4227): a group head is one quiet line
-  tableGroups: () =>
-    shell(
-      <Pane label="Programm">
-        <Table
-          label="Programm"
-          rowKey={(row) => row.key}
-          group={(row) => ({
-            key: row.day,
-            // one head a word, one a chip: both stand at the same height
-            head: () => (row.day.startsWith("Sonntag") ? <Chip status="warn">{row.day}</Chip> : <Text weight="strong">{row.day}</Text>),
-            meta: row.count,
-          })}
-          rows={[
-            { key: "a", day: "Samstag, 28. Nov.", count: "2 Führungen", title: "Werkstattführung", host: "Mira Solberg", time: "10:00" },
-            { key: "b", day: "Samstag, 28. Nov.", count: "2 Führungen", title: "Lackierwerk", host: "Felix Thal", time: "14:00" },
-            { key: "c", day: "Sonntag, 29. Nov.", count: "1 Führung", title: "Holzlager", host: "Jule Amsel", time: "11:00" },
-          ]}
-          columns={[
-            { title: "Führung", width: { min: 200, default: 260 }, cell: (row) => ({ lines: [row.title, row.host] }) },
-            { title: "Zeit", width: { fixed: 80 }, numeric: true, cell: (row) => row.time },
-          ]}
-        />
-      </Pane>,
-    ),
-  // a short and a long text column beside a fixed deed (delta review of #4209): together they fill the row exactly
-  tableShortLong: () =>
-    shell(
-      <Pane label="Rollen">
-        <Table
-          label="Rollen"
-          rows={[
-            { role: "Gast", text: "Darf lesen und kommentieren, aber nichts ändern oder freigeben; sieht keine Preise und Kunden" },
-            { role: "Admin", text: "Darf alles, auch Rollen vergeben und Daten exportieren" },
-            { role: "Leser", text: "Liest" },
-            { role: "Team", text: "Arbeitet mit, darf Einträge anlegen, ändern und verschieben" },
-          ]}
-          columns={[
-            { title: "Rolle", cell: (row) => row.role },
-            { title: "Beschreibung", cell: (row) => row.text },
-            {
-              title: "Aktionen",
-              width: { fixed: 72 },
-              cell: (row) => <Button variant="ghost" icon="dots" label={`Weitere Aktionen für ${row.role}`} />,
-            },
-          ]}
-        />
-      </Pane>,
-    ),
-  // an open entry whose form ends at the bottom of a phone, under the floating main action (W3, Spaces #4197)
-  detailForm: () =>
+  // an editor: a detail without a head of its own, its name in its label; the way back leads to a long folder name
+  namedBack: () =>
     shell(
       <Pane.Split>
-        <Pane label="Aufgaben">
-          <List label="Aufgaben">
-            <Row icon="checkbox" lines={["Angebot prüfen"]} current />
+        <Pane label="Breite der Liste" width={{ min: 320, default: 432 }}>
+          <List label="Dateien">
+            {["Notizen.md", "Aufmaß Küche.pdf", "Materialliste.xlsx", "Angebot 2026-118.pdf", "Ansicht Front.jpg", "Budget 2027.xlsx"].map(
+              (name, index) => (
+                <Row lines={[name, `Geändert vor ${index + 2} Stunden · Mira Sommer`]} />
+              ),
+            )}
           </List>
         </Pane>
-        <Pane detail back={{ label: "Aufgaben", href: "#aufgaben" }} label="Aufgabe">
-          <Section title="Angaben">
-            {Array.from({ length: 14 }, (_, index) => (
-              <Field label={`Feld ${index + 1}`}>
-                <Input value={`Wert ${index + 1}`} />
-              </Field>
-            ))}
-          </Section>
+        <Pane detail label="Notizen.md" back={{ label: "Angebote und Ausschreibungen 2026", href: "#angebote" }}>
+          <Prose
+            markdown={
+              "Zuschnitt Küchenfront bis Freitag. Eiche geölt, 19 mm.\n\nAufmaß am Dienstag mit Frau Lindqvist. Die Nische links ist 4 mm schmaler als im Plan.\n\n- Maße prüfen\n- Kanten bestellen\n- Arbeitsplatte Granit, 38 mm\n- Spüle als Unterbau\n- Sockel 100 mm\n- Lüftungsgitter unter dem Backofen\n- Topfbänder 110°\n- Montage am Donnerstag"
+            }
+          />
         </Pane>
       </Pane.Split>,
     ),
-  // a last column of digits only at exactly the width the table reckons as its least (delta review r4): digits are the
-  // widest signs, and a fallback font draws them wider than Plex
-  tableDigits: () =>
+  // break-ui: a name without breaks far longer than the bar, after a way back of one long word, beside its list
+  namedBackLong: () =>
     shell(
-      <Pane label="Konten">
-        <Table
-          label="Konten"
-          rows={[
-            { title: "Nachlassverwaltung Oberhauser-Wettstein", number: "123456789012345" },
-            { title: "Familie Oswald", number: "987654321098765" },
-            { title: "Architekturbüro Winter", number: "100000000000000" },
-            { title: "Stadtwerke Auental", number: "555555555555555" },
-            { title: "Praxis Dr. Lindqvist", number: "4" },
-            { title: "J", number: "42" },
-          ]}
-          columns={[
-            { title: "Kunde", width: { min: 200, default: 300 }, cell: (row) => row.title },
-            { title: "Konto", numeric: true, cell: (row) => row.number },
+      <Pane.Split>
+        <Pane label="Breite der Liste" width={{ min: 320, default: 432 }}>
+          <List label="Dateien">
+            {[
+              "Protokoll.md",
+              "Aufmaß Küche.pdf",
+              "Materialliste.xlsx",
+              "Angebot 2026-118.pdf",
+              "Ansicht Front.jpg",
+              "Budget 2027.xlsx",
+            ].map((name, index) => (
+              <Row lines={[name, `Geändert vor ${index + 2} Stunden · Mira Sommer`]} />
+            ))}
+          </List>
+        </Pane>
+        <Pane
+          detail
+          label={`${"Benachrichtigungseinstellungen-".repeat(4)}Protokoll.md`}
+          back={{ label: "Sehr-langer-Ordnername-ohne-Leerzeichen", href: "#ordner" }}
+        >
+          <Prose
+            markdown={
+              "Zuschnitt Küchenfront bis Freitag. Eiche geölt, 19 mm.\n\n- Maße prüfen\n- Kanten bestellen\n- Arbeitsplatte Granit, 38 mm\n- Spüle als Unterbau\n- Sockel 100 mm\n- Lüftungsgitter unter dem Backofen\n- Topfbänder 110°\n- Montage am Donnerstag"
+            }
+          />
+        </Pane>
+      </Pane.Split>,
+    ),
+  structure: StructureFixture,
+  // head actions of sections: with a leading symbol, with only a trailing "forward" chevron, and words only
+  headActions: () => (
+    <Workspace
+      sidebar={
+        <Nav
+          title="Werkstatt"
+          icon="tool"
+          groups={[
+            {
+              items: [
+                { label: "Aufträge", icon: "list", current: true },
+                { label: "Kunden", icon: "users" },
+              ],
+            },
           ]}
         />
-      </Pane>,
-    ),
-  // an amount in the last column of a narrow table (Codex review of #4209): it is never cut, the table scrolls instead
-  tableAmount: () =>
-    shell(
-      <Pane label="Rechnungen">
-        <Table
-          label="Rechnungen"
-          rows={[
-            { title: "Nachlassverwaltung Oberhauser-Wettstein", sum: "12.345.678,90 €" },
-            { title: "Familie Oswald", sum: "1.280,00 €" },
-            { title: "Architekturbüro Winter", sum: "640,00 €" },
-            { title: "Stadtwerke Auental", sum: "4.611.686,00 €" },
-            { title: "Praxis Dr. Lindqvist", sum: "−42,50 €" },
-            { title: "J", sum: "0,30 €" },
+      }
+      head={<Bar start={<Text type="body">Auftrag AU-1</Text>} />}
+    >
+      <Pane label="Auftrag">
+        <Section
+          icon="info-circle"
+          title="Angaben"
+          actions={[
+            { label: "Filtern", icon: "filter" },
+            { label: "Weiter", forward: true },
           ]}
-          columns={[
-            { title: "Kunde", width: { min: 200, default: 300 }, cell: (row) => row.title },
-            { title: "Betrag", align: "end", cell: (row) => row.sum },
-          ]}
-        />
-      </Pane>,
-    ),
+        >
+          <Facts
+            items={[
+              { label: "Kunde", value: "Holzwerk Brandt" },
+              { label: "Auftrag", value: "Einbauschrank Flur" },
+              { label: "Betrag", value: "180,50 €" },
+              { label: "Fällig", value: "12. Nov." },
+            ]}
+          />
+        </Section>
+        <Section icon="braces" title="Daten" actions={[{ label: "Rohdaten anzeigen" }]}>
+          <Row icon="ruler" lines={["Aufmaß", "2,40 × 0,60 m"]} />
+          <Row icon="palette" lines={["Oberfläche", "Eiche geölt"]} />
+        </Section>
+      </Pane>
+    </Workspace>
+  ),
+  table: TableFixture,
   grid: GridFixture,
+  splitWideTable: SplitWideTableFixture,
   controls: ControlsFixture,
   messages: MessagesFixture,
   // a picture, heads that sort, busy and disabled, and a side column under the table on the phone

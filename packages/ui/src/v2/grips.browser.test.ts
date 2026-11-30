@@ -38,7 +38,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rtl"; touch?: boolean; fixture?: "widths" } = {}) => {
+const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rtl"; touch?: boolean } = {}) => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 800 }, hasTouch: options.touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -46,7 +46,6 @@ const withPage = async (run: (page: Page) => Promise<void>, options: { dir?: "rt
     await page.setContent(
       `<!doctype html><html lang="de"${options.dir ? ` dir="${options.dir}"` : ""}><head><meta charset="utf-8"><title>Griffe</title><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    if (options.fixture) await page.evaluate((fixture) => (window.__k2GripsFixture = fixture), options.fixture);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -221,8 +220,7 @@ test("a table's column grip moves the column before it by keys and by a drag, at
     await page.keyboard.press("Home");
     await widths(page, { subject: 120 });
     await page.keyboard.press("End");
-    // the other columns give way down to their minimum (a dragged column holds only itself), then the table scrolls
-    await widths(page, { subject: 488, from: 80 });
+    await widths(page, { subject: 488, from: 140 });
     await page.keyboard.press("Enter");
     await widths(page, { subject: 200 });
     await drag(page, grips.subject, 30);
@@ -231,68 +229,6 @@ test("a table's column grip moves the column before it by keys and by a drag, at
     await values(page, grips.subject, ["120", "230", "488", "230 px"]);
   });
 });
-
-// Delta review r2 of #4209: a column that stands wider than its default (a small table whose columns all have widths,
-// in a wide pane) moves from where it stands, not from its default; the other columns give way by at most the step
-// and none of them drops, and Escape after a drag puts the table back as it was laid out.
-const heads = (page: Page) =>
-  page.$$eval(".k2-table th", (cells) =>
-    cells
-      .filter((cell) => getComputedStyle(cell).visibility !== "hidden" && cell.getBoundingClientRect().width > 0)
-      .map((cell) => ({ title: cell.textContent?.trim() ?? "", width: cell.getBoundingClientRect().width })),
-  );
-const gruppe = '.k2-cgrip[aria-label="Gruppe"]';
-
-test("a column wider than its default moves from where it stands; the others give way by at most the step and stay", async () => {
-  await withPage(
-    async (page) => {
-      const before = await heads(page);
-      expect(before.map((head) => head.title)).toEqual(["Gruppe", "Rolle", "Einlieferer", "Stand"]);
-      expect(before[0]!.width).toBeGreaterThan(268 + 8);
-      await page.locator(gruppe).focus();
-      await page.keyboard.press("ArrowRight");
-      await page.waitForFunction(
-        (want) => Math.round(document.querySelector(".k2-table th")!.getBoundingClientRect().width) === want,
-        Math.round(before[0]!.width) + 8,
-      );
-      const after = await heads(page);
-      expect(after.map((head) => head.title)).toEqual(before.map((head) => head.title));
-      for (const [at, head] of after.entries())
-        if (at > 0) {
-          expect(head.width).toBeLessThanOrEqual(before[at]!.width + 0.5);
-          expect(head.width).toBeGreaterThanOrEqual(before[at]!.width - 8.5);
-        }
-      // the row is still filled exactly, no sideways scroll
-      expect(await page.$eval(".k2-table-scroll", (scroller) => scroller.scrollWidth - scroller.clientWidth)).toBeLessThanOrEqual(0);
-    },
-    { fixture: "widths" },
-  );
-});
-
-test.skipIf(webkit)(
-  "a drag of a column wider than its default starts where it stands, and Escape lays the table out as before [skipped in WebKit: WEBKIT_HELD]",
-  async () => {
-    await withPage(
-      async (page) => {
-        const before = await heads(page);
-        await drag(page, gruppe, 20);
-        await page.waitForFunction(
-          (want) => Math.round(document.querySelector(".k2-table th")!.getBoundingClientRect().width) === want,
-          Math.round(before[0]!.width) + 20,
-        );
-        await page.keyboard.press("Escape");
-        await page.mouse.up();
-        await page.waitForFunction(
-          (want) => Math.round(document.querySelector(".k2-table th")!.getBoundingClientRect().width) === want,
-          Math.round(before[0]!.width),
-        );
-        const after = await heads(page);
-        for (const [at, head] of after.entries()) expect(Math.round(head.width)).toBe(Math.round(before[at]!.width));
-      },
-      { fixture: "widths" },
-    );
-  },
-);
 
 // The browser takes a touch gesture that starts on an element without touch-action: none (a pan of the table's
 // scroller), and cancels the pointer: the drag ended back at the start. Chromium only: Playwright's WebKit has no way
@@ -311,8 +247,7 @@ test.skipIf(webkit)("a touch drag moves a table column [skipped in WebKit: no to
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      // "Datum" (no width) gives way to its minimum first, then "Von": 80 + (488 − 264 − 80 − 96) = 128
-      await widths(page, { subject: 264, from: 128 });
+      await widths(page, { subject: 264, from: 140 });
     },
     { touch: true },
   );
@@ -401,6 +336,99 @@ test("a drag ends when the grip loses the pointer capture", async () => {
     await page.mouse.up();
     await settled(page);
     await widths(page, { list: kept });
+  });
+});
+
+// Grips show only on demand (design review 26.11.: grips at rest made every table head and divider busy). Only their
+// opacity changes, so nothing moves; a hidden grip still takes the pointer.
+const shown = (page: Page) =>
+  page.evaluate(
+    (selectors) =>
+      Object.fromEntries(Object.entries(selectors).map(([name, s]) => [name, getComputedStyle(document.querySelector(s)!).opacity])),
+    grips,
+  );
+const boxes = (page: Page) =>
+  page.evaluate(
+    (selectors) =>
+      [...Object.values(selectors), ".k2-ws-side", ".k2-table th:nth-child(1)"].map((s) => {
+        const r = document.querySelector(s)!.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height];
+      }),
+    grips,
+  );
+
+test("1440: grips rest hidden and show under the pointer along their line and in the head, on keyboard focus and while dragged, without moving anything", async () => {
+  await withPage(async (page) => {
+    const rest = await boxes(page);
+    expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "0" });
+    // the line of the sidebar, well below its pill
+    const side = await page.locator(grips.side).boundingBox();
+    if (!side) throw new Error("no sidebar grip");
+    await page.mouse.move(side.x + side.width / 2, side.y + 200);
+    await settled(page);
+    expect(await shown(page)).toEqual({ side: "1", list: "0", info: "0", subject: "0" });
+    // the head of the table, on a column's words
+    const head = await page.locator(".k2-table th:nth-child(3)").boundingBox();
+    if (!head) throw new Error("no head");
+    await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
+    await settled(page);
+    expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "1" });
+    expect(await boxes(page)).toEqual(rest);
+    // away from every line: hidden again; then the keyboard reaches the first grip
+    await page.mouse.move(5, 795);
+    await settled(page);
+    expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "0" });
+    for (
+      let step = 0;
+      step < 10 && (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) !== "Breite der Ordner";
+      step++
+    )
+      await page.keyboard.press("Tab");
+    await settled(page);
+    expect(await shown(page)).toEqual({ side: "1", list: "0", info: "0", subject: "0" });
+    // a hidden grip takes the pointer: a press on the list's line drags it, and it shows while it is dragged
+    await page.locator(grips.list).evaluate((grip) => grip.blur());
+    await drag(page, grips.list, 20);
+    expect(await page.locator(`${grips.list}[data-dragging]`).count()).toBe(1);
+    // settled: the grip while it is dragged is the subject; the button is still held.
+    expect((await shown(page)).list).toBe("1");
+    await page.mouse.up();
+    await widths(page, { list: 380 });
+    await page.mouse.move(5, 795);
+    await page.locator(grips.list).evaluate((grip) => grip.blur());
+    await settled(page);
+    expect((await shown(page)).list).toBe("0");
+  });
+});
+
+// With touch every grip stays: there is no hover to find it by, and a hidden 9 px target in a table head cannot be
+// found. A real tap on a column grip takes the focus there, and the grip stays shown.
+test("touch: every grip stays at rest, and a tap on a column grip keeps it", async () => {
+  await withPage(
+    async (page) => {
+      // the page sees a touch screen: no hover
+      expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
+      expect(await shown(page)).toEqual({ side: "1", list: "1", info: "1", subject: "1" });
+      const box = await page.locator(grips.subject).boundingBox();
+      if (!box) throw new Error("no column grip");
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await settled(page);
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Betreff");
+      expect(await shown(page)).toEqual({ side: "1", list: "1", info: "1", subject: "1" });
+    },
+    { touch: true },
+  );
+});
+
+test("390: no grip shows on the phone", async () => {
+  await withPage(async (page) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await settled(page);
+    const seen = await page.evaluate(
+      () => [...document.querySelectorAll(".k2-grip, .k2-cgrip")].filter((grip) => grip.checkVisibility({ opacityProperty: true })).length,
+    );
+    expect(seen).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 });
 

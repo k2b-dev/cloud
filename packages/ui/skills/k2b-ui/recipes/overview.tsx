@@ -20,9 +20,6 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 
-// The app this screen belongs to: its colour tints the page and marks it in the host's rail.
-export const app = { color: "#047857", icon: "table" };
-
 // The data colour and symbol of each base, the same in the sidebar, on the card and in a sentence.
 const base = {
   workshop: { icon: "tool", color: "#c2410c" },
@@ -103,7 +100,7 @@ export default function BasesOverview(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="Bases und Tabellen" placeholder="Bases und Tabellen" />
-              <Button variant="primary" icon="plus">
+              <Button variant="primary" floats icon="plus">
                 Neue Base
               </Button>
             </>
@@ -117,16 +114,10 @@ export default function BasesOverview(props: Props) {
         status={
           props.empty ? undefined : (
             <StatusRow
-              lead="318 Änderungen heute"
-              facts={[{ value: 5, after: "Bases" }]}
-              filters={
-                <>
-                  <Chip yours icon="forms">
-                    12 neue Einträge
-                  </Chip>
-                  <Chip status="bad">Nachbestellung fehlgeschlagen</Chip>
-                </>
-              }
+              // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
+              // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
+              lead="3 Anträge warten auf dich"
+              filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
         }
@@ -156,7 +147,10 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.felix, people.jonas, people.mira, people.tom, people.sami],
                           foot: "Felix · vor 2 Min",
-                          trend: { values: [12, 22, 16, 28, 20, 34, 41], label: "Änderungen der letzten 7 Tage" },
+                          trend: {
+                            values: [12, 22, 16, 28, 20, 34, 41],
+                            label: "Werkstatt: in 7 Tagen von 12 auf 41 Änderungen gestiegen",
+                          },
                         },
                         {
                           ...base.customers,
@@ -169,7 +163,7 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.ada, people.jana, people.mira, people.felix],
                           foot: "Ada · vor 14 Min",
-                          trend: { values: [30, 41, 33, 45, 38, 9, 36], label: "Änderungen der letzten 7 Tage" },
+                          trend: { values: [30, 41, 33, 45, 38, 9, 36], label: "Kunden & Aufträge: 9 bis 45 Änderungen am Tag, heute 36" },
                         },
                         {
                           ...base.stock,
@@ -182,7 +176,7 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.sami, people.felix],
                           foot: "Sami · vor 1 Std",
-                          trend: { values: [14, 12, 18, 16, 10, 4, 20], label: "Änderungen der letzten 7 Tage" },
+                          trend: { values: [14, 12, 18, 16, 10, 4, 20], label: "Lager Nord: heute 20 Änderungen, die meisten der Woche" },
                         },
                         {
                           ...base.staff,
@@ -195,7 +189,7 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.lena, people.mira],
                           foot: "Lena · gestern",
-                          trend: { values: [8, 10, 6, 12, 8, 2, 14], label: "Änderungen der letzten 7 Tage" },
+                          trend: { values: [8, 10, 6, 12, 8, 2, 14], label: "Personal: heute 14 Änderungen, die meisten der Woche" },
                         },
                         {
                           ...base.money,
@@ -208,7 +202,7 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.ada, people.mira, people.tom],
                           foot: "Ada · Mo.",
-                          trend: { values: [4, 6, 4, 16, 5, 2, 9], label: "Änderungen der letzten 7 Tage" },
+                          trend: { values: [4, 6, 4, 16, 5, 2, 9], label: "Finanzen 2027: 2 bis 16 Änderungen am Tag, heute 9" },
                         },
                       ]
                 }

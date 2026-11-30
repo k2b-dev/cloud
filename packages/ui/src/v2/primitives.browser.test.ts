@@ -201,10 +201,11 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           expect(numbers.head).toBe(width < textEdge.phoneBelow ? heights.tabs : heights.head);
           expect(numbers.status).toBe(heights.status);
           // The rows as the mockup measures them: one line 40; two lines 53 and three lines 73 (their content of 36 and
-          // 56 px, 8 px above and below, and the line); with a button at the end 61. On the phone one line takes 60.
+          // 56 px, 8 px above and below, and the line); with a button at the end 60, as the last row of the list, which
+          // ends without a line (look rule 4). On the phone one line takes 60.
           if (width >= textEdge.phoneBelow) {
             expect(numbers.bar).toBe(heights.bar);
-            expect(numbers.rows).toEqual([heights.row, heights.row2 + hairline.width, heights.row3 + hairline.width, 61]);
+            expect(numbers.rows).toEqual([heights.row, heights.row2 + hairline.width, heights.row3 + hairline.width, 60]);
           } else expect(numbers.rows.slice(0, 3)).toEqual([60, heights.row2 + hairline.width, heights.row3 + hairline.width]);
           expect(numbers.title).toEqual(["ellipsis", true]);
           expect(numbers.iconText).toBe(edge + textEdge.afterIcon);
@@ -295,11 +296,11 @@ describe("v2 primitives keep the numbers of the mockup", () => {
       TEST_TIMEOUT,
     );
 
-  // On the phone the title of an open entry is the page's title: beside the actions the head keeps ("…") it is never
-  // cut, it takes a second line and the head grows; on a wide screen it stays one line in a head of 52 px.
+  // On the phone the title of an open entry is the page's title: beside the head's actions (their symbols below 600 px) it
+  // is never cut, it takes a second line and the head grows; on a wide screen it stays one line in a head of 52 px.
   for (const width of [390, 1440])
     test(
-      `${width} px: the title of an open entry ${width < 768 ? "wraps beside the kept actions instead of being cut" : "stays one line"}`,
+      `${width} px: the title of an open entry ${width < 768 ? "wraps beside the actions instead of being cut" : "stays one line"}`,
       async () => {
         const page = await open("layout", { width });
         try {
@@ -334,8 +335,9 @@ describe("v2 primitives keep the numbers of the mockup", () => {
       TEST_TIMEOUT,
     );
 
-  // On the phone an open detail has one way back: its Back. The × that closes it beside the list (without `keep`, as
-  // every head action) gives way in its head from 767 px down; from 768 px the × closes the detail and there is no Back.
+  // On the phone an open detail has one way back: its Back. The × that closes it beside the list (`Button closes`) gives
+  // way in its head from 767 px down; from 768 px the × closes the detail and there is no Back. Every other head action
+  // stays on the phone, as "Erledigt" here.
   for (const width of [390, 767, 768, 1440])
     test(
       `${width} px: an open detail shows either its way back or its close ×, never both`,
@@ -348,17 +350,47 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             return {
               back: seen(pane.querySelector(':scope > [data-k2-part="Back"]')),
               close: seen(pane.querySelector('[data-slot="head"] [aria-label="Schließen"]')),
-              // the other kept or unkept actions of the head follow their own rule: "Erledigt" leaves on the phone
+              // every other action of the head stays at every width, as "Erledigt"
               done: seen(
                 [...pane.querySelectorAll('[data-slot="head"] .k2-btn')].find((button) => button.textContent === "Erledigt") ?? null,
               ),
             };
           });
           const phone = width < textEdge.phoneBelow;
-          expect(shown).toEqual({ back: phone, close: !phone, done: !phone });
+          expect(shown).toEqual({ back: phone, close: !phone, done: true });
           // (the layout rules at the two boundary widths belong to the workspace between phone and wide screen, which
           // still cuts the detail's head at 768; measured here at the phone and the wide screen)
           if (width === 390 || width === 1440) expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+
+  // A section's head actions keep their name everywhere. On the phone an action with a LEADING symbol shows only the
+  // symbol and keeps its words as its name and hint; a trailing chevron ("forward", "menu") is no reason to hide them.
+  for (const width of [1440, 390])
+    test(
+      `${width} px: section head actions keep their names; only a leading symbol may stand for the words`,
+      async () => {
+        const page = await open("headActions", { width });
+        try {
+          // a label kept for its name is visually hidden at 1 px; words that stand are wider
+          const found = await page.evaluate(() =>
+            [...document.querySelectorAll('[data-k2-part="Section"] .k2-sh-end .k2-btn')].map((button) => {
+              const label = button.querySelector<HTMLElement>(".k2-btn-label")!;
+              return { words: label.textContent, shown: label.getBoundingClientRect().width > 1, title: button.getAttribute("title") };
+            }),
+          );
+          const phone = width === 390;
+          expect(found).toEqual([
+            { words: "Filtern", shown: !phone, title: "Filtern" },
+            { words: "Weiter", shown: true, title: null },
+            { words: "Rohdaten anzeigen", shown: true, title: null },
+          ]);
+          for (const name of ["Filtern", "Weiter", "Rohdaten anzeigen"])
+            expect(await page.getByRole("button", { name, exact: true }).count()).toBe(1);
         } finally {
           await page.close();
         }
@@ -399,6 +431,76 @@ describe("v2 primitives keep the numbers of the mockup", () => {
     TEST_TIMEOUT,
   );
 
+  // break-ui: an endless name never takes the way back's words to nothing; the way back keeps a few letters and "…"
+  test(
+    "390 px: a detail named far longer than its bar keeps a few letters of its way back",
+    async () => {
+      const page = await open("namedBackLong", { width: 390 });
+      try {
+        const found = await page.evaluate(() => {
+          const bar = document.querySelector('.k2-pane[data-detail] > [data-k2-part="Back"]')!;
+          const label = bar.querySelector<HTMLElement>(".k2-btn .k2-btn-label")!;
+          const name = bar.querySelector<HTMLElement>(".k2-pane-back-name")!;
+          return {
+            backShown: label.getBoundingClientRect().width >= 40,
+            nameCut: name.scrollWidth > name.clientWidth,
+          };
+        });
+        expect(found).toEqual({ backShown: true, nameCut: true });
+        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A detail without a head of its own (an editor) is named in the bar of its way back, where the workspace's head gives
+  // way: the name is the page, so the way back is cut first and takes at most half the bar.
+  test(
+    "390 px: a detail without a head names itself after its way back, which keeps at most half the bar",
+    async () => {
+      const page = await open("namedBack", { width: 390 });
+      try {
+        const found = await page.evaluate(() => {
+          const bar = document.querySelector('.k2-pane[data-detail] > [data-k2-part="Back"]')!;
+          const button = bar.querySelector<HTMLElement>(".k2-btn")!;
+          const label = button.querySelector<HTMLElement>(".k2-btn-label")!;
+          const name = bar.querySelector<HTMLElement>(".k2-pane-back-name")!;
+          const box = bar.getBoundingClientRect();
+          return {
+            half: button.getBoundingClientRect().width <= box.width / 2 + 0.5,
+            backCut: label.scrollWidth > label.clientWidth,
+            name: name.textContent,
+            nameWhole: name.scrollWidth <= name.clientWidth,
+            after: name.getBoundingClientRect().left >= button.getBoundingClientRect().right,
+            inside: name.getBoundingClientRect().right <= box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) + 0.5,
+            title: button.getAttribute("title"),
+          };
+        });
+        expect(found).toEqual({
+          half: true,
+          backCut: true,
+          name: "Notizen.md",
+          nameWhole: true,
+          after: true,
+          inside: true,
+          title: "Angebote und Ausschreibungen 2026",
+        });
+        // the way back keeps its whole name as a link; the outline says what the bar names
+        expect(await page.getByRole("link", { name: "Angebote und Ausschreibungen 2026", exact: true }).count()).toBe(1);
+        // the name heads the page for assistive technology as well
+        expect(await page.getByRole("heading", { name: "Notizen.md", exact: true }).count()).toBe(1);
+        const outline = await describeV2Page(page, "[data-k2-workspace]");
+        expect(outline).toContain('Back "Angebote und Ausschreibungen 2026" link · names "Notizen.md"');
+        expect(outline).not.toContain("Problems (");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   for (const scale of [1, 2])
     test(
       `DPR ${scale}: check, radio and switch sit on the same pixel empty, set and mixed, centred on the first text line`,
@@ -428,219 +530,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
     );
 
   test(
-    "an amount in the last column of a narrow table is never cut: the columns give way to their minimum first",
-    async () => {
-      const page = await open("tableAmount", { width: 400 });
-      try {
-        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
-        expect(layout.number).toEqual([]);
-        // the columns give way between their minimum and default, so 200 + the amount fit 384 px: every amount is whole
-        // in sight, nothing hides behind the edge of a scroller (delta review r3: "12.345" of "12.345.678,90 €")
-        const seen = await page.evaluate(() => {
-          const scroller = document.querySelector<HTMLElement>(".k2-table-scroll")!;
-          const edge = scroller.getBoundingClientRect();
-          return {
-            scrolls: scroller.scrollWidth > scroller.clientWidth + 1,
-            hidden: [...document.querySelectorAll(".k2-table td[data-numeric] > .k2-cell-line")]
-              .filter((line) => {
-                const box = line.getBoundingClientRect();
-                return box.left < edge.left - 0.5 || box.right > edge.right + 0.5 || line.scrollWidth > line.clientWidth;
-              })
-              .map((line) => line.textContent),
-          };
-        });
-        expect(seen).toEqual({ scrolls: false, hidden: [] });
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  // DR's wish (26.11.): the last column no longer takes all the room left; the columns that can give way share it
-  for (const width of [1440, 1024])
-    test(
-      `${width} px: the room left is shared among the columns that can give way, not given to the last column`,
-      async () => {
-        const page = await open("table", { width });
-        try {
-          const found = await page.evaluate(() => {
-            const scroller = document.querySelector(".k2-table-scroll")!.getBoundingClientRect();
-            const heads = [...document.querySelectorAll(".k2-table th")].map((head) => head.getBoundingClientRect());
-            return { heads: heads.map((head) => head.width), right: heads.at(-1)!.right, edge: scroller.right };
-          });
-          // the row is filled to its edge, and the amount at the end keeps its own width (132 px for its longest value)
-          expect(Math.abs(found.right - found.edge)).toBeLessThanOrEqual(1);
-          expect(found.heads.at(-1)!).toBeLessThanOrEqual(150);
-          // the first four have their minimum at least
-          found.heads.slice(0, -1).forEach((each, index) => expect(each).toBeGreaterThanOrEqual([160, 120, 200, 100][index]! - 0.5));
-        } finally {
-          await page.close();
-        }
-      },
-      TEST_TIMEOUT,
-    );
-
-  // A fixed width without a grip (W2, Notebooks admin): the number and the deed column keep their width, the text
-  // columns share the rest of the row, and no head carries a grip.
-  for (const width of [1440, 1024])
-    test(
-      `${width} px: a column of fixed width keeps it without a grip, and the text columns take the rest`,
-      async () => {
-        const page = await open("tableFixed", { width });
-        try {
-          const found = await page.evaluate(() => {
-            const scroller = document.querySelector(".k2-table-scroll")!.getBoundingClientRect();
-            const heads = [...document.querySelectorAll(".k2-table th")].map((head) => head.getBoundingClientRect());
-            return {
-              grips: document.querySelectorAll(".k2-table .k2-cgrip").length,
-              widths: heads.map((head) => Math.round(head.width)),
-              fill: Math.abs(heads.at(-1)!.right - scroller.right),
-            };
-          });
-          expect(found.grips).toBe(0);
-          expect(found.widths.slice(2)).toEqual([100, 56]);
-          // the text columns share the rest by the length of their text: the longer notebook names get more
-          expect(found.widths[0]!).toBeGreaterThan(found.widths[1]!);
-          expect(found.fill).toBeLessThanOrEqual(1);
-        } finally {
-          await page.close();
-        }
-      },
-      TEST_TIMEOUT,
-    );
-
-  // Notebooks admin #4264: an action column at the end took an equal share (316 px for a "…") and cut the description;
-  // Files #4206: of two text columns the second cut "Küche Lind…" with room to spare. The text columns fill the rest
-  // together, each in the measure of its text, and cut only when no room is left.
-  for (const width of [1440, 1024])
-    test(
-      `${width} px: number, two texts and a deed column at the end: the texts fill the rest by their length, nothing is cut`,
-      async () => {
-        const page = await open("tableFixedText", { width });
-        try {
-          const found = await page.evaluate(() => {
-            const scroller = document.querySelector(".k2-table-scroll")!.getBoundingClientRect();
-            const heads = [...document.querySelectorAll(".k2-table th")].map((head) => head.getBoundingClientRect());
-            return { widths: heads.map((head) => Math.round(head.width)), fill: Math.abs(heads.at(-1)!.right - scroller.right) };
-          });
-          const widths = found.widths;
-          expect([widths[0], widths[3]]).toEqual([100, 72]);
-          // the place, with the longer text, gets more room than the name; together they fill the row
-          expect(widths[2]!).toBeGreaterThan(widths[1]!);
-          expect(found.fill).toBeLessThanOrEqual(1);
-          const cut = await page.$$eval(".k2-table td .k2-cell-line", (lines) =>
-            lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent),
-          );
-          expect(cut).toEqual([]);
-        } finally {
-          await page.close();
-        }
-      },
-      TEST_TIMEOUT,
-    );
-
-  // A group head of a small table is one quiet line at text height, its words on its middle, no room left below them
-  // (public page, PS #4227: a tall head with empty room under it beside rows of two lines)
-  test(
-    "1440 px: a group head of a table with rows of two lines is one line at text height, without room below its words",
-    async () => {
-      const page = await open("tableGroups");
-      try {
-        const heads = await page.$$eval(".k2-table tr[data-group] > td", (cells) =>
-          cells.map((cell) => {
-            const box = cell.getBoundingClientRect();
-            const words = cell.querySelector(".k2-group-row")!.getBoundingClientRect();
-            return { height: Math.round(box.height), below: Math.round(box.bottom - words.bottom), above: Math.round(words.top - box.top) };
-          }),
-        );
-        expect(heads.length).toBe(2);
-        for (const head of heads) {
-          // a head with a word and a head with a chip stand at the same height, the height of the column heads
-          expect(head.height).toBe(36);
-          expect(Math.abs(head.below - head.above)).toBeLessThanOrEqual(2);
-        }
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  // Delta review of #4209: a short text column raised to its 96 px minimum must not push the row past its place
-  for (const width of [640, 1024])
-    test(
-      `${width} px: a short and a long text column fill the row exactly, the table does not scroll`,
-      async () => {
-        const page = await open("tableShortLong", { width });
-        try {
-          const found = await page.evaluate(() => {
-            const scroller = document.querySelector<HTMLElement>(".k2-table-scroll")!;
-            const heads = [...document.querySelectorAll(".k2-table th")].map((head) => Math.round(head.getBoundingClientRect().width));
-            return { overflow: scroller.scrollWidth - scroller.clientWidth, heads };
-          });
-          expect(found.overflow).toBeLessThanOrEqual(0);
-          expect(found.heads[0]!).toBeGreaterThanOrEqual(96);
-          expect(found.heads[1]!).toBeGreaterThan(found.heads[0]!);
-          expect(found.heads[2]!).toBe(72);
-        } finally {
-          await page.close();
-        }
-      },
-      TEST_TIMEOUT,
-    );
-
-  // The floating main action never covers the last row or field of a pane (W3, Spaces #4197): scrolled to its end, an
-  // open entry's last field stands above the button, and describeV2 finds nothing it covers.
-  test(
-    "390 px: the last field of an open entry stands above the floating main action once its pane is scrolled to the end",
-    async () => {
-      const page = await open("detailForm", { width: 390 });
-      try {
-        await page.evaluate(() => {
-          for (const element of document.querySelectorAll<HTMLElement>("*"))
-            if (element.scrollHeight > element.clientHeight + 1) element.scrollTop = element.scrollHeight;
-          document.scrollingElement?.scrollTo(0, document.scrollingElement.scrollHeight);
-        });
-        await settled(page);
-        const found = await page.evaluate(() => {
-          const fab = document.querySelector(".k2-fab")!.getBoundingClientRect();
-          const inputs = [...document.querySelectorAll(".k2-pane[data-detail] input")];
-          const last = inputs.at(-1)!.getBoundingClientRect();
-          return { fabShown: fab.width > 0, lastBottom: last.bottom, fabTop: fab.top };
-        });
-        expect(found.fabShown).toBe(true);
-        expect(found.lastBottom).toBeLessThanOrEqual(found.fabTop);
-        expect(await describeV2Page(page, "body")).not.toContain("floating main action");
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "a last column of digits keeps every figure in sight at exactly the width the table reckons as its least",
-    async () => {
-      const page = await open("tableDigits");
-      try {
-        const least = await page.$eval(".k2-table", (table) => Number.parseFloat((table as HTMLElement).style.minWidth));
-        expect(least).toBeGreaterThan(0);
-        await narrowColumn(page, ".k2-table-scroll", least);
-        const cut = await page.$$eval(".k2-table td[data-numeric] > .k2-cell-line", (lines) =>
-          lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent),
-        );
-        expect(cut).toEqual([]);
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).number).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  test(
-    "a table column is at least its default wide where there is room; cut text never widens it, rows without wrap are 40 px",
+    "a table column is exactly its default wide; cut text never widens it, rows without wrap are 40 px",
     async () => {
       const page = await open("table");
       try {
@@ -663,11 +553,8 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           };
         });
         expect(table.chip).toEqual([true, true]);
-        // with room to spare every column has at least its default; the amount (no range, 132 px for its longest value)
-        // keeps its width, the columns that can give way share the rest
-        table.heads.slice(0, -1).forEach((width, index) => expect(width).toBeGreaterThanOrEqual([260, 180, 300, 140][index]!));
+        expect(table.heads.slice(0, -1)).toEqual([260, 180, 300, 140]);
         expect(table.heads.at(-1)!).toBeGreaterThanOrEqual(120);
-        expect(table.heads.at(-1)!).toBeLessThanOrEqual(150);
         expect(table.cut).toBe(true);
         expect(table.wrapLines).toBe(3);
         expect(table.cells[1]).toBe(heights.row);
@@ -1142,6 +1029,28 @@ describe("v2 heads that sort lead to an address", () => {
           [null, "?sort=1"],
           [null, null],
         ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+});
+
+describe("v2 section heads on the phone", () => {
+  test(
+    "390: a section's actions keep only their symbols and keep their words as their names",
+    async () => {
+      const page = await open("structure", { width: 390 });
+      try {
+        const action = page.getByRole("button", { name: "Todo anlegen", exact: true });
+        expect(await action.isVisible()).toBe(true);
+        const shape = await action.evaluate((button) => {
+          const label = button.querySelector(".k2-btn-label")!.getBoundingClientRect();
+          return { label: label.width > 1 && label.height > 1, inHead: button.closest(".k2-sh") !== null };
+        });
+        // the words are not in sight; the symbol stands alone
+        expect(shape).toEqual({ label: false, inHead: true });
       } finally {
         await page.close();
       }

@@ -16,8 +16,8 @@ import {
   NOTEBOOKS_APP_ID,
 } from "./access";
 import * as activity from "./activity";
-import helloMd from "./hello.md" with { type: "text" };
 import * as notes from "./notes";
+import { welcomeMarkdown } from "./welcome";
 import { invalidated, notebookUpdated, workspaceTransaction } from "./workspace-events";
 
 // ==========================
@@ -292,30 +292,6 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   };
 };
 
-export type NotebookOverviewStats = {
-  notebookId: string;
-  noteCount: number;
-  lastNoteAt: string | null;
-};
-
-/** Per-notebook counts for the overview sidebar; one query for the listed notebooks. */
-export const overviewStats = async (params: { notebookIds: string[] }): Promise<NotebookOverviewStats[]> => {
-  if (params.notebookIds.length === 0) return [];
-  const rows = await sql<{ id: string; note_count: number; last_note_at: Date | null }[]>`
-    SELECT
-      n.id,
-      (SELECT COUNT(*)::int FROM notebooks.notes nt WHERE nt.notebook_id = n.id) AS note_count,
-      (SELECT nt.updated_at FROM notebooks.notes nt WHERE nt.notebook_id = n.id ORDER BY nt.updated_at DESC, nt.id LIMIT 1) AS last_note_at
-    FROM notebooks.notebooks n
-    WHERE n.id = ANY(${toPgUuidArray(params.notebookIds)}::uuid[])
-  `;
-  return rows.map((row) => ({
-    notebookId: row.id,
-    noteCount: row.note_count,
-    lastNoteAt: row.last_note_at?.toISOString() ?? null,
-  }));
-};
-
 /** Existing list contract without the capability-only permission projection. */
 export const list = async (params: ListNotebooksParams): Promise<{ items: Notebook[]; total: number }> => {
   const result = await listWithPermission(params);
@@ -474,6 +450,8 @@ export const create = async (params: {
   data: CreateNotebook;
   creatorId: string;
   seedWelcome?: boolean;
+  /** The language of the welcome page, as the person's request; English where it has none of its own. */
+  locale?: string;
 }): Promise<MutationResult<Notebook>> => {
   const { data, creatorId } = params;
   const seedWelcome = params.seedWelcome ?? true;
@@ -506,7 +484,12 @@ export const create = async (params: {
       await activity.record({ notebookId: row.id, actor: { kind: "user", id: creatorId }, action: "notebook.created" }, tx);
       await publishNotebooksEvent(tx, "notebook.created", row.short_id, row.short_id);
       if (seedWelcome) {
-        const created = await notes.create({ data: { notebookId: row.id, contentMd: helloMd }, creatorId, exactContent: true, tx });
+        const created = await notes.create({
+          data: { notebookId: row.id, contentMd: welcomeMarkdown(params.locale) },
+          creatorId,
+          exactContent: true,
+          tx,
+        });
         if (!created.ok) throw new NotebookCreateRefusal(created);
       }
       await invalidated({ notebookId: row.id, reason: "permissions", scopes: ["permissions"] }, tx);

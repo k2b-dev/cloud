@@ -67,8 +67,11 @@ export function Demo() {
                   nested: true,
                   items: [place("Archiv", "archive"), place("Papierkorb", "trash"), place("Spam", "alert-octagon")],
                 },
-                place("Lieferanten", "folder"),
-                { label: "Rechnungen", items: [place("Offen", "folder"), place("Bezahlt", "folder")] },
+                // a sync of the mailbox runs here, and one finished in "Rechnungen"
+                { ...place("Lieferanten", "folder"), dot: "running" },
+                { label: "Rechnungen", dot: "ok", items: [place("Offen", "folder"), place("Bezahlt", "folder")] },
+                // the rest of a long group in place: its words alone do not say what it shows, its spoken label does
+                { label: "12 weitere", icon: "dots", spokenLabel: "12 weitere Postfächer", onClick: did("more-mailboxes") },
               ],
             },
           ]}

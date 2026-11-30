@@ -14,12 +14,13 @@ export type KeptHarnessOptions = { locale: "de" | "en" } & (
 
 declare global {
   interface Window {
-    mountKept: (options: KeptHarnessOptions) => void;
+    mountKept: (json: string) => void;
   }
 }
 
 // What a Mail admin page's island renders, with the props the server would hand it (the fixture), in the request's language.
-window.mountKept = (options) => {
+window.mountKept = (json) => {
+  const options: KeptHarnessOptions = JSON.parse(json);
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing harness root");
   render(
