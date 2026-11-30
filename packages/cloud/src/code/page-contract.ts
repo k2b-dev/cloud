@@ -9,10 +9,11 @@ const TITLE_MAX = 200;
 
 /**
  * The frame's sandbox. Scripts run, but in an opaque origin: no Cloud cookie, storage or DOM, and no popup or
- * navigation of the Cloud window. `allow-forms` only lets a form fire its submit event, so the kit can send it
- * through the bridge; the frame's policy (`form-action 'none'`) stops the browser from sending it itself.
+ * navigation of the Cloud window. `allow-forms` only lets a form fire its submit event, so Cloud can send it to the
+ * page's own route; the frame's policy (`form-action 'none'`) stops the browser from sending it itself.
+ * `allow-modals` keeps `alert`, `confirm` and `prompt` working as on any web page; the browser draws them.
  */
-export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms";
+export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms allow-modals";
 
 /**
  * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but

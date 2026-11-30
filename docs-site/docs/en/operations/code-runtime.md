@@ -45,7 +45,7 @@ capacity competes with scheduled runs and authoring checks.
 
 A page response is HTML, at most 128 KiB, in the same runner response budget.
 Core never serves it as a document of the Cloud origin: it puts the HTML into a
-sandboxed `srcdoc` frame (`allow-scripts allow-forms`, no `allow-same-origin`)
+sandboxed `srcdoc` frame (`allow-scripts allow-forms allow-modals`, no `allow-same-origin`)
 with a policy that allows no network. The frame sits in a script-free wrapper
 document whose only policy is `frame-src 'none'`, so the frame cannot navigate
 anywhere, and a blocked navigation sends no request. The Cloud page's own
