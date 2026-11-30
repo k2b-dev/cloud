@@ -129,6 +129,47 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     event.preventDefault();
     send(event.target, event.submitter);
   });
+  // confirm() and alert() as on any page, drawn by Cloud outside the frame, where a question names the page that asks;
+  // the browser's own dialogs stay closed in the frame. confirm() cannot wait for that answer, so it returns false at
+  // once. When the visitor agrees, Cloud repeats the click or submit that asked, and then confirm() returns true.
+  let activation = null;
+  let approved = null;
+  const remember = event => {
+    const current = { type: event.type, target: event.target, submitter: event.submitter ?? null };
+    activation = current;
+    setTimeout(() => { if (activation === current) activation = null; }, 0);
+  };
+  addEventListener("click", remember, true);
+  addEventListener("submit", remember, true);
+  const repeat = asked => {
+    if (asked.type === "submit" && asked.target instanceof HTMLFormElement)
+      return asked.target.requestSubmit(asked.submitter?.form === asked.target ? asked.submitter : undefined);
+    if (asked.target instanceof HTMLElement) asked.target.click();
+  };
+  const text = value => String(value ?? "").slice(0, 1000);
+  Object.defineProperty(window, "confirm", {
+    value: function (value) {
+      const question = text(value);
+      if (approved && activation && approved.target === activation.target && approved.question === question) {
+        approved = null;
+        return true;
+      }
+      const asked = activation;
+      ask("confirm", { text: question }).then(agreed => {
+        if (agreed !== true || !asked) return;
+        approved = { target: asked.target, question };
+        try { repeat(asked); } finally { approved = null; }
+      }, () => {});
+      return false;
+    },
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(window, "alert", {
+    value: function (value) { post({ type: "alert", text: text(value) }); },
+    writable: false,
+    configurable: false,
+  });
   // A refresh meta tag loads the page, or its address, again after its seconds, as a browser does.
   const refresh = () => {
     const meta = document.querySelector('meta[http-equiv="refresh" i]');

@@ -52,6 +52,8 @@ export default function CodePageFrame(props: {
     const notices = new Set<ToastHandle>();
     const requestRate = frameRate(CODE_FRAME_LIMITS.requestsPerMinute, 60_000);
     const noticeRate = frameRate(CODE_FRAME_LIMITS.noticesPerMinute, 60_000);
+    /** The page's questions count like notices: a page cannot keep the visitor answering. */
+    const questionRate = frameRate(CODE_FRAME_LIMITS.noticesPerMinute, 60_000);
     const notify = (show: () => ToastHandle) => {
       if (noticeRate()) notices.add(show());
     };
@@ -238,8 +240,33 @@ export default function CodePageFrame(props: {
       }
     };
 
+    /** The page's confirm(): one question at a time, shared with the question before another site opens. */
+    const question = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "confirm" }>) => {
+      const answer = (value: boolean) => {
+        if (port === active) port.postMessage({ type: "result", id: message.id, value });
+      };
+      if (asking || !questionRate()) return answer(false);
+      asking = true;
+      try {
+        const agreed = await prompts.confirm(
+          <>
+            <p>{message.text}</p>
+            <p class="text-secondary">{from()}</p>
+          </>,
+          { title: t().pageAsksTitle, confirmText: t().ok },
+        );
+        answer(agreed === true);
+      } finally {
+        asking = false;
+      }
+    };
+
     const handle = (port: MessagePort, message: CodeFrameMessage) => {
       switch (message.type) {
+        case "confirm":
+          return void question(port, message);
+        case "alert":
+          return notify(() => toast(`${message.text} ${from()}`, { title: t().codePage }));
         case "height":
           wrapper.style.height = `${Math.ceil(message.px)}px`;
           wrapper.style.minHeight = "0px";
