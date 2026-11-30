@@ -4,6 +4,7 @@ import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import type { Table } from "../engine/model";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
 import { people, type V2Person } from "./people";
@@ -36,7 +37,19 @@ export type V2TableSummary = {
 };
 
 /** One write in a base: who, what, which table and record, when. */
-export type V2Activity = { at: string; by: V2Person; table: string; record: number; op: "insert" | "update" | "delete" };
+export type V2Activity = {
+  at: string;
+  by: V2Person;
+  table: string;
+  record: number;
+  op: "insert" | "update" | "delete";
+  /** The record's title as the write left it; absent after a delete or when the title is empty. */
+  title?: string;
+};
+
+/** A record's title: its table's first text or running-number field, until a table names its own (slice 8). */
+const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
+const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
 const ACTIVITY = 5;
@@ -134,7 +147,16 @@ async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "
         since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
       )
     : [];
-  const writes = await base.store.query("SELECT at, actor, table_name, row_id, op FROM grids_audit ORDER BY id DESC LIMIT ?", [ACTIVITY]);
+  // The title comes from the row image the audit keeps, so a write names its record without another read.
+  const titled = tables.flatMap((t) => {
+    const field = titleField(t);
+    return field ? [`WHEN ${lit(t.name)} THEN json_extract(after, ${lit(`$."${field}"`)})`] : [];
+  });
+  const title = titled.length ? `CASE table_name ${titled.join(" ")} END` : "NULL";
+  const writes = await base.store.query(
+    `SELECT at, actor, table_name, row_id, op, ${title} AS title FROM grids_audit ORDER BY id DESC LIMIT ?`,
+    [ACTIVITY],
+  );
   const byIndex = new Map(rows.map((row) => [Number(row.i), row]));
   const named = await people([
     ...rows.flatMap((row) => (typeof row.changed_by === "string" ? [row.changed_by] : [])),
@@ -160,6 +182,7 @@ async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "
       by: named.get(String(w.actor))!,
       table: String(w.table_name),
       record: Number(w.row_id),
+      ...(typeof w.title === "string" && w.title.trim() ? { title: w.title } : {}),
       op: w.op as V2Activity["op"],
     })),
   };

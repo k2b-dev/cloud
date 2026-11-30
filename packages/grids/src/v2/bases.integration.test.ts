@@ -215,7 +215,9 @@ describe("Grids v2 base directory", () => {
     });
     const annaPerson = { id: `account:${anna.user.id}`, name: anna.user.displayName, kind: "user" as const };
     expect(home.tables.find((t) => t.name === "kunden")?.changedBy).toEqual(annaPerson);
-    expect(home.activity).toEqual([{ at: expect.any(String), by: annaPerson, table: "kunden", record: 1, op: "insert" }]);
+    expect(home.activity).toEqual([
+      { at: expect.any(String), by: annaPerson, table: "kunden", record: 1, op: "insert", title: "Küche Lindqvist" },
+    ]);
     // However many tables and writes: the base row, its grants, the effective permission and the names.
     const meter = await meterSql();
     try {
@@ -243,7 +245,13 @@ describe("Grids v2 base directory", () => {
       await previewFields(
         id,
         "kunden",
-        { version, fields: [...shown.fields, { id: "x", name: "X", type: "formula", expression: "Rabatt ×" }] },
+        {
+          version,
+          fields: [
+            ...shown.fields,
+            { id: "x", name: "X", type: "formula", expression: "Rabatt ×", result: { type: "decimal", scale: 2 }, rounding: "half-up" },
+          ],
+        },
         anna.caller,
       ),
     );
