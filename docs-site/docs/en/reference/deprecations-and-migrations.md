@@ -10,6 +10,15 @@ updated: 2026-11-28
 
 # Deprecations and migrations
 
+## Code's RSQL connection becomes installation-wide
+
+`core.code.rsql_url`, `core.code.rsql_api_token` and
+`core.code.rsql_allowed_targets` move to `rsql.url`, `rsql.api_token` and
+`rsql.allowed_targets`. Core migrates the stored connection automatically;
+database contents, placement and Code limits stay unchanged. Application
+authors use `connectRsql()` from `@k2b/cloud/services/rsql` rather than creating
+an app-owned connection. See [the upgrade note](/en/docs/operations/runtime-configuration#shared-application-databases).
+
 Studio entries below describe older releases. Studio apps, their APIs and app data
 are now retired without transfer; follow [Studio retirement](/en/docs/operations/studio-retirement).
 

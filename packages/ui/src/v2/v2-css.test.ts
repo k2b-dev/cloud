@@ -170,6 +170,10 @@ const foreignVariables = new Set([
   "--rating-fill",
 ]);
 
+// The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between
+// the markers that scripts/checks/scrollbars.ts reads too.
+const scrollbarRule = [css.indexOf("scrollbars: central rule begin"), css.indexOf("scrollbars: central rule end")] as const;
+
 test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   const problems: string[] = [];
   /** The print rules of the page itself, after its mark: all else hides, the way to the printing pane opens. */
@@ -182,6 +186,8 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   root.walkRules((rule: Rule) => {
     // the steps of a keyframes rule are no selectors
     if (rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as postcss.AtRule).name)) return;
+    const at = rule.source?.start?.offset ?? -1;
+    if (at > scrollbarRule[0] && at < scrollbarRule[1]) return;
     // On paper a printing `Pane` marks the page (`html[data-k2-print]`) and its way to it, so its print rules start
     // there. What follows the mark stands below `.k2-ui`, except the two rules of the page itself, which hide all
     // else and open the way: they name only the marks.

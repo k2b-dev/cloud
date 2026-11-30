@@ -69,6 +69,15 @@ budgets and recovery from a failed pause batch.
 
 ## Bound Code database storage
 
+The Code SDK's `kv` helper stores JSON in the reserved `code_kv` table in
+each Code's existing SQLite database, created lazily by the first `kv.set`. Reads
+leave the helper table absent and preserve automatic retry eligibility. It requires
+no migration or additional service. Its bytes count toward the same per-Code
+and owner reservation limits, and backups, exports, pause and deletion apply
+to the whole database. Deploy the checker, Core and runner from the same
+release so generated SDKs and database evidence agree. See
+[Key-value](/en/docs/platform/code-sdk#key-value) for the helper's bounds.
+
 Each Code database lives in RSQL 1.1.0 or newer, separately from Postgres.
 Include those SQLite databases in operator backups; a Postgres backup contains
 only their mappings, versions and reservation records.

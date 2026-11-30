@@ -1,6 +1,7 @@
 import { disposeIslands, islandsPending, mountIslands, onIslandMount } from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
+import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave } from "./nav-veto";
 
 type SwapState = {
@@ -34,6 +35,8 @@ type SwapState = {
   fragment?: { event: MouseEvent; href: string };
   /** A vetoed traversal on its way back to the entry of `page`, the page shown at the veto. */
   rollback?: { page: string; position: number; key?: string; restored: () => void };
+  prefetch?: Prefetcher;
+  generationCookie?: string;
 };
 const documentKey = Symbol.for("@k2b/ssr/nav-document");
 const shared: typeof globalThis & {
@@ -289,6 +292,24 @@ const wrappers = (root: HTMLElement): HTMLElement[] => [
   ...(root.matches("solid-island,solid-client") ? [root] : []),
   ...root.querySelectorAll<HTMLElement>("solid-island,solid-client"),
 ];
+const assetPrefix = (doc: Document): string | null | undefined =>
+  doc.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-assets");
+/** Lets the browser fetch the shared modules a fetched page's loader lists, before the entries import them. */
+const preloadModules = (fetched: Document): void => {
+  const prefix = assetPrefix(fetched);
+  if (!prefix || prefix !== assetPrefix(document)) return;
+  const names = fetched.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-preload")?.split(/\s+/).filter(Boolean) ?? [];
+  const known = new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel~="modulepreload"]')].map((link) => link.href));
+  for (const name of names) {
+    const href = new URL(`${prefix}/${name}`, document.baseURI).href;
+    if (known.has(href)) continue;
+    known.add(href);
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = href;
+    document.head.append(link);
+  }
+};
 
 /**
  * Why a swap gave up and loaded the document instead. Stable codes for diagnostics:
@@ -305,6 +326,7 @@ const wrappers = (root: HTMLElement): HTMLElement[] => [
  * - `history`: history moved under the swap or its rollback, so only a document load matches the URL;
  * - `history-limit`: the browser refused or dropped the swap's history write, because the page wrote history too
  *   often (WebKit allows 100 writes per 10 seconds);
+ * - `session`: the fetched page names another session generation than the browser's generation cookie now holds;
  * - `error`: any other unexpected failure.
  */
 export type SwapFallbackReason =
@@ -320,6 +342,7 @@ export type SwapFallbackReason =
   | "commit"
   | "history"
   | "history-limit"
+  | "session"
   | "error";
 /** `detail` of the `ssr:nav-fallback` window event. `url` is the requested URL: hosts must strip it before reporting. */
 export type SwapFallbackDetail = { reason: SwapFallbackReason; url: string; status?: number };
@@ -336,6 +359,19 @@ export type PageSwapOptions = {
    * instead, so a hanging request never leaves the old page pending. Unset: no limit.
    */
   timeout?: number;
+  /**
+   * The cookie that holds the browser's session generation. The server gives it a new value with every session
+   * change and names the generation each page was rendered under in its `Nav-Generation` header. Every swap then
+   * commits only while both are equal (both missing counts as equal: no session changed); otherwise it loads the
+   * document once.
+   */
+  generationCookie?: string;
+  /**
+   * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
+   * duration for the server. Only the click of that press uses the answer, and only while the generation cookie holds
+   * the generation the answer names. Needs `generationCookie`; off by default.
+   */
+  prefetch?: boolean;
 };
 
 /**
@@ -414,6 +450,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       window.removeEventListener("pageshow", pageshow);
       window.removeEventListener("pagehide", pagehide);
       navigation?.removeEventListener("navigate", onNavigate);
+      state.prefetch?.uninstall();
       window.history.scrollRestoration = scrollRestoration;
       announcer.remove();
       abort(state);
@@ -482,7 +519,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       (!target || target === "_self") && !/(^|\s)external(\s|$)/i.test(anchor.rel) && !anchor.hasAttribute("data-nav-document");
     if (eligible && context && inScope(url, context.scope)) {
       event.preventDefault();
-      void swapPage(url.href, { replace: url.href === window.location.href });
+      // The activation of the pressed link may take the request its press started.
+      void runSwap(url.href, { replace: url.href === window.location.href, activation: anchor });
     } else {
       // A native same-tab navigation must not race a late swap commit.
       abort(state);
@@ -750,6 +788,28 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       // Disabled or full storage must never prevent navigation.
     }
   };
+  // The same links a click would swap, minus the ones marked for no prefetch and the page already shown.
+  const prefetchTarget = (anchor: HTMLAnchorElement) => {
+    if (shared[swapKey] !== state || anchor.hasAttribute("download") || anchor.hasAttribute("data-nav-document")) return;
+    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnedLinks().has(anchor)) return;
+    const target = (
+      anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
+    )
+      ?.trim()
+      .toLowerCase();
+    if (target && target !== "_self") return;
+    let url: URL;
+    try {
+      url = new URL(anchor.href);
+    } catch {
+      return;
+    }
+    const context = shellContext(document);
+    if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
+    return { url, scope: context.scope };
+  };
+  if (options.generationCookie !== undefined) state.generationCookie = options.generationCookie;
+  if (options.prefetch && options.generationCookie) state.prefetch = installPrefetch(prefetchTarget, inScope, options.generationCookie);
   shared[swapKey] = state;
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
@@ -767,6 +827,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
  * showing the current page again after a change; by default a swap opens the page at the top or its hash.
  */
 export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" };
+/** `asked`: the leave checks already allowed this navigation; a swap that starts over does not ask again. */
+type RunOptions = SwapPageOptions & { asked?: boolean; activation?: HTMLAnchorElement };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -781,14 +843,14 @@ const parseUrl = (href: string): URL | undefined => {
   }
 };
 
-async function runSwap(href: string, options: SwapPageOptions, traversal?: Traversal): Promise<void> {
+async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
-  if (swaps && !traversal) {
+  if (swaps && !traversal && !options.asked) {
     const restored = allowsLeave(context.root, requested);
     if (restored) {
       restored();
@@ -848,53 +910,49 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
   let fetched: Document;
   let next: NonNullable<ReturnType<typeof shellContext>>;
   let finalUrl: URL;
+  const prefetched = options.activation && state.prefetch?.take(options.activation, requested.href, context.scope);
+  if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
+  // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
+  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true, activation: undefined });
   try {
-    let response: Response;
+    let page: LoadedPage;
     try {
-      response = await fetch(requested.href, {
-        signal: controller.signal,
-        credentials: "same-origin",
-        headers: { Accept: "text/html" },
-      });
+      page = await (prefetched?.page ??
+        loadPage(
+          requested.href,
+          controller.signal,
+          // A swap that is no longer the newest never reads its body.
+          (url) => active() && inScope(url, context.scope) && (!traversal || url.href.split("#")[0] === requested.href.split("#")[0]),
+        ));
     } catch (error) {
       fail("network", error);
       return;
     }
     if (!active()) return;
-    finalUrl = new URL(response.url || requested.href);
+    finalUrl = new URL(page.url);
     const rejected: SwapFallbackReason | undefined =
-      response.status !== 200
+      page.status !== 200
         ? "status"
-        : response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "text/html"
+        : page.type !== "text/html"
           ? "content-type"
           : !inScope(finalUrl, context.scope) || (traversal && finalUrl.href.split("#")[0] !== requested.href.split("#")[0])
             ? "redirect"
             : undefined;
-    if (rejected) {
-      // A rejected body is never read; stop its download before the document load requests the URL again.
-      response.body?.cancel().catch(() => undefined);
-      fail(rejected, undefined, rejected === "status" ? response.status : undefined);
+    if (rejected || page.text === undefined) {
+      fail(rejected ?? "redirect", undefined, rejected === "status" ? page.status : undefined);
       return;
     }
-    let text: string;
-    try {
-      text = await response.text();
-    } catch (error) {
-      fail("network", error);
-      return;
-    }
-    if (!active()) return;
-    fetched = new DOMParser().parseFromString(text, "text/html");
+    // An answer that is no page loads as a document anyway; one that is, but may be stale, is fetched again.
+    if (prefetched?.stale(page)) return restart();
+    fetched = new DOMParser().parseFromString(page.text, "text/html");
     const parsed = shellContext(fetched);
-    const loader = fetched.querySelector("script[data-ssr-assets]");
-    const prefix = loader?.getAttribute("data-ssr-assets");
+    const prefix = assetPrefix(fetched);
     const mismatch: SwapFallbackReason | undefined =
       !parsed ||
       parsed.shell.getAttribute("data-nav-shell") !== context.shell.getAttribute("data-nav-shell") ||
       parsed.scope !== context.scope
         ? "shell"
-        : prefix !== document.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-assets") ||
-            (!prefix && wrappers(parsed.root).length > 0)
+        : prefix !== assetPrefix(document) || (!prefix && wrappers(parsed.root).length > 0)
           ? "assets"
           : !compatibleBase(fetched, finalUrl) ||
               stylesheets(document, document.querySelector("base[href]") ? document.baseURI : state.headBase) !==
@@ -909,14 +967,7 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       return;
     }
     next = parsed;
-    for (const name of loader?.getAttribute("data-ssr-preload")?.split(/\s+/).filter(Boolean) ?? []) {
-      const href = new URL(`${prefix}/${name}`, document.baseURI).href;
-      if ([...document.querySelectorAll<HTMLLinkElement>('link[rel~="modulepreload"]')].some((link) => link.href === href)) continue;
-      const link = document.createElement("link");
-      link.rel = "modulepreload";
-      link.href = href;
-      document.head.append(link);
-    }
+    preloadModules(fetched);
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
     // but only an active swap inserts its column.
     try {
@@ -926,6 +977,12 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       return;
     }
     if (!active()) return;
+    if (prefetched?.stale(page)) return restart();
+    // Every swap, first try or retry, early or not: a page of another session generation never commits.
+    if (state.generationCookie !== undefined && page.generation !== readCookie(state.generationCookie)) {
+      fail("session");
+      return;
+    }
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {

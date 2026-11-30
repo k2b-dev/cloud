@@ -39,6 +39,23 @@ export type AssistantProjectSettingsSeed = { models: AiPeopleModels; access: AiP
  * The Project's settings: its fields and their changes, its default model, and who has access. `close` runs after a
  * save (v1's dialog closes, v2's page returns to the Project). v1's dialog and v2's page draw the same state.
  */
+/** The Project's own fields as saved: v1's dialog and v2's page send the same request. */
+export type ProjectFields = { name: string; description: string; instructions: string; defaultModel: AiModelRequest | null };
+
+/** Saves a Project's fields; a refused save throws with the server's reason. */
+export const saveProjectFields = async (projectId: string, fields: ProjectFields, failed: string) => {
+  const response = await coreClient.ai.projects[":projectId"].$patch({
+    param: { projectId },
+    json: {
+      name: fields.name.trim(),
+      description: fields.description.trim(),
+      instructions: fields.instructions.trim(),
+      defaultModel: fields.defaultModel,
+    },
+  });
+  if (!response.ok) throw new Error(await readError(response, failed));
+};
+
 export const createProjectSettings = (props: {
   project: AiProject;
   close: () => void;
@@ -163,11 +180,11 @@ export const createProjectSettings = (props: {
     setSaving(true);
     setSaveError(null);
     try {
-      const response = await coreClient.ai.projects[":projectId"].$patch({
-        param: { projectId: props.project.id },
-        json: { name: name().trim(), description: description().trim(), instructions: instructions().trim(), defaultModel: defaultModel() },
-      });
-      if (!response.ok) throw new Error(await readError(response, text("Failed to save Project")));
+      await saveProjectFields(
+        props.project.id,
+        { name: name(), description: description(), instructions: instructions(), defaultModel: defaultModel() },
+        text("Failed to save Project"),
+      );
       toast.success(text("Project saved"));
       props.close();
     } catch (error) {

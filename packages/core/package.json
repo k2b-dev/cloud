@@ -12,7 +12,6 @@
     "@simplewebauthn/browser": "14.0.0",
     "diff": "catalog:",
     "@k2b/cloud": "workspace:*",
-    "@k2b/rsql": "catalog:",
     "@k2b/editor": "workspace:*",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",

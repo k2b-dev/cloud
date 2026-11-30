@@ -2,6 +2,8 @@
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./venue-overview.port.css";
+@import "./venue-settings.port.css";
 @import "./guest-page.port.css";
 @import "./guest-feedback.port.css";
 @source "../**/*.{ts,tsx}";

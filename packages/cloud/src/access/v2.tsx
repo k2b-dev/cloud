@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
+import { overlayParent } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { AccessDialogProps } from "./AccessDialog";
 import { AccessDialogV2 } from "./AccessDialogV2";
@@ -26,7 +27,8 @@ export const openAccessDialog = (props: AccessDialogProps): Promise<boolean> =>
     const host = document.createElement("div");
     host.className = "k2-ui";
     host.style.display = "contents";
-    document.body.append(host);
+    // inside an open modal dialog when it opens from one (an app's settings): outside it would take no input
+    overlayParent().append(host);
     let settled = false;
     let stop = () => {};
     const close = (saved: boolean) => {

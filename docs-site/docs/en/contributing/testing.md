@@ -1498,8 +1498,15 @@ optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
 rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-Unit tests run in fifteen shards, WebKit tests in thirty, and integration
-tests in six. Each mode uses its own measured seconds per suite in
+The full test set uses at least fifteen unit shards and thirty WebKit shards,
+and six integration shards. Unit and WebKit counts follow the total measured
+weight, reserving 15% of aggregate capacity for growth. The actual plan must
+still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+CI discovers the actual suites, so new files also contribute
+their table's median weight. The minimum counts preserve existing headroom;
+the 20-minute execution budgets stay unchanged. A suite that exceeds the
+target on its own still needs to split or have its measurement refreshed;
+adding shards cannot divide it. Each mode uses its measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
 measurements; Chromium runs inside the unit suites. Equal weights use the suite
@@ -1902,7 +1909,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in thirty shards with `bun run test --browser`, against
+them again in WebKit in at least thirty full-set shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the

@@ -492,7 +492,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const sunday = page.locator('.k2b-calendar-days__day[data-calendar-keys="2026-10-11"]');
     expect(await sunday.getAttribute("data-empty")).toBe("true");
     expect(await sunday.locator(".k2b-calendar-days__empty").textContent()).toContain("Nichts geplant");
-    // The running event fills up and says what is left.
+    // The running event is marked as running and says what is left.
     expect(await page.locator(band("Call09")).getAttribute("data-running")).toBe("true");
     expect(await page.locator(band("Call09")).textContent()).toContain("noch 27 Min");
     // Free time is labelled; a deadline is a dashed line with a box.
