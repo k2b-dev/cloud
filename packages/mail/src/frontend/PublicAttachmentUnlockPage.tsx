@@ -68,6 +68,7 @@ export default function PublicAttachmentUnlockPage(props: PublicAttachmentUnlock
                 </header>
                 <form method="post" class="mp-pub-form">
                   <Field label={t.password} name="password" error={props.error} required>
+                    {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
                     <Input type="password" autocomplete="current-password" maxLength={256} spellcheck={false} autocapitalize="off" />
                   </Field>
                   <div class="mp-pub-foot">
