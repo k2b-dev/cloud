@@ -84,6 +84,8 @@ type Section = {
   /** Rows of this section with their place in the whole list, which the input's `aria-activedescendant` names. */
   rows: { item: SearchItem; index: number }[];
   status?: "searching" | "failed";
+  /** The symbol before a section of no app, such as "Zuletzt geöffnet". */
+  lead?: string;
 };
 
 export type GlobalSearchPortProps = {
@@ -132,8 +134,15 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   // ── list ──
   const sections = createMemo<Section[]>(() => {
     const list: Section[] = [];
+    const recent = new Set(s.recent());
     s.items().forEach((item, index) => {
       const command = item.ref.type === "cloud.command";
+      if (recent.has(item)) {
+        const last = list.at(-1);
+        if (last?.key === "recent") last.rows.push({ item, index });
+        else list.push({ key: "recent", title: tt().recentlyOpened, rows: [{ item, index }], lead: "ti ti-history" });
+        return;
+      }
       const key = command ? `command:${item.group ?? ""}` : `app:${item.appId}`;
       const last = list.at(-1);
       if (last?.key === key) last.rows.push({ item, index });
@@ -173,8 +182,9 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     }
     return list;
   });
+  /** An app's head counts its rows; recently opened and actions are no results and go without a count. */
   const groupCount = (section: Section) =>
-    section.appId && s.run().more[section.appId] ? `${s.shownCount(section.appId)}+` : section.rows.length || "";
+    !section.appId ? "" : s.run().more[section.appId] ? `${s.shownCount(section.appId)}+` : section.rows.length || "";
   const listboxIds = () => sections().map((section) => `${s.id}-lb-${section.key}`);
   const failureOf = (appId: string) => s.failedApps().find((failure) => failure.appId === appId);
 
@@ -412,7 +422,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               <Marked text={item.title} words={words()} />
             </span>
             <Show when={date()}>{(text) => <span class="gs-dt">{text()}</span>}</Show>
-            <Show when={s.commandFor(item)?.shortcut}>{(keys) => <kbd class="gs-key">{shortcut(keys())}</kbd>}</Show>
+            <Show
+              when={s.commandFor(item)?.shortcut}
+              fallback={<Show when={s.commandFor(item)?.appName}>{(app) => <span class="gs-dt">{app()}</span>}</Show>}
+            >
+              {(keys) => <kbd class="gs-key">{shortcut(keys())}</kbd>}
+            </Show>
           </span>
           <span class="gs-t2">{second()}</span>
         </span>
@@ -538,11 +553,46 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     }}
                   >
                     <i class={app.icon} aria-hidden="true" />
-                    {app.name}
+                    {/* the kind of thing the app finds ("Chats", "Aufgaben"), as the type chips name it */}
+                    {app.tags?.[0]?.title ?? app.name}
                   </button>
                 )}
               </For>
             </Show>
+          </Match>
+          <Match when={s.scope()?.filters?.length && !s.commandMode()}>
+            <span class="gs-lab">{s.scope()?.filtersLabel ?? tt().place}</span>
+            <For each={s.scope()?.filters}>
+              {(filter) => {
+                const on = () => s.scope()?.ref?.type === filter.ref.type && s.scope()?.ref?.id === filter.ref.id;
+                return (
+                  <button
+                    type="button"
+                    class="gs-chip"
+                    aria-pressed={on()}
+                    onClick={() => {
+                      const scope = s.scope();
+                      if (!scope || on()) return;
+                      // a chip searches inside its place; the scope keeps its chips
+                      s.setScope({
+                        label: filter.label,
+                        icon: scope.icon,
+                        filters: scope.filters,
+                        filtersLabel: scope.filtersLabel,
+                        ref: filter.ref,
+                      });
+                      s.focusInput();
+                    }}
+                  >
+                    {filter.label}
+                    <Show when={on() && s.canSearch()}>
+                      {" "}
+                      <em>{s.allResults().length}</em>
+                    </Show>
+                  </button>
+                );
+              }}
+            </For>
           </Match>
           <Match when={s.scope() && !s.commandMode()}>
             <span class="gs-lab">{tt().type}</span>
@@ -664,7 +714,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               {(section) => (
                 <section class="gs-group" aria-labelledby={`${s.id}-gh-${section.key}`}>
                   <div class="gs-gh" id={`${s.id}-gh-${section.key}`}>
-                    <Show when={section.icon} fallback={<i class="ti ti-bolt gs-gh-icon" aria-hidden="true" />}>
+                    <Show when={section.icon} fallback={<i class={`${section.lead ?? "ti ti-bolt"} gs-gh-icon`} aria-hidden="true" />}>
                       {(icon) => <MarkSquare icon={icon()} accent={section.accent} />}
                     </Show>
                     {section.title}

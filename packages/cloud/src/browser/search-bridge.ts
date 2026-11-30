@@ -12,6 +12,8 @@ export type SearchScope = {
    * `ref`; the chip whose `ref` is the scope's own starts selected. A search that knows no chips ignores them.
    */
   filters?: readonly SearchScopeFilter[];
+  /** The words before the chips, such as "Postfach"; "Bereich" by default. */
+  filtersLabel?: string;
 } & ({ ref: CloudResourceRef; appId?: never; tag?: never } | { appId: string; tag?: string; ref?: never });
 export type GlobalSearchOptions = { scope?: SearchScope; query?: string };
 export type SearchNavigationTarget = { href: string; ref?: CloudResourceRef };

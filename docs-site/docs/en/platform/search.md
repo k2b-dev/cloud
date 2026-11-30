@@ -369,8 +369,13 @@ fills the screen.
   (`requestGlobalSearch({ scope })`) shows the scope inside the input, such as
   **in: Notes**. Its × or Backspace in the empty input removes it; the search
   then covers every application again.
+- **Empty input.** The list shows what the person
+  [opened recently](#recently-opened), the newest one selected with its
+  preview, and below it up to three actions: the page's own first, then the
+  apps' new things such as **New mail**, each with its app's name.
 - **Type chips.** Without a query, the chips under the input say where to
-  search; choosing one sets the scope. With a query they filter the rows on
+  search, named by the kind each app finds (**Chats**, **Tasks**); choosing
+  one sets the scope. With a query they filter the rows on
   screen: one chip per application (named by its first search tag, such as
   **Chats**) with the number of its rows, or, in a scope, one per tag of that
   application (**Notes**, **Notebooks**). An application without rows is
@@ -475,7 +480,9 @@ switch to, at most `SEARCH_SCOPE_FILTERS` (12), each `{ ref, label }`. The
 search shows them as one row of chips; the chip whose `ref` is the scope's own
 starts selected, and a chip searches inside its `ref` like a `scope.ref`. Mail
 passes the person's mailboxes this way when it opens the search in a mailbox,
-the open one among them. Like the label, a filter is display metadata: the
+the open one among them. `filtersLabel` names the row ("Mailbox"; "Place" by
+default). Choosing a chip makes its place the scope; the selected chip shows
+how many rows are on screen. Like the label, a filter is display metadata: the
 provider still checks every search. A search that shows no chips ignores
 `filters`.
 

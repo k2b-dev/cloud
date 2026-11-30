@@ -1,9 +1,11 @@
 import { timed } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
+import type { SearchRecentItem } from "../api/search/recent-schemas";
 import { SEARCH_APP_RESULT_LIMIT, SEARCH_PAGE_SIZE, type SearchApp, type SearchItem } from "../api/search/schemas";
 import type { BlockTree } from "../blocks/BlockTree";
 import type { CloudResourceRef } from "../contracts";
+import { cloudResourceRefAppId } from "../contracts/capabilities";
 import { matchNavigationSearchItems, type NavigationSearchItem } from "./navigation-search";
 import { importOnDemand } from "./reload";
 import { cloudResourceSearchUrl, filterCloudResourceSearchItems, groupCloudResourceSearchItems } from "./resource-search";
@@ -43,6 +45,8 @@ export type CloudResourceSearchProps = {
   requireReader?: boolean;
   resourceType?: string;
   navigationItems?: readonly NavigationSearchItem[];
+  /** Global search only: what the person opened recently, listed while the input is empty. */
+  recentItems?: readonly SearchRecentItem[];
   searchResources?: boolean;
   excludeRefs?: readonly CloudResourceRef[];
   /** Global search only: the window-filling size beside the close button; the host keeps and remembers it. */
@@ -306,26 +310,49 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     if (previous?.context !== context || results().length === 0) return { context, commands: matching };
     return { context, commands: matching.filter((command) => previous.commands.some((shown) => shown.id === command.id)) };
   });
+  /** What the person opened recently as rows of their apps, the date of the opening as their date. */
+  const recentRows = createMemo<SearchItem[]>(() =>
+    (props.recentItems ?? []).map((entry) => {
+      const appId = cloudResourceRefAppId(entry.ref);
+      const app = catalogApps()?.find((candidate) => candidate.id === appId);
+      return {
+        appId,
+        appName: app?.name ?? appId,
+        appIcon: app?.icon ?? "ti ti-file",
+        ...(app?.accent ? { appAccent: app.accent } : {}),
+        readable: true,
+        ref: entry.ref,
+        title: entry.title,
+        href: entry.href,
+        ...(entry.icon ? { icon: entry.icon } : {}),
+        ...(entry.context ? { context: entry.context } : {}),
+        metadata: [{ label: t().opened, value: entry.openedAt, format: "date-time" as const }],
+      };
+    }),
+  );
+  /** What the person opened recently, while there is nothing to search for. */
+  const recent = () => (!canSearch() && !commandMode() && !choosingTag() ? recentRows() : []);
   const items = createMemo(() => {
     // The shell's own commands apply on every page, so they form the group "Cloud" ahead of the page's commands.
     const shown = shownCommands().commands;
     const commands = [...shown.filter(isShellCommand), ...shown.filter((command) => !isShellCommand(command))].map((command) =>
       commandSearchItem(command, isShellCommand(command) ? t().cloudActions : command.context ? t().contextActions : t().actions),
     );
-    // Instant rows come first: streamed app sections are appended below them and never push them down.
-    return [...commands, ...results()];
+    // Instant rows come first: streamed app sections are appended below them and never push them down. An empty input
+    // lists what the person opened recently above the actions.
+    return [...recent(), ...commands, ...results()];
   });
   const itemsByKey = createMemo(() => new Map(items().map((item) => [itemKey(item), item])));
   const selectable = (item: SearchItem) =>
     !props.disabled &&
     !choosingTag() &&
-    (commandFor(item) || navigation().includes(item) || (freshResults() && searchUrl() === desiredUrl()));
+    (commandFor(item) || navigation().includes(item) || recent().includes(item) || (freshResults() && searchUrl() === desiredUrl()));
   const activeItem = () => items()[activeIndex()];
   const selectedItem = () => items().find((item) => itemKey(item) === selectedKey());
   const previewItem = () => (props.selectionMode ? (selectedItem() ?? activeItem()) : activeItem());
   const showList = () => !choosingTag() && items().length > 0;
   // An active search keeps the full height from its first keystroke, so arriving rows never resize the dialog.
-  const searching = () => !choosingTag() && (canSearch() || commandMode());
+  const searching = () => !choosingTag() && (canSearch() || commandMode() || recent().length > 0);
   const showResults = () => showList() && searching();
   const unknownTags = () => (current() && started() ? run().unsupportedTags : []);
   const noMatches = () =>
@@ -620,6 +647,7 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     freshResults,
     allResults,
     facet,
+    recent,
     setFacet,
     inFacet,
     results,

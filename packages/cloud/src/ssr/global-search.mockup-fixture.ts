@@ -229,3 +229,89 @@ export const paymentReview = {
   slots: {},
   ask: "cannot_undo",
 };
+
+/** What the person opened recently, as Core reads it for the empty search (mockup scenario 5). */
+export const recentItems = [
+  {
+    ref: { type: "mail.message", id: "message1" },
+    title: "Re: Rechnung 2026-118 – Küche Berger",
+    icon: "ti ti-mail",
+    context: "Sabine Berger",
+    href: "/app/mail/message1",
+    openedAt: "2026-11-29T09:14:00+01:00",
+  },
+  {
+    ref: { type: "grids.record", id: "record1" },
+    title: "2026-118 · Sabine & Markus Berger",
+    icon: "ti ti-receipt",
+    context: "Rechnungen 2026",
+    href: "/app/grids/record1",
+    openedAt: "2026-11-12T10:00:00+01:00",
+  },
+  {
+    ref: { type: "filesv2.entry", id: "entry3" },
+    title: "Angebot_2026-087_Berger.pdf",
+    icon: "ti ti-file-type-pdf",
+    context: "Projekte / Küche Berger",
+    href: "/app/filesv2/entry3",
+    openedAt: "2026-10-02T14:30:00+02:00",
+  },
+  {
+    ref: { type: "notebooks.note", id: "note3" },
+    title: "Küchenmontage – Checkliste",
+    icon: "ti ti-file-text",
+    context: "Werkstatt-Handbuch",
+    href: "/app/notebooks/note3",
+    openedAt: "2026-11-14T08:00:00+01:00",
+  },
+  {
+    ref: { type: "spaces.item", id: "task1" },
+    title: "Montage Küche Berger",
+    icon: "ti ti-checkbox",
+    context: "Montageplanung · Geplant",
+    href: "/app/spaces/task1",
+    openedAt: "2026-11-25T12:00:00+01:00",
+  },
+];
+
+/** The apps' new-thing Commands that the empty search offers ("Neue Mail"), as the capability catalog lists them. */
+export const commandCatalog = {
+  protocolVersion: 2,
+  apps: [
+    ["mail", "compose", "Neue Mail", "Eine neue Nachricht schreiben", "ti ti-pencil"],
+    ["notebooks", "note.compose", "Neue Notiz", "Eine neue Notiz anlegen", "ti ti-file-plus"],
+    ["assistant", "chat.compose", "Neuer Chat", "Mit Gustav einen Chat beginnen", "ti ti-sparkles"],
+  ].map(([appId, localId, title, description, icon]) => ({
+    appId,
+    appName: fixtureApps.find((app) => app.id === appId)!.name,
+    appDescription: "",
+    appIcon: fixtureApps.find((app) => app.id === appId)!.icon,
+    manifest: {
+      protocolVersion: 2,
+      appId,
+      manifestHash: "0".repeat(64),
+      types: [],
+      queries: [],
+      actions: [],
+      commands: [
+        {
+          localId,
+          title,
+          description,
+          icon,
+          keywords: [],
+          inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          path: `/app/${appId}`,
+        },
+      ],
+    },
+  })),
+  page: { hasMore: false },
+};
+
+/** Mail's mailboxes, which a search inside one offers as chips (mockup scenario 2). */
+export const mailboxFilters = [
+  { ref: { type: "mail.mailbox", id: "buchhaltung" }, label: "Buchhaltung" },
+  { ref: { type: "mail.mailbox", id: "info" }, label: "Info" },
+  { ref: { type: "mail.mailbox", id: "werkstatt" }, label: "Werkstatt" },
+];

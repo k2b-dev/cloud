@@ -3,6 +3,7 @@ import { toast, useLocale } from "@k2b/ui";
 import { Failed, overlayParent, SearchDialog } from "@k2b/ui/v2";
 import { createEffect, createSignal, ErrorBoundary, onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
+import type { SearchRecentItem } from "../api/search/recent-schemas";
 import type { SearchItem } from "../api/search/schemas";
 import { COMMANDS_CHANGED, collectContextAwareCommands } from "../browser/command-bridge";
 import { contextCommandsWithShortcuts } from "../browser/command-shortcuts";
@@ -13,6 +14,7 @@ import { type CloudResourceSearchProps, createResourceSearch } from "../browser/
 import { type GlobalSearchOptions, requestSearchNavigation } from "../browser/search-bridge";
 import { loadSearchCommands, type PaletteCommand } from "../browser/search-commands";
 import { searchDialogMessages } from "../browser/search-dialog-messages";
+import { loadRecentSearchItems, rememberSearchOpen } from "../browser/search-recent";
 import { resolveCommand } from "../capabilities/client";
 import GlobalSearchPort from "./global-search.port";
 
@@ -86,9 +88,23 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       toast.error(error instanceof Error && error.message ? error.message : messages().commandFailed);
     }
   };
+  /** A hit with a resource the person opens is listed as recently opened next time (actions and pages are not). */
+  const remember = (item: SearchItem) => {
+    if (props.searchResources !== false && item.ref.type !== "cloud.navigation" && item.ref.type !== "cloud.command")
+      rememberSearchOpen(item.ref);
+  };
   const openInNewTab = (item: SearchItem) => {
+    remember(item);
     window.open(item.href, "_blank", "noopener,noreferrer");
   };
+  // What the person opened recently, read for them as the search opens; without it the empty search lists actions only.
+  const [recent, setRecent] = createSignal<readonly SearchRecentItem[]>([]);
+  onMount(() => {
+    if (props.searchResources === false) return;
+    const controller = new AbortController();
+    void loadRecentSearchItems(controller.signal).then(setRecent, () => undefined);
+    onCleanup(() => controller.abort());
+  });
   const [navigating, setNavigating] = createSignal(false);
   const [navigationError, setNavigationError] = createSignal(false);
   createEffect(() => {
@@ -104,6 +120,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
     setNavigating(true);
     setNavigationError(false);
     try {
+      remember(item);
       const handled = await requestSearchNavigation({
         href: item.href,
         ...(item.ref.type === "cloud.navigation" ? {} : { ref: item.ref }),
@@ -144,6 +161,9 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
     },
     get navigationItems() {
       return props.searchLinks;
+    },
+    get recentItems() {
+      return recent();
     },
     get searchResources() {
       return props.searchResources;

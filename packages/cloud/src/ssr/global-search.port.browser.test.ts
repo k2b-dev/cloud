@@ -6,7 +6,15 @@ import type { Browser, Page } from "playwright";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
-import { fixtureApps, invoiceRows, notesRows, paymentReview, previewViews } from "./global-search.mockup-fixture";
+import {
+  commandCatalog,
+  fixtureApps,
+  invoiceRows,
+  notesRows,
+  paymentReview,
+  previewViews,
+  recentItems,
+} from "./global-search.mockup-fixture";
 
 // The v2 global search, ported from the approved mockup cloud-dev/v2-global-search v9: its keys, the scope chip, the
 // type chips, the resizable split with its cookie and the phone's two steps depend on real layout and focus, so they
@@ -49,10 +57,15 @@ const searches: URL[] = [];
 /** Every Action call the dialog made: its path, its body and whether it carried an idempotency key. */
 const actionCalls: { path: string; body: unknown; keyed: boolean }[] = [];
 const previews: string[] = [];
+/** The refs the dialog told Core it opened, for "Zuletzt geöffnet". */
+const remembered: unknown[] = [];
 /** What the apps answer for a search URL: the mockup's scenarios by query and scope. */
 const answers = (url: URL): Record<string, SearchItem[]> => {
   const query = (url.searchParams.get("q") ?? "").toLowerCase();
   const appId = url.searchParams.get("app");
+  // a search inside one mailbox: the open one has the mail rows
+  if (url.searchParams.get("scope_type") === "mail.mailbox")
+    return { mail: url.searchParams.get("scope_id") === "buchhaltung" && query.includes("rechnung") ? invoiceRows.mail! : [] };
   if (appId === "notebooks") return { notebooks: query.includes("mont") ? notesRows : [] };
   if (!query) return {};
   const rows = query.includes("rechnung") ? invoiceRows : {};
@@ -87,6 +100,11 @@ beforeAll(async () => {
           });
           return Response.json(url.pathname.endsWith("/review") ? paymentReview : { data: {} });
         });
+      }
+      if (url.pathname === "/api/capabilities/v1/catalog") return Response.json(commandCatalog);
+      if (url.pathname === "/api/search/recent") {
+        if (request.method === "POST") return request.json().then((body) => (remembered.push(body), new Response(null, { status: 204 })));
+        return Response.json({ items: recentItems });
       }
       if (url.pathname === "/api/search/preview") {
         previews.push(url.searchParams.get("id") ?? "");
@@ -339,6 +357,68 @@ describe("global search v2 (mockup port)", () => {
       expect(previews.filter((id) => id === "record1").length).toBeGreaterThan(before);
       expect(await axe(page)).toEqual([]);
       await shoot(page, "scenario-7-approval-1440");
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("an empty input lists what the person opened recently, the apps' new things, and kinds to search in", async () => {
+    for (const view of [desktop, phone]) {
+      const { page, close } = await open(view, "q=");
+      try {
+        await port(page).getByText("Zuletzt geöffnet", { exact: true }).waitFor();
+        await waitForRows(page, 8);
+        expect(await port(page).locator(".gs-gh").allTextContents()).toEqual(["Zuletzt geöffnet", "Befehle"]);
+        // the commands name their app at the end, as the mockup does
+        expect(await rows(page).nth(5).textContent()).toContain("Neue Mail");
+        expect(await rows(page).nth(5).locator(".gs-dt").textContent()).toBe("Mail");
+        // the chips name the kinds of things the apps find
+        await page.waitForFunction(() => !document.querySelector(".gs-chip-skeleton"));
+        expect(await port(page).locator(".gs-fl .gs-chip").allTextContents()).toEqual([
+          "Mail",
+          "Dateien",
+          "Grids",
+          "Chats",
+          "Notizen",
+          "Aufgaben",
+        ]);
+        if (view === desktop) {
+          // the newest one is selected and previewed
+          expect(await selected(page).textContent()).toContain("Re: Rechnung 2026-118");
+          await port(page).locator(".gs-pvh h3").getByText("Re: Rechnung 2026-118 – Küche Berger").waitFor();
+          await port(page).locator(".gs-pvb").getByText("Von").waitFor();
+        }
+        await shoot(page, `scenario-5-empty-${view.width}`);
+        // opening it tells Core, so it stays among the recently opened
+        remembered.length = 0;
+        if (view === desktop) await page.keyboard.press("Enter");
+        else {
+          await rows(page).nth(0).click();
+          await port(page).getByRole("button", { name: "In Mail öffnen" }).click();
+        }
+        await page.waitForFunction(() => (Reflect.get(window, "searchOpened") as string[]).length > 0);
+        expect(remembered).toEqual([{ ref: { type: "mail.message", id: "message1" } }]);
+      } finally {
+        await close();
+      }
+    }
+  }, 60_000);
+
+  test("a search inside a mailbox offers the other mailboxes as chips; a chip searches inside its mailbox", async () => {
+    const { page, close } = await open(desktop, "mailbox=1&q=rechnung");
+    try {
+      await waitForRows(page, 2);
+      expect(await port(page).locator(".gs-scope").textContent()).toBe("in:Buchhaltung");
+      expect(await port(page).locator(".gs-fl .gs-lab").textContent()).toBe("Postfach");
+      const chips = port(page).locator(".gs-fl .gs-chip");
+      expect(await chips.allTextContents()).toEqual(["Buchhaltung 2", "Info", "Werkstatt"]);
+      expect(await chips.first().getAttribute("aria-pressed")).toBe("true");
+      await shoot(page, "scenario-2-mailbox-1440");
+      await chips.filter({ hasText: "Info" }).click();
+      await port(page).locator(".gs-empty h3").waitFor();
+      expect(await port(page).locator(".gs-scope").textContent()).toBe("in:Info");
+      expect(searches.at(-1)?.searchParams.get("scope_id")).toBe("info");
+      expect(await chips.filter({ hasText: "Info" }).getAttribute("aria-pressed")).toBe("true");
     } finally {
       await close();
     }

@@ -189,6 +189,7 @@ export default function MailSidebar(
               label: open.mailboxName,
               icon: "ti ti-inbox",
               filters: searchFilters(),
+              filtersLabel: messages().mailbox,
             },
           },
         },
