@@ -113,6 +113,11 @@ export type AvatarStackProps = {
   people: readonly Person[];
   /** How many show before "+n" takes the rest: 3 when not set. */
   max?: number;
+  /**
+   * How many people there are in all, when `people` holds only the first of them (the ones a page loaded): "+n" then
+   * counts the rest of the total. Give a `label` with the total too, such as "Felix, Jonas und 238 weitere".
+   */
+  total?: number;
   /** A name for the whole stack, for assistive technology; without one the names of all the people. */
   label?: string;
 };
@@ -124,14 +129,17 @@ export type AvatarStackProps = {
 const AvatarStack = (props: AvatarStackProps) => {
   // at most five faces; fewer when the place is narrow (the stylesheet decides by the stack's own width)
   const shown = () => props.people.slice(0, Math.min(5, Math.max(1, props.max ?? 3)));
+  const everyone = () => Math.max(props.people.length, Math.floor(props.total ?? 0));
   // "+n" for each number of faces the place may leave visible: the stylesheet shows the one that matches, so the count
   // is always right and always whole, from the server's first render on
   const counts = () =>
     shown()
-      .map((_, index) => ({ visible: index + 1, rest: props.people.length - (index + 1) }))
+      .map((_, index) => ({ visible: index + 1, rest: everyone() - (index + 1) }))
       .filter((count) => count.rest > 0);
   // everyone shows: the stack needs no room for a count while its faces fit (the stylesheet works out its width)
-  const all = () => props.people.length <= shown().length;
+  const all = () => everyone() <= shown().length;
+  // the room of the widest count (beside one face) in signs: its digits, the "+" and half a sign to spare
+  const room = () => (all() ? 0 : String(everyone() - 1).length + 1.5);
   return (
     <span
       class="k2-avs"
@@ -140,7 +148,7 @@ const AvatarStack = (props: AvatarStackProps) => {
       data-all={all() ? "" : undefined}
       role="img"
       aria-label={props.label ?? props.people.map((person) => person.name).join(", ")}
-      style={custom({ "--k2-avs-n": String(shown().length), "--k2-avs-rest": all() ? "0" : "1" })}
+      style={custom({ "--k2-avs-n": String(shown().length), "--k2-avs-rest": String(room()) })}
     >
       <For each={shown()}>{(person, index) => <Face {...person} decorative place={index() + 1} />}</For>
       <For each={counts()}>
@@ -504,8 +512,11 @@ export const Dot = (props: { status?: State | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
-/** The state of one time slot of `Ticks`: it went well, it failed, or there is no data for it. */
-export type TickState = "ok" | "bad" | "none";
+/**
+ * The state of one slot of `Ticks`: it went well, it was slow or waiting (`warn`), it failed, there is no data for
+ * it, or, for slots that count places (the staff of a shift), a place not filled (`open`, an amber outline).
+ */
+export type TickState = "ok" | "warn" | "bad" | "none" | "open";
 
 export type TicksProps = {
   /**

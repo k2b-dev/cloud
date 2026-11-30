@@ -318,9 +318,11 @@ export default function UsersScreen(props: UsersScreenProps) {
 
   // k2b-ui gap: virtualized list (lane MW). Until it lands, the server pages the table (100 accounts a page), so its DOM
   // stays bounded however many accounts there are.
+  const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
   return (
     <Workspace
-      sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} />}
+      // the head keeps the views and the list's search; the main action stands at the sidebar's top
+      sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} primary={newUser} />}
       head={
         <Bar
           start={
@@ -354,14 +356,11 @@ export default function UsersScreen(props: UsersScreenProps) {
                   }
                 }}
               />
-              <Button variant="primary" floats icon="user-plus" href="/app/accounts/users/new">
-                {t().newUser}
-              </Button>
             </>
           }
         />
       }
-      primary={{ label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" }}
+      primary={newUser}
     >
       <Pane
         label={t().accounts}

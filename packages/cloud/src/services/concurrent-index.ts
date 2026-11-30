@@ -182,7 +182,8 @@ const buildTable = async (
   }
 };
 
-const running = new Set<Promise<ConcurrentIndexOutcome>>();
+/** The background builds of this process, by database and by index set. */
+const running = new Map<SQL, Map<string, Promise<ConcurrentIndexOutcome>>>();
 
 /**
  * After `busy` (another build runs here or under another replica's lease), a background build tries again five times
@@ -211,11 +212,20 @@ const untilResumed = (): Promise<void> =>
  * Starts `ensureConcurrentIndexes` without waiting for it: the caller (a migration, an app's setup) returns at once and
  * queries run without the indexes until they are valid. A busy build is retried (`BUSY_RETRY_MS`), and no attempt starts
  * while the Cloud is in maintenance stage „Ruhe“. Startup never awaits the returned promise.
+ *
+ * A second call for the same indexes in the same database, while this process still builds them (a second migration in
+ * one process, as in tests), returns the running build. A build of its own would find the first one running, count as
+ * busy and start its next attempt minutes later, at a time nobody chose, under whatever DDL runs then (#4871).
  */
 export const buildConcurrentIndexesInBackground = (
   indexes: readonly ConcurrentIndex[],
   options: ConcurrentIndexOptions,
 ): Promise<ConcurrentIndexOutcome> => {
+  const db = options.db ?? sql;
+  const key = indexes.map((index) => `${index.table} ${index.name}`).join(",");
+  const builds = running.get(db) ?? new Map<string, Promise<ConcurrentIndexOutcome>>();
+  const pending = builds.get(key);
+  if (pending) return pending;
   const build = (async () => {
     await untilResumed();
     let outcome = await ensureConcurrentIndexes(indexes, options);
@@ -228,8 +238,12 @@ export const buildConcurrentIndexesInBackground = (
     if (outcome === "busy") options.log.info(`The ${options.purpose} indexes are still being built elsewhere; the next start continues`);
     return outcome;
   })();
-  running.add(build);
-  void build.finally(() => running.delete(build));
+  builds.set(key, build);
+  running.set(db, builds);
+  void build.finally(() => {
+    builds.delete(key);
+    if (builds.size === 0) running.delete(db);
+  });
   return build;
 };
 
@@ -245,7 +259,7 @@ export const settleBackgroundIndexBuilds = async (deadlineMs = 60_000): Promise<
     if (left <= 0) return false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
-      Promise.allSettled([...running]),
+      Promise.allSettled([...running.values()].flatMap((builds) => [...builds.values()])),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, left);
       }),

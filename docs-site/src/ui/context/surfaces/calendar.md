@@ -143,13 +143,17 @@ follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
 stops beside the hour gutter, not under it.
 
+The head starts with "Today ‹ › title": the title comes last, so a longer
+month or week name never moves Today or the arrows. `toolbarContent` follows
+the title, and the views and `toolbarActions` end the row.
+
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
-row: the arrows, the title, which ends in "…" before anything moves to a
-second row, Today, and the views as a menu that names the view on screen
+row: Today, the arrows, the title, which ends in "…" before anything moves to a
+second row, and the views as a menu that names the view on screen
 ("Week ▾"), never a segmented control. `toolbarContent` that does not fit
-beside the arrows and Today takes a second row; it never covers an arrow. The button opens its list through
+beside them takes a second row; it never covers an arrow. The button opens its list through
 `popovertarget`, and the views in it are the switcher's links, so the server's page
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
@@ -359,9 +363,10 @@ and the visible hours.
   empty row. It opens at the start of the week of `date`, or on a phone
   at that day within its week.
 - **Entries.** Timed events are bands as long as they last, filled in their
-  color with a 3 px edge at their start, with their time; the running one fills up with the time that
-  passed, draws its edge twice as strong, and says what is left, such as
-  "27 min left". A past entry keeps its edge and mutes its text. `display:
+  color with a fine 1 px edge of the same hue all around and no stripe at
+  their start, with their time; the running one keeps its one even tint,
+  draws its edge stronger, and says what is left, such as "27 min left",
+  while the now line crosses it. A past entry keeps its edge and mutes its text. `display:
   "marker"` draws a deadline with a time as a dashed line with a pill, red with
   a soft red fill once an unchecked one is overdue; pills that
   would cover each other, such as two to-dos due at 17:00, sit side by side,
@@ -398,7 +403,7 @@ and the visible hours.
   off the last open entry due today, today's heading says "All done for
   today" for about two seconds, in the place of its note, so nothing moves.
 - **Free time** between the timed entries of the waking hours is labelled
-  from an hour on, such as "1 hr 15 min free", and stands out from three
+  from an hour on with a quiet tinted pill of text only, such as "1 hr 15 min free", and stands out from three
   hours on. Shorter free time shows only while something is dragged into it. Activating it opens `renderQuickCreate` with that time, or calls
   `onSlotActivate` without it: a gap up to two hours whole, a longer one for
   an hour from its start, and a free morning from 09:00. In the week view

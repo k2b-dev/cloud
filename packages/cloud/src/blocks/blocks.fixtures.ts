@@ -256,12 +256,56 @@ export type BlockScene = {
   blocks: Block[];
   choice?: { state: "open" | "busy" | "answered" | "superseded"; chosen?: string[]; answeredAt?: string };
 };
+/** The Grids record of the approved search mockup (cloud-dev/v2-global-search v9): its figures and its fields. */
+const recordView: Block[] = [
+  {
+    kind: "Stats",
+    items: [
+      { label: "Brutto", value: "16.993,20 €" },
+      { label: "Bezahlt", value: "8.500,00 €", note: "Anzahlung 15.10." },
+      { label: "Offen", value: "8.493,20 €", tone: "amber", note: "fällig seit 26.11." },
+    ],
+  },
+  {
+    kind: "Detail",
+    title: "Felder",
+    items: [
+      { label: "Rechnungsnr.", value: "2026-118" },
+      { label: "Kunde", value: "Sabine & Markus Berger" },
+      { label: "Projekt", value: "Küche Eiche massiv, Granit Nero Assoluto" },
+      { label: "Rechnungsdatum", value: "12.11.2026" },
+      { label: "Fällig", value: "26.11.2026" },
+      { label: "Status", value: "overdue", type: "status", states: { overdue: { label: "Überfällig", tone: "warning" } } },
+      { label: "Beleg", value: "Rechnung_2026-118.pdf" },
+    ],
+  },
+];
+
+/** A mail of the same mockup: who wrote to whom and when, then the message's text. */
+const messageView: Block[] = [
+  {
+    kind: "Detail",
+    title: "Nachricht",
+    items: [
+      { label: "Von", value: "Sabine Berger <s.berger@example.org>" },
+      { label: "An", value: "Buchhaltung <buchhaltung@example.org>" },
+      { label: "Datum", value: "29.11.2026, 09:14" },
+    ],
+  },
+  {
+    kind: "Text",
+    text: "Guten Morgen Frau Huber,\n\ndie Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag.\n\nViele Grüße\nSabine Berger",
+  },
+];
+
 export const blockScenes: BlockScene[] = [
   { name: "01-kunst-offen", app: "/kunst", blocks: artView, choice: { state: "open" } },
   { name: "02-kunst-gewaehlt", app: "/kunst", blocks: artFollowUp },
   { name: "03-reise-gewaehlt", app: "/reisen", blocks: travelView, choice: { state: "answered", chosen: ["lucia"], answeredAt: "14:41" } },
   { name: "04-finanzen-uebersicht", app: "/finanzen", blocks: financeView },
   { name: "07-tabelle-grids", app: "/grids", blocks: gridsView },
+  { name: "09-datensatz-grids", app: "/grids", blocks: recordView },
+  { name: "10-nachricht-mail", app: "/mail", blocks: messageView },
 ];
 
 /**

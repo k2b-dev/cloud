@@ -5,7 +5,7 @@ import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
   Bar,
-  Button,
+  Canvas,
   Heat,
   Input,
   Menu,
@@ -42,11 +42,13 @@ import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { ListHero } from "./MailboxPort";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
+import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
@@ -124,6 +126,23 @@ export default function MailWorkspaceV2(props: {
   const openView: OnNavigate = (nav) => c().navigateWorkspace(nav);
   // A row's "…" and right-click menu: v1's row menu (`mailConversationRowMenuItems`) with the same controller deeds.
   const cloudId = useMailCloudId();
+  // "Als Text kopieren": the whole conversation, oldest first, from the reader's own read-only detail.
+  const copyConversation = (item: MailListItem) => {
+    const conversationId = item.conversationId;
+    if (!conversationId) return [];
+    return [
+      {
+        label: text().copyAsText,
+        icon: "ti ti-clipboard-text",
+        action: () =>
+          copyMailAsText({
+            messages: () => loadConversationMessages(c().data.mailbox.id, conversationId),
+            text: text(),
+            dateConfig: props.dateConfig,
+          }),
+      },
+    ];
+  };
   const conversationMenu = (item: MailListItem): MenuEntry[] =>
     mailV2MenuEntries(
       mailConversationRowMenuItems({
@@ -153,7 +172,7 @@ export default function MailWorkspaceV2(props: {
           assigneeNames: c().assigneeNames,
           setCompletion: c().setItemCompletion,
         },
-        other: cloudId.actions({ conversationId: item.conversationId }),
+        other: [...copyConversation(item), ...cloudId.actions({ conversationId: item.conversationId })],
       }),
     );
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
@@ -405,12 +424,16 @@ export default function MailWorkspaceV2(props: {
   /** Drafts and the Outbox: entries of their own, not conversations. */
   const ownList = () => c().data.draftsMode || c().data.scheduledMode;
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
-  const compose = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
+  // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
+  const startComposeHere = () => {
     if (!c().composeStarting()) announce(c().t().preparingMessage);
     void c().startCompose({ fallback: () => window.location.assign(composeHref()), progressToast: false });
   };
+  // the main action at the top of the sidebar (HEAD RULE): a plain click starts it in place, any other opens the page
+  const newMessage = () =>
+    c().canWrite() && !c().assignedOnly()
+      ? { label: c().sidebarText().compose, icon: "pencil", href: composeHref(), onNavigate: () => startComposeHere() }
+      : undefined;
 
   // ── List ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const items = () => c().listView().items;
@@ -532,8 +555,13 @@ export default function MailWorkspaceV2(props: {
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
         detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
-        primary={c().canWrite() && !c().assignedOnly() ? { label: text().newShort, icon: "pencil", href: composeHref() } : undefined}
-        sidebar={<Nav title="Mail" icon="mail" groups={navGroups()} foot={navFoot()} />}
+        // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
+        primary={
+          c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId
+            ? { label: text().newShort, icon: "pencil", href: composeHref() }
+            : undefined
+        }
+        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar
             start={
@@ -560,11 +588,6 @@ export default function MailWorkspaceV2(props: {
                   />
                 </Show>
                 <Menu items={mailboxMenu()} />
-                <Show when={c().canWrite() && !c().assignedOnly()}>
-                  <Button variant="primary" floats icon="pencil" href={composeHref()} onClick={compose}>
-                    {c().sidebarText().compose}
-                  </Button>
-                </Show>
               </>
             }
           />
@@ -576,6 +599,22 @@ export default function MailWorkspaceV2(props: {
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
+            // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
+            head={
+              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode ? (
+                <Canvas label={text().needYouToday}>
+                  <ListHero
+                    figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
+                    title={text().needYouToday}
+                    line={
+                      !c().data.viewCountsPending && c().data.viewCounts.waiting > 0
+                        ? text().waitingCount({ count: c().data.viewCounts.waiting })
+                        : undefined
+                    }
+                  />
+                </Canvas>
+              ) : undefined
+            }
             status={
               <StatusRow
                 select={

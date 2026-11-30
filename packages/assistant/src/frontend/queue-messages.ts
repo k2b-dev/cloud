@@ -19,8 +19,8 @@ export const queueMessages = i18n.define({
       showAllShort: "Show all",
       showAll: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "Show the queued message", other: `Show all ${count} queued messages` }),
-      fromAutomation: ({ name }: { name: string }) => `Automation “${name}”`,
-      fromUnnamedAutomation: "Automation",
+      fromAutomation: ({ name }: { name: string }) => `Code “${name}”`,
+      fromUnnamedAutomation: "Code",
       fromChat: ({ name }: { name: string }) => `Chat “${name}”`,
       announce: ({ text }: { text: string }) => `Queued: ${text}`,
       edit: "Edit",
@@ -41,8 +41,8 @@ export const queueMessages = i18n.define({
       showAllShort: "Alle zeigen",
       showAll: ({ count }) =>
         i18n.plural(count, "de", { one: "Vorgemerkte Nachricht zeigen", other: `Alle ${count} vorgemerkten Nachrichten zeigen` }),
-      fromAutomation: ({ name }) => `Automation „${name}“`,
-      fromUnnamedAutomation: "Automation",
+      fromAutomation: ({ name }) => `Code „${name}“`,
+      fromUnnamedAutomation: "Code",
       fromChat: ({ name }) => `Chat „${name}“`,
       announce: ({ text }) => `Vorgemerkt: ${text}`,
       edit: "Bearbeiten",
