@@ -102,3 +102,31 @@ for (const width of [1440, 1024, 390])
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: values with an address are links, the chosen one current, sharing the whole width in equal parts`, async () => {
+    await withPage(width, async (page) => {
+      const found = await page.evaluate(() => {
+        const control = document.querySelector('nav.k2-seg[aria-label="Kontoart"]')!;
+        const items = [...control.querySelectorAll<HTMLAnchorElement>(":scope > a.k2-seg-item")];
+        const section = control.parentElement!.getBoundingClientRect();
+        const box = control.getBoundingClientRect();
+        return {
+          links: items.map((item) => [item.textContent, item.getAttribute("href"), item.getAttribute("aria-current")]),
+          widths: items.map((item) => Math.round(item.getBoundingClientRect().width)),
+          height: Math.round(box.height),
+          // inside its section on the text edge, filling it but for the edges
+          room: Math.round(section.width - box.width),
+          radios: control.querySelectorAll("input").length,
+        };
+      });
+      expect(found.links).toEqual([
+        ["Cloud-Konto", "?method=cloud", "true"],
+        ["FreeIPA", "?method=freeipa", null],
+      ]);
+      expect(Math.abs(found.widths[0]! - found.widths[1]!)).toBeLessThanOrEqual(1);
+      expect(found.height).toBe(36);
+      expect(found.room).toBeLessThanOrEqual(2 * 24);
+      expect(found.radios).toBe(0);
+    });
+  });

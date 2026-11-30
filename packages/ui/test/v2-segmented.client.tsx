@@ -50,6 +50,18 @@ render(
               />
             </Field>
           </Section>
+          <Section title="Konto">
+            {/* the kind of account above a sign-in form: each value its own address, the whole width */}
+            <SegmentedControl
+              label="Kontoart"
+              wide
+              value="cloud"
+              options={[
+                { value: "cloud", label: "Cloud-Konto", href: "?method=cloud" },
+                { value: "freeipa", label: "FreeIPA", href: "?method=freeipa" },
+              ]}
+            />
+          </Section>
         </Pane>
       </Workspace>
     </form>

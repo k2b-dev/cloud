@@ -54,6 +54,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
 - A choice of a value, never a way between views: views are `Tabs`.
 - Takes one line; the values are words, not sentences.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
 
 ### Select
 

@@ -4695,9 +4695,24 @@
 .k2-ui .k2-seg-item:hover {
   color: var(--k2-text);
 }
-.k2-ui .k2-seg-item[aria-checked="true"] {
+.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
   background: var(--k2-n100);
   color: var(--k2-text);
+}
+/* a value with an address of its own is a link: no underline, the words as a button's */
+.k2-ui a.k2-seg-item {
+  text-decoration: none;
+}
+/* `wide`: the values share the whole width in equal parts, each centred, at a control's height */
+.k2-ui .k2-seg[data-wide] {
+  display: flex;
+  align-self: stretch;
+  justify-self: stretch;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-seg[data-wide] > .k2-seg-item {
+  flex: 1 1 0;
+  justify-content: center;
 }
 .k2-ui .k2-seg-item:focus-visible {
   outline: none;
