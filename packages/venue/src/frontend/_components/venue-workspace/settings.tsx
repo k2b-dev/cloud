@@ -1,4 +1,5 @@
-import { AccessSummary, openAccessDialog, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { AccessSummary, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
