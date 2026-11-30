@@ -10,7 +10,8 @@ import { launchBrowser, pageErrors, settled } from "../../test/browser";
 
 // The month as the server sends it is already the final picture: how many rows a cell draws follows from its height in
 // the stylesheet, so hydrating changes no entry, no "+N" and no place. A crowded Thursday holds seven entries and the
-// last day of a bar; in a frame as tall as Spaces' month at 1440 px a cell has room for five rows: four entries, "+4".
+// last day of a bar; in a frame as tall as Spaces' month at 1440 px a cell has room for five rows: the bar, three
+// reviews and "+4".
 const NOW = "2026-11-30T09:40:00Z";
 const ui = resolve(import.meta.dir, "../..");
 const directory = mkdtempSync(resolve(tmpdir(), "k2b-ui-month-hydration-"));
@@ -191,15 +192,19 @@ for (const viewport of [
       const thursday = server.days.find((day) => day.day === "2026-11-05")!;
       // Rows of 1.25rem with 0.125rem between them: the cell draws as many as fit, the last one "+N" when it must.
       const rows = Math.floor((server.lanes + 0.125) / 1.375);
-      expect(thursday.entries.length).toBe(rows - 1);
+      // The fair's bar is drawn in Tuesday's cell, its first day, and reaches over Thursday in the first row; below it
+      // Thursday draws its own entries and gives its last row to "+N", which counts the hidden reviews.
+      const tuesday = server.days.find((day) => day.day === "2026-11-03")!;
+      expect(tuesday.entries.map(([title]) => title)).toEqual(["Fair"]);
+      expect(thursday.entries.length).toBe(rows - 2);
       expect(thursday.more).toHaveLength(1);
       // the text for this row count only: the others are hidden, also from screen readers
-      expect(thursday.more[0]![0]).toContain(String(8 - (rows - 1)));
+      expect(thursday.more[0]![0]).toContain(String(7 - (rows - 2)));
       expect(thursday.more[0]![1]).toBe(1);
       if (viewport.width === 1440) {
         expect(rows).toBe(5);
-        // The bar of the fair and three reviews, then "+4": the fair counts on Thursday, its last day.
-        expect(thursday.entries.map(([title]) => title)).toEqual(["Fair", "Review 1", "Review 2", "Review 3"]);
+        // the fair, three reviews, then "+4"
+        expect(thursday.entries.map(([title]) => title)).toEqual(["Review 1", "Review 2", "Review 3"]);
       }
     } finally {
       await context.close();
