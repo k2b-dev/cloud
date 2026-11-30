@@ -272,18 +272,19 @@ export default function TaskAttachmentsSection(props: {
                 </Tooltip.Anchor>
                 <SaveFilesButton size="sm" variant="ghost" files={() => [saveSource(attachment)]} />
                 <Show when={props.canWrite}>
-                  <Tooltip.Anchor content={t.deleteAttachment}>
-                    <IconButton
-                      label={t.deleteAttachmentNamed({ filename: attachment.filename })}
-                      size="sm"
-                      variant="ghost"
-                      class="spaces-attachment-delete"
-                      disabled={deletingId() !== null}
-                      onClick={() => void removeAttachment(attachment)}
-                    >
-                      <i class="ti ti-trash" aria-hidden="true" />
-                    </IconButton>
-                  </Tooltip.Anchor>
+                  <span class="it-att-del">
+                    <Tooltip.Anchor content={t.deleteAttachment}>
+                      <IconButton
+                        label={t.deleteAttachmentNamed({ filename: attachment.filename })}
+                        size="sm"
+                        variant="ghost"
+                        disabled={deletingId() !== null}
+                        onClick={() => void removeAttachment(attachment)}
+                      >
+                        <i class="ti ti-trash" aria-hidden="true" />
+                      </IconButton>
+                    </Tooltip.Anchor>
+                  </span>
                 </Show>
               </>
             )}

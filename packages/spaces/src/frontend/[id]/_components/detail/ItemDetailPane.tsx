@@ -1099,401 +1099,403 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           name, one quiet line, and the three key facts side by side: when, who and its status, each changed in place by
           an editor. */}
       <Canvas label={t.keyFacts}>
-        <ItemHead
-          color={hex(props.space.color)}
-          icon={isEvent() ? "calendar-event" : "circle-check"}
-          title={item().title}
-          step={props.steppable ? { position: position(), go: props.stepTo } : undefined}
-          meta={
-            <>
-              {quietLine()}
-              <Show when={recurring()}>
-                {" · "}
-                <a
-                  class="it-series"
-                  href={seriesHref()}
-                  onClick={(event) => {
-                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    open(seriesHref());
-                  }}
-                >
-                  {t.viewSeries}
-                </a>
-              </Show>
-            </>
-          }
-          actions={
-            <>
-              {/* on the phone the claim stands in the foot (item.port.css), beside Comment and Mark complete */}
-              <span class="it-claim">{claimAction()}</span>
-              {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
+        {/* the Space's colour for the head's tint and its mark; a port writes no style, so its Canvas hands it down */}
+        <div class="it-scope" style={{ "--it-c": hex(props.space.color) }}>
+          <ItemHead
+            icon={isEvent() ? "calendar-event" : "circle-check"}
+            title={item().title}
+            step={props.steppable ? { position: position(), go: props.stepTo } : undefined}
+            meta={
+              <>
+                {quietLine()}
+                <Show when={recurring()}>
+                  {" · "}
+                  <a
+                    class="it-series"
+                    href={seriesHref()}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      open(seriesHref());
+                    }}
+                  >
+                    {t.viewSeries}
+                  </a>
+                </Show>
+              </>
+            }
+            actions={
+              <>
+                {/* on the phone the claim stands in the foot (item.port.css), beside Comment and Mark complete */}
+                <span class="it-claim">{claimAction()}</span>
+                {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
                   Mark complete stands for it (`floats`). */}
-              <Show when={canEditItem()}>
-                <Button
-                  icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
-                  disabled={busy() || completionBlocked()}
-                  floats
-                  onClick={() => void toggleCompleted()}
-                >
-                  {isCompleted() ? t.reopen : t.markComplete}
-                </Button>
-              </Show>
-              <Menu label={t.moreItemActions} items={itemMenu()} />
-              {props.close()}
-            </>
-          }
-        >
-          <dl class="it-dfacts">
-            <div>
-              <dt>{isEvent() ? t.when : t.due}</dt>
-              <dd>
-                {isEvent()
-                  ? eventWhen()
-                  : editable(dueText(deadlineEdit.value()), () => (
-                      // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
-                      <Popover
-                        variant="text"
-                        title={t.due}
-                        content={
-                          <>
-                            {dueFields()}
-                            <Bar
-                              end={
-                                <>
-                                  <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                                  <Button onClick={() => void saveDue()}>{t.save}</Button>
-                                </>
-                              }
-                            />
-                          </>
-                        }
-                      >
-                        {dueText(deadlineEdit.value())}
-                      </Popover>
-                    ))}
-              </dd>
-            </div>
-            <div>
-              <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
-              <dd>
-                {stack()}
-                {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
-                  <Popover
-                    variant="text"
-                    title={isEvent() ? t.participants : t.assignedPeople}
-                    content={
-                      <Lookup
-                        label={t.searchPeople}
-                        value={(item().assignees ?? []).map((assignee) => assignee.id)}
-                        known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
-                        load={loadPeople}
-                        onChange={(ids) => void updateAssignees(ids)}
-                      />
-                    }
+                <Show when={canEditItem()}>
+                  <Button
+                    icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
+                    disabled={busy() || completionBlocked()}
+                    floats
+                    onClick={() => void toggleCompleted()}
                   >
-                    {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
-                  </Popover>
-                ))}
-              </dd>
-            </div>
-            <div>
-              <dt>{t.status}</dt>
-              <dd>
-                {editable(
-                  <span class="it-state">
-                    <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
-                    {column()?.name ?? "—"}
-                  </span>,
-                  () => (
-                    <Menu
+                    {isCompleted() ? t.reopen : t.markComplete}
+                  </Button>
+                </Show>
+                <Menu label={t.moreItemActions} items={itemMenu()} />
+                {props.close()}
+              </>
+            }
+          >
+            <dl class="it-dfacts">
+              <div>
+                <dt>{isEvent() ? t.when : t.due}</dt>
+                <dd>
+                  {isEvent()
+                    ? eventWhen()
+                    : editable(dueText(deadlineEdit.value()), () => (
+                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
+                        <Popover
+                          variant="text"
+                          title={t.due}
+                          content={
+                            <>
+                              {dueFields()}
+                              <Bar
+                                end={
+                                  <>
+                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                                    <Button onClick={() => void saveDue()}>{t.save}</Button>
+                                  </>
+                                }
+                              />
+                            </>
+                          }
+                        >
+                          {dueText(deadlineEdit.value())}
+                        </Popover>
+                      ))}
+                </dd>
+              </div>
+              <div>
+                <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
+                <dd>
+                  {stack()}
+                  {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
+                    <Popover
                       variant="text"
-                      items={[
-                        {
-                          title: t.status,
-                          choice: columnEdit.value(),
-                          onChoose: (value) => void columnEdit.update(value),
-                          items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
-                        },
-                      ]}
+                      title={isEvent() ? t.participants : t.assignedPeople}
+                      content={
+                        <Lookup
+                          label={t.searchPeople}
+                          value={(item().assignees ?? []).map((assignee) => assignee.id)}
+                          known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
+                          load={loadPeople}
+                          onChange={(ids) => void updateAssignees(ids)}
+                        />
+                      }
                     >
-                      <span class="it-state">
-                        <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
-                        {column()?.name ?? "—"}
-                      </span>
-                    </Menu>
-                  ),
-                )}
-              </dd>
-            </div>
-          </dl>
-        </ItemHead>
-        {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
+                      {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
+                    </Popover>
+                  ))}
+                </dd>
+              </div>
+              <div>
+                <dt>{t.status}</dt>
+                <dd>
+                  {editable(
+                    <span class="it-state">
+                      <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                      {column()?.name ?? "—"}
+                    </span>,
+                    () => (
+                      <Menu
+                        variant="text"
+                        items={[
+                          {
+                            title: t.status,
+                            choice: columnEdit.value(),
+                            onChoose: (value) => void columnEdit.update(value),
+                            items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
+                          },
+                        ]}
+                      >
+                        <span class="it-state">
+                          <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                          {column()?.name ?? "—"}
+                        </span>
+                      </Menu>
+                    ),
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </ItemHead>
+          {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
             deed at its end; then the section's own form. */}
-        <section class="it-sec" aria-label={t.properties}>
-          <h3 class="it-sh">
-            {t.properties}
-            <Show when={canEditShown()}>
-              <span class="it-sh-act">{editTrigger(t.editItem)}</span>
-            </Show>
-          </h3>
-          <dl class="it-fl">
-            <For each={facts()}>
-              {(fact) => (
-                <>
-                  <dt>{fact.label}</dt>
-                  <dd>{fact.value}</dd>
-                </>
-              )}
-            </For>
-          </dl>
-          {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
-              and their emoji picker draw themselves, as on the cards of the board. */}
-          <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
-            <div class="it-reacts">
-              <ItemReactions
-                spaceId={spaceId}
-                itemId={item().id}
-                reactions={item().reactions}
-                canReact={canEditItem()}
-                picker={reactionPicker}
-                retryToast={retryToast}
-                density="default"
-                add="always"
-              />
-              {reactionPicker.popover()}
-            </div>
-          </Show>
-        </section>
-
-        <Show
-          when={
-            !isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)
-          }
-        >
-          <section class="it-sec" aria-label={t.blockedBy}>
+          <section class="it-sec" aria-label={t.properties}>
             <h3 class="it-sh">
-              {t.blockedBy}
-              <em>{props.detail.blockedBy.length + hiddenBlockers()}</em>
-              {/* the way to add a blocker is the section's deed, in its head as the frame's "Link task" */}
-              <Show when={canEditItem()}>
-                <span class="it-sh-act">
-                  <Popover
-                    icon="plus"
-                    title={t.addTaskBlocker}
-                    content={
-                      <Lookup
-                        label={t.blockerSearchPlaceholder}
-                        value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
-                        known={props.detail.blockedBy.map((dependency) => ({
-                          value: dependency.blocker.id,
-                          label: dependency.blocker.title,
-                        }))}
-                        load={loadBlockers}
-                        onChange={(ids) => {
-                          const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
-                          const added = ids.find((id) => !before.includes(id));
-                          const removed = before.find((id) => !ids.includes(id));
-                          if (added) void blockerMutation.mutate({ add: true, id: added });
-                          else if (removed) void blockerMutation.mutate({ add: false, id: removed });
-                        }}
-                      />
-                    }
-                  >
-                    {t.addBlockerShort}
-                  </Popover>
-                </span>
+              {t.properties}
+              <Show when={canEditShown()}>
+                <span class="it-sh-act">{editTrigger(t.editItem)}</span>
               </Show>
             </h3>
-            <Show when={hiddenBlockers() > 0}>
-              <p class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</p>
-            </Show>
-            <For each={visibleBlockers()}>
-              {(dependency) => (
-                <div class="it-drow">
-                  <i class={`ti ti-${dependency.blocker.completedAt ? "circle-check" : "lock"} it-lead`} aria-hidden="true" />
-                  <a
-                    class="it-nm"
-                    href={itemHref(dependency.blocker.id)}
-                    onClick={(event) => {
-                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      open(itemHref(dependency.blocker.id));
-                    }}
-                  >
-                    {dependency.blocker.title}
-                  </a>
-                  <span class="it-meta">{dependency.blocker.completedAt ? t.completed : t.active}</span>
-                  <Show when={canEditItem()}>
-                    <span class="it-end">
-                      <Button
-                        variant="ghost"
-                        icon="x"
-                        label={t.removeBlockerNamed({ title: dependency.blocker.title })}
-                        disabled={blockerMutation.loading()}
-                        onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
-                      />
-                    </span>
-                  </Show>
-                </div>
-              )}
-            </For>
-            <For each={props.detail.blocks}>
-              {(dependency) => (
-                <div class="it-drow">
-                  <span class="it-meta">{t.blocks}</span>
-                  <a
-                    class="it-nm"
-                    href={itemHref(dependency.dependent.id)}
-                    onClick={(event) => {
-                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      open(itemHref(dependency.dependent.id));
-                    }}
-                  >
-                    {dependency.dependent.title}
-                  </a>
-                </div>
-              )}
-            </For>
-            <Show when={orderedBlockers().length > 3}>
-              <button type="button" class="it-more" onClick={() => setBlockersOpen(!blockersOpen())}>
-                {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
-              </button>
+            <dl class="it-fl">
+              <For each={facts()}>
+                {(fact) => (
+                  <>
+                    <dt>{fact.label}</dt>
+                    <dd>{fact.value}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+            {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
+              and their emoji picker draw themselves, as on the cards of the board. */}
+            <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
+              <div class="it-reacts">
+                <ItemReactions
+                  spaceId={spaceId}
+                  itemId={item().id}
+                  reactions={item().reactions}
+                  canReact={canEditItem()}
+                  picker={reactionPicker}
+                  retryToast={retryToast}
+                  density="default"
+                  add="always"
+                />
+                {reactionPicker.popover()}
+              </div>
             </Show>
           </section>
-        </Show>
 
-        <Show when={item().description}>
-          {(description) => (
-            <section class="it-sec" aria-label={t.description}>
+          <Show
+            when={
+              !isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)
+            }
+          >
+            <section class="it-sec" aria-label={t.blockedBy}>
               <h3 class="it-sh">
-                {t.description}
-                <Show when={canEditShown()}>
-                  <span class="it-sh-act">{editTrigger(t.editDescription)}</span>
+                {t.blockedBy}
+                <em>{props.detail.blockedBy.length + hiddenBlockers()}</em>
+                {/* the way to add a blocker is the section's deed, in its head as the frame's "Link task" */}
+                <Show when={canEditItem()}>
+                  <span class="it-sh-act">
+                    <Popover
+                      icon="plus"
+                      title={t.addTaskBlocker}
+                      content={
+                        <Lookup
+                          label={t.blockerSearchPlaceholder}
+                          value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
+                          known={props.detail.blockedBy.map((dependency) => ({
+                            value: dependency.blocker.id,
+                            label: dependency.blocker.title,
+                          }))}
+                          load={loadBlockers}
+                          onChange={(ids) => {
+                            const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
+                            const added = ids.find((id) => !before.includes(id));
+                            const removed = before.find((id) => !ids.includes(id));
+                            if (added) void blockerMutation.mutate({ add: true, id: added });
+                            else if (removed) void blockerMutation.mutate({ add: false, id: removed });
+                          }}
+                        />
+                      }
+                    >
+                      {t.addBlockerShort}
+                    </Popover>
+                  </span>
                 </Show>
               </h3>
-              <Prose markdown={description()} />
-            </section>
-          )}
-        </Show>
-
-        <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
-          <TaskChecklistSection
-            spaceId={spaceId}
-            itemId={item().id}
-            entries={props.detail.checklist}
-            canWrite={canEditItem()}
-            onChanged={reconcileAfterWrite}
-          />
-        </Show>
-
-        <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-          <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
-        </Show>
-
-        <Show when={!isEvent() && props.detail.work?.progress}>
-          {(note) => (
-            <section class="it-sec" aria-label={t.workProgress}>
-              <h3 class="it-sh">{t.workProgress}</h3>
-              <Prose markdown={note().content} />
-            </section>
-          )}
-        </Show>
-        <Show when={!isEvent() && props.detail.work?.result}>
-          {(result) => (
-            <section class="it-sec" aria-label={t.workResult}>
-              <h3 class="it-sh">{t.workResult}</h3>
-              <Prose markdown={result().content} />
-              <Show when={result().commit}>
-                {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
+              <Show when={hiddenBlockers() > 0}>
+                <p class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</p>
               </Show>
-            </section>
-          )}
-        </Show>
-
-        <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
-          <ItemLinksSection
-            spaceId={spaceId}
-            itemId={item().id}
-            references={references()}
-            links={props.detail.links}
-            canEdit={canEditItem()}
-            onChanged={reconcileAfterWrite}
-          />
-        </Show>
-
-        <Show when={!isEvent() && (canEditItem() || hasMedia())}>
-          <TaskAttachmentsSection
-            spaceId={spaceId}
-            itemId={item().id}
-            attachments={props.detail.attachments}
-            canWrite={canEditItem()}
-            onChanged={reconcileAfterWrite}
-          />
-        </Show>
-
-        {/* What it is comes first, then who said and did what: comments, then the history. */}
-        <Show when={props.canWrite || comments.page().total > 0}>
-          <CommentsSection
-            spaceId={spaceId}
-            itemId={props.detail.commentTarget.itemId}
-            recurrenceId={props.detail.commentTarget.recurrenceId}
-            comments={comments.page().items}
-            total={comments.page().total}
-            loading={comments.query.loading()}
-            hasMore={comments.page().hasNext}
-            loadingMore={comments.query.loadingMore()}
-            loadError={comments.query.error()?.message}
-            onLoadMore={() => comments.query.loadMore()}
-            onRetry={() => comments.query.refresh()}
-            currentUserId={props.currentUserId}
-            onUpdate={comments.refresh}
-            dateConfig={props.dateConfig}
-            canWrite={props.canWrite}
-          />
-        </Show>
-
-        <Show when={props.route.detail()?.item.id === item().id && (!isEvent() || eventRecord())}>
-          <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
-        </Show>
-
-        <Show when={!isEvent() || eventRecord()}>
-          <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-            <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
-            <Facts
-              items={[
-                { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-                { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-                { label: "ID", value: item().id, mono: true, copy: item().id },
-              ]}
-            />
-          </section>
-        </Show>
-        <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
-          {(access) => (
-            <section class="it-sec" aria-label={t.accessTitle}>
-              <h3 class="it-sh">{t.accessTitle}</h3>
-              <p class="it-quiet">{t.accessWholeSpace}</p>
-              <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
-                <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
-                  <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
-                    {(entry) =>
-                      entry.kind === "person" ? (
-                        <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
-                      ) : (
-                        <Row
-                          icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
-                          lines={[entry.name, entry.role]}
+              <For each={visibleBlockers()}>
+                {(dependency) => (
+                  <div class="it-drow">
+                    <i class={`ti ti-${dependency.blocker.completedAt ? "circle-check" : "lock"} it-lead`} aria-hidden="true" />
+                    <a
+                      class="it-nm"
+                      href={itemHref(dependency.blocker.id)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        open(itemHref(dependency.blocker.id));
+                      }}
+                    >
+                      {dependency.blocker.title}
+                    </a>
+                    <span class="it-meta">{dependency.blocker.completedAt ? t.completed : t.active}</span>
+                    <Show when={canEditItem()}>
+                      <span class="it-end">
+                        <Button
+                          variant="ghost"
+                          icon="x"
+                          label={t.removeBlockerNamed({ title: dependency.blocker.title })}
+                          disabled={blockerMutation.loading()}
+                          onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
                         />
-                      )
-                    }
-                  </For>
-                </Show>
+                      </span>
+                    </Show>
+                  </div>
+                )}
+              </For>
+              <For each={props.detail.blocks}>
+                {(dependency) => (
+                  <div class="it-drow">
+                    <span class="it-meta">{t.blocks}</span>
+                    <a
+                      class="it-nm"
+                      href={itemHref(dependency.dependent.id)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        open(itemHref(dependency.dependent.id));
+                      }}
+                    >
+                      {dependency.dependent.title}
+                    </a>
+                  </div>
+                )}
+              </For>
+              <Show when={orderedBlockers().length > 3}>
+                <button type="button" class="it-more" onClick={() => setBlockersOpen(!blockersOpen())}>
+                  {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
+                </button>
               </Show>
             </section>
-          )}
-        </Show>
+          </Show>
+
+          <Show when={item().description}>
+            {(description) => (
+              <section class="it-sec" aria-label={t.description}>
+                <h3 class="it-sh">
+                  {t.description}
+                  <Show when={canEditShown()}>
+                    <span class="it-sh-act">{editTrigger(t.editDescription)}</span>
+                  </Show>
+                </h3>
+                <Prose markdown={description()} />
+              </section>
+            )}
+          </Show>
+
+          <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
+            <TaskChecklistSection
+              spaceId={spaceId}
+              itemId={item().id}
+              entries={props.detail.checklist}
+              canWrite={canEditItem()}
+              onChanged={reconcileAfterWrite}
+            />
+          </Show>
+
+          <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
+            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
+          </Show>
+
+          <Show when={!isEvent() && props.detail.work?.progress}>
+            {(note) => (
+              <section class="it-sec" aria-label={t.workProgress}>
+                <h3 class="it-sh">{t.workProgress}</h3>
+                <Prose markdown={note().content} />
+              </section>
+            )}
+          </Show>
+          <Show when={!isEvent() && props.detail.work?.result}>
+            {(result) => (
+              <section class="it-sec" aria-label={t.workResult}>
+                <h3 class="it-sh">{t.workResult}</h3>
+                <Prose markdown={result().content} />
+                <Show when={result().commit}>
+                  {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
+                </Show>
+              </section>
+            )}
+          </Show>
+
+          <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
+            <ItemLinksSection
+              spaceId={spaceId}
+              itemId={item().id}
+              references={references()}
+              links={props.detail.links}
+              canEdit={canEditItem()}
+              onChanged={reconcileAfterWrite}
+            />
+          </Show>
+
+          <Show when={!isEvent() && (canEditItem() || hasMedia())}>
+            <TaskAttachmentsSection
+              spaceId={spaceId}
+              itemId={item().id}
+              attachments={props.detail.attachments}
+              canWrite={canEditItem()}
+              onChanged={reconcileAfterWrite}
+            />
+          </Show>
+
+          {/* What it is comes first, then who said and did what: comments, then the history. */}
+          <Show when={props.canWrite || comments.page().total > 0}>
+            <CommentsSection
+              spaceId={spaceId}
+              itemId={props.detail.commentTarget.itemId}
+              recurrenceId={props.detail.commentTarget.recurrenceId}
+              comments={comments.page().items}
+              total={comments.page().total}
+              loading={comments.query.loading()}
+              hasMore={comments.page().hasNext}
+              loadingMore={comments.query.loadingMore()}
+              loadError={comments.query.error()?.message}
+              onLoadMore={() => comments.query.loadMore()}
+              onRetry={() => comments.query.refresh()}
+              currentUserId={props.currentUserId}
+              onUpdate={comments.refresh}
+              dateConfig={props.dateConfig}
+              canWrite={props.canWrite}
+            />
+          </Show>
+
+          <Show when={props.route.detail()?.item.id === item().id && (!isEvent() || eventRecord())}>
+            <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
+          </Show>
+
+          <Show when={!isEvent() || eventRecord()}>
+            <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+              <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
+              <Facts
+                items={[
+                  { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                  { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                  { label: "ID", value: item().id, mono: true, copy: item().id },
+                ]}
+              />
+            </section>
+          </Show>
+          <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
+            {(access) => (
+              <section class="it-sec" aria-label={t.accessTitle}>
+                <h3 class="it-sh">{t.accessTitle}</h3>
+                <p class="it-quiet">{t.accessWholeSpace}</p>
+                <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
+                  <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
+                    <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
+                      {(entry) =>
+                        entry.kind === "person" ? (
+                          <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
+                        ) : (
+                          <Row
+                            icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
+                            lines={[entry.name, entry.role]}
+                          />
+                        )
+                      }
+                    </For>
+                  </Show>
+                </Show>
+              </section>
+            )}
+          </Show>
+        </div>
       </Canvas>
       {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
           (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open

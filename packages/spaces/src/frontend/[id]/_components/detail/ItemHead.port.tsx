@@ -12,8 +12,6 @@ import type { SpacesDetailPosition } from "../workspace/workspace-events";
  */
 // switch to RecordHead bar slot when #4650 + UP's bar land
 export default function ItemHead(props: {
-  /** The Space's colour as a hex colour, the head's tint; none takes the app's. */
-  color: string | undefined;
   /** The kind's symbol: an event's calendar or a task's check. */
   icon: string;
   title: string;
@@ -30,7 +28,8 @@ export default function ItemHead(props: {
   const locale = useLocale();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   return (
-    <header class="it-dhead" data-port="" style={{ "--it-c": props.color }}>
+    // the tint takes the Space's colour from `--it-c`, which the Canvas around it sets (item.port.css)
+    <header class="it-dhead" data-port="">
       {/* the Bar brings its own edge padding: its row spans the head's width, so its controls stand on the name's edge */}
       <div class="it-barrow">
         {/* a plain v2 Bar on the tint (UP, 29.11.): it sizes its buttons and menus and folds what has no room into "…" */}

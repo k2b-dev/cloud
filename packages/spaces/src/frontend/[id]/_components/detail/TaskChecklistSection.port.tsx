@@ -102,9 +102,7 @@ export default function TaskChecklistSection(props: Props) {
         {t.checklist}
         <Show when={entries().length > 0}>
           <em>{`${done()}/${entries().length}`}</em>
-          <span class="it-kmeter" aria-hidden="true">
-            <i style={{ width: `${Math.round((done() / entries().length) * 100)}%` }} />
-          </span>
+          <meter class="it-kmeter" aria-hidden="true" min={0} max={entries().length} value={done()} />
         </Show>
       </h3>
       <Show when={entries().length > 0 || props.canWrite} fallback={<p class="it-quiet">{t.noChecklistEntries}</p>}>

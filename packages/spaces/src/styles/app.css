@@ -16,7 +16,6 @@
 .spaces-attachment-video { position: relative; display: block; width: 100%; height: 100%; }
 .spaces-attachment-video video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .spaces-attachment-video__play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: .875rem; text-shadow: 0 0 .25rem rgb(0 0 0 / .6); }
-.k2b-ui .spaces-attachment-delete:not(:disabled):hover { color: var(--k2b-danger-text); }
 
 /* Mobile app, "My tasks": one column of flat rows that spacing alone separates. A task leads with its 44 px check
    button; an event keeps the same slot for its icon, so every title starts at the same edge. */

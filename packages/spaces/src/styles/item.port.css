@@ -6,6 +6,10 @@
    `.it-dhead`, the open item's head in its Canvas (ItemHead.port.tsx: the bar with the step and the deeds, then the
    identity), and the sections under it. */
 
+/* what the open item's Canvas holds, without a box of its own: it hands the Space's colour (`--it-c`) to the head */
+.it-scope {
+  display: contents;
+}
 .it-dhead {
   container: it / inline-size;
   --it-tint: color-mix(in srgb, var(--it-c, var(--k2-app, var(--k2-blue))) 6%, var(--k2-surface));
@@ -306,19 +310,36 @@
 
 /* the checklist (spaces.css: `.kmeter`, `.drow.chk`): progress after the count, rows with their box, the field to add */
 .it-kmeter {
-  display: flex;
+  appearance: none;
+  display: block;
   flex: 1;
+  min-width: 0;
   max-width: 160px;
   height: 6px;
-  margin-left: 4px;
+  margin: 0 0 0 4px;
+  border: 0;
   border-radius: 3px;
   background: var(--k2-n100);
   overflow: hidden;
 }
-.it-kmeter > i {
-  display: block;
-  height: 100%;
+.it-kmeter::-webkit-meter-bar {
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--k2-n100);
+}
+.it-kmeter::-webkit-meter-optimum-value {
   background: var(--k2-ok-dot);
+}
+.it-kmeter::-moz-meter-bar {
+  background: var(--k2-ok-dot);
+}
+/* the delete's red on hover, around the attachment row's button */
+:root .it-att-del {
+  display: contents;
+}
+:root .it-att-del button:not(:disabled):hover {
+  color: var(--k2b-danger-text);
 }
 .it-chk.it-on {
   color: var(--k2-n500);
