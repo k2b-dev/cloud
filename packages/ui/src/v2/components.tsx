@@ -807,7 +807,8 @@ export type StatusRowProps = {
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
    * width and the lead is cut with "…"; where both are long the lead keeps 40 % (60 % in a row below 600 px) and the
    * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone they
-   * stand on a line of their own under the lead and wrap, figure by figure, so none is lost; the row grows by it.
+   * stand on a line of their own under the lead, where only the later ones of more than fit give way, whole; the row
+   * grows by that line.
    */
   facts?: readonly StatusFact[];
   /**

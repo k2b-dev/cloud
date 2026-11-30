@@ -79,7 +79,8 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
 sources are up to date; the statement says it in words. On the phone the key figures stay, on a line of their own
-under the statement that wraps figure by figure, and the row grows by it; a row without figures keeps its 52 px. An exception
+under the statement, and the row grows by it; a row without figures keeps its 52 px. A trend at the end (a `Spark`)
+gives way before a word of the statement is cut for it. An exception
 belongs to the statement as a tinted chip in `marks`, such as `<Chip status="bad">1 ohne Zugriff</Chip>`; it stays on
 the phone. A search among the filters stands as its symbol in a row narrower than 600 px and opens over the row when
 tapped, so the lead keeps its words. In a narrow row beside its detail the lead is cut and the figures fold first; the chips give way last, whole, where about a

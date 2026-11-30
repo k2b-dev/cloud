@@ -142,3 +142,35 @@ test("at 390 a row without figures keeps its one line of 52 px and has no sign",
     expect([found.height, found.sign, found.facts]).toEqual([52, null, []]);
   });
 });
+
+// Mail's kept conversations: the select-all box, the lead, two figures and a spark of 30 days as the only part of the
+// end, in a head's block. The lead wins: the spark gives way, whole, before the lead is cut for it, so the lead has all
+// of the start's room on the phone (Mail's German lead is longer than a phone's row beside the box and ends in "…" at
+// its own length, never at the spark's). On a wide screen both stand whole.
+for (const width of [390, 1440])
+  test(`at ${width} a spark at the end ${width < 768 ? "gives way before the lead is cut for it" : "stays beside the whole lead"}`, async () => {
+    await withPage(width, "spark head", async (page) => {
+      const found = await page.evaluate(() => {
+        const row = document.querySelector<HTMLElement>("[data-k2-part='StatusRow']")!;
+        const start = row.querySelector<HTMLElement>(".k2-bar-start")!.getBoundingClientRect();
+        const lead = row.querySelector<HTMLElement>(".k2-status-lead")!;
+        const spark = row.querySelector<HTMLElement>(".k2-spark")!;
+        // where the lead is cut (at its own length: Mail's German lead is longer than a phone's row in some engines)
+        const cut = lead.scrollWidth > lead.clientWidth + 0.5;
+        return {
+          lead: lead.textContent,
+          // a cut lead reaches the end of the start: nothing beside it took its room
+          room: !cut || lead.getBoundingClientRect().right >= start.right - 1,
+          spark: spark.getBoundingClientRect().width > 0 && spark.checkVisibility(),
+          facts: [...row.querySelectorAll<HTMLElement>(".k2-fact")].map((fact) => fact.getBoundingClientRect().width > 0),
+        };
+      });
+      expect(found).toEqual({
+        lead: "214 aufbewahrte Unterhaltungen",
+        room: true,
+        spark: width >= 768,
+        facts: [true, true],
+      });
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  });
