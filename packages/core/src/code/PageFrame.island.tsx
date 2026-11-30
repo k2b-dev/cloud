@@ -265,6 +265,8 @@ export default function CodePageFrame(props: {
       switch (message.type) {
         case "confirm":
           return void question(port, message);
+        case "unconfirmed":
+          return notify(() => toast(`${t().unconfirmed} ${from()}`, { title: t().codePage, variant: "warning" }));
         case "alert":
           return notify(() => toast(`${message.text} ${from()}`, { title: t().codePage }));
         case "height":
