@@ -7022,6 +7022,55 @@
   font-weight: 600;
   margin: 0;
 }
+/* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
+   the title; the head then grows with them and starts at their top, never cut to the bar's height. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+/* the close button keeps its room at the top right, beside the first line of the name */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) > .k2-bar-end {
+  flex: none;
+  align-self: flex-start;
+}
+/* a long name wraps beside its sign and never runs under the close button */
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > :is(.k2-dialog-title, .k2-dialog-name) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] .k2-dialog-title {
+  line-height: 20px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk + .k2-dialog-title {
+  padding-top: 6px;
+}
+.k2-ui .k2-dialog-name {
+  min-width: 0;
+}
+.k2-ui .k2-dialog-meta {
+  margin: 2px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog-body {
   padding: 0 0 12px;
   display: flex;
@@ -7691,6 +7740,36 @@
   font-weight: 500;
 }
 
+/* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
+   object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */
+.k2-ui .k2-pane-name {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.k2-ui .k2-pane-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-pane-name-rest {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-pane-name-text {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-rest {
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-text {
+  visibility: visible;
+}
 /* The deeds that cannot be taken back (DangerZone): a frame with a thin edge in the colour of wrong, a row per deed
    (title, sentence, its button at the end), lines in the same colour between the rows. In a column it stands on the
    text edge, as a flow part does; on a narrow screen the words wrap beside the button, which keeps its place. */
@@ -8641,6 +8720,20 @@
 }
 .k2-ui .k2-fbar .k2-btn > .k2-icon {
   font-size: 14px;
+}
+/* The line's own deeds are quiet words, as the approved mockups draw them ("+ Filter", "⇅ Datum ↓", "Nach Zustand"):
+   no frame and no chevron, a soft tint under the pointer and while open (maintainer 30.11.: rows of boxed buttons
+   "sehen nicht gut aus"). The statements stay chips; the focus ring stays. */
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] {
+  border-color: transparent;
+  background: transparent;
+  padding: 0 7px;
+}
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu]:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+}
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] > .k2-icon:last-child:not(:first-child) {
+  display: none;
 }
 /* the filter button and the sort and group of the line are the phone's; from 768 px they live in the status row */
 .k2-ui .k2-fbar > .k2-btn,
