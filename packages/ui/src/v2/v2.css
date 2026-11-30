@@ -6257,6 +6257,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the state of the statement: its sign before the lead, in its colour (the words are the lead's) */
+.k2-ui .k2-bar-start > .k2-status-sign {
+  display: flex;
+  flex: none;
+}
+.k2-ui .k2-status-sign[data-status="ok"] {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-status-sign[data-status="warn"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-status-sign[data-status="bad"] {
+  color: var(--k2-bad);
+}
 .k2-ui .k2-fact {
   color: var(--k2-muted);
   white-space: nowrap;
@@ -8373,9 +8387,8 @@
     height: 44px;
     transform: translate(-50%, -50%);
   }
-  .k2-ui .k2-fact {
-    display: none;
-  }
+  /* the key figures of a status row stay in its one line on the phone, as beside a long lead on a wide screen: they share
+     the room before the filters with the lead and the later ones give way, whole (the row keeps its 52 px) */
   .k2-ui .k2-fab {
     display: inline-flex;
     position: absolute;
