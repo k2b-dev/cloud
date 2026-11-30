@@ -163,7 +163,10 @@ pane; `Workspace primary` never confirms a dialog.
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
-from the place: 56 as a head, 52 as a status row, 40 inside a pane. Put
+from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
+controls take their size from it too: 28 px inside a pane (also a bar in
+markup ported from a mockup, such as a head's edge row with "‹ ›"), with
+a hit area of 44 px on a touch screen; there is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -320,7 +323,9 @@ loads and when it fails. No `src`: no cover, never an empty band.
 ### Section
 
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
-`actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+`meta` (a quiet note after the count, such as the day of a day list:
+"Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
+room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
@@ -398,6 +403,19 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
+- `tick: { done, onChange(done) }`: a task. A round tick of 18 px is the
+  row's lead (its symbol, mark or person give way), a checkbox named by the
+  title: a click or Space ticks it off without opening the row. A `done`
+  row shows the tick filled in the colour of done and its title struck
+  through and quiet; nothing moves. The row shows what the app holds: a
+  tick the app does not take (yet) springs back. On a touch screen the
+  tick takes 44 px. It is never the square box of a selection: a row with
+  a tick takes no `select`. Dates beside tasks keep their symbol; every
+  lead of such a list is as wide as the tick, so the titles start in one
+  line. `disabled` (a reader, a blocked task: the state shows, dimmed, no
+  change) and `saving` (the change is on its way: a ring turns around the
+  face, still for less motion; a second press waits); nothing moves between
+  the states.
 - `NowLine time="10:40"` (with `datetime` for machines) between two rows
   of a list in time order: a line of 1.5 px in the app's colour with the
   time at its start. It takes no height, so no row moves when it comes,
@@ -597,10 +615,13 @@ name wraps in a small table and ends with "…" in one with column widths.
   its name). The place sets the size: 20 in the sidebar and in a sentence,
   24 leading a row or a cell, 32 there in a list or table that shows
   pictures of its things (`image` or `kind`), 36 on a card. In a sentence write `<Mark {...table} /><Text weight="strong">Aufträge</Text>`.
-- `Avatar.Stack`: `people`, `max` (3, at most 5), `label`. People over each
-  other with a ring and "+n"; one picture with every name. In a narrow
-  place (a 90 px column) it shows the faces it holds whole and counts the
-  rest; the count is always right and never cut, from the first render.
+- `Avatar.Stack`: `people`, `max` (3, at most 5), `total`, `label`. People
+  over each other with a ring and "+n"; one picture with every name. With
+  `total` "+n" counts the rest of everyone when `people` holds only the
+  first (give a `label` with the total). In a narrow place (a 90 px column)
+  it shows the faces it holds whole and counts the rest; the count is as
+  wide as its digits ("+1" to "+999"), always right and never cut, from the
+  first render.
 - `Spark`: `values` (oldest first), `label`: what the bars say as one
   sentence ("Werkstatt: in 7 Tagen von 12 auf 41 Änderungen gestiegen"),
   never only the title of the data. A few bars of a short history, the
@@ -693,6 +714,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
+  Changes that are not fields of one form (a list of grants saved as a
+  whole) pass `changes={{ count, discard, save }}` instead of `draft` and
+  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
+  card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
@@ -736,7 +762,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
-  only the row of swatches, named by its field, one Tab stop, the arrows
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
+  tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
@@ -1038,7 +1065,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `checked`
+  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  (one quiet sentence under the words, such as what a level of access allows or
+  why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
