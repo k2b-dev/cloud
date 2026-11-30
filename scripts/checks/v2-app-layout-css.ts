@@ -24,6 +24,8 @@ import type { Finding, Rule } from "./rule";
  * stands directly in a v2 primitive of the same JSX (through fragments and Solid's control flow such as `<Show>`),
  * never as the root of a component and never inside a plain element. A screen therefore cannot wrap itself in Canvas;
  * a drawing component returns its drawing and the screen places it: `<Band><Canvas><Radar /></Canvas></Band>`.
+ * The Empfang column of `<MinimalLayout reception>` is a drawing surface too: a visitor task ported from its mockup
+ * stands in it as its own markup.
  *
  * No stylesheet of an app restyles v2: no selector names a `k2-` class or a `data-k2-` attribute (other than the
  * `data-k2-canvas` scope of a drawing), and no rule sets a `--k2-` token.
@@ -125,13 +127,32 @@ const CLOUD_FRAMES: Record<string, V2Exports> = {
   "@k2b/cloud/ssr/islands": { names: new Map([["AdminWorkspace", "Workspace"]]), star: false },
 };
 
-/** The v2 names a file can use: local name → v2 name (`*` for a namespace whose members map through `members`). */
-type Bindings = { names: Map<string, string>; members: Map<string, V2Exports>; control: Set<string>; usesV2: boolean };
+/**
+ * Cloud's frames whose content is a drawing surface like `Canvas`, with the attribute that makes it one: the Empfang
+ * column of `MinimalLayout reception` holds one visitor task drawn from its approved mockup, so what stands in it is
+ * free. Importing the frame alone does not make a file a v2 screen.
+ */
+const CLOUD_SURFACES: Record<string, { name: string; attribute: string }> = {
+  "@k2b/cloud/ssr": { name: "MinimalLayout", attribute: "reception" },
+};
+
+/**
+ * The v2 names a file can use: local name → v2 name (`*` for a namespace whose members map through `members`);
+ * `surfaces`: local name → the attribute that makes that Cloud frame a drawing surface.
+ */
+type Bindings = {
+  names: Map<string, string>;
+  members: Map<string, V2Exports>;
+  control: Set<string>;
+  surfaces: Map<string, string>;
+  usesV2: boolean;
+};
 
 const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: string) => string | null): Bindings => {
   const names = new Map<string, string>();
   const members = new Map<string, V2Exports>();
   const control = new Set<string>();
+  const surfaces = new Map<string, string>();
   let usesV2 = false;
   const all: V2Exports = { names: new Map(), star: true };
   for (const statement of sourceFile.statements) {
@@ -145,6 +166,12 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
           if (CONTROL_FLOW.has((element.propertyName ?? element.name).text)) control.add(element.name.text);
       continue;
     }
+    const surface = CLOUD_SURFACES[specifier];
+    const named = clause && !clause.isTypeOnly ? clause.namedBindings : undefined;
+    if (surface && named && ts.isNamedImports(named))
+      for (const element of named.elements)
+        if (!element.isTypeOnly && (element.propertyName ?? element.name).text === surface.name)
+          surfaces.set(element.name.text, surface.attribute);
     let offered: V2Exports | null = null;
     if (V2.test(specifier)) {
       // A side-effect import loads v2 as well; a type-only import does not.
@@ -196,7 +223,7 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { names, members, control, usesV2 };
+  return { names, members, control, surfaces, usesV2 };
 };
 
 const readText = (path: string): string | null => {
@@ -357,6 +384,17 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
       }
     }
   };
+  // A Canvas frees what stands in it, and so does a Cloud frame with its surface attribute, such as
+  // `<MinimalLayout reception>`.
+  const freesInside = (opening: ts.JsxOpeningLikeElement) => {
+    const tag = opening.tagName;
+    const surface = ts.isIdentifier(tag) ? v2.surfaces.get(tag.text) : undefined;
+    return (
+      v2Name(tag) === "Canvas" ||
+      (surface !== undefined &&
+        opening.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute) && attributeName(attribute.name) === surface))
+    );
+  };
   // A component of this file that it does not export, and that it places only inside a Canvas, draws in that Canvas:
   // the screen places it, as it places a port. Settled over the file, so such a component may place the next one.
   const named = exportedNames(sourceFile);
@@ -391,7 +429,7 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
         const tag = opening.tagName;
         if (ts.isIdentifier(tag) && locals.has(tag.text)) uses.set(tag.text, [...(uses.get(tag.text) ?? []), within]);
         ts.forEachChild(opening.attributes, (child) => walk(child, within));
-        if (ts.isJsxElement(node)) for (const child of node.children) walk(child, within || v2Name(tag) === "Canvas");
+        if (ts.isJsxElement(node)) for (const child of node.children) walk(child, within || freesInside(opening));
         return;
       }
       ts.forEachChild(node, (child) => walk(child, within));
@@ -419,7 +457,7 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
       const tag = opening.tagName;
       const name = v2Name(tag);
       const transparent = ts.isIdentifier(tag) && v2.control.has(tag.text);
-      const canvas = name === "Canvas";
+      const canvas = freesInside(opening);
       const fromPort = ts.isIdentifier(tag)
         ? ports.names.get(tag.text)
         : ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
@@ -432,7 +470,7 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
         });
       if (!inCanvas) {
         checkAttributes(tag, opening.attributes);
-        if (canvas && context !== "v2" && !port)
+        if (name === "Canvas" && context !== "v2" && !port)
           hits.push({
             line: lineOf(tag),
             message: `<${tagText(tag)}> stands ${context === "root" ? "as the root of a component" : "outside a v2 primitive"}; Canvas takes its size from the primitive around it, so place it directly in one, such as <Band><Canvas>…</Canvas></Band>`,

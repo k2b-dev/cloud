@@ -341,6 +341,19 @@ for (const page of pages) {
   });
 }
 
+// The own window of an unsaved message on the pilot: the v2 page, which loads until the browser reads the message.
+test("on the v2 pilot an unsaved message's own window is the v2 page; outside it stays v1", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  const piloted = await (await request("local/seed-1?window=1", [user.mail])).text();
+  expect(piloted).toContain("MailSeedComposePageV2");
+  expect(piloted).not.toContain("MailDraftSeedComposerPage");
+  // the message lives in the browser: the server draws the composer's place loading, never the v1 placeholder
+  expect(piloted).toContain('data-k2-part="Loading"');
+  const outside = await (await request("local/seed-1?window=1", ["someone-else@example.test"])).text();
+  expect(outside).toContain("MailDraftSeedComposerPage");
+  expect(outside).not.toContain("MailSeedComposePageV2");
+});
+
 test("a draft hidden from a member of the mailbox answers 404 on its compose page", async () => {
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "assigned", permission: "write", userId: user.id })));
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(fail(err.notFound("Draft"))));

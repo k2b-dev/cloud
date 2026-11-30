@@ -12,6 +12,7 @@ const root = mkdtempSync(resolve(tmpdir(), "pulse-screens-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: StartScreen } = await import("./StartScreen");
+const { default: DeletingScreen } = await import("./DeletingScreen");
 const { default: SourcesScreen } = await import("./SourcesScreen");
 const { default: SqlScreen } = await import("./SqlScreen");
 const { default: SettingsScreen } = await import("./SettingsScreen");
@@ -39,16 +40,46 @@ const render = (screen: () => JSX.Element) => {
   const body = parser.parseFromString(html, "text/html").body;
   const loading = body.querySelectorAll('[data-k2-part="Loading"]').length;
   for (const element of body.querySelectorAll("*")) element.after(" ");
-  return { text: body.textContent?.replace(/\s+/g, " ") ?? "", loading };
+  // the fields by their names, which are no text of the page
+  const fields = [...body.querySelectorAll("input")].map((input) => input.getAttribute("aria-label") ?? input.getAttribute("placeholder"));
+  return { text: body.textContent?.replace(/\s+/g, " ") ?? "", loading, fields };
 };
 const baseId = fixtureBases[0]!.id;
 const frame = { nav: fixtureNav(), baseId, baseName: fixtureBases[0]!.name, sourceCount: 4 };
 
 describe("Pulse pages on the server", () => {
-  test("before the first base Pulse shows only the way to begin", () => {
-    const page = render(() => createComponent(StartScreen, {}));
-    expect(page.text).toContain("Leg deine erste Basis an");
-    expect(page.text).toContain("Neue Basis");
+  test("the start before the first base offers Neue Basis and names the deletions its admin follows", () => {
+    const first = render(() => createComponent(StartScreen, { deleting: [] }));
+    expect(first.text).toContain("Leg deine erste Basis an");
+    expect(first.text).toContain("Neue Basis");
+    expect(first.text).not.toContain("Testbasis Herbst");
+    expect(first.loading).toBe(0);
+    const admin = render(() => createComponent(StartScreen, { deleting: fixtureNav().deleting }));
+    expect(admin.text).toContain("Wird gelöscht");
+    expect(admin.text).toContain("Testbasis Herbst");
+    // the stopped deletion has its word and its retry from the first picture on; the running one stands under the
+    // head that already says it, with no sentence of its own
+    expect(admin.text).toContain("Fehlgeschlagen");
+    expect(admin.text).toContain("Erneut versuchen");
+    expect(admin.text).not.toContain("im Hintergrund");
+  });
+
+  test("the sidebar of a base lists the bases and the deletions under Wird gelöscht", () => {
+    const page = render(() => createComponent(SourcesScreen, sourcesProps()));
+    expect(page.text).toContain("Wird gelöscht");
+    expect(page.text).toContain("Altes Lager");
+    expect(page.text).not.toContain("Alle Basen");
+  });
+
+  test("a base in deletion renders its page in the frame, with its state and the way to resume", () => {
+    const nav = fixtureNav();
+    const page = render(() => createComponent(DeletingScreen, { nav, base: nav.deleting[1]! }));
+    expect(page.text).toContain("Altes Lager");
+    // its state as dot and word, without a sentence that only repeats it
+    expect(page.text).toContain("Fehlgeschlagen");
+    expect(page.text).not.toContain("Die Basis konnte nicht gelöscht werden.");
+    expect(page.text).toContain("Erneut versuchen");
+    expect(page.text).toContain("Webshop");
     expect(page.loading).toBe(0);
   });
 

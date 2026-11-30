@@ -1,6 +1,6 @@
 ---
 name: assistant-data-analysis
-description: Analyze source data, explain metrics and comparisons, and build evidence-backed reports or dashboards in Assistant Code Mode. Use for multi-step analysis, data exploration, and dashboards; computed charts, tables and one-off dashboards use cloud.view.* in the run, a dashboard to keep, reload or share uses lasting Code, and a few non-run values use the chart tool.
+description: Analyze source data, explain metrics and comparisons, and build evidence-backed reports or dashboards in Assistant Code Mode. Use for multi-step analysis, data exploration, and dashboards; computed charts, tables and one-off dashboards use cloud.view in the run, a dashboard to keep, reload or share uses lasting Code, and a few non-run values use the chart or show tool.
 ---
 
 # Analyze data and deliver an inspectable result
@@ -8,25 +8,25 @@ description: Analyze source data, explain metrics and comparisons, and build evi
 Start with the question the reader needs to answer. Load `assistant-code-mode`
 with `load_skill`, not `load_tools`, for execution, delivery and approval rules.
 Read its `/skills/assistant-code-mode/references/views.md` for computed charts,
-groups, tables, key figures and record details,
+tables, key figures and record details as blocks,
 `/skills/assistant-code-mode/references/chart-kinds.md` to choose a chart kind
 (one example each), `/skills/assistant-code-mode/references/charts.md` for
 `cloud.chart()` in PDFs. Load `code-authoring` for lasting programs and pages. Loading a skill installs no library and grants no access.
 
 Choose a direct answer, views, an exported file or lasting Code by the
 question. Computed values stay in `code_run` and reach the reader
-through `cloud.view.*` and `present({path})`. Never retype run values into tool
+through `cloud.view` and `present({path})`. Never retype run values into tool
 arguments, app data or Markdown. Return only key figures the answer mentions.
-If a view is missing, rerun with `cloud.view.*`. A few non-run values use the
-`chart` tool. Filters, steps and comparison over a computed dataset use
+If a view is missing, rerun with `cloud.view`. A few non-run values use the
+`chart` or `show` tool. Filters, steps and comparison over a computed dataset use
 `cloud.view.explorer`. Interaction an explorer cannot express, and kept data,
 reuse, sharing, live loading or actions, need lasting Code.
 For categorical CSV or spreadsheet analyses where the reader will compare or
-filter (status per category, price against stock), deliver `cloud.view.stats`
+filter (status per category, price against stock), deliver a `Stats` block of
 key figures plus an explorer over the rows instead of isolated
 single-distribution charts or an offer to build a filter app.
 A dashboard of an upload that the person does not ask to keep, reload or share
-is such views: `cloud.view.stats`, a `cloud.view.group` of charts and an
+is such views: a `Stats` block, a `Section` of `Chart` blocks and an
 explorer, presented in the chat. Build no app for it.
 
 ## Establish the data
@@ -61,11 +61,11 @@ upstream completeness; keep it stable when rerendering a snapshot.
 
 Derive charts, metrics and tables from the same reviewed data. Aggregate large
 inputs in a script; apps show aggregates rather than raw exports. Use a
-`cloud.view.table` for inspectable chat records, or a `<details>` table in an app.
-Use `cloud.view.stats` for 1..6 comparable key figures above charts instead of
-several cards or stat charts. Use `cloud.view.details` for one record with exact
-fields, such as a checked invoice. Use table `ref` columns for Cloud objects
-found by a script instead of Markdown links. Choose the chart by the question:
+`Table` block in `cloud.view` for inspectable chat records, or a `<details>` table in an app.
+Use a `Stats` block for 1..6 comparable key figures above charts instead of
+several cards or stat charts. Use a `Detail` block for one record with exact
+fields, such as a checked invoice. Link Cloud objects found by a script with the
+table's `rowHref` to their resource link instead of Markdown links. Choose the chart by the question:
 
 | Question | Chart |
 | --- | --- |
@@ -132,7 +132,7 @@ repeat actions.
 
 Present views or exported files; a successful run alone is not visible. A
 one-off overview of an upload, even when called a dashboard, is
-`cloud.view.stats` plus groups or an explorer. A dashboard the person wants to keep, reload or share uses lasting Code and the
+a `Stats` block plus charts or an explorer. A dashboard the person wants to keep, reload or share uses lasting Code and the
 `code-authoring` workflow. The answer carries findings, caveats and decisions, not values
 already shown in views. Include the result link/path, data timestamp and material
 coverage limits; say whether it is a snapshot or reloads from sources.
