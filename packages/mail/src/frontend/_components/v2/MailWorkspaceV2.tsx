@@ -48,6 +48,7 @@ import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
+import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
@@ -125,6 +126,23 @@ export default function MailWorkspaceV2(props: {
   const openView: OnNavigate = (nav) => c().navigateWorkspace(nav);
   // A row's "…" and right-click menu: v1's row menu (`mailConversationRowMenuItems`) with the same controller deeds.
   const cloudId = useMailCloudId();
+  // "Als Text kopieren": the whole conversation, oldest first, from the reader's own read-only detail.
+  const copyConversation = (item: MailListItem) => {
+    const conversationId = item.conversationId;
+    if (!conversationId) return [];
+    return [
+      {
+        label: text().copyAsText,
+        icon: "ti ti-clipboard-text",
+        action: () =>
+          copyMailAsText({
+            messages: () => loadConversationMessages(c().data.mailbox.id, conversationId),
+            text: text(),
+            dateConfig: props.dateConfig,
+          }),
+      },
+    ];
+  };
   const conversationMenu = (item: MailListItem): MenuEntry[] =>
     mailV2MenuEntries(
       mailConversationRowMenuItems({
@@ -154,7 +172,7 @@ export default function MailWorkspaceV2(props: {
           assigneeNames: c().assigneeNames,
           setCompletion: c().setItemCompletion,
         },
-        other: cloudId.actions({ conversationId: item.conversationId }),
+        other: [...copyConversation(item), ...cloudId.actions({ conversationId: item.conversationId })],
       }),
     );
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>

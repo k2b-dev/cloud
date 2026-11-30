@@ -34,7 +34,7 @@ const block = spyOn(gate, "pulseNotSetUpGate").mockImplementation(() => async (c
 });
 // An unconfigured store must not turn the removed link into a 503.
 const configured = spyOn(store, "pulseStoreConfigured").mockResolvedValue(false);
-const { default: routes, redirectRemovedView } = await import("./index");
+const { default: routes, redirectRemovedView, redirectSavedQueries } = await import("./index");
 const { default: api } = await import("../api");
 const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
   .use(
@@ -95,6 +95,51 @@ test("old dashboard and overview paths open the base", async () => {
   const overview = await app.request("/app/pulse/Base01/overview");
   expect(overview.status).toBe(302);
   expect(overview.headers.get("location")).toBe("/app/pulse/Base01");
+});
+
+test("a base without access answers 403 with Pulse's own page in its frame, and names no one", async () => {
+  const { baseError } = await import("./base-error");
+  const baseNavModule = await import("../service/base-nav");
+  const { fixtureNav } = await import("./screens/fixtures");
+  const { adminFixtureIdentity } = await import("../store/admin-identity.test-fixture");
+  // the sidebar lists the bases the person can open; the refused base is not among them
+  const nav = spyOn(baseNavModule, "baseNav").mockResolvedValue(fixtureNav());
+  const identity = adminFixtureIdentity();
+  try {
+    const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+      .use("*", async (c, next) => {
+        c.set("runtime", { apps: [] });
+        c.set("actor", identity.actor);
+        c.set("accessSubject", identity.accessSubject);
+        await next();
+      })
+      // through the app's page handler, as the base pages answer
+      .get("/app/pulse/:baseId", ...config.ssr<AuthContext>((c) => baseError(c, 403)));
+    for (const [language, words] of [
+      ["de", ["Kein Zugriff", "Diese Basis ist nicht mit dir geteilt.", "Zugriff gibt eine Person, die sie verwaltet.", "Link kopieren"]],
+      ["en", ["No access", "This base is not shared with you.", "A person who manages it can give you access.", "Copy link"]],
+    ] as const) {
+      const response = await app.request("/app/pulse/Base01", { headers: { "Accept-Language": language } });
+      expect(response.status).toBe(403);
+      const html = await response.text();
+      for (const word of words) expect(html).toContain(word);
+      // the page gets the person's own bases and nothing else: no admin, owner or member, nothing of the refused base
+      const props = /data-file="NoAccessScreen\.island\.tsx"><!--ssr-props:(.*?)-->/.exec(html)?.[1] ?? "";
+      expect(props).toContain('"k":["nav"]');
+      expect(props).not.toContain("Base01");
+    }
+  } finally {
+    nav.mockRestore();
+  }
+});
+
+test("the old saved queries page opens SQL, where they stand beside the console, on the same page of them", async () => {
+  const app = new Hono<AuthContext>().get("/app/pulse/:baseId/queries", redirectSavedQueries);
+  const first = await app.request("/app/pulse/Base01/queries");
+  expect(first.status).toBe(302);
+  expect(first.headers.get("location")).toBe("/app/pulse/Base01/sql");
+  const later = await app.request("/app/pulse/Base01/queries?offset=50");
+  expect(later.headers.get("location")).toBe("/app/pulse/Base01/sql?queries=50");
 });
 
 test("only current workspace routes render pages", () => {

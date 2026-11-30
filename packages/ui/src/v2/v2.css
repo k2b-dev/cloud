@@ -202,7 +202,7 @@
   }
 }
 
-/* Type: four roles, three weights. Meta is quiet by itself. */
+/* Type: four roles and the hero's figure (once per screen), three weights. Meta is quiet by itself. */
 .k2-ui .k2-t-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
@@ -1928,6 +1928,12 @@
   padding: 0 var(--k2-edge) 12px;
   overflow-wrap: anywhere;
 }
+/* In a dialog, sections stand apart by space alone: the dialog is one surface of its own, so a line under each section
+   (rule 9 of a pane) would only cut it into strips. */
+.k2-ui .k2-dialog-body > .k2-sec {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 /* in a side column (the info column of a record) a section is quieter: plain symbol, row title, 28 px head */
 .k2-ui .k2-pane[data-side] .k2-sec {
   border-bottom: 0;
@@ -3452,6 +3458,13 @@
   flex-wrap: wrap;
   row-gap: 8px;
 }
+/* A text that ends the line wraps its words: a sentence longer than the line (a note beside its sign, a phone's column)
+   takes the rest of the line beside what stands before it and breaks between its words there, never running past the
+   column's edge, where the line would cut it. With less than 12 characters of room left it starts the next line. */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline > .k2-text:last-child {
+  flex: 1 1 0%;
+  min-width: min(12ch, 100%);
+}
 /* A bar in the flow of a column or in a pane's status place (not a head or a status row, which have their own narrow
    forms) with such a line: its things and its end flow as one line that wraps, the end after the last thing when it
    has room there. One line stays the bar's 40 px (a small control of 28 px with equal air above and below, the line
@@ -4088,10 +4101,17 @@
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  /* its own room, never more than its place: faces of 20 px, each over the one before by 2 px, and a count of up to
-     three signs only when people are left over; the faces it can hold whole decide how many stand (below) */
+  /* its own room, never more than its place: faces of 20 px, each over the one before by 2 px, and only when people
+     are left over the room of its widest count at its end: 6 px and its signs (--k2-avs-rest, from the server, half a
+     sign more for the "+"), in the count's own font, so "+1" and "+999" each fit and the width is the same before and
+     after the page comes alive; the faces it can hold whole decide how many stand (below) */
   container: k2-avs / inline-size;
-  width: calc(20px + (var(--k2-avs-n) - 1) * 18px + var(--k2-avs-rest) * 30px);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  --k2-avs-room: calc(var(--k2-avs-rest) * 1ch + min(6px, var(--k2-avs-rest) * 6px));
+  box-sizing: border-box;
+  padding-inline-end: var(--k2-avs-room);
+  width: calc(20px + (var(--k2-avs-n) - 1) * 18px + var(--k2-avs-room));
   max-width: 100%;
   flex: 0 1 auto;
   min-width: 0;
@@ -4111,11 +4131,14 @@
    belongs to the faces that stand, so it is always right and never cut. */
 .k2-ui .k2-avs-rest {
   margin-left: 6px;
-  font: var(--k2-t-meta);
   color: var(--k2-subtle);
   white-space: nowrap;
   flex: none;
   display: none;
+}
+/* the count of a stack with people left over stands in the room at the stack's end, outside the faces' measure */
+.k2-ui .k2-avs:not([data-all]) > .k2-avs-rest {
+  margin-inline-end: calc(-1 * var(--k2-avs-room));
 }
 .k2-ui .k2-avs[data-k="1"] > .k2-avs-rest[data-visible="1"],
 .k2-ui .k2-avs[data-k="2"] > .k2-avs-rest[data-visible="2"],
@@ -4124,31 +4147,10 @@
 .k2-ui .k2-avs[data-k="5"] > .k2-avs-rest[data-visible="5"] {
   display: inline;
 }
-/* Where a stack's place is narrower than its room, it shows the most faces j that still fit with their count:
-   20 + (j - 1) × 18 + 30 px. A stack whose people all show
-   (data-all) needs no count while its faces fit; narrower, a count takes the place of the faces that go. */
-@container k2-avs (max-width: 121.98px) {
-  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-av:is([data-place="5"]) {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-avs-rest[data-visible] {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-avs-rest[data-visible="4"] {
-    display: inline;
-  }
-}
-@container k2-avs (max-width: 103.98px) {
-  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-av:is([data-place="4"], [data-place="5"]) {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="3"] {
-    display: inline;
-  }
-}
+/* Where a stack's place is narrower than its room, it shows the most faces j that still fit. A stack with a count
+   keeps the count's room as padding at its end (the queries measure the content box), so j faces fit from
+   20 + (j - 1) × 18 px whatever the count's digits. A stack whose people all show (data-all) needs no count while its
+   faces fit; narrower, a count of one sign ("+1" to "+4") takes the place of the faces that go, in 30 px. */
 @container k2-avs (max-width: 91.98px) {
   .k2-ui .k2-avs[data-all][data-k="5"] > .k2-av:is([data-place="5"]) {
     display: none;
@@ -4170,15 +4172,6 @@
   }
 }
 @container k2-avs (max-width: 85.98px) {
-  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-av:is([data-place="3"], [data-place="4"], [data-place="5"]) {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="2"] {
-    display: inline;
-  }
   .k2-ui .k2-avs[data-all][data-k="5"] > .k2-av:is([data-place="3"], [data-place="4"], [data-place="5"]) {
     display: none;
   }
@@ -4210,15 +4203,6 @@
   }
 }
 @container k2-avs (max-width: 67.98px) {
-  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-av:is([data-place="2"], [data-place="3"], [data-place="4"], [data-place="5"]) {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
-    display: none;
-  }
-  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="1"] {
-    display: inline;
-  }
   .k2-ui .k2-avs[data-all][data-k="4"] > .k2-av:is([data-place="2"], [data-place="3"], [data-place="4"], [data-place="5"]) {
     display: none;
   }
@@ -4267,6 +4251,50 @@
   }
   .k2-ui .k2-avs[data-all][data-k="2"] > .k2-avs-rest:not([data-visible="1"]) {
     display: none;
+  }
+}
+@container k2-avs (max-width: 91.98px) {
+  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-av:is([data-place="5"]) {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-avs-rest[data-visible] {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="5"]) > .k2-avs-rest[data-visible="4"] {
+    display: inline;
+  }
+}
+@container k2-avs (max-width: 73.98px) {
+  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-av:is([data-place="4"], [data-place="5"]) {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="3"] {
+    display: inline;
+  }
+}
+@container k2-avs (max-width: 55.98px) {
+  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-av:is([data-place="3"], [data-place="4"], [data-place="5"]) {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="2"] {
+    display: inline;
+  }
+}
+@container k2-avs (max-width: 37.98px) {
+  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-av:is([data-place="2"], [data-place="3"], [data-place="4"], [data-place="5"]) {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible] {
+    display: none;
+  }
+  .k2-ui .k2-avs:not([data-all]):is([data-k="2"], [data-k="3"], [data-k="4"], [data-k="5"]) > .k2-avs-rest[data-visible="1"] {
+    display: inline;
   }
 }
 /* ── Spark: a few bars of a short history, the last in full colour; 20 px high ─────────────────────────────── */
@@ -4464,6 +4492,18 @@
 }
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
+/* A button a bar makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around it, the
+   button and what stands beside it stay where they are. Bars only: a row's deed has its own way on the phone. */
+@media (any-pointer: coarse) {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"]) {
+    position: relative;
+  }
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"])::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line) .k2-btn:not([data-variant="text"]) {
   height: var(--k2-h-control-small);
   padding: 0 8px;
@@ -5411,6 +5451,9 @@
   display: block;
   min-width: 0;
   overflow: hidden;
+  /* the drawing's own layers stay inside it: a sticky part of a calendar (its hour gutter, z-index 6) never covers the
+     workspace's grip or a head beside it */
+  isolation: isolate;
 }
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
@@ -6966,6 +7009,55 @@
   font-weight: 600;
   margin: 0;
 }
+/* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
+   the title; the head then grows with them and starts at their top, never cut to the bar's height. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+/* the close button keeps its room at the top right, beside the first line of the name */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) > .k2-bar-end {
+  flex: none;
+  align-self: flex-start;
+}
+/* a long name wraps beside its sign and never runs under the close button */
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > :is(.k2-dialog-title, .k2-dialog-name) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] .k2-dialog-title {
+  line-height: 20px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk + .k2-dialog-title {
+  padding-top: 6px;
+}
+.k2-ui .k2-dialog-name {
+  min-width: 0;
+}
+.k2-ui .k2-dialog-meta {
+  margin: 2px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog-body {
   padding: 0 0 12px;
   display: flex;
@@ -7089,6 +7181,32 @@
   flex: none;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+/* An entry with a description: its words and one quiet sentence under them; the entry grows to fit both lines and
+   keeps its lead and its tick on the first line. */
+.k2-ui .k2-mi:has(> .k2-mi-text) {
+  height: auto;
+  min-height: var(--k2-h-dense);
+  align-items: flex-start;
+  padding-block: 6px;
+}
+.k2-ui .k2-mi:has(> .k2-mi-text) > :is(.k2-mi-lead, .k2-mi-tick, .k2-mi-meta) {
+  min-height: 20px;
+  align-items: center;
+}
+.k2-ui .k2-mi-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.k2-ui .k2-mi-desc {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+}
+.k2-ui .k2-mi:is([data-disabled], [aria-disabled="true"]) .k2-mi-desc {
+  color: var(--k2-text-2);
 }
 /* the tick of an entry that toggles stands at its end, where a selection puts it; its place stays when unticked */
 .k2-ui .k2-mi-tick {
@@ -7503,6 +7621,20 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
+/* In a dialog's foot the bar is docked: the foot's own line, without its card, so the foot keeps one height whether
+   it holds the bar or its other buttons. */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-bar-end:has(> .k2-unsaved) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--k2-t-row);
+}
 @container k2-pane (max-width: 599px) {
   .k2-ui .k2-scroll > .k2-unsaved {
     align-self: stretch;
@@ -7595,6 +7727,36 @@
   font-weight: 500;
 }
 
+/* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
+   object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */
+.k2-ui .k2-pane-name {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.k2-ui .k2-pane-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-pane-name-rest {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-pane-name-text {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-rest {
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-text {
+  visibility: visible;
+}
 /* The deeds that cannot be taken back (DangerZone): a frame with a thin edge in the colour of wrong, a row per deed
    (title, sentence, its button at the end), lines in the same colour between the rows. In a column it stands on the
    text edge, as a flow part does; on a narrow screen the words wrap beside the button, which keeps its place. */
@@ -8291,6 +8453,127 @@
   }
 }
 
+/* ── ErrorScreen: a page that could not open (approved direction A "Zeichen", 26.11.) ───────────────────────────────── */
+/* The code as a large hairline numeral, alone (no sign on it), then title, sentence and the ways out, in the middle of
+   the pane; the foot (the waiting game's invitation) stands at the bottom. Its place is the game's stage too. */
+.k2-ui .k2-errorscreen {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 32px 20px;
+}
+.k2-ui .k2-es-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+  max-width: 640px;
+  margin: auto 0;
+}
+.k2-ui .k2-es-code {
+  font: 600 280px/1 var(--k2-font);
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: transparent;
+  -webkit-text-stroke: 1px var(--k2-n300);
+  margin: 0 0 4px;
+  user-select: none;
+}
+.k2-ui .k2-es-title {
+  color: var(--k2-text);
+  margin: 8px 0 0;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.k2-ui .k2-es-text {
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+  max-width: 54ch;
+  margin: 12px 0 0;
+  text-wrap: pretty;
+}
+.k2-ui .k2-es-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 28px;
+}
+.k2-ui .k2-es-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+/* the words stand above a layer that plays in the screen; on its stage the code steps aside, the words move to the
+   top, the foot gives way, and the layer has the room below the ways out */
+.k2-ui :is(.k2-es-stack, .k2-es-foot) {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-code {
+  display: none;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-stack {
+  margin: 0;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-foot {
+  visibility: hidden;
+}
+/* the invitation: a symbol and quiet words, no frame; the words fit the device (keys or a tap), both in the markup */
+.k2-ui .k2-es-invite {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--k2-h-control-small);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  cursor: pointer;
+}
+.k2-ui .k2-es-invite:hover {
+  color: var(--k2-text);
+}
+.k2-ui .k2-es-invite:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-es-invite-touch {
+  display: none;
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-es-invite-keys {
+    display: none;
+  }
+  .k2-ui .k2-es-invite-touch {
+    display: inline;
+  }
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-errorscreen {
+    padding: 32px 16px 16px;
+  }
+  .k2-ui .k2-es-code {
+    font-size: 168px;
+  }
+  .k2-ui .k2-es-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+    margin-top: 24px;
+  }
+  .k2-ui .k2-es-actions .k2-btn {
+    justify-content: center;
+    height: 40px;
+  }
+}
+
 /* ── States: empty, loading, failed (design guide "Zustände"; mockup Notice · Empty, tabelle.html "Lädt") ──────── */
 /* Empty and Failed: no box; a round sign, one sentence, one way out, on the text edge where the data would stand */
 .k2-ui .k2-state {
@@ -8545,6 +8828,20 @@
 }
 .k2-ui .k2-fbar .k2-btn > .k2-icon {
   font-size: 14px;
+}
+/* The line's own deeds are quiet words, as the approved mockups draw them ("+ Filter", "⇅ Datum ↓", "Nach Zustand"):
+   no frame and no chevron, a soft tint under the pointer and while open (maintainer 30.11.: rows of boxed buttons
+   "sehen nicht gut aus"). The statements stay chips; the focus ring stays. */
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] {
+  border-color: transparent;
+  background: transparent;
+  padding: 0 7px;
+}
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu]:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+}
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] > .k2-icon:last-child:not(:first-child) {
+  display: none;
 }
 /* the filter button and the sort and group of the line are the phone's; from 768 px they live in the status row */
 .k2-ui .k2-fbar > .k2-btn,

@@ -344,6 +344,7 @@ export default function Layout(props: LayoutProps) {
         kind: user ? "app" : "anonymous",
         user: user?.id ?? null,
         appSession: isAppSessionActor(c.get("actor")),
+        session: signedInBrowser?.sid ?? null,
         locale: lang,
         theme: c.get("page").theme,
         build: swapBuild,

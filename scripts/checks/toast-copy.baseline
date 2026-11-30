@@ -135,10 +135,6 @@ packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Er
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | h().versionsFailed
-packages/filesv2/src/frontend/PublicInbox.island.tsx | untitled | b().uploadTooLarge(tooLarge.map((file) => file.name))
-packages/filesv2/src/frontend/PublicInbox.island.tsx | untitled | error instanceof Error ? error.message : b().publicLinkUnavailableDescription
-packages/filesv2/src/frontend/PublicShare.island.tsx | untitled | error instanceof Error ? error.message : t().downloadFailed
-packages/filesv2/src/frontend/PublicShare.island.tsx | untitled | error instanceof Error ? error.message : t().downloadFailed
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
 packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
@@ -273,43 +269,6 @@ packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | un
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
 packages/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
 packages/oauth/src/frontend/_components/ClientActions.island.tsx | untitled | t().copyClientIdFailed
-packages/pulse/src/frontend/PulseOverview.island.tsx | untitled | t().retryFailed
-packages/pulse/src/frontend/PulseOverview.island.tsx | untitled | t().retryStarted
-packages/pulse/src/frontend/PulseWorkspace.island.tsx | untitled | label
-packages/pulse/src/frontend/PulseWorkspace.island.tsx | untitled | t().copySetupFailed
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | adminErrorText(props.t, codeOf(cause))
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | adminErrorText(props.t, codeOf(cause))
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | adminErrorText(t(), codeOf(cause))
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | adminErrorText(t(), codeOf(cause))
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | adminErrorText(t(), codeOf(cause))
-packages/pulse/src/frontend/admin/BasesAdmin.island.tsx | untitled | t().retryStarted
-packages/pulse/src/frontend/admin/TargetsAdmin.island.tsx | untitled | adminErrorText(t(), codeOf(cause))
-packages/pulse/src/frontend/admin/TargetsAdmin.island.tsx | untitled | adminErrorText(t(), codeOf(cause))
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | baseStoreMessages.resolve([locale()]).t.retryFailed
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | baseStoreMessages.resolve([locale()]).t.retryStarted
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | error instanceof Error ? error.message : t().clearDataFailed
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | error instanceof Error ? error.message : t().deleteBaseFailed
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | error instanceof Error ? error.message : t().openSettingsFailed
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | error instanceof Error ? error.message : t().settingsUpdateFailed
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | message
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().clearDataStarted
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().deleteBaseStarted
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().pulseNameRequired
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().rawRetentionRange
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().refreshBeforeChanges
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().rollupRetentionRange
-packages/pulse/src/frontend/workspace/base-controller.ts | untitled | t().sensitiveRetentionRange
-packages/pulse/src/frontend/workspace/base-settings-dialog.tsx | untitled | t().accessChangedRefreshFailed
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | error instanceof Error ? error.message : t().scrapeFailed
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | error instanceof Error ? error.message : t().sourceAddFailed
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | error instanceof Error ? error.message : t().sourceRemoveFailed
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | error instanceof Error ? error.message : t().sourceUpdateFailed
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | input.kind === "http_ingest" ? t().httpIngestSourceCreated : t().metricsSourceCreated
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | message
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | t().refreshBeforeChanges
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | t().sourceAddedScrapeFailed({ detail: error instanceof Error ? error.message : undefined })
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | t().sourceAddedScraped({ counts: t().ingestCounts(counts) })
-packages/pulse/src/frontend/workspace/source-controller.ts | untitled | validationError
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
