@@ -1,0 +1,227 @@
+/* PORT of the approved mockup cloud-dev/settings-headings-study v2, variant `ob` ("Übersicht B · Deine nächsten
+   Schichten", approved 27.11.), following the MOCKUP-PORT STANDARD (29.11.): the mockup's markup and CSS nearly 1:1,
+   scoped to `.venue-overview`, which stands inside the overview pane's Canvas. The frame (Workspace, Nav, Pane) and
+   the parts with behaviour (faces, the create button, the empty states) stay @k2b/ui. Values read @k2b/ui v2 tokens
+   where one exists; the rest keep the mockup's number and are listed in the PR. It only reads tokens and never names a
+   v2 class or sets a `--k2-` token. */
+
+.venue-overview {
+  padding: 40px 32px;
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+.venue-overview :where(h1, h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.venue-overview :where(ul) {
+  list-style: none;
+}
+.venue-overview :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+/* a sign keeps its square while the icon font loads, so nothing beside it moves when the glyph arrives */
+.venue-overview i.ti {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  font-style: normal;
+  flex: none;
+}
+.venue-overview :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the column: mockup .agenda, 760 wide and centred ── */
+.venue-overview .vo-agenda {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.venue-overview h1 {
+  /* mockup 20/600, -0.01em: no type role between lead (18) and figure (30) */
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 4px;
+}
+.venue-overview .vo-sub {
+  color: var(--k2-muted);
+  margin: 0 0 22px;
+}
+
+/* ── a day: its name in a column of 110, its shifts beside it ── */
+.venue-overview .vo-day {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--k2-line);
+}
+.venue-overview .vo-day:first-of-type {
+  border-top: 0;
+}
+.venue-overview .vo-d b {
+  display: block;
+  font-weight: 600;
+}
+.venue-overview .vo-d small {
+  /* mockup: a plain <small>, the browser's smaller size (about 12 px) */
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.venue-overview .vo-shift {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 0;
+  border-radius: var(--k2-r-mark);
+}
+.venue-overview .vo-shift:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.venue-overview .vo-t {
+  width: 96px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-text-2);
+}
+.venue-overview .vo-shift b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.venue-overview .vo-shift small {
+  /* mockup: the venue quiet and smaller after the name, 6 px further than the gap */
+  margin-left: 6px;
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.venue-overview .vo-who {
+  margin-left: auto;
+  display: flex;
+  flex: none;
+}
+
+/* ── the sign: mockup .sq, the colour's symbol on 12 % of it ── */
+.venue-overview .vo-sq {
+  display: grid;
+  place-items: center;
+  flex: none;
+  /* mockup radius 7 at 28: no token between mark (4) and control (8) */
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vo-c, var(--k2-n500)) 12%, var(--k2-surface));
+  color: var(--vo-c, var(--k2-n500));
+}
+.venue-overview .vo-sq[data-size="22"] {
+  width: 22px;
+  height: 22px;
+  font-size: 14px;
+}
+.venue-overview .vo-sq[data-size="24"] {
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+}
+
+/* ── a quiet way further ── */
+.venue-overview .vo-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  font: var(--k2-t-row);
+  color: var(--k2-app-text);
+}
+.venue-overview .vo-more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── the venues: mockup .sect + .vlist, two columns ── */
+.venue-overview .vo-sect {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 34px 0 8px;
+}
+.venue-overview .vo-sect h2 {
+  /* mockup 15/600: no type role of 15 */
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.venue-overview .vo-vlist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+}
+.venue-overview .vo-vrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--k2-line);
+}
+.venue-overview .vo-vrow:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.venue-overview .vo-vrow b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.venue-overview .vo-vrow small {
+  /* mockup 12.5 px: no type role between meta (12) and row (13) */
+  font-size: 12.5px;
+  color: var(--k2-muted);
+  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
+}
+.venue-overview .vo-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.venue-overview .vo-dot[data-open] {
+  background: var(--k2-ok-dot);
+}
+
+@media (max-width: 760px) {
+  .venue-overview {
+    padding: 24px 16px;
+  }
+  .venue-overview .vo-day {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .venue-overview .vo-vlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .venue-overview .vo-t {
+    width: 84px;
+  }
+}

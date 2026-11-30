@@ -57,11 +57,14 @@ const decision = (page: Page) =>
   page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>('main :is(button[form="oauth-decision"], a[href^="/auth/login"])'), (control) => {
       const box = control.getBoundingClientRect();
+      // the words, not the control: on a touch screen a small button in a bar draws a larger hit area around itself,
+      // which counts as overflow of the button but cuts no words
+      const label = control.querySelector<HTMLElement>(".k2-btn-label") ?? control;
       return {
         name: control.tagName === "A" ? "confirm" : (control as HTMLButtonElement).value,
         left: box.left,
         top: box.top,
-        fits: control.scrollWidth <= control.clientWidth,
+        fits: label.scrollWidth <= label.clientWidth && label.getBoundingClientRect().right <= box.right,
       };
     }),
   );

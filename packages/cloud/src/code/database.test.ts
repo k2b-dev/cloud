@@ -83,23 +83,65 @@ for (const mode of ["personal", "resource"] as const) {
   }, 90000);
 }
 
-test("code_run explains why a temporary run cannot import db", async () => {
-  const sdk = generateCodeSdk([], { mode: "code_run" });
-  const result = await checkCode(
-    {
-      sdk,
-      limits: { ...CODE_CHECK_LIMITS, checkMs: 60000 },
-      aiOperations: [],
-      entry: "code.ts",
-      files: {
-        "code.ts": 'import { db as storage } from "@sdk"; export default async () => storage.query("SELECT 1");',
+test.each(["db", "kv"])(
+  "code_run explains why a temporary run cannot import %s",
+  async (name) => {
+    const sdk = generateCodeSdk([], { mode: "code_run" });
+    const result = await checkCode(
+      {
+        sdk,
+        limits: { ...CODE_CHECK_LIMITS, checkMs: 60000 },
+        aiOperations: [],
+        entry: "code.ts",
+        files: {
+          "code.ts": `import { ${name} as storage } from "@sdk"; export default async () => storage.${name === "db" ? 'query("SELECT 1")' : 'get("cursor")'};`,
+        },
       },
-    },
-    checker,
-  );
-  expect(result.ok).toBe(false);
-  if (!result.ok) expect(result.diagnostics.some((d) => d.code === "code_db_temporary" && d.message.includes("Code"))).toBe(true);
-}, 90000);
+      checker,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.diagnostics.some((d) => d.code === "code_db_temporary" && d.message.includes("Code"))).toBe(true);
+  },
+  90000,
+);
+
+test.each(["personal", "resource"] as const)(
+  "%s kv calls and aliases record database evidence without app permissions",
+  async (mode) => {
+    const result = await checkCode(
+      {
+        sdk: generateCodeSdk(
+          [sdkFixture()],
+          mode === "personal"
+            ? { mode }
+            : {
+                mode,
+                owner: { kind: "resource", ref: { type: "work-shop.workshop", id: "owner-shop" } },
+              },
+        ),
+        limits: { ...CODE_CHECK_LIMITS, checkMs: 60000 },
+        aiOperations: [],
+        entry: "code.ts",
+        files: {
+          "code.ts": `import { app, kv as state } from "@sdk";
+      app.schedule({ name: "remember", cron: "0 8 * * *" }, async () => {
+        const previous = await state.get<{ position: number }>("cursor");
+        await state.set("cursor", { position: (previous?.position ?? 0) + 1 });
+        const keys: string[] = await state.list("sync/", { limit: 2, after: "sync/processed" });
+        for (const key of keys) await state.delete(key);
+      }); export default app;`,
+        },
+      },
+      checker,
+    );
+    expect(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics)).toBe(true);
+    if (result.ok) {
+      expect(result.manifest.database).toBe(true);
+      expect(result.manifest.permissions).toEqual([]);
+    }
+  },
+  90000,
+);
 
 test("database evidence follows aliased typed calls", async () => {
   const sdk = generateCodeSdk([], { mode: "personal" });

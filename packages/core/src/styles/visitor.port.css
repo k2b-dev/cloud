@@ -244,6 +244,76 @@
   text-decoration: underline;
 }
 
+/* a document that changed since the visitor agreed: on its tint, what is new, and the way to read it */
+.core-visit .cv-changed {
+  margin: 4px 0 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--k2-blue-tint);
+}
+
+.core-visit .cv-changed + .cv-changed {
+  margin-top: 8px;
+}
+
+.core-visit .cv-changed-head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.core-visit .cv-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--k2-r-mark);
+  background: color-mix(in srgb, currentColor 8%, var(--k2-surface));
+  font-size: 18px;
+}
+
+.core-visit .cv-changed .cv-mark {
+  background: var(--k2-surface);
+}
+
+.core-visit .cv-changed-when {
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+
+.core-visit .cv-changed-body {
+  margin-top: 10px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.core-visit .cv-changed-body ul {
+  margin: 2px 0 8px;
+  padding-left: 18px;
+}
+
+.core-visit .cv-changed-body li + li {
+  margin-top: 2px;
+}
+
+.core-visit .cv-changed-body a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+  text-decoration: none;
+}
+
+.core-visit .cv-changed-body a:hover {
+  text-decoration: underline;
+}
+
+.core-visit .cv-changed-body a .ti {
+  font-size: 14px;
+}
+
 /* how strong a new password is: five steps and a line */
 .core-visit .cv-strength {
   margin-top: 6px;
