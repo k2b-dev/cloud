@@ -23,7 +23,7 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { type Fold, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarAwayContext } from "./columns-context";
@@ -124,26 +124,30 @@ export type SeamProps = {
  * `Pane.Split`: the 1 px line, blue with its pill on hover and focus, a separator that a drag or the keys move (8 px,
  * Shift 64; Home and End to the minimum and the most; Enter and a double click back to the default). The column
  * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
- * it between the two columns, as their row's child.
+ * it between the two columns, as their row's child; its root is one 1 px column of that row.
  */
 export const Seam = (props: SeamProps) => (
-  <PaneSeam
-    grip={{
-      label: props.label,
-      width: { min: props.min, default: props.reset },
-      value: () => props.value,
-      onChange: (px) => props.onChange(px),
-      direction: () => 1,
-      measure: (grip) => {
-        const seam = grip.parentElement;
-        const column = seam?.previousElementSibling;
-        const row = seam?.parentElement;
-        if (!column || !row) return undefined;
-        const now = column.getBoundingClientRect().width;
-        return now > 0 ? { now, max: props.max(row) } : undefined;
-      },
-    }}
-  />
+  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+  <div class="k2-seam-host" data-k2-part="Seam">
+    <PaneSeam
+      grip={{
+        label: props.label,
+        width: { min: props.min, default: props.reset },
+        value: () => props.value,
+        onChange: (px) => props.onChange(px),
+        direction: () => 1,
+        measure: (grip) => {
+          // grip → seam → this root, which stands between the two columns of the row
+          const host = grip.parentElement?.parentElement;
+          const column = host?.previousElementSibling;
+          const row = host?.parentElement;
+          if (!column || !row) return undefined;
+          const now = column.getBoundingClientRect().width;
+          return now > 0 ? { now, max: props.max(row) } : undefined;
+        },
+      }}
+    />
+  </div>
 );
 
 /** How much `element` can give: its rendered width above its own minimum. */
@@ -329,7 +333,7 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
@@ -959,7 +963,7 @@ export const Bar = (props: BarProps) => {
   };
   // the first bar of a pane's head claims its block, before its parts are made (a bar inside them finds it taken)
   const headBlock = useContext(HeadBlockContext)?.();
-  const start = resolveChildren(() => props.start);
+  const start = resolveChildren(() => <InBarStart.Provider value={true}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
   createRenderEffect(() => headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : ""));

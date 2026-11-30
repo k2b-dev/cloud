@@ -20,7 +20,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { watchFold } from "./bar-fold";
+import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -152,6 +152,11 @@ export type NavProps = {
    * to both.
    */
   primary?: Action;
+  /**
+   * Further actions as symbols before the main one, such as the app's search (which opens Cloud's search with the app
+   * as its scope, never a field). They stay in the sidebar; the phone has the platform's own search.
+   */
+  actions?: readonly Action[];
   /** The app's places in groups, each with an optional heading and deed. */
   groups: readonly NavGroup[];
   /**
@@ -311,12 +316,11 @@ export const Nav = (props: NavProps) => {
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
-        <Show when={props.primary}>
-          {(primary) => (
-            <span class="k2-nav-primary">
-              <ActionButton action={primary()} variant="ghost" iconOnly />
-            </span>
-          )}
+        <Show when={props.primary || props.actions?.length}>
+          <span class="k2-nav-primary">
+            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+          </span>
         </Show>
         <Show when={awayHere()}>
           <button
@@ -1239,9 +1243,37 @@ export type RecordId = {
   copy?: boolean;
 };
 
+/** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
+export type RecordFact = {
+  label: string;
+  /** The value, 13/500, such as a date, a count, a state's word or faces. */
+  value: JSX.Element;
+  /** The value is a state: its dot in the state's colour stands before it. */
+  status?: Status;
+  /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
+  hint?: string;
+};
+
 export type RecordHeadProps = {
   /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
+  /**
+   * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
+   * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
+   */
+  actions?: JSX.Element;
+  /**
+   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
+   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   */
+  facts?: readonly RecordFact[];
+  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  problem?: JSX.Element;
+  /**
+   * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
+   * `Bar` with `Tabs` in its start and the views' own controls at its end.
+   */
+  tabs?: JSX.Element;
   /**
    * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
    * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
@@ -1281,8 +1313,63 @@ export type RecordHeadProps = {
     }
 );
 
-/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
-export const RecordHead = (props: RecordHeadProps) => (
+/**
+ * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
+ * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
+ * end, up to four facts (label over value), its one problem, and its tabs as the last line on the head's bottom edge.
+ * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
+ */
+export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+
+/** A record's own head: the tinted block of a pane's head. */
+const RecordBlock = (props: RecordHeadProps) => (
+  <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <div class="k2-ohead-top">
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      <div class="k2-ohead-name">
+        <h1 class="k2-record-title">{props.name}</h1>
+        <Show when={props.meta}>
+          <span class="k2-ohead-meta">{props.meta}</span>
+        </Show>
+      </div>
+      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+      <Show when={props.actions}>
+        <div class="k2-ohead-end">{props.actions}</div>
+      </Show>
+    </div>
+    <Show when={props.facts?.length}>
+      <dl class="k2-ohead-facts">
+        <For each={props.facts?.slice(0, 4)}>
+          {(fact) => (
+            <div class="k2-ohead-fact">
+              <dt>{fact.label}</dt>
+              <dd>
+                <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                {fact.value}
+                <Show when={fact.hint}>
+                  <span class="k2-ohead-hint">{fact.hint}</span>
+                </Show>
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Show>
+    <Show when={props.problem}>
+      <p class="k2-ohead-problem">
+        <Icon name="alert-triangle" />
+        <span>{props.problem}</span>
+      </p>
+    </Show>
+    <Show when={props.tabs}>
+      <div class="k2-ohead-tabs">{props.tabs}</div>
+    </Show>
+  </header>
+);
+
+/** A record's identity in the start of a head `Bar`. */
+const RecordLine = (props: RecordHeadProps) => (
   <>
     {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
     <Show when={props.wrap}>

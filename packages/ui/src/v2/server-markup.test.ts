@@ -459,7 +459,18 @@ test("a heat sends every day of its 53 weeks, today marked, in the server's mark
 // symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
 test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
   const { RecordHead } = await import("./components");
-  const place = renderToString(() =>
+  const { InBarStart } = await import("./bar-fold");
+  // the identity in the start of a head Bar (as a pane's own head a RecordHead is the tinted block, object-head tests)
+  const inBar = (render: () => JSX.Element) =>
+    renderToString(() =>
+      createComponent(InBarStart.Provider, {
+        value: true,
+        get children() {
+          return render();
+        },
+      }),
+    );
+  const place = inBar(() =>
     createComponent(RecordHead, {
       name: "Stadtteilcafé Lindenhof",
       mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
@@ -473,13 +484,13 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
   expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
   expect(place).not.toContain("k2-av");
-  const person = renderToString(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  const person = inBar(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
   // a name that may take a second line on the phone says so in the server's markup; one line is the default
   expect(person).not.toContain("data-wrap");
-  const wrapped = renderToString(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');

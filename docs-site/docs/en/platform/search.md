@@ -379,7 +379,7 @@ fills the screen.
 - **Rows.** Each row shows the result's mark in its application's colour, its
   title, its date, and its `context` and `preview`; the words of the query are
   marked. An application that is still searching shows “searching…” in its head
-  and two placeholder rows; one that did not answer in time or failed shows
+  and two empty rows that hold its place; one that did not answer in time or failed shows
   why and **Try again**, which searches only that application and appends its
   results. “No results” appears only after every application has answered; in a
   scope it offers to search outside it.
