@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { files as fileTools, images as imageTools } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { ColorInput, suppressTextSelection, useLocale } from "@k2b/ui";
@@ -1026,14 +1027,18 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
       setDraggingFiles(false);
       loadFiles(files);
     };
-    // Open photos and their edits live only in this page: leaving it (reload, closing the tab) asks first.
-    const leaving = (event: BeforeUnloadEvent) => {
-      if (images().length === 0) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", leaving);
-    onCleanup(() => window.removeEventListener("beforeunload", leaving));
+    // Open photos and their edits live only in this page: every way out asks first. A click on another tool swaps
+    // the page (soft navigation) and asks with this dialog; a reload or a closed tab asks the browser's own (#4762).
+    protectUnsavedInput({
+      dirty: () => images().length > 0,
+      confirm: () =>
+        Dialog.confirm({
+          title: t().leaveTitle,
+          description: t().leaveDescription({ count: images().length }),
+          confirm: t().leaveAction,
+          cancel: t().cancel,
+        }),
+    });
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragleave", leave);
     document.addEventListener("dragover", over);

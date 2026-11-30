@@ -336,6 +336,16 @@ solid-island {
   display: contents;
 }
 
+/* The profile button's avatar stands in its row but not in its name: its initials are drawn from
+   `--profile-initials`, so they are no words on the button (ProfilePreferences.tsx). */
+.layout-profile-preferences__avatar {
+  --profile-initials: "";
+  display: contents;
+}
+.layout-profile-preferences__avatar > .k2b-avatar::after {
+  content: var(--profile-initials);
+}
+
 /* Cloud has three shell modes. Phones, below md, get the header and no rail.
    From md, signed-in people get the 56 px rail instead of the header: up to
    1023 px the rail sits in a rounded container beside the app as a rounded
@@ -772,6 +782,10 @@ solid-island {
       display: inline-flex;
       flex: none;
     }
+    /* the search's caps are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
+    & .rail-item-keys .k2b-kbd__key::before {
+      content: attr(data-key);
+    }
     & [data-cloud-rail-apps] > [role="separator"] {
       background: transparent !important;
     }
@@ -787,7 +801,7 @@ solid-island {
       flex: 1;
       min-width: 0;
     }
-    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .k2b-avatar[data-size] {
+    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .layout-profile-preferences__avatar > .k2b-avatar[data-size] {
       flex: none;
       width: 1.25rem;
       height: 1.25rem;
