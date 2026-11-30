@@ -17,6 +17,7 @@ export const rsqlNamespaceName = (appId: string, objectId: string): string => {
 };
 
 /** Legacy aliases and placement are private platform data, never caller-supplied paths. */
+const MAX_PLACEMENTS = 256;
 const placements = new Map<string, { namespace: string; serverUrl: string }>();
 const placementKey = (appId: string, objectId: string) => JSON.stringify([appId, objectId]);
 
@@ -27,12 +28,21 @@ export async function resolveRsqlNamespace(appId: string, objectId: string, serv
   const key = placementKey(appId, objectId);
   const cached = placements.get(key);
   if (cached) {
-    if (cached.serverUrl !== serverUrl) throw new Error("rsql_unavailable");
-    return cached.namespace;
+    placements.delete(key);
+    if (cached.serverUrl === serverUrl) {
+      placements.set(key, cached);
+      return cached.namespace;
+    }
   }
   const [row] = await sql<{ namespace: string; server_url: string }[]>`
     SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`;
   if (row && row.server_url !== serverUrl) throw new Error("rsql_unavailable");
-  if (row) placements.set(key, { namespace: row.namespace, serverUrl: row.server_url });
+  if (row) {
+    placements.set(key, { namespace: row.namespace, serverUrl: row.server_url });
+    if (placements.size > MAX_PLACEMENTS) {
+      const oldest = placements.keys().next().value;
+      if (oldest !== undefined) placements.delete(oldest);
+    }
+  }
   return row?.namespace ?? name;
 }

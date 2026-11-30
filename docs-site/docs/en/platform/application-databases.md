@@ -45,8 +45,10 @@ database. Applications still authorize their objects before every operation.
 
 The handle is reusable across requests. Each `database()` call follows the
 shared settings cache and its invalidation; the transport is reused while the
-connection settings stay the same. Known placements stay cached in the process
-until `remove()`. Warm object access performs no Postgres statements.
+connection settings stay the same. Known placements are cached per process in a
+256-entry least recently used cache. Eviction or a different requested server
+URL reloads placement from Postgres; `remove()` clears that process's cached
+placement. Repeated access to a cached placement performs no Postgres statements.
 
 `database()` resolves placement without creating a database. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the

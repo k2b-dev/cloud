@@ -875,6 +875,25 @@ suiteFor(
     expect(dbQuotas).toEqual(Array(3).fill(CODE_SETTINGS["core.code.database_bytes"].default));
   });
 
+  test.each([false, true])(
+    "a connected database adopts a late legacy placement and preserves an existing placement (registered=%s)",
+    async (registered) => {
+      await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
+      const namespace = codeDatabaseNamespace(claims.codeId);
+      await sql`INSERT INTO code.databases(code_id,namespace,server_url,connected)
+      VALUES(${claims.codeId},${namespace},'http://rsql.test',TRUE)`;
+      if (registered)
+        await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+      VALUES('core',${namespace},'app_existing','http://rsql.test')`;
+      expect((await (await send({ operation: "db.query", input: { sql: "SELECT 1" } })).json()).ok).toBe(true);
+      expect(
+        await sql<{ namespace: string; server_url: string }[]>`SELECT namespace,server_url FROM rsql.namespaces
+      WHERE app_id='core' AND object_id=${namespace}`,
+      ).toEqual([{ namespace: registered ? "app_existing" : namespace, server_url: "http://rsql.test" }]);
+      expect(dbCreated).toEqual([]);
+    },
+  );
+
   test("a first database call leaves heartbeats and Code admission available and concurrent provisioning fails without waiting", async () => {
     await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
     const started = Promise.withResolvers<void>();
