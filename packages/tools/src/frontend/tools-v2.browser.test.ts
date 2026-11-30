@@ -757,8 +757,9 @@ test("the longest request list is ready quickly, says it is full, and never scro
     await webhooks(page, "/tools/webhooks?fixture=huge");
     // the page's own clock, from its navigation to the drawn page of rows; the runner's tab and request setup is not the
     // screen's cost (with it, WebKit on CI measured 1541 ms on 29.11.)
-    const ready = await (
-      await page.waitForFunction(() => document.querySelectorAll('[data-k2-part="Table"] tbody tr').length >= 100 && performance.now())
+    const ready = await // 0 is falsy, so the wait goes on until the rows are drawn
+    (
+      await page.waitForFunction(() => (document.querySelectorAll('[data-k2-part="Table"] tbody tr').length >= 100 ? performance.now() : 0))
     ).jsonValue();
     expect(await status(page)).toContain("neuesten 100 Anfragen");
     const nodes = await page.locator("#app *").count();
