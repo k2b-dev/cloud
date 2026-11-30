@@ -71,7 +71,19 @@ export function SaveDialog(props: {
           <Button disabled={props.pending} onClick={cancel}>
             {t().cancel}
           </Button>
-          <Button variant="primary" busy={props.pending} onClick={() => !props.pending && props.onSubmit()}>
+          <Button
+            variant="primary"
+            busy={props.pending}
+            onClick={(event) => {
+              if (props.pending) return;
+              // A field that refused its text, such as a time that is no time, keeps its last value and says why.
+              // Saving now would store that old value while the field shows something else, so it takes the focus.
+              const fields = event.currentTarget.closest('[data-k2-part="Dialog"]')?.querySelectorAll("input") ?? [];
+              const refused = [...fields].find((input) => input.validity.customError);
+              if (refused) return refused.focus();
+              props.onSubmit();
+            }}
+          >
             {props.submitLabel}
           </Button>
         </>

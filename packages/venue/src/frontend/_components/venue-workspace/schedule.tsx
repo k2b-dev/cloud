@@ -1,5 +1,5 @@
 import { type CalendarEventColor, type IntentTone, useLocale } from "@k2b/ui";
-import { Check, Choice, DateInput, Field, Input, Select } from "@k2b/ui/v2";
+import { Check, Choice, DateInput, Field, Input, Select, TimeInput } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type {
   DateOverride,
@@ -11,7 +11,6 @@ import type {
   UpcomingSlot,
 } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
-import { type ClockTimeRead, readClockTime } from "./clock-time";
 import { createSave, SaveDialog, type SaveDialogProps } from "./save-dialog";
 import { dateKey } from "./utils";
 
@@ -58,44 +57,38 @@ const weekdayName = (weekday: number, locale: string) =>
 const weekdayOptions = (locale: string) =>
   WEEKDAYS_FROM_MONDAY.map((weekday) => ({ value: String(weekday), label: weekdayName(weekday, locale) }));
 
+/** The short names of the days for the chips of a new shift ("Mo"), in the reader's locale. */
+const weekdayChips = (locale: string) =>
+  WEEKDAYS_FROM_MONDAY.map((weekday) => ({
+    value: String(weekday),
+    label: weekdayName(weekday, locale),
+    short: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" })
+      .format(new Date(Date.UTC(2026, 0, 4 + weekday)))
+      .replace(/\.$/, ""),
+  }));
+
 type TimeErrors = { startTime?: string; endTime?: string };
 
-const timeError = (read: ClockTimeRead, t: VenueMessages): string | undefined =>
-  read.kind === "empty"
-    ? t.timeRequired
-    : read.kind === "unreadable"
-      ? t.timeUnreadable
-      : read.kind === "dayEnd"
-        ? t.timeLatest
-        : undefined;
-
 /**
- * A start and an end on the same day as typed, read as `HH:mm`, with an error per field: each is required and a time,
- * only the end may be 24:00 (the midnight that ends the day), and the end comes after the start.
+ * A start and an end on the same day, each "HH:MM" as the time fields give them: both are required, and the end comes
+ * after the start. Only the end may be 24:00, the midnight that ends the day; its field takes it with `dayEnd`.
  */
-const readTimeRange = (startText: string, endText: string, t: VenueMessages) => {
-  const start = readClockTime(startText);
-  const end = readClockTime(endText, { end: true });
-  const errors: TimeErrors = { startTime: timeError(start, t), endTime: timeError(end, t) };
-  const startTime = start.kind === "time" ? start.value : "";
-  const endTime = end.kind === "time" ? end.value : "";
+const timeRangeErrors = (startTime: string, endTime: string, t: VenueMessages): TimeErrors => {
+  const errors: TimeErrors = { startTime: startTime ? undefined : t.timeRequired, endTime: endTime ? undefined : t.timeRequired };
   if (startTime && endTime && endTime <= startTime) errors.endTime = t.endAfterStart;
-  return { startTime, endTime, errors };
+  return errors;
 };
 
-/**
- * A start or end time of a venue range. k2b-ui gap: v2 has no time field yet, so a time is an `Input` with a
- * placeholder such as "09:00"; `readClockTime` reads what was typed when the dialog saves.
- */
-function RangeTime(props: { name: string; label: string; value: string; onInput: (value: string) => void; error?: string }) {
+/** A start or end time of a venue range; the end may be 24:00. */
+function RangeTime(props: { name: string; label: string; value: string; onInput: (value: string) => void; error?: string; end?: boolean }) {
   return (
     <Field name={props.name} label={props.label} error={props.error} required>
-      <Input value={props.value} onInput={props.onInput} placeholder="09:00" inputMode="numeric" autocomplete="off" />
+      <TimeInput value={props.value} onInput={props.onInput} dayEnd={props.end} placeholder={props.end ? "17:00" : "09:00"} />
     </Field>
   );
 }
 
-/** Start and end side by side; what reads as a time shows as `HH:mm` once the dialog tried to save. */
+/** Start and end side by side. */
 function RangeTimes(props: {
   start: string;
   end: string;
@@ -107,16 +100,10 @@ function RangeTimes(props: {
   return (
     <Field.Row>
       <RangeTime name="startTime" label={props.t.startTime} value={props.start} onInput={props.setStart} error={props.errors.startTime} />
-      <RangeTime name="endTime" label={props.t.endTime} value={props.end} onInput={props.setEnd} error={props.errors.endTime} />
+      <RangeTime name="endTime" label={props.t.endTime} value={props.end} onInput={props.setEnd} error={props.errors.endTime} end />
     </Field.Row>
   );
 }
-
-/** Shows each typed time that reads as one in its `HH:mm` form, such as `930` as `09:30`. */
-const tidyTimes = (range: { startTime: string; endTime: string }, setStart: (value: string) => void, setEnd: (value: string) => void) => {
-  if (range.startTime) setStart(range.startTime);
-  if (range.endTime) setEnd(range.endTime);
-};
 
 const hasErrors = (errors: Record<string, string | undefined>) => Object.values(errors).some(Boolean);
 
@@ -130,15 +117,12 @@ export function OpeningRuleDialog(props: SaveDialogProps<OpeningRuleInput> & { i
   const [note, setNote] = createSignal(props.initial?.note ?? "");
   // Fields say what is wrong only after the first attempt to save, not while someone is still typing.
   const [attempted, setAttempted] = createSignal(false);
-  const range = () => readTimeRange(startTime(), endTime(), t());
-  const errors = () => (attempted() ? range().errors : {});
+  const errors = () => (attempted() ? timeRangeErrors(startTime(), endTime(), t()) : {});
 
   const submit = () => {
     setAttempted(true);
-    const read = range();
-    tidyTimes(read, setStartTime, setEndTime);
-    if (hasErrors(read.errors)) return;
-    void dialog.save({ weekday: Number(weekday()), startTime: read.startTime, endTime: read.endTime, note: note().trim() || null });
+    if (hasErrors(timeRangeErrors(startTime(), endTime(), t()))) return;
+    void dialog.save({ weekday: Number(weekday()), startTime: startTime(), endTime: endTime(), note: note().trim() || null });
   };
 
   return (
@@ -185,20 +169,17 @@ export function ExceptionDialog(
   const [endTime, setEndTime] = createSignal(props.initial?.endTime ?? "22:00");
   const [note, setNote] = createSignal(props.initial?.note ?? "");
   const [attempted, setAttempted] = createSignal(false);
-  const range = () => readTimeRange(startTime(), endTime(), t());
+  const timeErrors = () => (kind() === "open" ? timeRangeErrors(startTime(), endTime(), t()) : {});
   const dateError = () => (!date() ? t().pickDate : props.takenDates?.includes(date()) ? t().exceptionDateTaken : undefined);
-  const errors = (): TimeErrors & { date?: string } =>
-    attempted() ? { date: dateError(), ...(kind() === "open" ? range().errors : {}) } : {};
+  const errors = (): TimeErrors & { date?: string } => (attempted() ? { date: dateError(), ...timeErrors() } : {});
 
   const submit = () => {
     setAttempted(true);
-    const read = range();
-    if (kind() === "open") tidyTimes(read, setStartTime, setEndTime);
-    if (dateError() || (kind() === "open" && hasErrors(read.errors))) return;
+    if (dateError() || hasErrors(timeErrors())) return;
     const trimmedNote = note().trim() || null;
     void dialog.save(
       kind() === "open"
-        ? { date: date(), kind: "open", startTime: read.startTime, endTime: read.endTime, note: trimmedNote }
+        ? { date: date(), kind: "open", startTime: startTime(), endTime: endTime(), note: trimmedNote }
         : { date: date(), kind: "closed", note: trimmedNote },
     );
   };
@@ -279,16 +260,16 @@ const buildShiftTemplates = (
   draft: ShiftTemplateDraft,
   t: VenueMessages,
   dateBounds: { today: string; keep?: string | null },
-): { inputs: ShiftTemplateInput[]; errors: ShiftTemplateErrors; times: { startTime: string; endTime: string } } => {
+): { inputs: ShiftTemplateInput[]; errors: ShiftTemplateErrors } => {
   const title = draft.title.trim();
   const min = draft.minPeople.trim();
   const max = draft.maxPeople.trim();
-  const times = readTimeRange(draft.startTime, draft.endTime, t);
+  const times = timeRangeErrors(draft.startTime, draft.endTime, t);
   const errors: ShiftTemplateErrors = {
     title: title ? undefined : t.titleRequired,
     weekdays: draft.repeat === "weekly" && draft.weekdays.length === 0 ? t.pickWeekday : undefined,
     date: draft.repeat === "once" ? oneOffDateError(draft.date, dateBounds, t) : undefined,
-    ...times.errors,
+    ...times,
     minPeople: WHOLE_NUMBER.test(min) ? undefined : t.peopleInvalid,
     maxPeople: max && !WHOLE_NUMBER.test(max) ? t.peopleInvalid : undefined,
   };
@@ -296,19 +277,19 @@ const buildShiftTemplates = (
     if (max && Number(max) < Number(min)) errors.maxPeople = t.shiftValidationMaximum;
     if (draft.requireTargetForOpening && Number(min) < 1) errors.minPeople = t.shiftValidationTarget;
   }
-  if (hasErrors(errors)) return { inputs: [], errors, times };
+  if (hasErrors(errors)) return { inputs: [], errors };
   const shared = {
     title,
-    startTime: times.startTime,
-    endTime: times.endTime,
+    startTime: draft.startTime,
+    endTime: draft.endTime,
     minPeople: Number(min),
     maxPeople: max ? Number(max) : null,
     requireTargetForOpening: draft.requireTargetForOpening,
     active: draft.active,
   };
-  if (draft.repeat === "once") return { inputs: [{ ...shared, date: draft.date }], errors, times };
+  if (draft.repeat === "once") return { inputs: [{ ...shared, date: draft.date }], errors };
   const weekdays = WEEKDAYS_FROM_MONDAY.filter((weekday) => draft.weekdays.includes(weekday));
-  return { inputs: weekdays.map((weekday) => ({ ...shared, weekday })), errors, times };
+  return { inputs: weekdays.map((weekday) => ({ ...shared, weekday })), errors };
 };
 
 const oneOffDateError = (date: string, bounds: { today: string; keep?: string | null }, t: VenueMessages): string | undefined => {
@@ -360,8 +341,7 @@ export function ShiftTemplateDialog(
 
   const submit = () => {
     setAttempted(true);
-    const { inputs, times } = result();
-    tidyTimes(times, setStartTime, setEndTime);
+    const { inputs } = result();
     if (inputs.length > 0) void dialog.save(inputs);
   };
 
@@ -416,7 +396,8 @@ export function ShiftTemplateDialog(
             <Choice
               name="weekdays"
               multiple
-              options={weekdayOptions(locale())}
+              inline
+              options={weekdayChips(locale())}
               value={weekdays().map(String)}
               onChange={(values) => setWeekdays(values.map(Number))}
             />

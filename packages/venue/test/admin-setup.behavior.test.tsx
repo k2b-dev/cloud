@@ -16,26 +16,33 @@ const buttonNamed = (dom: DomTestHarness, name: string) => {
   return button;
 };
 
+/** The text field of a field's name; a time field sends its value from a hidden input beside the one people type in. */
 const field = (dom: DomTestHarness, name: string) => {
-  const input = dom.document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  const named = dom.document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  const input = named?.type === "hidden" ? named.parentElement?.querySelector<HTMLInputElement>('input[type="text"]') : named;
   if (!input) throw new Error(`No field named ${name}`);
   return input;
 };
 
-/** The option of a `Choice` whose words are `label`. */
+/** What a time field sends: "HH:MM". */
+const sent = (dom: DomTestHarness, name: string) =>
+  dom.document.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)?.value;
+
+/** The option of a `Choice` whose words are `label`; a chip of an inline choice names it in hidden text. */
 const option = (dom: DomTestHarness, label: string) => {
-  const choice = [...dom.document.querySelectorAll<HTMLLabelElement>("label.k2-choice")].find(
-    (entry) => entry.textContent?.trim() === label,
+  const choice = [...dom.document.querySelectorAll<HTMLLabelElement>("label.k2-choice, label.k2-choice-chip")].find(
+    (entry) => (entry.querySelector(".k2-hidden-text")?.textContent ?? entry.textContent)?.trim() === label,
   );
   const input = choice?.querySelector<HTMLInputElement>("input");
   if (!input) throw new Error(`No option ${label}`);
   return input;
 };
 
-/** Types `value` into the input the way a browser reports it. */
+/** Types `value` into the input and leaves it, the way a browser reports it: a time applies when the field is left. */
 const type = (input: HTMLInputElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 };
 
 describe("Venue setup behavior", () => {
@@ -85,7 +92,7 @@ describe("Venue setup behavior", () => {
       buttonNamed(dom, "Add 5 shifts").click();
       await flush();
       // what reads as a time shows as one; the end before the start keeps the save back
-      expect([field(dom, "startTime").value, field(dom, "endTime").value]).toEqual(["14:00", "12:30"]);
+      expect([sent(dom, "startTime"), sent(dom, "endTime")]).toEqual(["14:00", "12:30"]);
       expect(dom.document.body.textContent).toContain("The end must be after the start.");
       expect(saved).toEqual([]);
 
@@ -198,9 +205,12 @@ describe("Venue setup behavior", () => {
       type(field(dom, "endTime"), "24");
       buttonNamed(dom, "Save").click();
       await flush();
-      // The end takes 24:00; the start refuses it, keeps the text with the reason and blocks the save.
+      // The end takes 24:00; the start refuses it, keeps the text and its last time, and the save waits with the focus
+      // in the field.
       expect([field(dom, "startTime").value, field(dom, "endTime").value]).toEqual(["24", "24:00"]);
-      expect(dom.document.body.textContent).toContain("23:59 at the latest.");
+      expect([sent(dom, "startTime"), sent(dom, "endTime")]).toEqual(["18:00", "24:00"]);
+      expect(field(dom, "startTime").validity.customError).toBe(true);
+      expect(dom.document.activeElement).toBe(field(dom, "startTime"));
       expect(field(dom, "startTime").getAttribute("aria-invalid")).toBe("true");
       expect(field(dom, "endTime").getAttribute("aria-invalid")).not.toBe("true");
       expect(saved).toHaveLength(1);
