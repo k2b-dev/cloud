@@ -189,7 +189,11 @@ suite("Venue guest pages load their first view in one bounded read", () => {
   });
 });
 
-/** The statements of one guest page's first view, by what they read; pinned, so a new read per request fails here first. */
+/**
+ * The statements of one guest page's first view, by what they read; pinned, so a new read per request fails here first.
+ * 10 since #4199: the projection reads each table's public ids once per load (`batchedPublicIds`), so two repeated
+ * reads of the venue's public id are gone (12 in #4565).
+ */
 const GUEST_READS = [
   "SELECT sa.template_id, sa.starts_at, sa.",
   "venue.date_overrides",
@@ -198,8 +202,6 @@ const GUEST_READS = [
   "venue.public_sections",
   "venue.public_sections",
   "venue.shift_templates",
-  "venue.venues",
-  "venue.venues",
   "venue.venues",
   "venue.venues",
   "venue.venues",

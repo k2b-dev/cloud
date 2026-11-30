@@ -18,6 +18,7 @@ export default function AdminWorkspace(props: AdminWorkspaceProps) {
       <Workspace
         sidebar={<Nav title={props.nav.title} icon={props.nav.icon} groups={props.nav.groups} />}
         head={props.head}
+        top={props.top}
         primary={props.primary}
         detail={props.detail}
         detailEmpty={props.detailEmpty}

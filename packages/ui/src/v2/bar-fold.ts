@@ -45,10 +45,13 @@ export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
 export const foldable =
   '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
 /**
- * The people a head shows (an `Avatar` or its stack that is no button and no link): they give way with the buttons, in
- * their place in the end, but have no deed, so the "…" lists nothing for them.
+ * The people a head shows (an `Avatar` or its stack that is no button and no link) and a trend at the end (a `Spark`,
+ * such as a status row's 30 days): they give way with the buttons, in their place in the end, but have no deed, so the
+ * "…" lists nothing for them.
  */
-const givesWay = ":is(.k2-av, .k2-avs):not(button, a)";
+const givesWay = ":is(.k2-av, .k2-avs):not(button, a), .k2-spark";
+/** What gives way before the start's words are cut, whatever stands after it: a trend has no words to lose. */
+const yieldsFirst = ".k2-spark";
 /**
  * What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
  * of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
@@ -200,9 +203,21 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     widths.reduce((sum, width) => sum + width, 0) +
     gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
+  // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
+  // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
+  const startBox = start?.getBoundingClientRect().width ?? 0;
+  let whole = used - startBox + (start ? Math.max(startBox, start.scrollWidth) : 0);
+  for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
+    const part = controls[index]!;
+    if (!part.matches(yieldsFirst)) continue;
+    folded.unshift(part);
+    used -= widths[index]! + gaps[index]!;
+    whole -= widths[index]! + gaps[index]!;
+  }
   // not a fraction over: the start would give that fraction, and a tab of it would hide
   for (let index = controls.length - 1; index >= 0 && used > room; index--) {
     const part = controls[index]!;
+    if (folded.includes(part)) continue;
     const entry = folds(part);
     if (!entry && !part.matches(givesWay)) continue;
     folded.unshift(part);
@@ -245,6 +260,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && keep !== steps.count;
   if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : undefined };
+  // in the end's order, as the keyboard reads it
+  folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   return { folded, host: folded.some(folds) ? host : undefined, least: quiet ? keep : undefined };
 };
