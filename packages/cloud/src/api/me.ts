@@ -6,7 +6,6 @@
 
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
-import { deleteCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -860,7 +859,7 @@ const app = new Hono<AuthContext>()
         if (!result.ok) return result;
         if (result.data.kept) auth.session.setWebCookie(c, result.data.kept.token, result.data.kept.expiresAt);
         const signInAgain = !result.data.kept;
-        if (keep && signInAgain) deleteCookie(c, "session_token", { path: "/" });
+        if (keep && signInAgain) auth.session.clearWebCookie(c);
         return ok({
           message: signInAgain
             ? keep
@@ -915,7 +914,7 @@ const app = new Hono<AuthContext>()
           }
           if (kept) auth.session.setWebCookie(c, kept.token, kept.expiresAt);
           const signInAgain = !kept;
-          if (signInAgain) deleteCookie(c, "session_token", { path: "/" });
+          if (signInAgain) auth.session.clearWebCookie(c);
           return ok({
             message: signInAgain ? "Other sign-ins ended. Sign in again in this browser." : "Other sign-ins ended.",
             signInAgain,
