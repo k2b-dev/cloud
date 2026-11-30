@@ -261,6 +261,12 @@ export type ListProps = {
    * app inside another app; the app of the page by default.
    */
   color?: string;
+  /**
+   * Rows at levels (`Row level`) drawn as a tree, such as a note's headings: a thin line per ancestor level beside the
+   * rows of its subtree and a short elbow into each row; a line ends at the elbow of the last row of its subtree.
+   * Drawing only: the order of the Tab key and what assistive technology hears (`aria-level`) stay as they are.
+   */
+  treeLines?: boolean;
 };
 
 /**
@@ -336,6 +342,7 @@ export const List = (props: ListProps) => {
       class="k2-list"
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
+      data-tree-lines={props.treeLines ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role="list"
       aria-label={props.label}
@@ -364,7 +371,8 @@ export type RowProps = {
   iconColor?: string;
   /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
-   * its colour, or its picture; 24 px in a row of one line, 32 px in a row of two or three …
+   * its colour, or its picture; 24 px, and 32 px in a list that shows pictures of its things (a mark with `image` or
+   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
    */
   mark?: MarkProps;
   /** … or a person … */
@@ -411,12 +419,26 @@ export type RowProps = {
    * too (the row's menu, "Verschieben").
    */
   drag?: { data: unknown; label: string };
+  /**
+   * A task: a round tick leads the row, named by the title, and ticks it off (Space with the keyboard); a row that is
+   * `done` shows it filled and its title struck through and quiet. Nothing moves when it changes. It is the row's lead
+   * (its symbol, mark or person give way) and it is not the box of a selection: a row with a tick takes no `select`.
+   * `disabled`: the person may not tick it off (a reader, a blocked task); it shows its state, dimmed. `saving`: the
+   * change is on its way; a ring turns around the face and a second press waits. Nothing moves between the states.
+   */
+  tick?: { done: boolean; onChange: (done: boolean) => void; disabled?: boolean; saving?: boolean };
   /** "You are next", in the blue tint. */
   yours?: boolean;
   /** Top right, quiet: a time or a date. */
   time?: JSX.Element;
   /** Bottom right on the third line: chips, icons, people. */
   marks?: JSX.Element;
+  /**
+   * States that belong to the entry and must be read whole, such as the checks of a domain: `Chip`s with colour,
+   * symbol and word under the row's lines, on the text edge of its title. They wrap to further lines instead of being
+   * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
+   */
+  states?: JSX.Element;
   /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
   action?: Action;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
@@ -480,16 +502,19 @@ export const Row = (props: RowProps) => {
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
+  // a task's tick is its lead: such a row is ticked off, not chosen
+  const chosen = () => (props.tick ? undefined : props.select);
   const meta = resolveChildren(() => props.meta);
   const time = resolveChildren(() => props.time);
   const end = resolveChildren(() => props.end);
   const marks = resolveChildren(() => props.marks);
+  const states = resolveChildren(() => props.states);
   const title = createUniqueId();
   // Shift held on the click that changes the box (read on the lead before the box changes)
   let shift = false;
   // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
   const keys = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
-    const select = props.select;
+    const select = chosen();
     if (!select || event.defaultPrevented) return;
     const row = event.currentTarget;
     // only the row's own link and its box: a "…", a deed or a field in the row keeps its keys
@@ -545,10 +570,10 @@ export const Row = (props: RowProps) => {
       data-strong={props.strong ? "" : undefined}
       data-current={props.current ? "" : undefined}
       aria-current={props.current ? "true" : undefined}
-      data-selected={props.select?.selected ? "" : undefined}
-      data-select={props.select ? "" : undefined}
-      data-selecting={props.select?.active ? "" : undefined}
-      ref={(row) => chooseInRange.set(row, () => props.select?.onChange(true, { range: true }))}
+      data-selected={chosen()?.selected ? "" : undefined}
+      data-select={chosen() ? "" : undefined}
+      data-selecting={chosen()?.active ? "" : undefined}
+      ref={(row) => chooseInRange.set(row, () => chosen()?.onChange(true, { range: true }))}
       onKeyDown={keys}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
@@ -558,12 +583,14 @@ export const Row = (props: RowProps) => {
       onDragStart={dragStart}
       onDragEnd={dragEnd}
       data-yours={props.yours ? "" : undefined}
+      data-done={props.tick?.done ? "" : undefined}
       // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}
+      data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
     >
@@ -604,35 +631,70 @@ export const Row = (props: RowProps) => {
         }}
       >
         <Show
-          when={props.state}
+          when={props.tick}
           fallback={
             <Show
-              when={props.avatar}
+              when={props.state}
               fallback={
                 <Show
-                  when={props.mark}
+                  when={props.avatar}
                   fallback={
                     <Show
-                      when={props.icon}
+                      when={props.mark}
                       fallback={
-                        <Show when={props.unread}>
-                          <Dot status="ok" />
+                        <Show
+                          when={props.icon}
+                          fallback={
+                            <Show when={props.unread}>
+                              <Dot status="ok" />
+                            </Show>
+                          }
+                        >
+                          {(name) => <Icon name={name()} />}
                         </Show>
                       }
                     >
-                      {(name) => <Icon name={name()} />}
+                      {(mark) => <Mark {...mark()} />}
                     </Show>
                   }
                 >
-                  {(mark) => <Mark {...mark()} />}
+                  {(person) => <Avatar {...person()} />}
                 </Show>
               }
             >
-              {(person) => <Avatar {...person()} />}
+              {(state) => <Dot status={state().status} label={state().label} />}
             </Show>
           }
         >
-          {(state) => <Dot status={state().status} label={state().label} />}
+          {(tick) => (
+            // the native box lies over the round face: Space, forms and assistive technology work as usual; the face
+            // keeps its check, so ticking it off only fills it
+            <span class="k2-tick">
+              <input
+                class="k2-mark-input"
+                type="checkbox"
+                aria-labelledby={title}
+                checked={tick().done}
+                disabled={tick().disabled}
+                aria-busy={tick().saving ? "true" : undefined}
+                onChange={(event) => {
+                  const box = event.currentTarget;
+                  // while a change is on its way a second one waits
+                  if (!tick().saving) tick().onChange(box.checked);
+                  // the row shows what the app holds: a change it did not take (yet) springs back
+                  box.checked = tick().done;
+                }}
+              />
+              <span
+                class="k2-tick-face"
+                data-checked={tick().done ? "" : undefined}
+                data-disabled={tick().disabled ? "" : undefined}
+                data-saving={tick().saving ? "" : undefined}
+              >
+                <Icon name="check" />
+              </span>
+            </span>
+          )}
         </Show>
         <Show when={props.badge}>
           {(badge) => (
@@ -642,7 +704,7 @@ export const Row = (props: RowProps) => {
           )}
         </Show>
         {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
-        <Show when={props.select}>
+        <Show when={chosen()}>
           {(select) => (
             <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
           )}
@@ -675,6 +737,9 @@ export const Row = (props: RowProps) => {
       <Show when={marks() !== undefined}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
+      <Show when={states() !== undefined}>
+        <span class="k2-row-states">{states()}</span>
+      </Show>
     </div>
   );
 };
@@ -694,6 +759,13 @@ export type Column<T> = {
   cell: (row: T) => CellValue;
   /** Numbers and amounts stand at the end. */
   align?: "start" | "end";
+  /**
+   * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every
+   * mark of the table), rule: each thing its mark.
+   */
+  mark?: (row: T) => MarkProps;
+  /** The cell leads with a person, such as the owner; the name in the cell names the avatar. A row without one leads with nothing. */
+  avatar?: (row: T) => Person | undefined;
   /**
    * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
    * column is exactly that wide; cut text never widens it.
@@ -1263,7 +1335,20 @@ export const Table = <T,>(props: TableProps<T>) => {
   const stickyLeft = () => (props.select ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
-  const cell = (column: Column<T>, value: CellValue, target?: OpenTarget, inTree = false) => {
+  const cell = (column: Column<T>, value: CellValue, target?: OpenTarget, row?: T, inTree = false) => {
+    const lines = cellLines(column, value, target, inTree);
+    // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
+    const mark = row !== undefined ? column.mark?.(row) : undefined;
+    const person = row !== undefined ? column.avatar?.(row) : undefined;
+    if (!mark && !person) return lines;
+    return (
+      <span class="k2-cell-lead">
+        {mark ? <Mark {...mark} /> : person ? <Avatar {...person} decorative /> : null}
+        <span class="k2-cell-lines">{lines}</span>
+      </span>
+    );
+  };
+  const cellLines = (column: Column<T>, value: CellValue, target?: OpenTarget, inTree = false) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: JSX.Element, second = false) => (
       <span class="k2-cell-line" data-wrap={!second && column.wrap ? "" : undefined} data-second={second ? "" : undefined}>
@@ -1302,6 +1387,8 @@ export const Table = <T,>(props: TableProps<T>) => {
           data-lines={lines()}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
+          // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
+          data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
           data-rest={least() ? "" : undefined}
           style={custom({ "--k2-table-least": least() })}
           aria-label={props.label}
@@ -1562,7 +1649,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                   </span>
                                 )}
                               </Show>
-                              {cell(column, cellsOf(item)[columnIndex()]!, columnIndex() === 0 ? target() : undefined, inTree)}
+                              {cell(column, cellsOf(item)[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
                             </td>
                           )}
                         </For>

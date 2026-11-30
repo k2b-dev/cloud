@@ -22,6 +22,7 @@ export const PageSwapFallbackReportSchema = z
       "commit",
       "history",
       "history-limit",
+      "session",
       "error",
     ]),
     status: z.number().int().min(100).max(599).optional(),

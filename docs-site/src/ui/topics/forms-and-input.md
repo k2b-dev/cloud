@@ -18,6 +18,12 @@ A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so 
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## A settings page
+
+Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+
+<Example recipe="settings-page" height="720" default="Changed" />
+
 ## Settings with more than text
 
 The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. The values live in a `createDraft`; a change brings the `UnsavedBar`. Switch the state: nothing set yet, every control locked while a save runs or for a person who may only read, and one change not saved yet.
@@ -30,7 +36,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - **Required and optional:** `required` keeps the form from being sent empty, and the label shows nothing for it. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: a light card with a warning dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". It stands at the end of the column, so it covers no last row and nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: a light card with a warning dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
 - **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button. Settings with the `UnsavedBar` have no footer save.
 
 ## Choice or select?
@@ -59,6 +65,12 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side.
 
 <Props of="Field Field.Row" />
+
+### Setting
+
+One setting of a settings page: name and hint on the left, the control in a column of 300 px beside them, "geändert · vorher …" under it; one column on the phone.
+
+<Props of="Setting" />
 
 ### Input
 
@@ -92,7 +104,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of swatches, one Tab stop, the arrows move and Enter picks.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
 
 <Props of="ColorInput" />
 

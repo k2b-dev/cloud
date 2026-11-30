@@ -3361,7 +3361,11 @@ const adminApp = new Hono<AuthContext>()
       ]);
       return respond(
         c,
-        ok({ ...spaces, items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)), summary }),
+        ok({
+          ...spaces,
+          items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)),
+          summary: { total: summary.total, orphaned: summary.orphaned, totalPermissions: summary.totalPermissions },
+        }),
       );
     },
   )
