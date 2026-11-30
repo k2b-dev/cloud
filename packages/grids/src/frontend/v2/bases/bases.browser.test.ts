@@ -1,0 +1,213 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../../../ui/test/browser";
+import { EMPTY_BASE, WERKSTATT_BASE } from "../_fixtures/bases";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+// The pages of a base on Grids v2 (slice 4), in a real browser inside the Cloud shell: the first start, the base's
+// home (cloud-dev/w4-grids-home v3, p-home) and its settings with the head of cloud-dev/grids-v2-neu v20 (part 8 B).
+// The test stands in for /api/grids/v2/bases and checks what the pages send.
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const EMPTY = `/app/grids/v2/${EMPTY_BASE.id}`;
+const SETTINGS = `${HOME}/einstellungen`;
+const ACCESS = `${SETTINGS}/zugriff`;
+
+type Call = { method: string; path: string; body: unknown };
+
+/** Answers the base API with `answer` and records each call. */
+const api = async (tab: Page, answer: (call: Call) => { status?: number; json?: unknown }) => {
+  const calls: Call[] = [];
+  await tab.route(`${origin}/api/grids/v2/bases**`, (route) => {
+    const request = route.request();
+    const call = { method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() as unknown };
+    calls.push(call);
+    const { status = 200, json = null } = answer(call);
+    return route.fulfill({ status, json });
+  });
+  return calls;
+};
+
+describe("Grids v2 › bases", () => {
+  test("keeps the v2 rules and axe at 1440 and 390 px on every page", async () => {
+    const pages: [string, string][] = [
+      ["/app/grids/v2", "bases-start"],
+      [HOME, "bases-home"],
+      [EMPTY, "bases-home-empty"],
+      [SETTINGS, "bases-settings-allgemein"],
+      [ACCESS, "bases-settings-zugriff"],
+    ];
+    for (const view of [wide, phone])
+      for (const [address, name] of pages) {
+        const { context, tab, errors } = await openV2(view, address);
+        try {
+          await shoot(tab, `${name}-light-${view.name}`);
+          await expectClean(tab);
+          // k2b-ui gap: a v2 `Section` heads itself with h3 and v2 has no h2 between it and a page's own h1 (axe's
+          // best-practice "heading-order"); everything else holds on the whole page
+          expect((await axeViolations(tab, "#root")).filter((found) => !found.startsWith("heading-order:"))).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 180_000);
+
+  test("the home shows the base's head and its tables, each a way into the table", async () => {
+    const { context, tab, errors } = await openV2(wide, HOME);
+    try {
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Werkstatt");
+      expect(await tab.getByText("Base · 6 Tabellen").count()).toBe(1);
+      const places = tab.getByRole("table", { name: "Tabellen" });
+      expect(await places.getByRole("link").allInnerTexts()).toEqual([
+        "Aufträge",
+        "Kunden",
+        "Rechnungen",
+        "Zahlungen",
+        "Ersatzteile",
+        "Termine",
+      ]);
+      expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
+      await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
+      expect(await tab.getByRole("menuitem", { name: "Einstellungen" }).getAttribute("href")).toBe(SETTINGS);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an empty base says what a table is for", async () => {
+    const { context, tab, errors } = await openV2(wide, EMPTY);
+    try {
+      expect(await tab.getByRole("heading", { name: "Noch keine Tabelle" }).count()).toBe(1);
+      expect(await tab.getByText("Base · 0 Tabellen").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Allgemein renames the base with the unsaved bar, and the head follows", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, name: (call.body as { name: string }).name } }));
+      const name = tab.getByRole("textbox", { name: "Name" });
+      await name.fill("Werkstatt Nord");
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await bar.waitFor({ state: "detached" });
+      expect(calls).toEqual([{ method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: { name: "Werkstatt Nord" } }]);
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Werkstatt Nord");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a rename without Manage keeps the bar with the reason", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      await api(tab, () => ({ status: 403, json: { message: "Renaming a base needs Manage.", code: "FORBIDDEN" } }));
+      await tab.getByRole("textbox", { name: "Name" }).fill("Werkstatt Nord");
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await bar.getByRole("alert").waitFor();
+      expect(await bar.getByRole("alert").innerText()).toContain("Dafür musst du die Base verwalten.");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("deleting asks first, then removes the base and goes back to Grids", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const calls = await api(tab, () => ({}));
+      const zone = tab.getByRole("group", { name: "Gefahrenbereich" });
+      expect(await zone.innerText()).toContain("Löscht die Base mit ihren 6 Tabellen und allen Datensätzen darin.");
+      await zone.getByRole("button", { name: "Base löschen" }).click();
+      const question = tab.getByRole("alertdialog", { name: "Werkstatt löschen?" });
+      await question.getByRole("button", { name: "Abbrechen" }).click();
+      await question.waitFor({ state: "detached" });
+      expect(calls).toEqual([]);
+      await zone.getByRole("button", { name: "Base löschen" }).click();
+      await question.getByRole("button", { name: "Löschen" }).click();
+      await tab.waitForURL(`${origin}/app/grids/v2`);
+      expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: null }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a reader sees the name and who has access, and changes neither", async () => {
+    for (const address of [`${SETTINGS}?as=read`, `${ACCESS}?as=read`]) {
+      const { context, tab, errors } = await openV2(wide, address);
+      try {
+        expect(await tab.getByRole("group", { name: "Gefahrenbereich" }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Zugriff bearbeiten" }).count()).toBe(0);
+        if (address.includes("zugriff"))
+          expect(await tab.getByText("Nur wer die Base verwaltet, kann ändern, wer Zugriff hat.").count()).toBe(1);
+        else expect(await tab.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("Zugriff counts the grants in its tab and opens the shared access dialog", async () => {
+    const { context, tab, errors } = await openV2(wide, ACCESS);
+    try {
+      const tabs = tab.getByRole("navigation", { name: "Bereiche der Einstellungen" });
+      expect(await tabs.getByRole("link", { name: /Zugriff/ }).innerText()).toContain("5");
+      expect(await tabs.getByRole("link", { name: /Zugriff/ }).getAttribute("aria-current")).toBe("page");
+      await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
+      await tab.getByRole("dialog").first().waitFor();
+      expect(await tab.getByRole("dialog").first().innerText()).toContain("Werkstatt");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the first start makes a base and opens it; the switcher makes one from any base", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const calls = await api(tab, () => ({ json: EMPTY_BASE }));
+      expect(await tab.getByText("Leg deine erste Base an").count()).toBe(1);
+      await tab.getByRole("button", { name: "Leere Base" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Base" });
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      expect(await dialog.innerText()).toContain("Die Base braucht einen Namen.");
+      expect(calls).toEqual([]);
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Lager");
+      await dialog.getByRole("textbox", { name: "Name" }).press("Enter");
+      await tab.waitForURL(`${origin}${EMPTY}`);
+      expect(calls).toEqual([{ method: "POST", path: "/api/grids/v2/bases", body: { name: "Lager" } }]);
+      await tab.getByRole("button", { name: /^Base wechseln/ }).click();
+      expect(await tab.getByRole("menuitemradio").allInnerTexts()).toEqual(["Lager", "Werkstatt"]);
+      await tab.getByRole("menuitem", { name: "Neue Base" }).click();
+      await tab.getByRole("dialog", { name: "Neue Base" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});
