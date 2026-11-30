@@ -287,6 +287,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     s.focusInput();
   };
   const primaryOf = (item: SearchItem) => item.actions?.find((action) => action.primary);
+  /** The approval of this hit is open: its answers are the one way on. */
+  const waitingOn = (item: SearchItem) => asking()?.key === resultKey(item) && asking()?.phase !== "done";
   // Mod+Enter: the hit's main Action, else opening it; an approval waits for a click, never for a key
   props.primary.run = (item) => {
     if (asking()?.key === resultKey(item)) return;
@@ -295,7 +297,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     else props.onOpen(item);
   };
   const actions = (item: SearchItem): ActionBarAction[] => {
-    const primary = primaryOf(item);
+    // while Cloud's approval of the main Action is open, its answers are the one way on: the bar does not repeat it
+    const primary = waitingOn(item) ? undefined : primaryOf(item);
     const busy = (action: ResultAction) => running() === action.action;
     return [
       ...(primary
@@ -325,7 +328,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         label: tt().openInApp({ app: item.appName }),
         short: tt().open,
         icon: "arrow-up-right",
-        primary: !primary,
+        // the main deed only for a hit without an Action of its own, also while that Action's approval asks
+        primary: !primaryOf(item),
         keys: "↵",
         disabled: !s.selectable(item),
         onClick: (event) => (event && (event.metaKey || event.ctrlKey) ? s.openNewTab(item) : props.onOpen(item)),
@@ -795,22 +799,6 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   </div>
                 </div>
                 <div class="gs-pvb">
-                  <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
-                    {(current) => (
-                      <Dynamic
-                        component={Approval()!}
-                        item={current().item}
-                        label={current().action.label}
-                        review={current().review}
-                        locale={s.locale()}
-                        timeZone={localTimeZone()}
-                        phase={current().phase}
-                        error={current().error}
-                        onConfirm={() => void confirmAsked()}
-                        onDecline={declineAsked}
-                      />
-                    )}
-                  </Show>
                   <Switch>
                     <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
                       <div class="gs-pskel" aria-busy="true">
@@ -862,6 +850,23 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                       </Show>
                     </Match>
                   </Switch>
+                  {/* the approval stands after the thing it changes, above the bar (mockup scenario 7) */}
+                  <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
+                    {(current) => (
+                      <Dynamic
+                        component={Approval()!}
+                        item={current().item}
+                        label={current().action.label}
+                        review={current().review}
+                        locale={s.locale()}
+                        timeZone={localTimeZone()}
+                        phase={current().phase}
+                        error={current().error}
+                        onConfirm={() => void confirmAsked()}
+                        onDecline={declineAsked}
+                      />
+                    )}
+                  </Show>
                   <ActionBar label={tt().actionsFor({ title: item().title })} actions={actions(item())} />
                 </div>
               </>
@@ -880,7 +885,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
           <kbd>↵</kbd>
           {tt().keyOpen}
         </span>
-        <Show when={previewIsHit() && primaryOf(previewIsHit()!)}>
+        <Show when={previewIsHit() && !waitingOn(previewIsHit()!) && primaryOf(previewIsHit()!)}>
           {(action) => (
             <span>
               <kbd>{shortcut("mod+enter")}</kbd>

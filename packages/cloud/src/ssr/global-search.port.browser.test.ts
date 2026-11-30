@@ -302,6 +302,9 @@ describe("global search v2 (mockup port)", () => {
       await page.keyboard.press("ControlOrMeta+Enter");
       const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
       await approve.waitFor();
+      // while it asks, the bar and the footer do not offer the main Action a second time
+      expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual(["Mahnung erstellen", "In Grids öffnen"]);
+      expect(await port(page).locator(".gs-ft").textContent()).not.toContain("Zahlung erfassen");
       await page.keyboard.press("ControlOrMeta+Enter");
       expect(actionCalls.map((call) => call.path)).toEqual(["grids/record.pay/review"]);
       // declining changes nothing
