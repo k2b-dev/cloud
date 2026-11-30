@@ -592,7 +592,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             : ts.isPropertySignature(declaration.parent)
               ? declaration.parent.name.getText()
               : null;
-        return name === "json" || name === "text" || name === "redirect";
+        return name === "json" || name === "text" || name === "redirect" || name === "file";
       }
       return returnsPage(expression.expression, new Set(seen)) === false;
     };

@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import {
   CODE_FRAME_POLICY,
   CODE_FRAME_SANDBOX,
+  CODE_FRAME_WRAPPER_POLICY,
   codeFrameDocument,
   codeFramePolicy,
-  codePageHostPolicy,
+  codeFrameWrapper,
   codePageTitle,
 } from "./page-contract";
 
@@ -17,11 +18,20 @@ test("the title outside the frame is the page's own <title>, decoded and bounded
   expect([...codePageTitle(`<title>${"é".repeat(500)}</title>`)!]).toHaveLength(200);
 });
 
-test("the host page lets frames load only below the side panel's app routes, never a Code route", () => {
-  expect(codePageHostPolicy("https://cloud.example", [])).toBe("frame-src 'none'");
-  expect(
-    codePageHostPolicy("https://cloud.example", ["/app/assistant", "/app/assistant/", "/code", "/code/c_other", "/", "//evil", "/a b"]),
-  ).toBe("frame-src https://cloud.example/app/assistant/");
+test("the frame sits in a script-free wrapper whose policy lets no frame navigate, with the document escaped once more", () => {
+  const document = codeFrameDocument({ body: '<p>"</iframe><script>x</script></p>', locale: "en", theme: "light" });
+  const wrapper = codeFrameWrapper(document, 'Orders "A" <B>');
+  expect(CODE_FRAME_WRAPPER_POLICY).toBe("frame-src 'none'");
+  expect(wrapper).toContain(`<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">`);
+  expect(wrapper).toContain(
+    `<iframe sandbox="${CODE_FRAME_SANDBOX}" referrerpolicy="no-referrer" title="Orders &quot;A&quot; &lt;B>" srcdoc="`,
+  );
+  // The only markup of the wrapper is its own: the page lives inside one attribute value.
+  const outside = wrapper.replace(/ srcdoc="[^"]*"/, "");
+  expect(outside).not.toContain("<script");
+  expect(outside.match(/<iframe/g)).toHaveLength(1);
+  const inner = /srcdoc="([^"]*)"/.exec(wrapper)![1]!.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&amp;", "&");
+  expect(inner).toBe(document);
 });
 
 test("Cloud's head comes first: its policy holds before any byte of the page, which cannot lift it", () => {
@@ -47,7 +57,7 @@ test("the frame has no network, no navigation of its own and no same-origin acce
   expect(directives.get("base-uri")).toBe("'none'");
   // No URL source anywhere: data, blob and the page itself only.
   expect(CODE_FRAME_POLICY).not.toMatch(/https?:|\*|'self'/);
-  expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-scripts"]);
+  expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-modals", "allow-scripts"]);
 });
 
 test("with the kit, the frame may load exactly Cloud's kit path and typeface, nothing else of the origin", () => {
@@ -55,24 +65,19 @@ test("with the kit, the frame may load exactly Cloud's kit path and typeface, no
   const kit = {
     origin,
     css: `${origin}/public/code-kit/kit-1.css`,
-    stdlib: `${origin}/public/code-kit/stdlib-1.js`,
-    finance: `${origin}/public/code-kit/stdlib-finance-1.js`,
-    chart: `${origin}/public/code-kit/chart-1.js`,
   };
   const policy = codeFramePolicy(origin);
-  expect(policy).toContain(`script-src 'unsafe-inline' ${origin}/public/code-kit/;`);
+  expect(policy).toContain("script-src 'unsafe-inline';");
   expect(policy).toContain(`style-src 'unsafe-inline' ${origin}/public/code-kit/ ${origin}/public/fonts.css;`);
   expect(policy).toContain(`font-src data: ${origin}/public/fonts/;`);
   expect(policy).toContain("connect-src 'none'");
   expect(policy).not.toMatch(/'self'|\*| https:\/\/cloud\.example[;\s]/);
   const document = codeFrameDocument({ body: "<p>Hi</p>", locale: "en", theme: "light", kit });
   expect(document).toContain(`<link rel="stylesheet" href="${kit.css}">`);
-  expect(document).toContain(`"@k2b/stdlib":"${kit.stdlib}"`);
-  expect(document).toContain(`data-kit-chart="${kit.chart}"`);
   expect(document.indexOf(policy)).toBeLessThan(document.indexOf(kit.css));
   // A kit whose files leave its path, or whose origin is no origin, is not loaded at all.
   for (const wrong of [
-    { ...kit, chart: "https://evil.example/public/code-kit/chart.js" },
+    { ...kit, css: "https://evil.example/public/code-kit/kit.css" },
     { ...kit, css: `${origin}/api/secret` },
     { ...kit, origin: `${origin}/path` },
     { ...kit, origin: "javascript:alert(1)" },

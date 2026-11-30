@@ -1,16 +1,7 @@
 import { prompts, type ToastHandle, toast } from "@k2b/ui";
 import { onCleanup, onMount } from "solid-js";
 import { z } from "zod";
-import {
-  CODE_FRAME_LIMITS,
-  type CodeFrameMessage,
-  CodeFrameMessageSchema,
-  frameDownloadFile,
-  frameDownloadInBounds,
-  frameDownloadName,
-  frameRate,
-  resolveFrameTarget,
-} from "./frame-bridge";
+import { CODE_FRAME_LIMITS, type CodeFrameMessage, CodeFrameMessageSchema, frameRate, resolveFrameTarget } from "./frame-bridge";
 import { codePageFailure, codePageMessages } from "./page-messages";
 import type { CodePageLabel } from "./page-provenance-contracts";
 import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
@@ -22,13 +13,16 @@ const FrameAnswerSchema = z.strictObject({
   title: z.string(),
   csrf: z.string().nullable(),
 });
-
-const variants = { info: "default", ok: "success", warn: "warning", bad: "error" } as const;
+type FrameAnswer = z.infer<typeof FrameAnswerSchema>;
+type Request = { url: string; method: string; contentType: string; body: string };
+const reloadRequest = (): Request => ({ url: location.href, method: "GET", contentType: "text/plain", body: "" });
 
 /**
- * The Cloud side of the `cloud` bridge. It hands the frame a private port on every new document and answers only
- * what the contract allows: requests to this Code's own routes as the viewer, its own dialogs and notices drawn
- * outside the frame, downloads it builds itself, and the frame's height. It renders nothing of its own.
+ * The Cloud side of a Code page's frame: a proxy the page never sees. The page uses plain web code, and Cloud's
+ * script in the frame hands its `fetch`, links and forms to this host over a private port. The host sends only
+ * requests to this Code's own routes, as the viewer, and answers them as the web would: a fetch gets its response,
+ * a navigation shows the next page in the frame or saves the file a route answers with. Another site opens only
+ * after the viewer agrees; every other address leads nowhere. It renders nothing of its own.
  */
 export default function CodePageFrame(props: {
   codeId: string;
@@ -41,73 +35,95 @@ export default function CodePageFrame(props: {
   let anchor: HTMLSpanElement | undefined;
   onMount(() => {
     const host = anchor?.closest<HTMLElement>("[data-code-page-host]");
-    const first = host?.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
-    if (!host || !first) return;
-    let frame: HTMLIFrameElement = first;
+    // The wrapper is a script-free document of the Cloud origin; the page's sandboxed frame sits inside it.
+    const wrapper = host?.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
+    if (!host || !wrapper) return;
+    let frame: HTMLIFrameElement | null = null;
     const t = () => codePageMessages.resolve([props.locale]).t;
     let csrf = props.csrf;
     let title = props.title;
     let active: MessagePort | null = null;
     let disposed = false;
     let requests = 0;
-    let confirming = false;
-    let subscribed = new Set<string>();
+    let asking = false;
     let generation = 0;
+    const loads = new WeakMap<HTMLIFrameElement, number>();
+    const aborts = new Map<number, AbortController>();
     const notices = new Set<ToastHandle>();
     const requestRate = frameRate(CODE_FRAME_LIMITS.requestsPerMinute, 60_000);
-    // Every notice the page can cause shares one limit, its own toasts and the ones Cloud draws about its requests.
-    const noticeRate = frameRate(CODE_FRAME_LIMITS.toastsPerMinute, 60_000);
-    const downloadRate = frameRate(CODE_FRAME_LIMITS.downloadsPerMinute, 60_000);
+    const noticeRate = frameRate(CODE_FRAME_LIMITS.noticesPerMinute, 60_000);
     const notify = (show: () => ToastHandle) => {
       if (noticeRate()) notices.add(show());
     };
-    /**
-     * Where a notice or a question comes from, in Cloud's words the page cannot change: a Code page, its title and
-     * whose it is. A page that names itself "Cloud" still reads as a Code page.
-     */
+    /** Where a notice or a question comes from, in Cloud's words the page cannot change: a Code page, its title, whose. */
     const from = () =>
       t().from({
         title: [...title].length > 80 ? `${[...title].slice(0, 79).join("")}…` : title,
         owner: pillLabel(provenanceMessages.resolve([props.locale]).t, props.owner),
       });
-    const attributed = (text: string) => (
-      <>
-        <p>{text}</p>
-        <p class="text-secondary">{from()}</p>
-      </>
-    );
     const theme = () => (document.documentElement.classList.contains("dark") ? "dark" : "light");
-
-    const send = (port: MessagePort, message: object) => {
-      if (port === active) port.postMessage(message);
+    const failed = (message: string, titleText: string) => notify(() => toast.error(`${message} ${from()}`, { title: titleText }));
+    const failureCode = (body: string) => {
+      try {
+        const value: unknown = JSON.parse(body);
+        return value && typeof value === "object" && "code" in value && typeof value.code === "string" ? value.code : undefined;
+      } catch {
+        return undefined;
+      }
     };
-    /** Reads an answer up to the bridge's limit, never more. */
+
+    /** Reads an answer up to the proxy's limit, never more. */
     const read = async (response: Response) => {
       const reader = response.body?.getReader();
-      if (!reader) return "";
-      const decoder = new TextDecoder();
-      let text = "";
+      const chunks: Uint8Array[] = [];
       let size = 0;
-      for (;;) {
+      while (reader) {
         const chunk = await reader.read();
-        if (chunk.done) return text + decoder.decode();
+        if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > CODE_FRAME_LIMITS.answerBytes) {
           await reader.cancel();
           throw new Error("code_answer_too_large");
         }
-        text += decoder.decode(chunk.value, { stream: true });
+        chunks.push(chunk.value);
       }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return bytes;
     };
+    /** An address of the page, resolved as the browser would against the page shown now; empty is that page. */
+    const absolute = (url: string) =>
+      URL.canParse(url || location.href, location.href) ? new URL(url || location.href, location.href).href : "";
     const codeAddress = (url: string) => {
       const address = new URL(url, location.href);
       return address.origin === location.origin && address.pathname.startsWith(`/code/${encodeURIComponent(props.codeId)}/`)
         ? address.pathname + address.search
         : null;
     };
+    /** One request to an own route as the viewer. `frame` asks hosting for the next page; `raw` for the route's answer. */
+    const send = (url: string, init: Request, marker: "frame" | "raw", signal?: AbortSignal) => {
+      const bodyless = init.method === "GET" || init.method === "HEAD";
+      return fetch(url, {
+        method: init.method,
+        headers: {
+          "X-Code-Page": marker,
+          ...(bodyless ? {} : { "Content-Type": init.contentType }),
+          ...(csrf ? { "X-Code-CSRF": csrf } : {}),
+        },
+        ...(bodyless ? {} : { body: init.body }),
+        credentials: "same-origin",
+        cache: "no-store",
+        ...(signal ? { signal } : {}),
+      });
+    };
 
     /** Shows the next page in the frame; Back returns to the previous one. */
-    const show = (answer: z.infer<typeof FrameAnswerSchema>, url: string | null, mode: "push" | "replace") => {
+    const show = (answer: FrameAnswer, url: string | null, mode: "push" | "replace") => {
+      if (!frame) return;
       const previous = title;
       title = answer.title;
       csrf = answer.csrf;
@@ -116,155 +132,124 @@ export default function CodePageFrame(props: {
       // A new frame element, not a new srcdoc: changing srcdoc adds an entry to the window's history, so Back would
       // step through the frame's documents instead of returning to the previous page. It keeps the old height until
       // the new page reports its own, so nothing below it jumps.
-      const next = frame.cloneNode(false) as HTMLIFrameElement;
+      const next = frame.ownerDocument.createElement("iframe");
+      for (const name of frame.getAttributeNames()) if (name !== "srcdoc") next.setAttribute(name, frame.getAttribute(name) ?? "");
       next.title = answer.title;
       next.srcdoc = answer.document;
-      next.addEventListener("load", connect);
-      frame.removeEventListener("load", connect);
+      next.addEventListener("load", loaded);
+      frame.removeEventListener("load", loaded);
       frame.replaceWith(next);
       frame = next;
+      wrapper.title = answer.title;
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
       if (url && url !== location.pathname + location.search) {
         if (mode === "push") history.pushState(null, "", url);
         else history.replaceState(null, "", url);
         (host.closest(".code-page-main") ?? document.scrollingElement)?.scrollTo(0, 0);
-        frame.focus({ preventScroll: true });
+        wrapper.focus({ preventScroll: true });
       }
       shownAt = location.href;
       host.dispatchEvent(new CustomEvent(CODE_PAGE_CHANGED_EVENT));
     };
-
-    /** One request to an own route as the viewer. A page answer replaces the frame's page. */
-    const request = async (url: string, init: { method: string; contentType?: string; body?: string }, mode: "push" | "replace") => {
-      const ticket = ++generation;
-      const response = await fetch(url, {
-        method: init.method,
-        headers: {
-          "X-Code-Page": "frame",
-          ...(init.contentType ? { "Content-Type": init.contentType } : {}),
-          ...(csrf ? { "X-Code-CSRF": csrf } : {}),
-        },
-        ...(init.method === "GET" ? {} : { body: init.body ?? "" }),
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      const body = await read(response);
-      if (response.ok && response.headers.get("X-Code-Page") === "frame") {
-        const answer = FrameAnswerSchema.parse(JSON.parse(body));
-        // Only the latest navigation shows; an older answer that arrives late is dropped.
-        // A POST answered in place keeps its address: only a GET or a redirect names the page it shows.
-        const url = init.method === "GET" || response.redirected ? codeAddress(response.url) : null;
-        if (!disposed && ticket === generation) show(answer, url, mode);
-        return { status: response.status, page: true as const };
-      }
-      return { status: response.status, body, contentType: response.headers.get("Content-Type") ?? "" };
+    /** Saves a file a route answered with, under the name the route gave it. */
+    const save = async (response: Response) => {
+      const name = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([await read(response)], { type: response.headers.get("Content-Type") ?? "" }));
+      link.download = name ? decodeURIComponent(name) : "download";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 0);
     };
-    const failureCode = (body: string | undefined) => {
-      try {
-        const value: unknown = JSON.parse(body ?? "");
-        return value && typeof value === "object" && "code" in value && typeof value.code === "string" ? value.code : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    const failed = (message: string, titleText: string) => notify(() => toast.error(`${message} ${from()}`, { title: titleText }));
 
-    /** Opens a page in the frame, in one of the requests the frame may have at once. */
-    const load = async (url: string, mode: "push" | "replace") => {
-      if (requests >= CODE_FRAME_LIMITS.concurrentRequests) return;
+    /** A link, a form or a navigation of the page: its own route's answer is the next page, or a file to save. */
+    const navigate = async (message: Request, mode: "push" | "replace" = "push") => {
+      const target = resolveFrameTarget(props.codeId, location.origin, absolute(message.url));
+      if (!target) return notify(() => toast(`${t().linkRefused} ${from()}`, { title: t().codePage }));
+      if (target.kind === "external") {
+        // One question at a time: a page that asks again while one is open asks nothing.
+        if (asking) return;
+        asking = true;
+        try {
+          const external = new URL(target.url);
+          const agreed = await prompts.confirm(
+            <>
+              <p>{t().openExternal({ host: external.host })}</p>
+              <p class="text-secondary">{from()}</p>
+            </>,
+            { title: t().openExternalTitle, confirmText: t().open },
+          );
+          if (agreed) window.open(external.href, "_blank", "noopener,noreferrer");
+        } finally {
+          asking = false;
+        }
+        return;
+      }
+      if (requests >= CODE_FRAME_LIMITS.concurrentRequests || !requestRate()) return;
       requests++;
+      const ticket = ++generation;
       try {
-        const answer = await request(url, { method: "GET" }, mode);
-        if (!("page" in answer)) failed(codePageFailure(t(), failureCode(answer.body), t().refreshFailed), t().refreshFailedTitle);
+        const response = await send(target.url, message, "frame");
+        if (/^attachment/i.test(response.headers.get("Content-Disposition") ?? "")) return void (await save(response));
+        const body = new TextDecoder().decode(await read(response));
+        if (response.headers.get("X-Code-Page") === "frame") {
+          const answer = FrameAnswerSchema.parse(JSON.parse(body));
+          // A POST answered in place keeps its address: only a GET or a redirect names the page it shows.
+          const url = message.method === "GET" || response.redirected ? codeAddress(response.url) : null;
+          // Only the latest navigation shows; an older answer that arrives late is dropped.
+          if (!disposed && ticket === generation) show(answer, url, mode);
+          return;
+        }
+        failed(codePageFailure(t(), failureCode(body), t().actionFailed), t().actionFailedTitle);
       } catch {
-        if (!disposed) failed(t().refreshFailed, t().refreshFailedTitle);
+        // A request whose answer is lost may have run: never repeated, and said so.
+        if (disposed) return;
+        if (message.method === "GET") failed(t().refreshFailed, t().refreshFailedTitle);
+        else failed(t().answerLost, t().outcomeUnknownTitle);
       } finally {
         requests--;
       }
     };
 
-    const handle = async (port: MessagePort, message: CodeFrameMessage) => {
+    /** The page's fetch: the route's answer goes back as it is, or fails as a network error would. */
+    const proxy = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "fetch" }>) => {
+      const refuse = (error: string) => {
+        if (port === active) port.postMessage({ type: "result", id: message.id, error });
+      };
+      const target = resolveFrameTarget(props.codeId, location.origin, absolute(message.url));
+      if (target?.kind !== "own" || requests >= CODE_FRAME_LIMITS.concurrentRequests || !requestRate())
+        return refuse("code_request_refused");
+      requests++;
+      const abort = new AbortController();
+      aborts.set(message.id, abort);
+      try {
+        const response = await send(target.url, message, "raw", abort.signal);
+        const body = await read(response);
+        const answered = response.redirected ? response.url : new URL(target.url, location.origin).href;
+        // A page answer is the route's HTML as text, never a document of the Cloud origin.
+        const contentType =
+          response.headers.get("X-Code-Answer") === "html" ? "text/html; charset=utf-8" : (response.headers.get("Content-Type") ?? "");
+        const value = { status: response.status, url: answered, redirected: response.redirected, contentType, body: body.buffer };
+        if (port === active) port.postMessage({ type: "result", id: message.id, value }, [body.buffer]);
+      } catch {
+        refuse("code_request_failed");
+      } finally {
+        aborts.delete(message.id);
+        requests--;
+      }
+    };
+
+    const handle = (port: MessagePort, message: CodeFrameMessage) => {
       switch (message.type) {
         case "height":
-          frame.style.height = `${Math.ceil(message.px)}px`;
-          frame.style.minHeight = "0px";
+          wrapper.style.height = `${Math.ceil(message.px)}px`;
+          wrapper.style.minHeight = "0px";
           return;
-        case "fetch": {
-          const target = resolveFrameTarget(props.codeId, location.pathname, message.path);
-          if (target?.kind !== "own") return send(port, { type: "result", id: message.id, error: "code_foreign_path" });
-          if (requests >= CODE_FRAME_LIMITS.concurrentRequests || !requestRate())
-            return send(port, { type: "result", id: message.id, error: "code_request_rate_limit" });
-          requests++;
-          try {
-            const answer = await request(
-              target.url,
-              { method: message.method, contentType: message.contentType, body: message.body },
-              "push",
-            );
-            if ("page" in answer) return send(port, { type: "result", id: message.id, value: answer });
-            if (message.form && (answer.status < 200 || answer.status >= 300))
-              failed(codePageFailure(t(), failureCode(answer.body), t().actionFailed), t().actionFailedTitle);
-            return send(port, { type: "result", id: message.id, value: { status: answer.status, body: answer.body } });
-          } catch {
-            // A request whose answer is lost may have run: never repeated, and said so.
-            const code = message.method === "GET" ? "code_request_failed" : "code_answer_lost";
-            if (message.form) failed(codePageFailure(t(), code, t().actionFailed), t().outcomeUnknownTitle);
-            return send(port, { type: "result", id: message.id, error: code });
-          } finally {
-            requests--;
-          }
-        }
-        case "reload":
-          if (!requestRate()) return;
-          return load(location.pathname + location.search, "replace");
-        case "open": {
-          const target = resolveFrameTarget(props.codeId, location.pathname, message.href);
-          if (!target) return notify(() => toast(`${t().linkRefused} ${from()}`, { title: t().codePage }));
-          if (!requestRate()) return;
-          if (target.kind === "own") return load(target.url, "push");
-          const external = new URL(target.url);
-          if (
-            await prompts.confirm(attributed(t().openExternal({ host: external.host })), {
-              title: t().openExternalTitle,
-              confirmText: t().open,
-            })
-          )
-            window.open(external.href, "_blank", "noopener,noreferrer");
-          return;
-        }
-        case "toast":
-          notify(() => toast(`${message.text} ${from()}`, { variant: variants[message.tone], title: t().codePage }));
-          return;
-        case "confirm": {
-          // One question at a time; a page that asks again while one is open gets no.
-          if (confirming) return send(port, { type: "result", id: message.id, value: false });
-          confirming = true;
-          try {
-            const agreed = await prompts.confirm(attributed(message.text), {
-              title: t().pageAsks,
-              confirmText: message.confirm || t().confirm,
-              ...(message.tone === "bad" ? { variant: "danger" as const } : {}),
-            });
-            return send(port, { type: "result", id: message.id, value: agreed === true });
-          } finally {
-            confirming = false;
-          }
-        }
-        case "download": {
-          if (!downloadRate()) return;
-          const file = frameDownloadFile(message.rows, message.format);
-          if (new TextEncoder().encode(file.text).byteLength > CODE_FRAME_LIMITS.downloadBytes)
-            return notify(() => toast.error(`${t().downloadFailed} ${from()}`, { title: t().actionFailedTitle }));
-          const link = document.createElement("a");
-          link.href = URL.createObjectURL(new Blob([file.text], { type: file.mediaType }));
-          link.download = frameDownloadName(message.name, message.format);
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 0);
-          return;
-        }
-        case "on":
-          subscribed = new Set(message.types);
-          return;
+        case "fetch":
+          return void proxy(port, message);
+        case "abort":
+          return aborts.get(message.id)?.abort();
+        case "navigate":
+          return void navigate(message);
         case "ready":
           return;
       }
@@ -272,61 +257,80 @@ export default function CodePageFrame(props: {
 
     /** A new channel for the document the frame holds now; the first one the frame answers on is the live one. */
     const connect = () => {
-      const target = frame.contentWindow;
+      const target = frame?.contentWindow;
       if (!target || disposed) return;
       const channel = new MessageChannel();
       let invalid = 0;
       channel.port1.onmessage = (event: MessageEvent) => {
-        // A download's rows are counted before any parsing, so an oversized one costs no validation.
-        const parsed = frameDownloadInBounds(event.data) ? CodeFrameMessageSchema.safeParse(event.data) : null;
-        if (!parsed?.success) {
+        const parsed = CodeFrameMessageSchema.safeParse(event.data);
+        if (!parsed.success) {
           if (++invalid > CODE_FRAME_LIMITS.invalidMessages) return channel.port1.close();
-          // A refused request still gets its answer, so the page's promise settles instead of waiting forever.
+          // A refused fetch still gets its answer, so the page's promise settles instead of waiting forever.
           const id: unknown = event.data && typeof event.data === "object" ? (event.data as { id?: unknown }).id : undefined;
           if (channel.port1 === active && typeof id === "number" && Number.isSafeInteger(id) && id > 0)
-            channel.port1.postMessage({ type: "result", id, error: "cloud_message_refused" });
+            channel.port1.postMessage({ type: "result", id, error: "code_message_refused" });
           return;
         }
         if (parsed.data.type === "ready") {
           if (active && active !== channel.port1) active.close();
           active = channel.port1;
+          // A page that loaded before the host was ready has had its first load all the same.
+          if (frame) loads.set(frame, Math.max(loads.get(frame) ?? 0, 1));
           active.postMessage({ type: "theme", theme: theme() });
           return;
         }
-        if (channel.port1 === active) void handle(channel.port1, parsed.data);
+        if (channel.port1 === active) handle(channel.port1, parsed.data);
       };
       // The frame's origin is opaque, so no origin can be named; the port itself is private to this frame.
       target.postMessage({ type: "cloud:connect" }, "*", [channel.port2]);
     };
+    /**
+     * A frame element's first load is the page Cloud put there. Any later load is the page reloading itself
+     * (`location.reload()`, a refresh meta tag): Cloud asks the route again, as a browser would.
+     */
+    const loaded = (event: Event) => {
+      // The frame lives in the wrapper's document, another realm: compare the element, not its class.
+      const element = frame;
+      if (!element || event.currentTarget !== element) return;
+      const count = (loads.get(element) ?? 0) + 1;
+      loads.set(element, count);
+      if (count > 1) void navigate(reloadRequest(), "replace");
+      else connect();
+    };
+    /** The page tried to navigate itself; the wrapper's policy stopped it before any request. An own route opens here. */
+    const blocked = (event: SecurityPolicyViolationEvent) => {
+      if (!event.effectiveDirective.startsWith("frame-src") || !event.blockedURI) return;
+      void navigate({ url: event.blockedURI, method: "GET", contentType: "text/plain", body: "" });
+    };
 
     let shownAt = location.href;
-    let hidden = false;
-    const visibility = () => {
-      if (document.visibilityState === "hidden") hidden = true;
-      else if (hidden) {
-        // Platform events reach open pages once the event service delivers them; until then a returning tab may
-        // have missed some, so the page hears of every type it follows.
-        hidden = false;
-        if (active) for (const eventType of subscribed) active.postMessage({ type: "event", eventType });
-      }
-    };
     const returned = () => {
       if (location.href === shownAt) return;
-      const url = codeAddress(location.href);
-      if (url) void load(url, "replace");
+      if (codeAddress(location.href)) void navigate(reloadRequest(), "replace");
     };
     const themes = new MutationObserver(() => active?.postMessage({ type: "theme", theme: theme() }));
-    frame.addEventListener("load", connect);
-    document.addEventListener("visibilitychange", visibility);
+    /** The frame inside the wrapper, once the wrapper's document stands. */
+    const attach = () => {
+      const inner = wrapper.contentDocument?.querySelector<HTMLIFrameElement>("iframe");
+      if (!inner || inner === frame) return;
+      wrapper.contentDocument?.addEventListener("securitypolicyviolation", blocked);
+      frame?.removeEventListener("load", loaded);
+      frame = inner;
+      inner.addEventListener("load", loaded);
+      connect();
+    };
+    wrapper.addEventListener("load", attach);
     window.addEventListener("popstate", returned);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    connect();
+    attach();
     onCleanup(() => {
       disposed = true;
       active?.close();
+      for (const abort of aborts.values()) abort.abort();
       themes.disconnect();
-      frame.removeEventListener("load", connect);
-      document.removeEventListener("visibilitychange", visibility);
+      wrapper.removeEventListener("load", attach);
+      wrapper.contentDocument?.removeEventListener("securitypolicyviolation", blocked);
+      frame?.removeEventListener("load", loaded);
       window.removeEventListener("popstate", returned);
       for (const notice of notices) notice.dismiss();
     });

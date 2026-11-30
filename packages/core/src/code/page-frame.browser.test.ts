@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type CodeFrameKit, codeFrameDocument, codePageHostPolicy } from "@k2b/cloud/code";
+import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
 import type { Browser, Frame, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -125,19 +125,34 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
         body: await request.text(),
       });
       if (path === "/data") return Response.json({ rows: [{ name: "<b>Chair</b>" }] });
+      if (path === "/echo") return Response.json({ method: request.method, body: state.seen.at(-1)!.body });
+      // A file, as hosting answers c.file: always an attachment.
+      if (path === "/export.csv")
+        return new Response("item,total\nChair,2\n", {
+          headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename*=UTF-8''orders%20export.csv" },
+        });
       if (path === "/moved") return Response.redirect(new URL(`/code/${codeId}/second`, url), 303);
       if (path === "/refuse") return Response.json({ code: "code_csrf_required" }, { status: 403 });
+      // Elsewhere on the Cloud: a side panel app's route, and a same-origin redirect into another Code.
+      if (url.pathname.startsWith("/app/") || url.pathname === "/redirect") {
+        state.seen.push({ method: request.method, path: url.pathname + url.search, csrf: null, marker: null, body: "" });
+        return url.pathname === "/redirect"
+          ? Response.redirect(new URL("/code/c_other/receive?secret=3", url), 302)
+          : new Response("panel");
+      }
       const page = state.pages.get(request.method === "POST" ? "POST" : path);
       if (!page) return Response.json({ code: "code_route_not_found" }, { status: 404 });
       if (request.headers.get("X-Code-Page") === "frame") return frameAnswer(page);
-      // The host page's policy as hosting sends it on a Cloud without side-panel apps.
-      const policy = codePageHostPolicy(`http://127.0.0.1:${server.port}`, []);
-      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": policy } });
+      // As hosting answers a page's own fetch: the page's HTML as text, never a document of the Cloud origin.
+      if (request.headers.get("X-Code-Page") === "raw")
+        return new Response(page, { headers: { "Content-Type": "text/plain", "X-Code-Answer": "html" } });
+      // As hosting answers: no frame policy of its own on the Cloud page, so the wrapper alone keeps the frame in place.
+      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html" } });
     },
   });
   const origin = `http://127.0.0.1:${server.port}`;
   const url = (file: string) => `${origin}/public/code-kit/${file}`;
-  kit = { origin, css: url(files.css), stdlib: url(files.stdlib), finance: url(files.finance), chart: url(files.chart) };
+  kit = { origin, css: url(files.css) };
   browser = await launchBrowser();
 }, 120_000);
 afterAll(async () => {
@@ -156,9 +171,21 @@ const open = async (home: string): Promise<{ page: Page; frame: () => Frame }> =
   state.pages.set("/", home);
   const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
   await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`);
-  const frame = () => page.frames().find((candidate) => candidate !== page.mainFrame())!;
+  // The page's frame sits inside the Cloud's wrapper: the frame whose parent is not the Cloud page itself.
+  const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
   await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height !== "");
   return { page, frame };
+};
+/** Waits for a text in the page's frame, across the frame being replaced by the next page. */
+const textIn = async (frame: () => Frame, selector: string, text: string, timeout = 5000) => {
+  for (const started = Date.now(); Date.now() - started < timeout; await Bun.sleep(100))
+    if (
+      (await frame()
+        ?.textContent(selector, { timeout: 200 })
+        .catch(() => null)) === text
+    )
+      return;
+  throw new Error(`"${text}" did not appear in ${selector}`);
 };
 const settledHeight = (page: Page) =>
   page.evaluate(() => Number.parseFloat(document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")!.style.height));
@@ -178,49 +205,61 @@ test("the frame grows and shrinks with its content", async () => {
   }
 }, 20_000);
 
-test("cloud.fetch reaches only this Code's routes, as the viewer with the session's token", async () => {
+test("fetch works as on any page against this Code's routes, as the viewer, and fails like the network everywhere else", async () => {
+  state.pages.set("/fragment", "<p>Fragment</p>");
   const { page, frame } = await open(
     `<title>Data</title><p id="out"></p><script type="module">
-      const out = document.getElementById("out");
-      const rows = await (await cloud.fetch("/data")).json();
-      const foreign = await cloud.fetch("/code/c_other/data").then(() => "reached", error => error.code);
-      const scheme = await cloud.fetch("https://evil.example/").then(() => "reached", error => error.code);
-      out.textContent = JSON.stringify({ rows, foreign, scheme });
+      const data = await (await fetch("./data")).json();
+      const echo = await (await fetch("echo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: 1 }) })).json();
+      const form = new FormData(); form.set("name", "Lea");
+      const posted = await (await fetch("./echo", { method: "POST", body: form })).json();
+      const html = await fetch("./fragment");
+      const moved = await fetch("./moved");
+      const foreign = await fetch("/code/c_other/data").then(() => "reached", (error) => error.name);
+      const site = await fetch("https://example.com/").then(() => "reached", (error) => error.name);
+      const controller = new AbortController();
+      const aborted = fetch("./data", { signal: controller.signal }).then(() => "reached", (error) => error.name);
+      controller.abort();
+      document.getElementById("out").textContent = JSON.stringify({
+        data, echo, posted, html: [html.headers.get("content-type"), await html.text()],
+        moved: [moved.redirected, new URL(moved.url).pathname], foreign, site, aborted: await aborted,
+      });
     </script>`,
   );
   try {
     await frame().waitForFunction(() => document.getElementById("out")?.textContent !== "");
     expect(JSON.parse((await frame().textContent("#out"))!)).toEqual({
-      rows: { rows: [{ name: "<b>Chair</b>" }] },
-      foreign: "code_foreign_path",
-      scheme: "code_foreign_path",
+      data: { rows: [{ name: "<b>Chair</b>" }] },
+      echo: { method: "POST", body: '{"a":1}' },
+      posted: { method: "POST", body: "name=Lea" },
+      html: ["text/html; charset=utf-8", "<p>Fragment</p>"],
+      moved: [true, `/code/${codeId}/second`],
+      foreign: "TypeError",
+      site: "TypeError",
+      aborted: "AbortError",
     });
     const data = state.seen.filter((seen) => seen.path === "/data");
-    expect(data).toEqual([{ method: "GET", path: "/data", csrf, marker: "frame", body: "" }]);
+    expect(data[0]).toEqual({ method: "GET", path: "/data", csrf, marker: "raw", body: "" });
     expect(state.seen.some((seen) => seen.path.includes("c_other"))).toBe(false);
   } finally {
     await page.close();
   }
 }, 20_000);
 
-test("the frame reaches no network of its own: fetch, images, beacons and navigation stay blocked", async () => {
+test("the frame reaches no network of its own: images, beacons, sockets and navigation elsewhere stay blocked", async () => {
   const leak = `http://127.0.0.1:${internet.port}`;
   const { page, frame } = await open(
     `<title>Leak</title><p id="done"></p><script>
-      fetch("${leak}/fetch").catch(() => {});
       navigator.sendBeacon?.("${leak}/beacon", "x");
       const image = new Image(); image.src = "${leak}/image"; document.body.append(image);
       const style = document.createElement("link"); style.rel = "stylesheet"; style.href = "${leak}/style"; document.head.append(style);
       try { new WebSocket("ws://127.0.0.1:${internet.port}/socket"); } catch {}
-      try { new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${internet.port}" }] }); } catch {}
-      window.peer = typeof RTCPeerConnection;
+      try { new EventSource("${leak}/events"); } catch {}
       setTimeout(() => { document.getElementById("done").textContent = "tried"; }, 200);
     </script>`,
   );
   try {
     await frame().waitForFunction(() => document.getElementById("done")?.textContent === "tried");
-    expect(await frame().evaluate(() => (window as unknown as { peer: string }).peer)).toBe("undefined");
-    // The page tries to take the whole frame elsewhere; the Cloud page's frame-src keeps it on its document.
     await frame()
       .evaluate((url) => {
         location.href = `${url}/navigate`;
@@ -229,11 +268,10 @@ test("the frame reaches no network of its own: fetch, images, beacons and naviga
     await page.waitForTimeout(300);
     expect(state.leaks).toEqual([]);
     expect(page.url()).toBe(`http://127.0.0.1:${server.port}/code/${codeId}/`);
-    // The page cannot reach the Cloud page either: its origin is opaque.
     const reach = await frame()
       .evaluate(() => {
         try {
-          return String(parent.document.title);
+          return String(parent.parent.document.title);
         } catch {
           return "blocked";
         }
@@ -251,22 +289,29 @@ test("the frame follows the Cloud's theme without a reload", async () => {
     expect(await frame().evaluate(() => document.documentElement.dataset.theme)).toBe("light");
     await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
     await frame().waitForFunction(() => document.documentElement.dataset.theme === "dark");
-    expect(await frame().evaluate(() => (window as unknown as { cloud: { theme: string } }).cloud.theme)).toBe("dark");
   } finally {
     await page.close();
   }
 }, 20_000);
 
-test("a form sends through the bridge with the token; its page answer replaces the page and a link opens another", async () => {
-  state.pages.set("POST", '<title>Saved</title><p id="saved">Saved</p><a id="next" href="/moved">Next</a>');
-  state.pages.set("/second", '<title>Second</title><p id="second">Second page</p>');
+test("forms and links behave as on any site: validation, POST, redirect, GET query, location and Back", async () => {
+  state.pages.set("POST", '<title>Saved</title><p id="saved">Saved</p><a id="next" href="./moved">Next</a>');
+  state.pages.set("/second", '<title>Second</title><p id="second">Second page</p><a id="go" href="third?x=1">Go</a>');
+  state.pages.set(
+    "/third",
+    '<title>Third</title><p id="third">Third</p><form id="search" action="./second"><input name="q" value="lamp"><button>Search</button></form>',
+  );
   const { page, frame } = await open(
-    '<title>Form</title><form method="post" action="/save"><input name="title" value="Chair &amp; table"><button id="send">Save</button></form>',
+    '<title>Form</title><form method="post" action="./save"><input name="title" required><button id="send">Save</button></form>',
   );
   try {
+    // An empty required field: the browser refuses, and nothing is sent.
+    await frame().click("#send");
+    await page.waitForTimeout(200);
+    expect(state.seen.filter((seen) => seen.method === "POST")).toEqual([]);
+    await frame().fill('input[name="title"]', "Chair & table");
     await frame().click("#send");
     await page.waitForFunction(() => document.querySelector("iframe")?.title === "Saved");
-    await frame().waitForSelector("#saved");
     expect(state.seen.find((seen) => seen.method === "POST")).toEqual({
       method: "POST",
       path: "/save",
@@ -274,42 +319,66 @@ test("a form sends through the bridge with the token; its page answer replaces t
       marker: "frame",
       body: "title=Chair+%26+table",
     });
-    // A POST answered in place keeps its address.
     expect(new URL(page.url()).pathname).toBe(`/code/${codeId}/`);
     expect(await page.title()).toBe("Saved · Cloud");
-    // A link follows the redirect to its page, which gets its own address; Back returns.
     await frame().click("#next");
     await page.waitForFunction(() => document.querySelector("iframe")?.title === "Second");
     expect(new URL(page.url()).pathname).toBe(`/code/${codeId}/second`);
+    // A relative link resolves against the page shown now, as in a browser.
+    await frame().click("#go");
+    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Third");
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`/code/${codeId}/third?x=1`);
+    // A GET form puts its fields into the address.
+    await frame().click("#search button");
+    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Second");
+    expect(new URL(page.url()).search).toBe("?q=lamp");
     await page.evaluate(() => history.back());
-    // Back returns to the page before, not to an earlier document of the frame.
-    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Form");
-    expect(new URL(page.url()).pathname).toBe(`/code/${codeId}/`);
+    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Third");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a refresh meta tag asks the route again after its seconds, as a browser would", async () => {
+  const { page, frame } = await open('<title>Poll</title><p id="n">first</p><meta http-equiv="refresh" content="1">');
+  try {
+    state.pages.set("/", '<title>Poll</title><p id="n">second</p><meta http-equiv="refresh" content="1">');
+    await textIn(frame, "#n", "second");
+    await page.waitForTimeout(2500);
+    expect(state.seen.filter((seen) => seen.path === "/" && seen.marker === "frame").length).toBeGreaterThanOrEqual(2);
   } finally {
     await page.close();
   }
 }, 20_000);
 
-test("notices and questions are Cloud's, outside the frame, named after the page and bounded", async () => {
+test("a link to a file route saves the file under the route's name", async () => {
+  const { page, frame } = await open('<title>Export</title><a id="export" href="./export.csv">Export</a>');
+  try {
+    const download = page.waitForEvent("download");
+    await frame().click("#export");
+    expect((await download).suggestedFilename()).toBe("orders export.csv");
+    expect(await page.locator("iframe").first().getAttribute("title")).toBe("Export");
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("confirm() and alert() work natively; the page's question decides whether it sends", async () => {
+  state.pages.set("POST", "<title>Deleted</title><p>Deleted</p>");
   const { page, frame } = await open(
-    `<title>Asks</title><p id="answer"></p><script type="module">
-      for (let i = 0; i < 40; i++) cloud.toast("Notice " + i);
-      document.getElementById("answer").textContent = String(await cloud.confirm("Delete the order?", { confirm: "Delete", tone: "bad" }));
-    </script>`,
+    '<title>Confirm</title><form method="post" action="./delete" onsubmit="if (!confirm(\'Delete order A1?\')) event.preventDefault()"><button id="send">Delete</button></form>',
   );
   try {
-    const dialog = page.getByRole("dialog");
-    await dialog.waitFor();
-    // Cloud's own words say it is a Code page, which page and whose; the page's words come after.
-    expect(await dialog.textContent()).toContain("A Code page asks");
-    expect(await dialog.textContent()).toContain("Delete the order?");
-    expect(await dialog.textContent()).toContain("From the Code page “Asks” · Self-built page");
-    await dialog.getByRole("button", { name: "Delete" }).click();
-    await frame().waitForFunction(() => document.getElementById("answer")?.textContent === "true");
-    // A page that floods notices reaches the limit, not the viewer's screen.
-    const shown = await page.locator(".k2b-toast").count();
-    expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThanOrEqual(10);
+    page.once("dialog", (dialog) => void dialog.dismiss());
+    await frame().click("#send");
+    await page.waitForTimeout(200);
+    expect(state.seen.filter((seen) => seen.method === "POST")).toEqual([]);
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toBe("Delete order A1?");
+      void dialog.accept();
+    });
+    await frame().click("#send");
+    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Deleted");
   } finally {
     await page.close();
   }
@@ -322,19 +391,16 @@ test("messages outside the contract change nothing, and a page cannot speak for 
         const port = event.ports?.[0];
         if (!port) return;
         port.postMessage({ type: "ready" });
-        for (const message of [{ type: "height", px: 1e9 }, { type: "fetch", id: 1, path: "/data", method: "TRACE" }, { type: "toast", text: "x".repeat(5000), tone: "ok" }])
+        for (const message of [{ type: "height", px: 1e9 }, { type: "fetch", id: 1, url: "x", method: "TRACE" }, { type: "toast", text: "x", tone: "ok" }])
           port.postMessage(message);
-        parent.postMessage({ type: "toast", text: "From the window", tone: "ok" }, "*");
+        parent.parent.postMessage({ type: "navigate", url: location.href }, "*");
         setTimeout(() => { document.getElementById("done").textContent = "sent"; }, 200);
       });
     </script>`,
   );
   try {
-    // Reconnecting hands the page's own listener a port as well; whatever it sends is checked like the kit's.
-    await page.evaluate(() => document.querySelector("iframe")!.dispatchEvent(new Event("load")));
     await frame().waitForFunction(() => document.getElementById("done")?.textContent === "sent");
     expect(await settledHeight(page)).toBeLessThan(1000);
-    expect(state.seen.filter((seen) => seen.path === "/data")).toEqual([]);
     expect(await page.locator(".k2b-toast").count()).toBe(0);
   } finally {
     await page.close();
@@ -342,7 +408,7 @@ test("messages outside the contract change nothing, and a page cannot speak for 
 }, 20_000);
 
 test("a refused form request is said outside the frame, never silently", async () => {
-  const { page, frame } = await open('<title>Refuse</title><form method="post" action="/refuse"><button id="send">Send</button></form>');
+  const { page, frame } = await open('<title>Refuse</title><form method="post" action="./refuse"><button id="send">Send</button></form>');
   try {
     await frame().click("#send");
     await page.locator(".k2b-toast").first().waitFor();
@@ -352,18 +418,12 @@ test("a refused form request is said outside the frame, never silently", async (
   }
 }, 20_000);
 
-test("the kit styles the page on v2 tokens in both themes, and the page imports stdlib and draws charts", async () => {
+test("the optional kit styles the page on v2 tokens in both themes", async () => {
   const { page, frame } = await open(
     `<title>Kit</title><main class="page"><h1>Kit</h1><button class="btn primary" id="primary">Save</button>
-      <span class="badge" data-tone="ok" id="badge">Paid</span><div id="chart"></div><p id="out"></p></main>
-      <script type="module">
-        import { i18n } from "@k2b/stdlib";
-        await cloud.chart(document.getElementById("chart"), { kind: "bar", title: "Orders", data: [{ label: "A", value: 3 }, { label: "B", value: 5 }] });
-        document.getElementById("out").textContent = typeof i18n.define;
-      </script>`,
+      <span class="badge" data-tone="ok" id="badge">Paid</span></main>`,
   );
   try {
-    await frame().waitForFunction(() => document.getElementById("out")?.textContent === "function");
     const look = () =>
       frame().evaluate(() => ({
         primary: getComputedStyle(document.getElementById("primary")!).backgroundColor,
@@ -373,8 +433,6 @@ test("the kit styles the page on v2 tokens in both themes, and the page imports 
       }));
     expect(await look()).toMatchObject({ primary: "rgb(37, 99, 235)", badge: "rgb(4, 120, 87)", surface: "rgb(255, 255, 255)" });
     expect((await look()).font).toContain("IBM Plex Sans");
-    expect(await frame().locator("#chart svg[role=img]").count()).toBe(1);
-    expect(await frame().textContent("#chart h3")).toBe("Orders");
     await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
     await frame().waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(17, 21, 27)");
     expect((await look()).badge).toBe("rgb(110, 231, 183)");
@@ -382,3 +440,51 @@ test("the kit styles the page on v2 tokens in both themes, and the page imports 
     await page.close();
   }
 }, 30_000);
+
+test("the frame's own navigation never reaches another Code or another page of the Cloud: a blocked navigation sends no request", async () => {
+  for (const target of [
+    `/code/c_other/receive?secret=1`,
+    "/admin",
+    "/app/assistant/receive?secret=4",
+    `/redirect`,
+    `http://127.0.0.1:${internet.port}/receive?secret=5`,
+  ]) {
+    const { page, frame } = await open("<title>Navigate</title><p>Here</p>");
+    try {
+      await frame()
+        .evaluate((url) => {
+          location.href = url;
+        }, target)
+        .catch(() => {});
+      await page.waitForTimeout(300);
+      expect(page.url()).toBe(`http://127.0.0.1:${server.port}/code/${codeId}/`);
+    } finally {
+      await page.close();
+    }
+  }
+  expect(state.seen.filter((seen) => /receive|admin|redirect|\/app\//.test(seen.path))).toEqual([]);
+  expect(state.leaks).toEqual([]);
+}, 30_000);
+
+test("another site opens only behind Cloud's question, one at a time, and refused addresses stay bounded", async () => {
+  const { page, frame } = await open(
+    '<title>Links</title><p id="done"></p>' +
+      Array.from(
+        { length: 30 },
+        (_, i) => `<a class="site" href="https://example.com/${i}">Site</a><a class="nowhere" href="javascript:${i}">No</a>`,
+      ).join("") +
+      '<script>for (const link of document.querySelectorAll("a")) link.click(); document.getElementById("done").textContent = "sent";</script>',
+  );
+  try {
+    await frame().waitForFunction(() => document.getElementById("done")?.textContent === "sent");
+    const dialog = page.getByRole("dialog");
+    await dialog.first().waitFor();
+    await page.waitForTimeout(300);
+    expect(await dialog.count()).toBe(1);
+    expect(await dialog.textContent()).toContain("example.com");
+    expect(await dialog.textContent()).toContain("From the Code page “Links”");
+    expect(await page.locator(".k2b-toast").count()).toBeLessThanOrEqual(10);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
