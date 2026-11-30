@@ -90,13 +90,12 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
 
   return (
     <AdminWorkspace nav={props.nav}>
-      {/* HEAD RULE: no head of the page; the list's own head names it and holds its search, a symbol until used */}
+      {/* HEAD RULE: no head of the page; the list's head is its status row with the search beside it, a symbol until used */}
       <Pane
         label={t().title}
         scrollKey="mail-admin-kept"
         head={
           <Bar
-            start={<Text type="lead">{t().title}</Text>}
             end={
               <HeadSearch
                 label={t().searchLabel}
