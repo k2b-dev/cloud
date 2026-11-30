@@ -45,7 +45,7 @@ test("the user name from the link stays an editable field, bounded, and is never
   expect(value.length).toBe(255);
   // no fact names the user, and the text appears nowhere but in the field's value (and the island's props)
   expect(html).not.toMatch(/<dt>Username<\/dt>/);
-  const outsideField = html.replace(field, "").replace(/data-props="[^"]*"/g, "");
+  const outsideField = html.replace(field, "").replace(/<!--ssr-props:[\s\S]*?-->/g, "");
   expect(outsideField).not.toContain("Ihr Konto wurde gesperrt");
 });
 

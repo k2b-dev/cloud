@@ -92,7 +92,7 @@ const serverDocument = async (query: string, locale: string, cookie = "") => {
   );
   const app = new Hono()
     .use((c, next) => {
-      c.set("runtime" as never, { apps: [{ id: "legal-probe", legalLinks }] } as never);
+      c.set("runtime" as never, { apps: [{ id: "legal-probe", routes: [], legalLinks }] } as never);
       return next();
     })
     .get("/auth/login", ...handler);
