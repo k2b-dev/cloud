@@ -238,6 +238,25 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
+    async () => {
+      const row = (inset: string) =>
+        `<div class="k2-row" data-k2-part="Row" data-lines="1" style="position: relative; border-bottom: 0"><span class="k2-row-lead" style="width: 32px"><i class="k2-icon"></i></span><span class="k2-row-l1"><span class="k2-row-title">Nora Weber</span></span><span style="position: absolute; left: ${inset}; right: 0; bottom: 0; height: 1px; background: var(--k2-line)"></span></div>`;
+      // the line at the text column (edge 20 px + face 32 px + gap 8 px) is the row's own; 30 px is nobody's
+      const page = await open(columns(`${row("60px")}${row("30px")}`));
+      try {
+        const { edge } = await measureV2Layout(page);
+        expect(edge).toEqual([
+          expect.stringMatching(/^line span box at y \d+ stops 30 px short of the left and 0 px short of the right edge/),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: two lines on top of each other, also when a pseudo-element under display: contents draws one",
     async () => {
       const page = await open(
@@ -592,6 +611,53 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  // Panes side by side draw their first line at one height (K1): Chat's head (56 px) stood beside its info's (52 px),
+  // and their lines missed each other by 4 px across the seam.
+  const panes = (first: string, second: string) =>
+    `<div style="display:flex;height:300px">` +
+    `<section class="k2-pane" aria-label="Chat" style="flex:1;display:flex;flex-direction:column">${first}</section>` +
+    `<section class="k2-pane" aria-label="Info" style="width:400px;display:flex;flex-direction:column;border-left:var(--k2-hairline)">${second}</section></div>`;
+  const paneHead = (style: string) =>
+    `<div class="k2-slot" data-slot="head"><div class="k2-bar" style="${style}"><div class="k2-bar-start"><span class="k2-text k2-t-lead">Werkstatt</span></div></div></div>`;
+  const statusRow = '<div class="k2-slot" data-slot="status"><div class="k2-bar" style="height:52px"></div></div>';
+
+  test(
+    "red: two heads side by side whose lines miss each other",
+    async () => {
+      const page = await open(panes(paneHead("height:56px"), paneHead("height:auto;min-height:52px")));
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.heads).toEqual([
+          'the first lines of pane "Chat" (y 56) and pane "Info" (y 52) side by side are 4 px apart; they meet across the seam',
+        ]);
+        expect(result.problems).toContain(result.heads[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: heads that meet, a head beside a status row of its height, a head grown for a title of two lines",
+    async () => {
+      for (const body of [
+        panes(paneHead("height:56px"), paneHead("height:auto;min-height:56px")),
+        panes(statusRow, paneHead("height:auto;min-height:52px")),
+        // grown past its least height: two lines of 24 px, 8 px above and below, and its line
+        panes(statusRow, paneHead("height:65px;min-height:52px")),
+      ]) {
+        const page = await open(body);
+        try {
+          expect((await measureV2Layout(page)).heads).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "green: v2's own Band with a Canvas in it; the band's line closes both",
     async () => {
@@ -789,6 +855,31 @@ describe("measureV2Layout", () => {
       } finally {
         await page.close();
         await ellipsis.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // A start that cuts its content with a clip path, as `Inline` does so the focus rings of its controls stand whole
+  // (#4609), cuts like one that clips by its overflow: what runs out of it is cut there, not under the chip beside it.
+  test(
+    "green: a text that runs out of a box that cuts with a clip path is cut by that box, like by an overflow clip",
+    async () => {
+      const row = (start: string) =>
+        columns(
+          '<div class="row" style="display:flex; width:300px">' +
+            `<div data-probe="start" style="display:flex; flex:1 1 0; min-width:0; ${start}"><span class="k2-t-row" data-probe="lead" style="flex:none; white-space:nowrap">1 Client ist bis zur Konfiguration gesperrt</span></div>` +
+            '<span class="k2-t-meta" style="flex:none">bis zur Konfiguration gesperrt</span></div>',
+        );
+      const clipPath = await open(row("clip-path: inset(-4px)"));
+      const overflow = await open(row("overflow: hidden"));
+      try {
+        const runs = async (page: Page) => (await measureV2Layout(page)).cut.filter((line) => line.includes(" runs "));
+        expect(await runs(clipPath)).toEqual([]);
+        expect(await runs(overflow)).toEqual([]);
+      } finally {
+        await clipPath.close();
+        await overflow.close();
       }
     },
     TEST_TIMEOUT,

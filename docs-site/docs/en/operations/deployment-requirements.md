@@ -265,6 +265,23 @@ TLS port 443, including through hairpin NAT or split DNS where required.
 See [Public site](/en/docs/build/public-surface#assign-and-check-domains) and
 [App domains](/en/docs/operations/app-domains).
 
+## Upgrade Core before v2 visitor pages
+
+Visitor pages built with `MinimalLayout ui="v2"` link Core's `/public/v2.css`
+instead of `global.css`. Core up to `cloud-v0.86.0` serves no `v2.css`; the
+next release serves it and declares the route beside `/public/global.css`,
+with the same caching. Deploy Core first in
+a rolling upgrade. An application on this `@k2b/cloud` that finds an older
+Core in the registry, which does not declare `/public/v2.css`, keeps linking
+that Core's `global.css`. That sheet has neither the v2 frame of a visitor page
+nor its v2 footer, so such a page shows the v1 footer and brings its frame
+inline; it stays usable until Core is upgraded. The centered card of a page
+with `measure` is a rule of the same sheet: until Core serves it, such a page
+spans the window. Nothing else changes: no environment variable, no external
+service.
+This fallback is removed once the oldest supported Core is the release that
+serves `v2.css`.
+
 ## App-paid capabilities
 
 Upgrade Core before deploying callers that use `appCaller()` or providers that
@@ -431,7 +448,7 @@ Ensure the normal browser sign-in methods remain available for confirmation.
 
 People must create personal API keys and passkeys in the browser. Automation
 that created personal API keys using OAuth tokens or API keys now receives
-`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/developer` instead.
+`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/security` instead.
 An older browser sign-in receives `403 REAUTHENTICATE` and requires signing in
 again. Resource and standalone service-account keys are unchanged.
 SSH public key changes of FreeIPA accounts follow the same rule: OAuth tokens,
@@ -624,7 +641,7 @@ unchanged; do not remove or replace them.
 | NATS JetStream 2.14.3+ | Registry, coordination, durable jobs, schedules and live events | Supply `NATS_SERVERS` and one `SYNC_NAMESPACE` shared by the deployment. Use persistent storage on three nodes (default `SYNC_REPLICAS=3`) and `max_payload: 16MB` for notebook updates. The JetStream account must fit every stream's configured byte limit times its replicas; see [Reserve JetStream storage](#reserve-jetstream-storage) for the budget per application. Production can use mounted credentials and TLS through `NATS_CREDS_FILE` and `NATS_TLS_CA_FILE`; both are optional in `compose.prod.yml`. The supplied Compose wires one shared credentials path into every application service; per-application NATS credentials or a separate system credential need per-service overrides of that shared environment. |
 | Valkey / Redis-compatible service | Rate limits, caches and short-lived authentication flows | Supply `REDIS_URL`. JWT browser sessions do not use Redis session storage. |
 | Private service network | Gateway-to-app traffic, public-key retrieval and Core broker calls | Make each advertised app address reachable. Do not publish individual app, database or coordination ports. Protect cross-host traffic with authenticated TLS or an equivalent protected transport. |
-| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. The gateway waits up to 4 minutes for an app's response headers and then answers 502; a reverse proxy in front of the gateway must wait at least 5 minutes for response headers. |
+| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Never let a proxy or optimizer strip HTML comments from pages (for example mod_pagespeed `remove_comments`): server-rendered islands carry their data in them and show an error without it. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. The gateway waits up to 4 minutes for an app's response headers and then answers 502; a reverse proxy in front of the gateway must wait at least 5 minutes for response headers. |
 | Clock synchronization | JWT expiry and short-lived invocations | Synchronize all hosts; invocation clock-skew tolerance is two seconds. |
 | Browser for diagrams | Mermaid diagrams in Notebooks and rendered Markdown | Users on Safari need Safari 17.4 or later (iOS and iPadOS 17.4 or later). Mermaid 12 targets ES2024 and is not transpiled for older browsers. |
 
@@ -956,7 +973,7 @@ or mutate real data without approval.
 | [Mail](/en/apps/mail) (`mail`) | Baseline; an unconnected mailbox is not proof of provider readiness | Mailbox synchronization and delivery require configured IMAP/SMTP endpoints, TLS, credentials and network-policy approval. Users connect their own mailboxes through IMAP/SMTP; managed Google/Microsoft browser authorization is not available. Incoming automations need Mail's workload credential and mandates; AI steps need AI configuration, Spaces actions need Spaces. Recipient suggestions and participant contacts need the contact-directory app, Contacts by default (**Administration → Mail → Contact directory** or `cld mail admin contact-directory`). | Verify a test mailbox connection and synchronization; send only to an approved test recipient. Exercise one permitted automation if enabled. |
 | [Notebooks](/en/apps/notebooks) (`notebooks`) | Baseline | Live collaboration requires WebSockets. Notes and attachments use Postgres. PDF export requires Gotenberg. External images additionally require outbound HTTPS from the Notebooks container to a public image address without redirects. An export reveals the server's egress address and the export time to the image host. S3 snapshots need per-notebook endpoint, region, bucket and credentials; they are optional. `notebooks.reindex_cron` and `notebooks.snapshot_cron` schedule maintenance. BM25 ranking is optional; see [Optional BM25 search ranking](#optional-bm25-search-ranking). | Edit a test note from two sessions; reload it and download an attachment. If snapshots are enabled, run and inspect one snapshot. |
 | [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Mail-backed invitations require Mail and an authorized sender/mailbox. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload; test invitations only if configured. |
-| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. | Create a test venue and verify its public status page and intended staff-only access. |
+| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. Menu images need the platform [object store](/en/docs/operations/object-store); without it, a save with a new menu image answers 503 `storage_not_configured` and everything else works. Image addresses are public to anyone who has them. | Create a test venue and verify its public status page and intended staff-only access. With an object store, save a menu item with an image and open its address without signing in. |
 
 ### Directory and utility applications
 
@@ -1953,6 +1970,21 @@ Rolling the Dashboard back keeps the `board` column but shows every widget to
 everyone whose settings were already converted, because their old settings are
 empty. After the rollout, open the dashboard, select **Edit**, move a widget,
 select **Done**, and reload: the widget stays where you put it.
+
+### Render dashboard widgets on the server
+
+The Dashboard's server render now asks Core for the board's widgets with the
+signed-in person's own credentials, through the same `POST /api/widgets/v1`
+the browser uses, and waits at most 160 ms. Widgets that answer in time are in
+the first page; the others load in the browser as before. It needs no
+configuration change. Each dashboard page view now makes one widget request
+from the Dashboard to Core before the page is sent, and the browser then asks
+only for the widgets still missing. A widget that answers within the budget is
+called once per view, as before. A widget that misses it is called twice: Core
+starts it for the server render, which stops waiting after 160 ms, and the
+browser asks for it again. Count that second call when an application's widget
+is slow. A Core without `POST /api/widgets/v1` answers with an error, and
+every widget then loads in the browser.
 
 ### Hold back browser notifications during quiet time
 

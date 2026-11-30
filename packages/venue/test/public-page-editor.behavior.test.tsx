@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
-import type { PublicSection, PublicStatus, Venue, VenueDashboard } from "../src/contracts";
+import {
+  MAX_PUBLIC_MENU_ITEMS,
+  MAX_PUBLIC_SECTIONS,
+  type PublicSection,
+  type PublicStatus,
+  type Venue,
+  type VenueDashboard,
+} from "../src/contracts";
 
 const flush = async () => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
@@ -249,6 +256,129 @@ describe("Venue public page editor on v2: reordering", () => {
       editor.cleanup();
       dom.cleanup();
     }
+  });
+
+  /** The open menu's entries named `label`, and the whole menu's words (a refusal stands as the heading over its entry). */
+  const openSectionMenu = async (dom: DomTestHarness, list: HTMLElement, title: string) => {
+    buttonNamed(list, `More actions for “${title}”`).click();
+    await flush();
+    const menu = dom.document.querySelector<HTMLElement>('[data-k2-part="Menu"]');
+    const entry = (label: string) =>
+      [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((item) => item.textContent?.includes(label));
+    return { text: menu?.textContent ?? "", entry };
+  };
+  const unavailable = (entry: HTMLElement | undefined) =>
+    entry !== undefined && (entry.getAttribute("aria-disabled") === "true" || entry.hasAttribute("data-disabled"));
+
+  test("while the order saves, a section's menu offers neither a copy nor a delete", async () => {
+    const dom = createDomTestHarness();
+    let finish: () => void = () => {};
+    const editor = await mountEditor(dom, {
+      sections: [section("Open01", "Opening week", 1), section("Menu01", "Lunch menu", 2)],
+      respond: () => new Promise((resolve) => (finish = () => resolve(Response.json([])))),
+    });
+    try {
+      buttonNamed(editor.list(), "Move up: Lunch menu").click();
+      await flush();
+      const saving = await openSectionMenu(dom, editor.list(), "Opening week");
+      expect(unavailable(saving.entry("Duplicate section"))).toBe(true);
+      expect(unavailable(saving.entry("Delete section"))).toBe(true);
+      saving.entry("Delete section")?.click();
+      await flush();
+      expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+      dom.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flush();
+
+      finish();
+      await flush();
+      const saved = await openSectionMenu(dom, editor.list(), "Opening week");
+      expect(unavailable(saved.entry("Duplicate section"))).toBe(false);
+      expect(unavailable(saved.entry("Delete section"))).toBe(false);
+    } finally {
+      editor.cleanup();
+      dom.cleanup();
+    }
+  });
+
+  test("a copy the server would refuse is unavailable and says why; any other copy stays available", async () => {
+    /** The Duplicate entry in the menu of the section titled `title`: whether it is unavailable, and what the menu says. */
+    const duplicateEntry = async (sections: PublicSection[], title: string) => {
+      const dom = createDomTestHarness();
+      const editor = await mountEditor(dom, { sections, respond: () => Response.json({}) });
+      try {
+        const menu = await openSectionMenu(dom, editor.list(), title);
+        return { disabled: unavailable(menu.entry("Duplicate section")), text: menu.text };
+      } finally {
+        editor.cleanup();
+        dom.cleanup();
+      }
+    };
+    const half = MAX_PUBLIC_MENU_ITEMS / 2 + 1;
+    const lunch: PublicSection = {
+      ...section("Menu01", "Lunch menu", 1),
+      kind: "menu",
+      content: { items: Array.from({ length: half }, (_, index) => ({ name: `Dish ${index}` })) },
+    };
+    const page = [lunch, section("Open01", "Opening week", 2)];
+
+    const menuCopy = await duplicateEntry(page, "Lunch menu");
+    expect(menuCopy.disabled).toBe(true);
+    expect(menuCopy.text).toContain(`A copy would make ${half * 2} of ${MAX_PUBLIC_MENU_ITEMS} menu items.`);
+    // A notice holds no menu items, so its copy fits below the section limit.
+    const noticeCopy = await duplicateEntry(page, "Opening week");
+    expect(noticeCopy.disabled).toBe(false);
+    expect(noticeCopy.text).not.toContain("A copy would make");
+
+    // A menu that still shows an image from another address waits until it is uploaded again; its own images copy.
+    const imageMenu = (image: string): PublicSection => ({
+      ...section("Menu02", "Cake menu", 1),
+      kind: "menu",
+      content: { items: [{ name: "Cheesecake", image }] },
+    });
+    const externalCopy = await duplicateEntry([imageMenu("https://images.example.org/cake.webp")], "Cake menu");
+    expect(externalCopy.disabled).toBe(true);
+    expect(externalCopy.text).toContain("Upload the external images again first");
+    const ownImage = `https://cloud.example.org/public/storage/venue/menu/${venue.id}/${"c".repeat(32)}.webp`;
+    expect((await duplicateEntry([imageMenu(ownImage)], "Cake menu")).disabled).toBe(false);
+
+    const full = Array.from({ length: MAX_PUBLIC_SECTIONS }, (_, index) =>
+      section(`Note${String(index).padStart(2, "0")}`, `Note ${index}`, index),
+    );
+    const atLimit = await duplicateEntry(full, "Note 0");
+    expect(atLimit.disabled).toBe(true);
+    expect(atLimit.text).toContain(`${MAX_PUBLIC_SECTIONS} of ${MAX_PUBLIC_SECTIONS} sections: delete one to add another.`);
+  });
+
+  test("the sections count toward the page limit, adding stops at it, and a page over it says what visitors miss", async () => {
+    const mount = async (sections: PublicSection[]) => {
+      const dom = createDomTestHarness();
+      const editor = await mountEditor(dom, { sections, respond: () => Response.json({}) });
+      const text = dom.root.textContent ?? "";
+      const add = buttonNamed(dom.root, "Add section");
+      const notice = dom.root.querySelector('[data-k2-part="Notice"][data-tone="warn"]')?.textContent ?? null;
+      editor.cleanup();
+      dom.cleanup();
+      return { text, addDisabled: add.disabled || add.getAttribute("aria-disabled") === "true", notice };
+    };
+    const below = await mount([section("Open01", "Opening week", 1), section("Note01", "Team day", 2, false)]);
+    expect(below.text).toContain(`2 of ${MAX_PUBLIC_SECTIONS} sections.`);
+    expect(below.addDisabled).toBe(false);
+    expect(below.notice).toBeNull();
+
+    const full = Array.from({ length: MAX_PUBLIC_SECTIONS }, (_, index) =>
+      section(`Note${String(index).padStart(2, "0")}`, `Note ${index}`, index, false),
+    );
+    const atLimit = await mount(full);
+    expect(atLimit.text).toContain(`${MAX_PUBLIC_SECTIONS} of ${MAX_PUBLIC_SECTIONS} sections: delete one to add another.`);
+    expect(atLimit.addDisabled).toBe(true);
+    // Drafts count toward saving, but visitors miss nothing, so no notice says they do.
+    expect(atLimit.notice).toBeNull();
+
+    const items = Array.from({ length: MAX_PUBLIC_MENU_ITEMS + 1 }, (_, index) => ({ name: `Dish ${index}` }));
+    const over = await mount([{ ...section("Menu01", "Lunch menu", 1), kind: "menu", content: { items } }]);
+    expect(over.notice).toContain(
+      `its visible sections are 1 with ${MAX_PUBLIC_MENU_ITEMS + 1} menu items, of at most ${MAX_PUBLIC_SECTIONS} and ${MAX_PUBLIC_MENU_ITEMS}.`,
+    );
   });
 
   test("a failed reorder falls back to the order the server confirmed and says why", async () => {

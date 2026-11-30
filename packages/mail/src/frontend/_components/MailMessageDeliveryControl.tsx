@@ -1,58 +1,21 @@
-import { navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, prompts, toast, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
-import { apiClient } from "../../api/client";
-import type { CancelScheduledSendResult, DeliveryRecoveryRecipientMode, MailDraft } from "../../contracts";
-import type { MessageDetail } from "../../service/messages";
-import { readApiError } from "./api-response";
-import { mailDraftHref } from "./mail-compose-route";
+import { Button, prompts, useLocale } from "@k2b/ui";
+import { createMemo, onCleanup, Show } from "solid-js";
+import type { DeliveryRecoveryRecipientMode } from "../../contracts";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
-import { mailSendFailureReason, messageDeliveryControlLabel, undoSendSecondsRemaining } from "./mail-message-presentation";
-import { buildMailListHref } from "./mail-navigation";
-
-type MessageDelivery = NonNullable<MessageDetail["delivery"]>;
-
-/** The send waits for its mailbox to be signed in again; its next look has no meaningful time. */
-const waitsForSignIn = (delivery: MessageDelivery): boolean =>
-  delivery.state === "scheduled" && delivery.lastErrorCode === "MAILBOX_AUTH_REQUIRED";
-
-const deliveryExplanation = (delivery: MessageDelivery, locale: string): string => {
-  const t = mailConversationUiMessages.resolve([locale]).t;
-  if (delivery.lastErrorCode === "SMTP_PARTIAL_ACCEPTANCE") {
-    return t.partialExplanation;
-  }
-  if (delivery.state === "unknown" || delivery.lastErrorCode === "AMBIGUOUS_SMTP_OUTCOME") {
-    return t.unknownExplanation;
-  }
-  if (waitsForSignIn(delivery)) return t.waitingForSignInExplanation;
-  if (delivery.state === "scheduled" && delivery.lastErrorCode === "SMTP_TRANSIENT_REJECTION") return t.transientRejectionExplanation;
-  if (delivery.state === "scheduled" && delivery.lastErrorCode) {
-    return t.retryExplanation({ attempt: delivery.attempt, total: delivery.maxAttempts });
-  }
-  if (["SENT_APPEND_FAILED", "SENT_COPY_LEASE_EXPIRED", "SENT_RECONCILIATION_FAILED"].includes(delivery.lastErrorCode ?? "")) {
-    return t.sentCopyExplanation;
-  }
-  if (["failed", "reconciled_unsent"].includes(delivery.state)) {
-    return `${mailSendFailureReason(delivery.lastErrorCode, locale)} ${t.remainsDraft}`;
-  }
-  return t.deliveryNeedsAttention;
-};
-
-const failedActionLabel = (delivery: MessageDelivery, locale: string): string => {
-  const t = mailConversationUiMessages.resolve([locale]).t;
-  const code = delivery.lastErrorCode ?? "";
-  if (["SMTP_NO_RECIPIENTS_ACCEPTED", "EENVELOPE"].includes(code)) return t.reviewRecipients;
-  if (code === "SMTP_DSN_UNSUPPORTED") return t.reviewDeliveryOptions;
-  if (code.includes("SIZE")) return t.editMessage;
-  return t.reviewResend;
-};
+import {
+  createMailDeliveryControl,
+  deliveryExplanation,
+  failedActionLabel,
+  type MailMessageDelivery,
+  waitsForSignIn,
+} from "./mail-delivery-control-state";
+import { messageDeliveryControlLabel } from "./mail-message-presentation";
 
 export default function MailMessageDeliveryControl(props: {
   mailboxId: string;
   requestUrl: string;
-  delivery: MessageDelivery;
+  delivery: MailMessageDelivery;
   canWrite: boolean;
   dateConfig: DateContext;
   onReconcile: () => Promise<void>;
@@ -61,27 +24,10 @@ export default function MailMessageDeliveryControl(props: {
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
-  const [now, setNow] = createSignal(Date.now());
-  let expiryTimer: number | undefined;
-  let reconciledSubmissionId: string | null = null;
   let scheduledDialogOpen = false;
   let closeScheduledDialog: (() => void) | null = null;
+  const { remainingSeconds, visible, cancel, recoveryDraft, openDraft } = createMailDeliveryControl(props);
 
-  const openDraft = (draftId: string) => {
-    if (props.onOpenDraft) return props.onOpenDraft(draftId);
-    const returnHref = buildMailListHref(new URL(props.requestUrl, window.location.origin));
-    navigateTo(mailDraftHref(props.mailboxId, draftId, returnHref));
-  };
-
-  const clearExpiryTimer = () => {
-    if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
-    expiryTimer = undefined;
-  };
-  const remainingSeconds = createMemo(() => undoSendSecondsRemaining(props.delivery.undoUntil, now()));
-  const visible = createMemo(() => {
-    if (!messageDeliveryControlLabel(props.delivery, props.canWrite)) return false;
-    return props.delivery.state !== "undo_window" || remainingSeconds() !== 0;
-  });
   const label = createMemo(() => {
     const action = messageDeliveryControlLabel(props.delivery, props.canWrite);
     const localizedAction =
@@ -108,73 +54,6 @@ export default function MailMessageDeliveryControl(props: {
                     : t().deliveryNeedsAttention;
     const remaining = remainingSeconds();
     return action && props.delivery.state === "undo_window" && remaining !== null ? `${localizedAction} · ${remaining}s` : localizedAction;
-  });
-
-  const reconcileAfterExpiry = () => {
-    if (reconciledSubmissionId === props.delivery.submissionId) return;
-    reconciledSubmissionId = props.delivery.submissionId;
-    void props.onReconcile().catch(() => undefined);
-  };
-
-  createEffect(() => {
-    clearExpiryTimer();
-    const submissionId = props.delivery.submissionId;
-    const undoUntil = props.delivery.state === "undo_window" ? props.delivery.undoUntil : null;
-    if (reconciledSubmissionId !== submissionId) reconciledSubmissionId = null;
-    if (!undoUntil || typeof window === "undefined") return;
-    const deadline = Date.parse(undoUntil);
-    if (!Number.isFinite(deadline)) return;
-
-    const tick = () => {
-      const current = Date.now();
-      setNow(current);
-      const remainingMilliseconds = deadline - current;
-      if (remainingMilliseconds <= 0) {
-        clearExpiryTimer();
-        reconcileAfterExpiry();
-        return;
-      }
-      const nextSecond = remainingMilliseconds % 1000 || 1000;
-      expiryTimer = window.setTimeout(tick, Math.min(remainingMilliseconds, nextSecond + 20));
-    };
-    tick();
-  });
-
-  const cancel = mutations.create<CancelScheduledSendResult, { submissionId: string }, { state: MessageDelivery["state"] }>({
-    onBefore: () => ({ state: props.delivery.state }),
-    mutation: async ({ submissionId }, { abortSignal }) => {
-      const route = apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"];
-      const response = await route.cancel.$post(
-        {
-          param: { mailboxId: props.mailboxId, scheduledSendId: submissionId },
-          json: { disposition: "draft" },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, t().undoSendFailed));
-      return await response.json();
-    },
-    onSuccess: (result, context) => {
-      toast.success(context?.state === "scheduled" ? t().scheduledCancelledDraft : t().sendUndone);
-      openDraft(result.draftId);
-    },
-    onError: (error) => toast.error(error.message),
-  });
-
-  const recoveryDraft = mutations.create<MailDraft, { mode: DeliveryRecoveryRecipientMode }>({
-    mutation: async ({ mode }, { abortSignal }) => {
-      const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"]["recovery-draft"].$post(
-        {
-          param: { mailboxId: props.mailboxId, scheduledSendId: props.delivery.submissionId },
-          json: { recipientMode: mode, includeAttachments: true, idempotencyKey: crypto.randomUUID() },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, t().recoveryDraftFailed));
-      return response.json();
-    },
-    onSuccess: (draft) => openDraft(draft.id),
-    onError: (error) => toast.error(error.message),
   });
 
   const openDeliveryDetails = async () => {
@@ -347,11 +226,8 @@ export default function MailMessageDeliveryControl(props: {
   };
 
   onCleanup(() => {
-    clearExpiryTimer();
     closeScheduledDialog?.();
     closeScheduledDialog = null;
-    cancel.abort();
-    recoveryDraft.abort();
   });
 
   return (

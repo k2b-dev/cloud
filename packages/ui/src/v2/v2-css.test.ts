@@ -72,7 +72,8 @@ test("there is one hairline of 1 px, and the radii and heights are the tokens", 
 
 test("dark mode redefines only colours and shadows, never a measure", () => {
   const dark = declarations(
-    '.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),\n.k2-ui.dark,\n.k2-ui[data-theme="dark"]',
+    '.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),\n  .k2-ui.dark,\n  .k2-ui[data-theme="dark"]',
+    "screen",
   );
   expect(dark.size).toBeGreaterThan(20);
   for (const [property, value] of dark) {
@@ -82,6 +83,18 @@ test("dark mode redefines only colours and shadows, never a measure", () => {
   }
   // Every colour the dark theme sets exists in light first.
   for (const property of dark.keys()) expect(scope.has(property)).toBe(true);
+});
+
+// Paper is light (`Pane print`): every rule of the dark theme stands under `@media screen`, so a dark page prints with
+// the one set of light values, its app colour and its marks included.
+test("the dark theme is for the screen only", () => {
+  const offScreen: string[] = [];
+  root.walkRules((rule) => {
+    if (!/\.dark\b|data-theme="dark"/.test(rule.selector)) return;
+    const media = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule).params : undefined;
+    if (media !== "screen") offScreen.push(rule.selector.split("\n")[0]!);
+  });
+  expect(offScreen).toEqual([]);
 });
 
 type SelectorNode = selectorParser.Node;
@@ -142,7 +155,8 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // on-screen keyboard, on the toast region, so a toast stays above the keyboard); the page or the platform sets the one
 // colour of its app, and the platform may set its readable ink; core's tree writes the level of each item
 // (`--tree-level`). v2.css may read them, never define them.
-// the ui-sdk core writes the colour of a colour picker and the gradients of its surface and slider on their parts
+// the ui-sdk core writes the colour of a colour picker and the gradients of its surface and slider on their parts, and
+// the share of a star a rating covers (`--rating-fill`, 0 to 1) on each star
 const foreignVariables = new Set([
   "--anchor-width",
   "--available-height",
@@ -153,10 +167,13 @@ const foreignVariables = new Set([
   "--color-area-background",
   "--color-slider-background",
   "--tree-level",
+  "--rating-fill",
 ]);
 
 test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   const problems: string[] = [];
+  /** The print rules of the page itself, after its mark: all else hides, the way to the printing pane opens. */
+  const pageRules = new Set(["body :not([data-k2-print-path], [data-print-region], [data-print-region] *)", "[data-k2-print-path]"]);
   root.walkDecls((declaration) => {
     if (declaration.prop.startsWith("--") && !declaration.prop.startsWith("--k2-")) problems.push(`custom property ${declaration.prop}`);
     for (const match of declaration.value.matchAll(/var\(\s*(--[\w-]+)/g))
@@ -165,6 +182,17 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   root.walkRules((rule: Rule) => {
     // the steps of a keyframes rule are no selectors
     if (rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as postcss.AtRule).name)) return;
+    // On paper a printing `Pane` marks the page (`html[data-k2-print]`) and its way to it, so its print rules start
+    // there. What follows the mark stands below `.k2-ui`, except the two rules of the page itself, which hide all
+    // else and open the way: they name only the marks.
+    if (rule.parent?.type === "atrule" && (rule.parent as postcss.AtRule).params === "print") {
+      for (const selector of rule.selectors) {
+        const rest = selector.replace(/^html\[data-k2-print\]\s+/, "");
+        if (rest !== selector && pageRules.has(rest)) continue;
+        problems.push(...namespaceProblems(rest));
+      }
+      return;
+    }
     problems.push(...namespaceProblems(rule.selector));
   });
   expect(problems).toEqual([]);

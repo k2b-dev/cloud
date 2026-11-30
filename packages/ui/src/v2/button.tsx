@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Face, Icon } from "./marks";
+import { ActionMenu } from "./menu";
 import type { Action, OnNavigate, Person } from "./types";
 
 type ButtonBase = {
@@ -46,8 +47,22 @@ type ButtonBase = {
   pressed?: boolean;
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
-  /** Stays in a head on the phone, where the other actions move into the menu. */
+  /**
+   * @deprecated Every control of a head stays on the phone now; only `floats` leaves it. `keep` changes nothing and
+   * goes with the next breaking release.
+   */
   keep?: boolean;
+  /**
+   * The page's main action in its head that `Workspace`'s `primary` repeats: on the phone the floating button stands
+   * for it, so the head lets it go there (one primary per page). A head left with nothing but its path and search
+   * then gives way to the host's bar; any other control keeps the head.
+   */
+  floats?: boolean;
+  /**
+   * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
+   * stands for the x there, so the head lets it go: the detail has one way back.
+   */
+  closes?: boolean;
   /**
    * A hint under the pointer, for a button whose words give way to its symbol in a narrow place (the bar of a
    * selection). An icon button shows its label as the hint by itself.
@@ -119,6 +134,8 @@ export const Button = (props: ButtonProps) => {
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
+      data-floats={props.floats ? "" : undefined}
+      data-closes={props.closes ? "" : undefined}
     >
       <>
         <Show when={props.avatar} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
@@ -153,35 +170,51 @@ export const ActionButton = (props: {
   about?: string;
 }) => (
   <Show
-    when={props.iconOnly && props.action.icon}
+    when={!props.action.items}
+    // further choices: the action opens them as its menu, with its words or, in a tight place, its symbol alone
     fallback={
-      <Button
+      <ActionMenu
         variant={props.variant}
         icon={props.action.icon}
-        forward={props.action.forward}
-        title={props.titled ? props.action.label : undefined}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
+        label={props.action.label}
         disabled={props.action.disabled}
+        items={props.action.items ?? []}
       >
-        {props.action.label}
-      </Button>
+        {props.iconOnly && props.action.icon ? undefined : props.action.label}
+      </ActionMenu>
     }
   >
-    {(icon) => (
-      <Button
-        variant={props.variant}
-        icon={icon()}
-        label={props.action.label}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
-        disabled={props.action.disabled}
-      />
-    )}
+    <Show
+      when={props.iconOnly && props.action.icon}
+      fallback={
+        <Button
+          variant={props.variant}
+          icon={props.action.icon}
+          forward={props.action.forward}
+          title={props.titled ? props.action.label : undefined}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        >
+          {props.action.label}
+        </Button>
+      }
+    >
+      {(icon) => (
+        <Button
+          variant={props.variant}
+          icon={icon()}
+          label={props.action.label}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        />
+      )}
+    </Show>
   </Show>
 );
 

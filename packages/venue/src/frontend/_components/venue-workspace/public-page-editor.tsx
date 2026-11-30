@@ -22,10 +22,14 @@ import {
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import {
+  isExternalMenuImage,
+  MAX_PUBLIC_MENU_ITEMS,
+  MAX_PUBLIC_SECTIONS,
   type PublicSection,
   type PublicSectionInput,
   type PublicStatus,
   PublicStatusSchema,
+  publicMenuItemCount,
   type Venue,
   type VenueDashboard,
   type VenueInput,
@@ -167,6 +171,25 @@ export function PublicPageEditor(props: {
     const byId = new Map(props.dashboard.sections.map((section) => [section.id, section]));
     return [...ids.flatMap((id) => byId.get(id) ?? []), ...props.dashboard.sections.filter((section) => !ids.includes(section.id))];
   };
+  // Saving refuses more sections or menu items than the page holds, drafts included; the list stops at the same
+  // limits. A page saved before them shows every section here, and a notice says what visitors miss of the visible ones.
+  const itemsIn = (sections: PublicSection[]) => sections.reduce((sum, section) => sum + publicMenuItemCount(section), 0);
+  const sectionTotal = () => props.dashboard.sections.length;
+  const menuItemTotal = () => itemsIn(props.dashboard.sections);
+  const atSectionLimit = () => sectionTotal() >= MAX_PUBLIC_SECTIONS;
+  const visibleSections = () => props.dashboard.sections.filter((section) => section.enabled);
+  const overLimits = () => visibleSections().length > MAX_PUBLIC_SECTIONS || itemsIn(visibleSections()) > MAX_PUBLIC_MENU_ITEMS;
+  /** Why saving would refuse a copy of `section`, as the server decides it; `null` when the copy fits. */
+  const copyRefusal = (section: PublicSection): string | null => {
+    if (atSectionLimit()) return t().sectionLimitHint({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS });
+    const items = publicMenuItemCount(section);
+    const total = menuItemTotal() + items;
+    if (items > 0 && total > MAX_PUBLIC_MENU_ITEMS) return t().copyMenuItemsTooMany({ count: total, max: MAX_PUBLIC_MENU_ITEMS });
+    // A new section takes no image from another address, so a copy waits until those images are uploaded again.
+    const images = Array.isArray(section.content.items) ? section.content.items.map((item) => (item as { image?: unknown })?.image) : [];
+    return images.some((image) => isExternalMenuImage(image, venue().id)) ? t().copyExternalImages : null;
+  };
+
   /** Adding, copying, deleting, and reordering change the set of sections, so they wait for each other. */
   const SET_KEY = "sections:set";
   const sectionKey = (id: string) => `section:${id}`;
@@ -284,6 +307,7 @@ export function PublicPageEditor(props: {
       venueId: venue().id,
       nextPosition: Math.max(0, ...props.dashboard.sections.map((section) => section.position)) + 1,
       publicPageEnabled: venue().publicEnabled,
+      otherMenuItems: menuItemTotal(),
     };
     return runPromptedAction(
       () =>
@@ -294,6 +318,8 @@ export function PublicPageEditor(props: {
               guardDismiss={context.setDismissHandler}
               nextPosition={intent.nextPosition}
               publicPageEnabled={intent.publicPageEnabled}
+              otherMenuItems={intent.otherMenuItems}
+              venueId={intent.venueId}
               submit={async (input) => {
                 const response = await apiClient.venues[":id"].sections.$post({ param: { id: intent.venueId }, json: input });
                 return response.ok ? null : await readError(response, t().addSectionFailed);
@@ -313,6 +339,7 @@ export function PublicPageEditor(props: {
       venueId: venue().id,
       section: { ...section, content: { ...section.content } },
       publicPageEnabled: venue().publicEnabled,
+      otherMenuItems: menuItemTotal() - publicMenuItemCount(section),
     };
     return runPromptedAction(
       () =>
@@ -324,6 +351,8 @@ export function PublicPageEditor(props: {
               initial={intent.section}
               nextPosition={intent.section.position}
               publicPageEnabled={intent.publicPageEnabled}
+              otherMenuItems={intent.otherMenuItems}
+              venueId={intent.venueId}
               title={t().editPublicSection}
               submitLabel={t().saveSection}
               submit={async ({ position: _position, ...patch }) => {
@@ -400,7 +429,15 @@ export function PublicPageEditor(props: {
     },
     "separator",
     { label: t().editPublicSection, icon: "pencil", disabled: prompting(), onClick: () => void openEdit(section) },
-    { label: t().duplicateSection, icon: "copy", disabled: actions.pending(SET_KEY), onClick: () => duplicate(section) },
+    // A copy the server would refuse names the reason in the menu, where the entry is.
+    // k2b-ui gap: a v2 menu entry has no description; the reason stands as the quiet heading over the entry.
+    ...((): MenuEntry[] => {
+      const refusal = copyRefusal(section);
+      const entry = { label: t().duplicateSection, icon: "copy", onClick: () => duplicate(section) };
+      return refusal === null
+        ? [{ ...entry, disabled: actions.pending(SET_KEY) }]
+        : [{ title: refusal, items: [{ ...entry, disabled: true }] }];
+    })(),
     {
       label: t().deleteSection,
       icon: "trash",
@@ -437,11 +474,30 @@ export function PublicPageEditor(props: {
           icon="layout-list"
           title={t().sections}
           count={sections().length}
-          summary={t().sectionsDescription}
+          summary={`${t().sectionsDescription} ${
+            atSectionLimit()
+              ? t().sectionLimitHint({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
+              : t().sectionCount({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
+          }`}
           actions={[
-            { label: t().addSection, icon: "plus", disabled: actions.pending(SET_KEY) || prompting(), onClick: () => void openAdd() },
+            {
+              label: t().addSection,
+              icon: "plus",
+              disabled: actions.pending(SET_KEY) || prompting() || atSectionLimit(),
+              onClick: () => void openAdd(),
+            },
           ]}
         >
+          <Show when={overLimits()}>
+            <Notice tone="warn">
+              {t().pageOverLimits({
+                sections: visibleSections().length,
+                items: itemsIn(visibleSections()),
+                maxSections: MAX_PUBLIC_SECTIONS,
+                maxItems: MAX_PUBLIC_MENU_ITEMS,
+              })}
+            </Notice>
+          </Show>
           <Show when={sections().length > 0} fallback={<Empty icon="layout-list" text={t().noSections} />}>
             <List label={t().sections}>
               <For each={sections()}>
