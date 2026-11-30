@@ -1,4 +1,4 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { query } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -23,6 +23,7 @@ import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { apiFailure } from "./file-preview";
+import { TemplateAccessNote } from "./TemplateAccessNote";
 
 async function read<T>(response: { ok: boolean; json: () => Promise<T> }, fallback: string): Promise<T> {
   if (!response.ok) return apiFailure(response, fallback);
@@ -102,7 +103,8 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
         revokeAccess: async (accessId) => {
           await read(await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: item.id, accessId } }), t().failed);
         },
-        extraSections: <InlineGuidance>{t().grantsHint}</InlineGuidance>,
+        // the dialog is v2: its own note in v2 type, after the list
+        extraSections: <TemplateAccessNote text={t().grantsHint} />,
         signal: owner.signal,
       });
     } catch (error) {
