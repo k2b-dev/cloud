@@ -8,7 +8,10 @@ export const CodeRouteSchema = z
       .string()
       .min(1)
       .max(200)
-      .regex(/^\/(?:[A-Za-z0-9_-]+|:[A-Za-z][A-Za-z0-9_]*)(?:\/(?:[A-Za-z0-9_-]+|:[A-Za-z][A-Za-z0-9_]*))*\/?$|^\/$/)
+      // Literal segments may hold dots, for files such as `/export.csv` or `/vendor/chart.js`, but never be `.` or `..`.
+      .regex(
+        /^\/(?:(?!\.\.?(?:\/|$))[A-Za-z0-9._-]+|:[A-Za-z][A-Za-z0-9_]*)(?:\/(?:(?!\.\.?(?:\/|$))[A-Za-z0-9._-]+|:[A-Za-z][A-Za-z0-9_]*))*\/?$|^\/$/,
+      )
       .refine((path) => {
         const names = path.split("/").filter((s) => s.startsWith(":"));
         return new Set(names).size === names.length;

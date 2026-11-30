@@ -129,6 +129,16 @@ test("signed-in pages receive only the visitor projection; unsigned requests nev
   expect(JSON.stringify(signed.calls)).not.toContain("fixture-session");
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+test("a Code's root without its slash moves to the slash, so the page's relative addresses stay below the Code", async () => {
+  const signed = hosting(false, true);
+  for (const method of ["GET", "HEAD"]) {
+    const response = await signed.router.request(`/code/${codeId}?week=45`, { method });
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`/code/${codeId}/?week=45`);
+  }
+  expect(signed.calls).toHaveLength(0);
+  expect((await signed.router.request(`/code/${codeId}/`)).status).toBe(200);
+});
 test("a browser visitor without a session goes to sign-in and comes back to the page; requests keep the stable code", async () => {
   const privatePage = hosting();
   const opened = await privatePage.router.request(`/code/${codeId}/?week=45`, { headers: { Accept: "text/html" } });
