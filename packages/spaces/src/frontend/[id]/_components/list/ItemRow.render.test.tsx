@@ -207,16 +207,17 @@ test("a past event reads quiet, a late task says how late on the phone, and a wr
 
 // Grouped by day, the group names the day and a timed task shows its time of day, as an event does (mockup v6, "12:00").
 test("in a list grouped by day a timed task shows its time, a date-only one none", () => {
-  const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
-  expect(timed).toMatch(/class="sl-when[^"]*"[^>]*>12:00</);
-  // An event keeps its bare calendar mark.
-  const event = renderRow(task({ startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" }), true, "en", null, true);
-  expect(leadOf(event)).toContain('class="ti ti-calendar-event"');
-  const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
-  expect(dateOnly).not.toMatch(/>\d{1,2}:\d{2}</);
-  // The Overdue group holds many days: an overdue row says its day, short as the mockup's column ("Thu 26", "17 Aug").
+  // The rows are on the frozen day, so none of them is late; on the real clock they would turn late after that day.
   setSystemTime(new Date("2026-11-30T09:40:00Z"));
   try {
+    const timed = renderRow(task({ deadline: "2026-11-30T11:00:00.000Z" }), true, "en", null, true);
+    expect(timed).toMatch(/class="sl-when[^"]*"[^>]*>12:00</);
+    // An event keeps its bare calendar mark.
+    const event = renderRow(task({ startsAt: "2026-11-30T09:00:00.000Z", endsAt: "2026-11-30T10:00:00.000Z" }), true, "en", null, true);
+    expect(leadOf(event)).toContain('class="ti ti-calendar-event"');
+    const dateOnly = renderRow(task({ deadline: "2026-11-30", deadlineAllDay: true }), true, "en", null, true);
+    expect(dateOnly).not.toMatch(/>\d{1,2}:\d{2}</);
+    // The Overdue group holds many days: an overdue row says its day, short as the mockup's column ("Thu 26", "17 Aug").
     expect(renderRow(task({ deadline: "2026-11-26T15:00:00.000Z" }), true, "en", null, true)).toMatch(
       /class="sl-when sl-bad"[^>]*>Thu 26</,
     );
