@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
@@ -271,14 +272,11 @@ test("a chosen document converts to Markdown, and a refused one says why at the 
         await (await chooser).setFiles({ name: "angebot-1047.docx", mimeType: "application/octet-stream", buffer: Buffer.from("fixture") });
       };
       await choose();
-      // one head row: the converted document is the last step of the path, no status row under the head
-      // (on the phone the path gives way to the shell's bar, so it is only attached there)
-      await page
-        .locator('[data-k2-part="Path"]')
-        .getByText("angebot-1047.docx")
-        .waitFor({ state: width > 768 ? "visible" : "attached" });
+      // the converted document names itself once, in its tinted head; no head row (head rule), no status row
+      await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
+      expect(await page.locator('[data-k2-part="Path"]').count()).toBe(0);
       expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
-      expect(await page.getByRole("group", { name: "Reines Markdown, extrahiert aus angebot-1047.docx" }).textContent()).toContain(
+      expect(await page.getByRole("region", { name: "Reines Markdown, extrahiert aus angebot-1047.docx" }).textContent()).toContain(
         "# Angebot 1047",
       );
       refuse = true;
@@ -332,6 +330,30 @@ test("Markdown becomes a PDF in the preview, and a change marks it stale", async
     await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
   } finally {
     await page.close();
+  }
+}, 30_000);
+
+// The ported document screen (u2-tools-mockup v1) is drawn in a Canvas, which the layout rules do not measure; axe
+// checks what a person with assistive technology meets there: the file's head, both columns and the reading text.
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../ui")), "utf8");
+test("the ported Document to Markdown screen passes axe at 1440 and 390 px", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(`${server.url.href}?screen=document-result`);
+      await page.locator(".dm-head h1").waitFor();
+      await page.addScriptTag({ content: axeSource });
+      const violations = await page.evaluate(async () => {
+        const axe = (
+          window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string }[] }> } }
+        ).axe;
+        const result = await axe.run({ include: [[".dm"]] }, { resultTypes: ["violations"] });
+        return result.violations.map((violation) => violation.id);
+      });
+      expect({ width, violations }).toEqual({ width, violations: [] });
+    } finally {
+      await page.close();
+    }
   }
 }, 30_000);
 

@@ -1,4 +1,4 @@
-import { Band, Bar, Empty, Facts, Icon, Inline, Pane, Path, Prose, Section, Text, Workspace } from "@k2b/ui/v2";
+import { Band, Bar, Empty, Facts, Icon, Inline, Pane, Prose, Section, Text, Workspace } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 
 /** What the review page shows, read once on the server; the page has no island. */
@@ -22,14 +22,14 @@ export type MailDraftReviewChanged = {
   current: { label: string; href: string };
 };
 
-const head = (props: { mailbox: { name: string; href: string }; subject: string }) => (
-  <Bar
-    start={<Path label={props.mailbox.name} items={[{ label: props.mailbox.name, href: props.mailbox.href }, { label: props.subject }]} />}
-  />
-);
+/**
+ * The head names the draft: its subject is what the page is about, with its facts under it (HEAD RULE: a head shows the
+ * object, not the place; the way to the mailbox is the browser's and the page title's).
+ */
+const head = (props: { subject: string }) => <Bar start={<Text type="lead">{props.subject}</Text>} />;
 
 /**
- * A draft as it is put up for review, on UI v2: the place in the head, why it is shown (read only, or the version under
+ * A draft as it is put up for review, on UI v2: its subject in the head, why it is shown (read only, or the version under
  * review), its recipients, its text and its attachments. Rendered on the server; nothing on it can change the draft.
  */
 export function MailDraftReviewV2(props: MailDraftReviewData) {
