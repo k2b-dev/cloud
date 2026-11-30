@@ -2795,6 +2795,27 @@
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
 }
+/* A group inside one list (ListGroup): a small quiet label with its count over its rows, a quiet line under it; the line
+   of the row before it is not in sight, so no two lines meet. */
+.k2-ui .k2-list-group {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 12px var(--k2-edge) 6px;
+  border-bottom: var(--k2-hairline-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-list-group-count::before {
+  content: "· ";
+}
+/* The label stands one pixel up, over the line of the row before it, on its own surface: a selector from the label
+   back to that row (`:has(+ …)`) would cost every page that redraws many nodes its time in WebKit (island-css cost). */
+.k2-ui .k2-list > .k2-list-group:not(:first-child) {
+  margin-top: -1px;
+  background: var(--k2-surface);
+}
 /* A task's tick (Row tick): a round face of 18 px in the lead, never the square box of a selection. Its check is
    always there: the pointer over it shows it in the colour of done, done fills the face; nothing moves. A done row's
    title is struck through and quiet. On a touch screen the box takes 44 px around the face. */
