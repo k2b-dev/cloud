@@ -617,11 +617,13 @@ color, and the quiet footer with the legal links, the language and the theme.
 - Without `plate`, the plate is the operator's: the installation's logo and
   its name from the `app.name` setting, which every application's settings
   snapshot holds. The application reads nothing for it.
-- A place gives its own `plate`: its `mark` (a Tabler icon or a picture on its
-  color, `#rrggbb` or `#rgb`), its `name`, one quiet `meta` line, and at most
-  one `action`, the page's one primary. The color washes the top and paints
-  the primary, worked out on the server. The operator then stands quietly in
-  the footer.
+- A place gives its own `plate`: its `mark` (a Tabler icon or a picture,
+  shown as a strong 44 px tile in its color, `#rrggbb` or `#rgb`), its
+  `name`, one quiet `meta` line, and at most one `action`, the page's one
+  primary. The color washes the top and paints the tile and the primary,
+  worked out on the server. The operator then stands quietly in the footer.
+- On the phone the column starts at the top, the name is a size smaller, and
+  the plate's `action` takes the full width under the name.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside
