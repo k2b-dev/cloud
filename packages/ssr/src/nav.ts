@@ -17,6 +17,7 @@ import {
   startViewTransition,
   swapOvertakes,
 } from "./nav-history";
+import { islandOwnedLinks } from "./nav-prefetch";
 
 export {
   captureScroll,
@@ -195,9 +196,12 @@ export function Link(props: LinkProps) {
         return local.href;
       },
       onClick: handleClick,
-      // The island owns this click: a page fetched for it ahead would go unused.
-      get "data-nav-prefetch"() {
-        return local.onNavigate ? "off" : undefined;
+      // The island owns this click: a page fetched for it ahead would go unused. A mark outside the markup keeps
+      // the anchor the same as the server rendered it.
+      ref: (anchor: HTMLAnchorElement) => {
+        if (local.onNavigate) islandOwnedLinks().add(anchor);
+        const ref: unknown = anchorProps.ref;
+        if (typeof ref === "function") ref(anchor);
       },
     }),
   );

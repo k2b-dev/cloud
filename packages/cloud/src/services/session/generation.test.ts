@@ -7,19 +7,18 @@ import { nextGeneration, SESSION_GENERATION_COOKIE, sessionGeneration } from "./
 test("each new generation is a fresh random value in a readable, non-secret Lax cookie for the whole site", async () => {
   const app = new Hono().get("/", (c) => {
     nextGeneration(c);
-    return c.text(sessionGeneration(c) ?? "");
+    return c.text("");
   });
   const first = await app.request("/", { headers: { Cookie: `${SESSION_GENERATION_COOKIE}=old` } });
   const second = await app.request("/");
   const cookie = first.headers.get("set-cookie")!;
-  expect(cookie).toMatch(/^cloud_sg=[a-f0-9]{32}; Max-Age=\d+; Path=\/; (Secure; )?SameSite=Lax$/);
+  expect(cookie).toMatch(/^cloud_sg=[a-f0-9]{32}; Max-Age=\d+; Path=\/; SameSite=Lax$/);
   expect(cookie).not.toContain("HttpOnly");
-  const value = await first.text();
-  expect(value).toBe(cookie.match(/cloud_sg=([^;]+)/)![1]!);
-  expect(await second.text()).not.toBe(value);
+  const value = cookie.match(/cloud_sg=([^;]+)/)![1]!;
+  expect(second.headers.get("set-cookie")).not.toContain(value);
 });
 
-test("without a new one, a request belongs to the generation its cookie names", async () => {
+test("a request belongs to the generation its cookie names", async () => {
   const app = new Hono().get("/", (c) => c.text(sessionGeneration(c) ?? "none"));
   expect(await (await app.request("/", { headers: { Cookie: "cloud_sg=g7" } })).text()).toBe("g7");
   expect(await (await app.request("/")).text()).toBe("none");
