@@ -262,14 +262,18 @@
   gap: 12px;
 }
 
-.core-visit .cv-changed-mark {
+.core-visit .cv-mark {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   border-radius: var(--k2-r-mark);
-  background: var(--k2-surface);
+  background: color-mix(in srgb, currentColor 8%, var(--k2-surface));
   font-size: 18px;
+}
+
+.core-visit .cv-changed .cv-mark {
+  background: var(--k2-surface);
 }
 
 .core-visit .cv-changed-when {

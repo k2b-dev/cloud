@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
+import type { ConsentDocument } from "../src/pages/auth/ConsentForm.island";
 
 const accept = mock(async (_input: unknown) => new Response(null, { status: 204 }));
 // Signing out (the logout call and clearing this person's data on the device) has its own tests in
@@ -35,13 +36,16 @@ describe("explicit first-login acceptance", () => {
           userId: "user-1",
           version: "a".repeat(64),
           redirectTo: "/app/contacts",
-          documents: [
-            { kind: "terms", href: "/legal/terms", meta: "About 6 minutes", unchanged: "Unchanged" },
-            { kind: "privacy", href: "/legal/privacy", meta: "About 9 minutes", unchanged: "Unchanged" },
-          ].map((document) =>
-            changed && document.kind === "terms"
-              ? { ...document, change: { when: "Changed on November 28, 2026", meta: "about 6 minutes", points: ["Groups get 50 GB."] } }
-              : document,
+          documents: (
+            [
+              { kind: "terms", href: "/legal/terms", meta: "About 6 minutes", unchanged: "Unchanged" },
+              { kind: "privacy", href: "/legal/privacy", meta: "About 9 minutes", unchanged: "Unchanged" },
+            ] satisfies ConsentDocument[]
+          ).map(
+            (document): ConsentDocument =>
+              changed && document.kind === "terms"
+                ? { ...document, change: { when: "Changed on November 28, 2026", meta: "about 6 minutes", points: ["Groups get 50 GB."] } }
+                : document,
           ),
           changedSince: changed?.changedSince,
         }),

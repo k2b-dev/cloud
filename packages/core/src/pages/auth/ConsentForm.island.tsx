@@ -1,9 +1,9 @@
 import { signOutBrowserSession } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Mark, Notice } from "@k2b/ui/v2";
+import { Button, Check, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
-import { VisitAction, VisitChangedDocs, VisitDocs, VisitGap, VisitQuiet, VisitTask } from "../visitor.port";
+import { VisitAction, VisitChangedDocs, VisitDocs, VisitGap, VisitMark, VisitQuiet, VisitTask } from "../visitor.port";
 import { authMessages } from "./messages";
 
 /**
@@ -19,7 +19,11 @@ export type ConsentDocument = {
   change?: { when: string; meta: string; points: readonly string[] };
 };
 
-const documentMark = { terms: { icon: "file-text", color: "#2563eb" }, privacy: { icon: "shield-lock", color: "#0d9488" } } as const;
+// the documents' colours of the mockup: the blue and the teal ink
+const documentMark = {
+  terms: { icon: "file-text", color: "var(--k2-blue-ink)" },
+  privacy: { icon: "shield-lock", color: "#0f766e" },
+} as const;
 
 /**
  * The consent: the documents to read, one box to agree, and the way out that signs out. At first use it asks for
@@ -76,7 +80,7 @@ export default function ConsentForm(props: {
   // which of the documents changed, for the words of the title, the sentence and the box
   const which = () => (changed().length > 1 ? "both" : (changed()[0]?.kind ?? "terms"));
   const name = (kind: ConsentDocument["kind"]) => (kind === "terms" ? t().terms : t().privacy);
-  const mark = (kind: ConsentDocument["kind"]) => <Mark icon={documentMark[kind].icon} color={documentMark[kind].color} />;
+  const mark = (kind: ConsentDocument["kind"]) => <VisitMark icon={documentMark[kind].icon} color={documentMark[kind].color} />;
   return (
     <VisitTask
       title={changed().length ? t().consentChangedTitle({ which: which() }) : t().consentTitle}
@@ -108,7 +112,7 @@ export default function ConsentForm(props: {
         <VisitChangedDocs
           changed={changed().map((document) => ({
             icon: documentMark[document.kind].icon,
-            color: document.kind === "terms" ? "var(--k2-blue-ink)" : documentMark.privacy.color,
+            color: documentMark[document.kind].color,
             name: name(document.kind),
             when: document.change?.when ?? "",
             meta: document.change?.meta ?? "",

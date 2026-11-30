@@ -149,6 +149,13 @@ export const VisitDocs = (props: { docs: readonly VisitDoc[] }) => (
   </div>
 );
 
+/** The sign of a document, 32 px: its symbol in its colour on a tint of it (on a changed document's tint, on the surface). */
+export const VisitMark = (props: { icon: string; color: string }) => (
+  <span class="cv-mark" style={{ color: props.color }} aria-hidden="true">
+    <i class={`ti ti-${props.icon}`} />
+  </span>
+);
+
 /** A document that changed since the visitor agreed: when it changed, what the operator says is new, and where to read it. */
 export type VisitChange = {
   icon: string;
@@ -172,9 +179,7 @@ export const VisitChangedDocs = (props: { changed: readonly VisitChange[]; uncha
       {(doc) => (
         <div class="cv-changed">
           <div class="cv-changed-head">
-            <span class="cv-changed-mark" style={{ color: doc.color }} aria-hidden="true">
-              <i class={`ti ti-${doc.icon}`} />
-            </span>
+            <VisitMark icon={doc.icon} color={doc.color} />
             <span class="cv-row-text">
               <span class="cv-row-name">{doc.name}</span>
               <span class="cv-row-meta">
