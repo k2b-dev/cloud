@@ -74,6 +74,43 @@ test("field action: in the 20 px label line, the field keeps its height, a press
   });
 });
 
+test("field action with an address reads as a link in the link colour; an error carries its sign before its words", async () => {
+  await withPage(async (page) => {
+    const password = field(page, "Passwort");
+    const link = password.getByRole("link", { name: "Passwort vergessen?" });
+    const deed = page.getByRole("button", { name: "Auf Standard zurücksetzen" });
+    const colour = (locator: typeof link) => locator.evaluate((element) => getComputedStyle(element).color);
+    const blueInk = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--k2-blue-ink)";
+      document.querySelector(".k2-ui")!.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    });
+    // a way elsewhere is a link in the link colour; a deed of the field keeps the quiet text colour
+    expect(await link.getAttribute("href")).toBe("#forgot");
+    expect(await colour(link)).toBe(blueInk);
+    expect(await colour(deed)).not.toBe(blueInk);
+    // the error: its sign first, on the line of its words, which stay the message's whole text
+    const message = password.locator(".k2-field-message[data-error]");
+    expect(await message.textContent()).toBe("Benutzername oder Passwort stimmt nicht.");
+    const [sign, words] = await message.evaluate((element) => {
+      const icon = element.firstElementChild!;
+      const range = document.createRange();
+      range.selectNodeContents(element.lastChild!);
+      return [icon.getBoundingClientRect(), range.getBoundingClientRect()].map((box) => ({
+        left: box.left,
+        right: box.right,
+        top: box.top,
+      }));
+    });
+    expect(await message.locator(":scope > [data-k2-part=Icon]").getAttribute("data-name")).toBe("alert-circle");
+    expect(sign!.right).toBeLessThanOrEqual(words!.left);
+    expect(Math.abs(sign!.top - words!.top)).toBeLessThanOrEqual(3);
+  });
+});
+
 test("select: a long sender address keeps its start and its domain readable, the whole address as a hint, also in the list", async () => {
   const full = "Annabelle Wohlgemuth-Lindqvist <annabelle.wohlgemuth-lindqvist@tischlerei-wohlgemuth-lindqvist.example>";
   await withPage(async (page) => {

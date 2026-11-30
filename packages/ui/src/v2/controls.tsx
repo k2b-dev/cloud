@@ -72,7 +72,8 @@ export type FieldProps = {
   required?: boolean;
   /**
    * One quiet deed for this field at the end of its label line, such as "Auf Standard zurücksetzen": a text button of
-   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`.
+   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`. With
+   * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
   /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
@@ -184,6 +185,10 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     <Show when={props.error ?? props.hint}>
       {(text) => (
         <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+          {/* an error carries its sign before its words, never its colour alone */}
+          <Show when={props.error}>
+            <Icon name="alert-circle" />
+          </Show>
           {text()}
         </span>
       )}
