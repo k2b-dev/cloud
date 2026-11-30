@@ -35,10 +35,12 @@ Eye path:    hero → <second> → <third>
 Identity:    owner colour <where>; data picture per row <which>
 ```
 
-### 2. Start from a recipe, not from parts
+### 2. Start from the mockup, else from a recipe, never from parts
 
-Open the recipe that is closest to your screen (see
-[recipes](recipes.md)), copy it, keep its composition and replace the data.
+A new or rebuilt screen starts from its approved mockup and is ported 1:1
+([mockups](mockups.md)). Without one, open the recipe that is closest to
+your screen (see [recipes](recipes.md)), copy it, keep its composition and
+replace the data.
 A screen assembled from single parts reads as a random first draft even
 when every part is right.
 

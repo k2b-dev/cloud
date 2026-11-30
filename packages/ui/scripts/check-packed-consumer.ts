@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { packedConsumerCommandError } from "../../../scripts/fixtures/packed-consumer-command";
 import { v1Leaks } from "./v2-sheet-v1-leaks";
 
 const packageRoot = resolve(import.meta.dir, "..");
@@ -11,7 +12,7 @@ const run = (cmd: string[], cwd: string, env = process.env): string => {
   const stdout = result.stdout.toString();
   const stderr = result.stderr.toString();
   if (result.exitCode !== 0) {
-    throw new Error(`${cmd.join(" ")} failed (${result.exitCode})\n${stdout}${stderr}`);
+    throw packedConsumerCommandError({ cmd, code: result.exitCode, stdout, stderr });
   }
   return stdout;
 };
