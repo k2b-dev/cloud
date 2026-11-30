@@ -8848,6 +8848,73 @@
   }
 }
 
+/* `compact`: in a narrow column of words, such as the Empfang frame: at the column's start, the code 120 px (96 on the
+   phone), the title in the lead size, the ways out over the whole width, the invitation below them */
+.k2-ui .k2-errorscreen[data-compact] {
+  min-height: 0;
+  align-items: stretch;
+  padding: 0;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-stack {
+  align-items: stretch;
+  max-width: none;
+  margin: 0;
+  text-align: start;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-code {
+  margin: 8px 0 0;
+  font-size: 120px;
+  letter-spacing: -0.02em;
+  -webkit-text-stroke-color: var(--k2-n400);
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-title {
+  margin-top: 12px;
+  font: var(--k2-t-lead);
+  letter-spacing: 0;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-text {
+  max-width: none;
+  margin-top: 4px;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-actions {
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 20px;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-foot {
+  justify-content: flex-start;
+  margin-top: 16px;
+}
+.k2-ui .k2-errorscreen[data-compact] .k2-es-invite {
+  gap: 6px;
+  min-height: 0;
+  padding: 0;
+  font: var(--k2-t-meta);
+}
+/* the key the invitation names, as a key cap */
+.k2-ui .k2-es-key {
+  padding: 3px 6px;
+  border-radius: var(--k2-r-mark);
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+  font: 500 11px/1 var(--k2-font-mono);
+  color: var(--k2-text-2);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-errorscreen[data-compact] {
+    padding: 0;
+  }
+  .k2-ui .k2-errorscreen[data-compact] .k2-es-code {
+    font-size: 96px;
+  }
+  .k2-ui .k2-errorscreen[data-compact] .k2-es-actions {
+    max-width: none;
+    margin-top: 20px;
+  }
+  .k2-ui .k2-errorscreen[data-compact] .k2-es-actions .k2-btn {
+    height: var(--k2-h-control);
+  }
+}
+
 /* ── States: empty, loading, failed (design guide "Zustände"; mockup Notice · Empty, tabelle.html "Lädt") ──────── */
 /* Empty and Failed: no box; a round sign, one sentence, one way out, on the text edge where the data would stand */
 .k2-ui .k2-state {

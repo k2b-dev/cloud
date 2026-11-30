@@ -161,12 +161,12 @@ type View = {
 const CSS = `:root{color-scheme:light dark;--surface:#fff;--muted:#f4f4f5;--text:#09090b;--text2:#27272a;--text3:#45454e;--subtle:#71717a;--edge:#d4d4d8;--action:#1d4ed8;--focus:#3b82f6;--ok:#059669;--warn:#d97706;--warn-bg:#fffbeb;--warn-text:#92400e;--tint:8%;--ca:#0f766e;--cf:#fff;--aa:var(--text3)}
 @media (prefers-color-scheme:dark){:root{--surface:#18181b;--muted:#222226;--text:#fafafa;--text2:#e4e4e7;--text3:#c4c4cc;--subtle:#9a9aa5;--edge:#3f3f46;--action:#3b82f6;--focus:#60a5fa;--ok:#10b981;--warn:#f59e0b;--warn-bg:#2b1d05;--warn-text:#fcd34d;--tint:20%}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--surface);color:var(--text);font-size:15px;line-height:1.5}
+body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:linear-gradient(180deg,color-mix(in srgb,var(--ca,var(--action)) 9%,transparent) 0,color-mix(in srgb,var(--ca,var(--action)) 4%,transparent) 160px,transparent 440px) no-repeat,var(--surface);color:var(--text);font-size:15px;line-height:1.5}
 .mp{position:relative;z-index:2;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:22px 28px}
 #v{display:contents}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;color:var(--text2)}
-.logo{width:28px;height:28px;border-radius:8px;background:var(--ca);color:var(--cf);display:grid;place-items:center;font-weight:700;font-size:14px;flex:none;overflow:hidden}
-.logo img{width:100%;height:100%;object-fit:cover}
+.brand{display:flex;align-items:flex-start;gap:14px;width:100%;max-width:31rem;align-self:center;font-weight:600;font-size:30px;line-height:34px;letter-spacing:-.01em;color:var(--text);overflow-wrap:break-word;hyphens:auto}
+.logo{width:44px;height:44px;margin-top:-5px;border-radius:10px;background:var(--ca);color:var(--cf);display:grid;place-items:center;font-weight:700;font-size:20px;flex:none;overflow:hidden}
+.logo img{width:100%;height:100%;object-fit:cover}.logo.pic{background:none;border-radius:0}.logo.pic img{object-fit:contain}
 .mid{margin:auto 0;width:100%;max-width:31rem;align-self:center}
 .tile{position:relative;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;margin-bottom:18px}
 .tile svg,.tile img{width:24px;height:24px}
@@ -197,13 +197,13 @@ h1{font-size:26px;line-height:1.2;letter-spacing:-.02em;font-weight:650;margin:0
 .t b{color:var(--text);font-weight:600}
 .more{display:grid;grid-template-rows:1fr;transition:grid-template-rows .35s ease,opacity .25s ease}.more>div{min-height:0;overflow:hidden}
 .mid,h1{transition:margin .35s ease,font-size .35s ease}
-[data-lauf] .mp{pointer-events:none}[data-lauf] .brand,[data-lauf] .mid,[data-lauf] .foot{pointer-events:auto}
+[data-lauf] .brand{padding:0 16px}[data-lauf] .mp{pointer-events:none}[data-lauf] .brand,[data-lauf] .mid,[data-lauf] .foot{pointer-events:auto}
 body>.lauf{position:fixed;z-index:1}[data-lauf] .mid{margin:6vh 0 auto;padding:0 16px}[data-lauf] .tile{margin-bottom:16px}[data-lauf] .msg{margin-top:18px}[data-lauf] .live{margin-top:22px;min-height:44px}[data-lauf] .ring,[data-lauf] .check{align-self:center;margin-top:0}
 [data-lauf=run] .mid{margin-top:8px}[data-lauf=run] h1{font-size:18px}[data-lauf=run] .more{grid-template-rows:0fr;opacity:0}
 @media (prefers-reduced-motion:reduce){.more,.mid,h1{transition:none}}.btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .foot{font-size:13px;color:var(--subtle);margin:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media (max-width:640px){.mp{padding:16px 22px 22px}h1{font-size:23px}.live{flex-wrap:wrap;align-content:flex-start}.t{flex:1 1 calc(100% - 30px)}.btn{margin-left:30px}[data-lauf] .mid{padding:0}[data-lauf=wait] .mid{margin-top:22px}}
+@media (max-width:640px){.mp{padding:16px 22px 22px}.brand{font-size:26px;line-height:30px}[data-lauf] .brand{padding:0}h1{font-size:23px}.live{flex-wrap:wrap;align-content:flex-start}.t{flex:1 1 calc(100% - 30px)}.btn{margin-left:30px}[data-lauf] .mid{padding:0}[data-lauf=wait] .mid{margin-top:22px}}
 ${LAUF_CSS}`;
 
 /**
@@ -393,7 +393,8 @@ export const renderMaintenancePage = (model: MaintenancePageModel, options: { no
   const appAccent = model.kind === "app" ? accent(model.app.accent) : null;
   const vars = `${cloudAccent ? `:root{--ca:${cloudAccent};--cf:${letterOn(cloudAccent)}}` : ""}${appAccent ? `.app{--aa:${appAccent}}` : ""}`;
   const logo = image(model.cloud.logo);
-  const brand = `<div class="brand"><span class="logo" aria-hidden="true">${
+  // the house's plate, as on every page of the Empfang frame: its logo bare, or its initial on its colour
+  const brand = `<div class="brand"><span class="logo${logo ? " pic" : ""}" aria-hidden="true">${
     logo ? `<img src="${esc(logo)}" alt="">` : initial(model.cloud.name)
   }</span><span>${esc(model.cloud.name)}</span></div>`;
 
