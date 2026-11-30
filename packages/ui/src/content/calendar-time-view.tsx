@@ -1626,22 +1626,6 @@ export const soonNote = (view: TimeView, key: string) => {
   return next ? view.messages().calendarSoon({ title: next.item.title, duration: view.duration(next.start - now) }) : "";
 };
 
-/** The busy minutes of a day's waking hours, merged, with the color of the first entry, for the thin load line. */
-export const dayLoad = (view: TimeView, key: string) => {
-  const pieces = view
-    .dayOf(key)
-    .bands.map((band) => ({ start: Math.max(0, band.start), end: Math.min(view.wake(), band.end), color: eventAccent(band.item) }))
-    .filter((piece) => piece.end > piece.start)
-    .sort((left, right) => left.start - right.start);
-  const merged: typeof pieces = [];
-  for (const piece of pieces) {
-    const last = merged[merged.length - 1];
-    if (last && piece.start <= last.end) last.end = Math.max(last.end, piece.end);
-    else merged.push({ ...piece });
-  }
-  return merged;
-};
-
 /** Day keys of the week that holds a day, from its first day. */
 export const weekKeysOf = (view: TimeView, key: string) => {
   const start = view.keyOf(calendar.startOfWeek(view.parseKey(key), view.dateConfig()));

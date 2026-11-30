@@ -505,7 +505,7 @@ describe("Notebook Book HTML", () => {
     expect(html).toContain('class="k2b-reference" data-reference="note" aria-label="Note: Guide" title="Open guide"');
     expect(html).toContain('<i class="k2b-reference__icon ti ti-file-text" aria-hidden="true"></i><strong>Guide</strong>');
     expect(html).toContain(
-      '<a class="k2b-text-link" data-link="web" rel="noopener noreferrer" href="https://example.test">Website<i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
+      '<a class="k2b-text-link" data-link="web" aria-label="Website (example.test)" rel="noopener noreferrer" href="https://example.test">Website<span class="k2b-text-link__host" aria-hidden="true">example.test</span><i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
     );
   });
 

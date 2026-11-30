@@ -351,7 +351,9 @@ describe("Markdown PDF renderer", () => {
         templateId,
       });
 
-      expect(html).toContain('<a href="https://example.test/plan" class="k2b-text-link" data-link="web">the plan<i ');
+      expect(html).toContain(
+        '<a href="https://example.test/plan" class="k2b-text-link" data-link="web" aria-label="the plan (example.test)">the plan<span class="k2b-text-link__host" aria-hidden="true">example.test</span><i ',
+      );
       expect(html).toContain(
         '<a href="/files/Offer.pdf" class="k2b-reference" data-reference="pdf" aria-label="PDF: Offer.pdf"><i class="k2b-reference__icon ti ti-file-type-pdf" aria-hidden="true"></i>Offer.pdf</a>',
       );

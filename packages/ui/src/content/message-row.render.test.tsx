@@ -218,7 +218,7 @@ describe("MessageRow", () => {
     expect(textOf(html)).toContain("rel proto query bare");
     expect(html).not.toMatch(/href="(?:\/|\?|example\.com)/);
     expect(html).toContain(
-      '<a href="https://example.com/docs" class="k2b-text-link" data-link="web" target="_blank" rel="noopener noreferrer">docs<i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
+      '<a href="https://example.com/docs" class="k2b-text-link" data-link="web" aria-label="docs (example.com)" target="_blank" rel="noopener noreferrer">docs<span class="k2b-text-link__host" aria-hidden="true">example.com</span><i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
     );
     expect(html).toContain(
       '<a href="mailto:team@example.com" class="k2b-text-link" data-link="mail" target="_blank" rel="noopener noreferrer">mail</a>',
