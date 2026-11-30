@@ -957,7 +957,13 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
     // but only an active swap inserts its column. Registered components need no import: even a loaded module's
     // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
-    const missing = [...new Set(wrappers(next.root).filter((element) => !registered(element)).map((element) => element.dataset.id))];
+    const missing = [
+      ...new Set(
+        wrappers(next.root)
+          .filter((element) => !registered(element))
+          .map((element) => element.dataset.id),
+      ),
+    ];
     if (missing.length > 0) {
       try {
         await Promise.all(missing.map((id) => import(`${prefix}/${id}.js`)));
