@@ -48,6 +48,7 @@ export default function BaseHome(props: BaseHomeProps) {
   const number = (value: number) => value.toLocaleString(locale());
   const relative = (at: string) =>
     dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
+  const inLine = (words: string) => words.charAt(0).toLocaleLowerCase(locale()) + words.slice(1);
   const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
   const manages = () => props.base.permission === "admin";
 
@@ -214,7 +215,8 @@ export default function BaseHome(props: BaseHomeProps) {
                                 <Show when={t().afterRecord({ op: change.op })}>{(after) => ` ${after()}`}</Show>
                               </p>
                               <small>
-                                {labelOf(change.table)} · {relative(change.at)}
+                                {/* mid-line, the time starts small: "Aufträge · vor 12 Min." */}
+                                {labelOf(change.table)} · {inLine(relative(change.at))}
                               </small>
                             </div>
                           </li>
