@@ -1,4 +1,4 @@
-import { Band, Bar, Button, Empty, Facts, Icon, Inline, Pane, Path, Prose, Section, Text, Workspace } from "@k2b/ui/v2";
+import { Band, Bar, Button, Empty, Facts, Icon, Inline, Pane, Prose, Section, Text, Workspace } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 
 /** What a draft's page shows, read once on the server: the review page and the composer page of a draft that waits. */
@@ -31,9 +31,13 @@ export type MailDraftReviewChanged = {
   current: { label: string; href: string };
 };
 
-const head = (props: { mailbox: { name: string; href: string }; subject: string; action?: MailDraftReviewData["action"] }) => (
+/**
+ * The head names the draft: its subject is what the page is about, with its facts under it, and the page's one deed at
+ * its end (HEAD RULE: a head shows the object, not the place; the way to the mailbox is the browser's and the title's).
+ */
+const head = (props: { subject: string; action?: MailDraftReviewData["action"] }) => (
   <Bar
-    start={<Path label={props.mailbox.name} items={[{ label: props.mailbox.name, href: props.mailbox.href }, { label: props.subject }]} />}
+    start={<Text type="lead">{props.subject}</Text>}
     end={
       <Show when={props.action}>
         {(action) => (
@@ -47,9 +51,9 @@ const head = (props: { mailbox: { name: string; href: string }; subject: string;
 );
 
 /**
- * A draft on UI v2 as its page shows it: the place in the head with the page's one deed, why it is shown (read only, the
- * version under review, an approval it waits for, or what became of it), its recipients, what waits for a decision on
- * it, its text and its attachments. Rendered on the server; nothing on it changes the draft, only the approvals act.
+ * A draft on UI v2 as its page shows it: its subject in the head with the page's one deed, why it is shown (read only,
+ * the version under review, an approval it waits for, or what became of it), its recipients, what waits for a decision
+ * on it, its text and its attachments. Rendered on the server; nothing on it changes the draft, only the approvals act.
  */
 export function MailDraftReviewV2(props: MailDraftReviewData) {
   return (

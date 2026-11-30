@@ -1,7 +1,7 @@
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { LocaleProvider } from "@k2b/ui";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
-import type { MailDraft } from "../contracts";
+import type { DraftFolderItem, DraftFolderPage, MailDraft, ScheduledSendPage } from "../contracts";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
 import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
 import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
@@ -179,10 +179,74 @@ const quarantine = (url: URL, now: number, shown: MailWorkspaceMessage): MailWor
       }
     : shown;
 
+/**
+ * `?delivery=<kind>`: the mailbox's own answer after the latest message, whose delivery needs the person, as the
+ * server reports it: `undo` (30 s left), `scheduled`, `retrying`, `signin`, `failed`, `partial`, `unclear` or `sentcopy`.
+ */
+const deliveries: Record<string, (now: number) => Partial<NonNullable<MailWorkspaceMessage["delivery"]>>> = {
+  undo: (now) => ({ state: "undo_window", undoUntil: new Date(now + 30_000).toISOString() }),
+  scheduled: (now) => ({ state: "scheduled", scheduledAt: new Date(now + 26 * 60 * 60_000).toISOString() }),
+  retrying: (now) => ({
+    state: "scheduled",
+    attempt: 2,
+    lastErrorCode: "SMTP_TEMPORARY_FAILURE",
+    scheduledAt: new Date(now + 10 * 60_000).toISOString(),
+  }),
+  signin: () => ({ state: "scheduled", lastErrorCode: "MAILBOX_AUTH_REQUIRED" }),
+  failed: () => ({ state: "failed", attempt: 5, lastErrorCode: "SMTP_NO_RECIPIENTS_ACCEPTED" }),
+  partial: () => ({
+    state: "needs_attention",
+    lastErrorCode: "SMTP_PARTIAL_ACCEPTANCE",
+    acceptedRecipients: ["einkauf@holzwerk-brandt.example"],
+    rejectedRecipients: ["lager@holzwerk-brandt.example"],
+  }),
+  unclear: () => ({ state: "unknown", lastErrorCode: "AMBIGUOUS_SMTP_OUTCOME" }),
+  sentcopy: () => ({ state: "needs_attention", lastErrorCode: "SENT_APPEND_FAILED" }),
+};
+
+const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
+  const delivery = deliveries[url.searchParams.get("delivery") ?? ""];
+  if (!delivery) return [];
+  const answer = message(now, "DemoMsg4", 5, "<p>Guten Tag Herr Brandt,</p><p>wir bestellen die 14 Platten wie angeboten.</p>", []);
+  return [
+    {
+      ...answer,
+      subject: `Re: ${answer.subject}`,
+      from: [{ name: "Kontakt", address: "kontakt@solberg-kramer.example" }],
+      to: [
+        { name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" },
+        { name: null, address: "lager@holzwerk-brandt.example" },
+      ],
+      folderId: "Sent1",
+      delivery: {
+        submissionId: "00000000-0000-4000-8000-0000000000d1",
+        draftId: "DrfSent",
+        state: "sent",
+        attempt: 1,
+        maxAttempts: 5,
+        scheduledAt: minutesAgo(now, 5),
+        undoUntil: null,
+        acceptedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        acceptedRecipients: [],
+        rejectedRecipients: [],
+        ...delivery(now),
+      },
+    },
+  ];
+};
+
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
 
-const savedViewNames: Record<string, string> = { "Priority view": "Wichtig", "Team view": "Team" };
+// the shared fixture's list names are English; the German page names them in German, as the server does
+const savedViewNames: Record<string, string> = {
+  "Priority view": "Wichtig",
+  "Team view": "Team",
+  Outbox: "Postausgang",
+  Drafts: "Entwürfe",
+};
 
 /**
  * The mails received per day of the last 371 days, as the reader shows them while none is open: quiet weekends, busy
@@ -216,6 +280,117 @@ export const mailV2ReceivedPerDay = (url: URL, now: number): NonNullable<Mailbox
 };
 
 /** The fixture's mailbox as the v2 mockup shows it: "Kontakt" with its folders, ten conversations, the first one open. */
+const address = (name: string, mail: string) => ({ name, address: mail });
+
+/** `?folder=Drafts1`: three drafts, a new message, a reply with a file to two people, and one a colleague began; `&empty=1` none. */
+const v2Drafts = (url: URL, now: number): DraftFolderPage => {
+  const items: DraftFolderItem[] = [
+    {
+      id: "DemoDrf1",
+      conversationId: null,
+      intent: "new",
+      subject: "Angebot Treppe Haus am Hang",
+      to: [address("Architekturbüro Winter", "info@winter-architektur.example")],
+      cc: [],
+      bcc: [],
+      revision: 2,
+      attachmentCount: 0,
+      bodyPreview: "Guten Tag Frau Winter, anbei unser Angebot für die Treppe aus Eiche …",
+      suggestion: false,
+      createdByDisplayName: "Mira Solberg",
+      updatedAt: minutesAgo(now, 25),
+    },
+    {
+      id: "DemoDrf2",
+      conversationId: "Demo01",
+      intent: "reply",
+      subject: "Re: Angebot Eichenplatten – Liefertermin",
+      to: [address("Holzwerk Brandt", "verkauf@holzwerk-brandt.example")],
+      cc: [address("Jonas Hartwig", "jonas@solberg-kramer.example")],
+      bcc: [],
+      revision: 5,
+      attachmentCount: 1,
+      bodyPreview: "Danke für das Angebot. Wir bestellen die 14 Platten, bitte mit geölten Kanten.",
+      suggestion: false,
+      createdByDisplayName: "Mira Solberg",
+      updatedAt: minutesAgo(now, 3 * 60),
+    },
+    {
+      id: "DemoDrf3",
+      conversationId: null,
+      intent: "new",
+      subject: "",
+      to: [],
+      cc: [],
+      bcc: [],
+      revision: 1,
+      attachmentCount: 0,
+      bodyPreview: "",
+      suggestion: false,
+      createdByDisplayName: "Jonas Hartwig",
+      updatedAt: minutesAgo(now, 2 * DAY),
+    },
+  ];
+  const shown = url.searchParams.has("empty") ? [] : items;
+  return { items: shown, nextCursor: null, total: shown.length };
+};
+
+/** `?scheduled=1`: three sends that wait, one for the mailbox's sign-in and one after a failed try; `&empty=1` none. */
+const v2Scheduled = (url: URL, now: number): ScheduledSendPage => {
+  const send = (index: number, overrides: Partial<ScheduledSendPage["items"][number]>): ScheduledSendPage["items"][number] => ({
+    id: `DemoSnd${index}`,
+    commandId: `00000000-0000-4000-8000-00000000000${index}`,
+    draftId: `DemoDrS${index}`,
+    conversationId: null,
+    intent: "new",
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "",
+    bodyPreview: "",
+    scheduledAt: minutesAgo(now, -90),
+    nextAttemptAt: null,
+    state: "scheduled",
+    attempt: 0,
+    lastErrorCode: null,
+    lastError: null,
+    scheduledBy: { kind: "user", displayName: "Mira Solberg" },
+    createdAt: minutesAgo(now, 60),
+    ...overrides,
+  });
+  const items = [
+    send(1, {
+      to: [address("Familie Oswald", "oswald@example.org")],
+      subject: "Ihr Angebot Einbauschrank",
+      bodyPreview: "Guten Morgen Familie Oswald, wie besprochen …",
+      scheduledAt: minutesAgo(now, -(DAY - 120)),
+    }),
+    send(2, {
+      to: [address("Stadtwerke Auental", "service@stadtwerke-auental.example"), address("Petra Lindqvist", "petra.lindqvist@example.org")],
+      subject: "Zählerstand Werkstatt",
+      bodyPreview: "Anbei der Zählerstand vom 30.11.",
+      scheduledAt: minutesAgo(now, 10),
+      lastErrorCode: "MAILBOX_AUTH_REQUIRED",
+      lastError: "Sign-in required",
+    }),
+    send(3, {
+      to: [address("Spedition Falk", "dispo@spedition-falk.example")],
+      subject: "Re: Lieferavis 4471",
+      bodyPreview: "Bitte liefern Sie nach 9 Uhr an die Werkstatt.",
+      conversationId: "Demo10",
+      intent: "reply",
+      scheduledAt: minutesAgo(now, 30),
+      nextAttemptAt: minutesAgo(now, -15),
+      attempt: 2,
+      lastErrorCode: "SMTP_TEMPORARY",
+      lastError: "451 Try again later",
+      scheduledBy: { kind: "user", displayName: "Jonas Hartwig" },
+    }),
+  ];
+  const shown = url.searchParams.has("empty") ? [] : items;
+  return { items: shown, nextCursor: null, total: shown.length };
+};
+
 /**
  * The open conversation's summary: the rule's text, or with `?summary=writing|failed|limited|new` one being written, one
  * that failed, one the daily limit stopped, or a text with two new messages since and a next step with a date.
@@ -282,6 +457,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       preview,
       latestMessageAt: minutesAgo(now, minutes),
       ...overrides,
+      // the answer `?delivery=` adds is one more message of the first conversation
+      ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
   );
   const german = url.searchParams.get("locale") !== "en";
@@ -303,12 +480,15 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
         ...folder,
         name: folder.id === "Filed1" ? "Lieferanten" : folder.id === "Long01" ? "Reklamationen" : folder.name,
         unread: folder.id === "Inbox1" ? 7 : 0, // the mockup counts only the inbox
-        total: folder.id === "Drafts1" ? 2 : folder.total,
+        total: folder.id === "Drafts1" ? 3 : folder.total,
       })),
-    scheduledCount: 1,
+    scheduledCount: 3,
+    draftsPage: data.draftsMode ? v2Drafts(url, now) : data.draftsPage,
+    scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
     viewCounts: { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
-    listItems: listError(url) === "invalid_search" ? [] : items,
+    // Drafts and the Outbox list their own entries, never conversations (as the server answers)
+    listItems: listError(url) === "invalid_search" || data.draftsMode || data.scheduledMode ? [] : items,
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
@@ -344,6 +524,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
               },
             ]),
           ),
+          ...answerWithDelivery(url, now),
         ]
       : data.detailMessages,
     conversationSummary: open ? v2Summary(url, now) : data.conversationSummary,
@@ -373,8 +554,39 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
             createdAt: minutesAgo(now, DAY - 6 * 60 + 2),
             updatedAt: minutesAgo(now, DAY - 6 * 60 + 2),
           },
+          // Mira's own note, which she may edit and delete, and one that was deleted
+          {
+            id: "DemoNote2",
+            conversationId: "Demo01",
+            body: "Ich rufe Brandt morgen früh an und frage nach den Kanten.",
+            author: { kind: "user" as const, id: "user-mira", displayName: "Mira Solberg", avatarHash: null },
+            referencedMessageId: null,
+            revision: 2,
+            canEdit: true,
+            canDelete: true,
+            editedAt: null,
+            deletedAt: null,
+            createdAt: minutesAgo(now, 2 * 60),
+            updatedAt: minutesAgo(now, 2 * 60),
+          },
+          {
+            id: "DemoNote3",
+            conversationId: "Demo01",
+            body: null,
+            author: { kind: "user" as const, id: "user-jonas", displayName: "Jonas Weber", avatarHash: null },
+            referencedMessageId: null,
+            revision: 3,
+            canEdit: false,
+            canDelete: false,
+            editedAt: null,
+            deletedAt: minutesAgo(now, 3 * 60),
+            createdAt: minutesAgo(now, 2 * DAY),
+            updatedAt: minutesAgo(now, 3 * 60),
+          },
         ]
       : data.comments,
+    // `?notes=more`: earlier notes wait behind "Frühere Notizen laden"
+    commentsCursor: open && url.searchParams.get("notes") === "more" ? "notes-earlier" : data.commentsCursor,
   };
 };
 
@@ -401,7 +613,8 @@ const composeIntent = (state: string | null): MailComposeIntentProps | undefined
           { id: "Box005", name: "Archiv 2024", description: null, canManage: true },
         ],
         initialMailboxId: { choose: "Box001", nosender: "Box003", failed: "Box005" }[state],
-        autoStart: false,
+        // as the mailbox page asks: the draft starts by itself
+        autoStart: true,
         mailto: state === "choose" ? "mailto:petra.lindqvist@example.org?subject=Termin%20K%C3%BCche" : null,
         returnHref: null,
         contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,

@@ -52,15 +52,8 @@ export function NewConversationDialog(
  * A chat with exactly the same direct people may exist already. Then the same dialog lists those chats, the most
  * recently active first, and opening one is the main action; a second chat with the same people stays possible.
  */
-export function NewChatDialog(
-  props: NewChatProps & {
-    setDismissHandler: (handler: () => void) => void;
-    close: (chatId?: string) => void;
-    onBusyChange?: (busy: boolean) => void;
-  },
-): JSX.Element {
+export function createNewChat(props: NewChatProps & { close: (chatId?: string) => void; onBusyChange?: (busy: boolean) => void }) {
   const t = useChatMessages();
-  const locale = useLocale();
   const initialChosen: ChosenMember[] =
     props.initialPerson && !(props.initialPerson.principal.type === "user" && props.initialPerson.principal.userId === props.viewerId)
       ? [props.initialPerson]
@@ -92,11 +85,7 @@ export function NewChatDialog(
     if (!contactConflict()) intent.clear();
     props.close();
   };
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const [error, setError] = createSignal("");
-  const now = new Date();
 
   const create = async (allowDuplicate: boolean) => {
     if (busy() || contactConflict()) return;
@@ -123,7 +112,28 @@ export function NewChatDialog(
       setBusy(false);
     }
   };
+  /** Back from the found chats to the form, unless an answer is still unknown. */
+  const back = () => {
+    if (intent.pending()) return;
+    setMatches(null);
+    setError("");
+  };
+  return { t, chosen, setChosen, name, setName, matches, busy, contactConflict, intent, cancel, error, create, back };
+}
 
+export function NewChatDialog(
+  props: NewChatProps & {
+    setDismissHandler: (handler: () => void) => void;
+    close: (chatId?: string) => void;
+    onBusyChange?: (busy: boolean) => void;
+  },
+): JSX.Element {
+  const { t, chosen, setChosen, name, setName, matches, busy, contactConflict, intent, cancel, error, create, back } = createNewChat(props);
+  const locale = useLocale();
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
+  const now = new Date();
   return (
     <div class="chat-dialog">
       <Show
@@ -215,15 +225,7 @@ export function NewChatDialog(
         >
           {(found) => (
             <>
-              <Button
-                variant="secondary"
-                disabled={busy() || !!intent.pending()}
-                onClick={() => {
-                  if (intent.pending()) return;
-                  setMatches(null);
-                  setError("");
-                }}
-              >
+              <Button variant="secondary" disabled={busy() || !!intent.pending()} onClick={back}>
                 {t().back}
               </Button>
               <Show when={intent.pending()}>
