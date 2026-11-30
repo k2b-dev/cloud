@@ -789,7 +789,7 @@ export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts
     }
     await tx`UPDATE code.activations SET cancel_requested=TRUE,state='rolling_back',
       failure=${JSON.stringify({ target: null, code: "cancelled", reason: "Activation cancelled because this version's approval was revoked." })}::text::jsonb,updated_at=now()
-      WHERE code_id=${code.id} AND version_id=${input.versionId}::uuid AND state NOT IN ('active','failed','cancelled')`;
+      WHERE code_id=${code.id} AND version_id=${input.versionId}::uuid AND state NOT IN ('active','failed','cancelled','rolling_back')`;
     await tx`UPDATE auth.mandates SET state='revoked',revision=revision+1,updated_at=now(),revoked_at=now(),
       revoked_by_user_id=${person.id}::uuid,revoked_by_app_id='core',revoke_reason='Code version approval revoked'
       WHERE owner_app_id IN ('core','runner') AND workload_type='code.version' AND workload_id=${input.versionId} AND state<>'revoked'`;

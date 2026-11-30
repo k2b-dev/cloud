@@ -1191,6 +1191,22 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const [stopped] = await sql`SELECT state,authority,failure FROM code.activations WHERE id=${id}::uuid`;
     expect(stopped).toMatchObject({ state: "cancelled", authority: null, failure: activation?.failure });
   });
+  test("revocation preserves the failure of an activation already rolling back", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "already rolling back"), author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    const id = crypto.randomUUID();
+    const failure = { target: null, code: "owner_unavailable", reason: "The owner could not be reached." };
+    await sql`INSERT INTO code.activations(id,code_id,version_id,activating_person,authority,locale,cloud_admin,state,failure)
+      VALUES(${id}::uuid,${code.id},${version.version.id}::uuid,${authorId}::uuid,'{}','en',false,'rolling_back',${JSON.stringify(failure)}::text::jsonb)`;
+    const [before] = await sql`SELECT state,cancel_requested,failure,updated_at FROM code.activations WHERE id=${id}::uuid`;
+    await revokeCodeVersion({ codeId: code.id, versionId: version.version.id }, reviewer);
+    const [after] = await sql`SELECT state,cancel_requested,failure,updated_at FROM code.activations WHERE id=${id}::uuid`;
+    expect(after).toEqual(before);
+    await processCodeActivation(id);
+    const [stopped] = await sql`SELECT state,failure FROM code.activations WHERE id=${id}::uuid`;
+    expect(stopped).toEqual({ state: "failed", failure });
+  });
   test("versions approved automatically without an administrator decision cannot be revoked", async () => {
     const code = await newCode();
     const version = await submitCodeVersion(input(code, "automatic", null, ["read"]), author);

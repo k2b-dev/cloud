@@ -1896,3 +1896,29 @@ for (const locale of ["en", "de"])
     expect(page).toContain(locale === "en" ? "Submit a new version" : "Neue Version einreichen");
     expect(page).not.toContain(locale === "en" ? "Resume" : "Fortsetzen");
   });
+
+for (const locale of ["en", "de"])
+  for (const hasEditor of [true, false])
+    test(`${locale}: revoked Code prioritizes its approved replacement (editor ${hasEditor})`, () => {
+      const data = codePageFixture("new-version", locale);
+      if (data.state.kind !== "ready" || !data.state.waiting) throw new Error("Expected replacement fixture");
+      data.state.code.state = "paused";
+      data.state.code.pauseReason = "revoked";
+      data.state.active!.status = "revoked";
+      data.state.waiting.status = "approved";
+      if (!hasEditor) data.editor = null;
+      const markup = renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale,
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      );
+      const head = markup.split('<div class="cloud-code__head-actions">')[1]!.split("</header>")[0]!;
+      const primary = head.match(/<button\b(?=[^>]*data-variant="primary")[^>]*>[\s\S]*?<\/button>/g) ?? [];
+      expect(primary).toHaveLength(1);
+      expect(visibleText(primary[0]!)).toContain(locale === "en" ? "Switch on version 5" : "Version 5 einschalten");
+      expect(visibleText(head)).not.toContain(locale === "en" ? "Submit a new version" : "Neue Version einreichen");
+      expect(visibleText(head)).not.toContain(locale === "en" ? "Resume" : "Fortsetzen");
+    });

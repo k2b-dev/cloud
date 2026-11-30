@@ -284,7 +284,8 @@ Pages of a revoked version are unavailable even if the Code's state changes
 back to active. Approval checks return `code_approval_revoked`, including after
 a policy change that would otherwise make approval unnecessary. Resume and
 activation cannot restore this immutable version. Submit a new version and
-obtain any approval required by the current policy before activating it.
+obtain any approval required by the current policy before activating it. If a
+newer approved version already exists, the Code page offers to switch it on.
 
 The result is `{ state, versionId }`, with the Code's current state: `draft`,
 `active` or `paused`. Repeating the revocation returns the current state without

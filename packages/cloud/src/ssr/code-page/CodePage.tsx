@@ -5,7 +5,7 @@ import { z } from "zod";
 import { openPanel } from "../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
 import { CodeActivityReadModelSchema } from "../../contracts/code-read-model";
-import { openActivationDialog } from "./CodeActivation";
+import { openActivationDialog, switchOnReady } from "./CodeActivation";
 import { missingCodeChat } from "./CodeChatBinding";
 import { CodeLaunch } from "./CodeLaunch";
 import { CODE_STRIP_RUNS, type CodeLive, type CodeLiveFeed, createCodeLive } from "./CodeLiveStrip";
@@ -401,7 +401,7 @@ function ReadyPage(props: {
   const meta = () => {
     const active = pageState().active;
     const code = pageState().code;
-    if (revoked()) return t().revokedDescription;
+    if (revoked()) return replacementReady() ? t().revokedReplacementDescription : t().revokedDescription;
     if (paused())
       return code.pausedBy?.name &&
         code.pausedAt &&
@@ -418,13 +418,15 @@ function ReadyPage(props: {
     return t().headVersion({ version: active.number, name: active.createdBy?.name ?? null, date: props.text.short(active.createdAt) });
   };
   const waitingAction = () => !!pageState().waiting && ["submitted", "approved"].some((status) => status === pageState().waiting!.status);
+  const replacementReady = () => revoked() && waitingAction() && switchOnReady(pageState());
+  const needsNewVersion = () => revoked() && !replacementReady();
   const needsYou = () => state().tone === "danger";
   const hasLaunch = () =>
     pageState().code.state === "active" &&
     pageState().automations !== null &&
     !!pageState().active &&
     (launchPages(pageState()).length > 0 || runnable(pageState()).length > 0);
-  const changeFilled = () => revoked() || (!paused() && !waitingAction() && (needsYou() || !hasLaunch()));
+  const changeFilled = () => needsNewVersion() || (!paused() && !waitingAction() && (needsYou() || !hasLaunch()));
   return (
     <>
       <header class="cloud-code__head">
@@ -452,6 +454,12 @@ function ReadyPage(props: {
         </div>
         <div class="cloud-code__head-actions">
           <CodeLaunch state={pageState()} text={props.text} run={run} secondary={needsYou() || waitingAction()} />
+          <Show when={replacementReady()}>
+            <Button type="button" variant="primary" class="cloud-code__launch" onClick={activate}>
+              <i class="ti ti-power" aria-hidden="true" />
+              {t().switchOnVersion({ version: pageState().waiting!.number })}
+            </Button>
+          </Show>
           <Show when={editor() && paused() && !revoked()}>
             <Button
               type="button"
@@ -469,9 +477,11 @@ function ReadyPage(props: {
               const content = () => (
                 <>
                   <i class={panel().icon} aria-hidden="true" />
-                  <span class="cloud-code__change-full">{revoked() ? t().submitNewVersion : t().changeWith({ name: panel().label })}</span>
+                  <span class="cloud-code__change-full">
+                    {needsNewVersion() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
+                  </span>
                   <span class="cloud-code__change-short" aria-hidden="true">
-                    {revoked() ? t().submitNewVersion : t().changeShort}
+                    {needsNewVersion() ? t().submitNewVersion : t().changeShort}
                   </span>
                 </>
               );
@@ -481,7 +491,7 @@ function ReadyPage(props: {
                   type="button"
                   variant={changeFilled() ? "primary" : "secondary"}
                   class={`cloud-code__change${!hasLaunch() && !paused() ? " cloud-code__change--alone" : ""}`}
-                  aria-label={revoked() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
+                  aria-label={needsNewVersion() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
                   onClick={() => openPanel(panel().provider)}
                 >
                   {content()}
@@ -489,7 +499,7 @@ function ReadyPage(props: {
               );
             }}
           </Show>
-          <Show when={editor() && revoked() && !props.data.editor}>
+          <Show when={editor() && needsNewVersion() && !props.data.editor}>
             <Button type="button" variant="primary" onClick={() => openPull(props.data, t())}>
               {t().submitNewVersion}
             </Button>
