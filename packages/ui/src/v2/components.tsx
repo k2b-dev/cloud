@@ -1271,6 +1271,11 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
+   * As a pane's `head`: a `Bar` on the tint above the name, such as the steps through a list ("‹ ›", "4 von 12") and
+   * the record's deeds: 52 px, no line under it, its controls on the head's edge (28 px, as in a bar).
+   */
+  bar?: JSX.Element;
+  /**
    * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
    * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
    * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
@@ -1320,6 +1325,9 @@ export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? 
 /** A record's own head: the tinted block of a pane's head. */
 const RecordBlock = (props: RecordHeadProps) => (
   <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <Show when={props.bar}>
+      <div class="k2-ohead-bar">{props.bar}</div>
+    </Show>
     <div class="k2-ohead-top">
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
       <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
