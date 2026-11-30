@@ -8,6 +8,7 @@ import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
@@ -126,7 +127,7 @@ describe("Grids v2 base directory", () => {
     await expect(store.query("SELECT 1")).rejects.toThrow();
   });
 
-  baseTest("a destructive schema change keeps one backup, which goes with the base", async () => {
+  baseTest("a destructive schema change keeps one backup; a change that fails keeps the one before", async () => {
     const created = await createBase({ name: "Sicherung" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -137,19 +138,43 @@ describe("Grids v2 base directory", () => {
       version: base.schema.version,
       tables: [{ name: "item", label: "Items", fields, rules: {} }],
     });
-    const apply = (next: BaseSchema) => applySchema(base, engineAnna, next, { expectVersion: next.version, backupName: "pre" });
-    await apply(items({ name: "title", type: "text" }, note));
+    const apply = (target: GridsBase, next: BaseSchema) =>
+      applySchema(target, engineAnna, next, { expectVersion: next.version, backupName: `v${next.version + 1}` });
+    const notes = async (name: string) => (await (await host.open(name)).query("SELECT note FROM item")).map((row) => row.note);
+    await apply(base, items({ name: "title", type: "text" }, note));
     await base.insert(engineAnna, "item", { title: "eins", note: "weg" });
-    const first = await apply(items({ name: "title", type: "text" }));
-    expect(first.backup).toBe(`${id}:backup`);
-    const backup = await host.open(`${id}:backup`);
-    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "weg" }]);
-    // The next destructive change replaces the backup instead of adding one.
-    await apply(items({ name: "title", type: "text" }, note));
+    const first = await apply(base, items({ name: "title", type: "text" }));
+    expect(first.backup).toBe(`${id}:backup:v${first.version}`);
+    expect(await notes(first.backup!)).toEqual(["weg"]);
+
+    // A destructive change whose transaction fails: its own copy goes, the backup before it stays.
+    await apply(base, items({ name: "title", type: "text" }, note));
     await base.update(engineAnna, "item", 1, { note: "neu" });
-    expect((await apply(items({ name: "title", type: "text" }))).backup).toBe(`${id}:backup`);
-    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "neu" }]);
+    const real = await host.open(id);
+    const failing = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) => real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        removeCopy: (name) => real.removeCopy!(name),
+        transaction: (statements) =>
+          statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.transaction(statements),
+      },
+      frozenClock(),
+    );
+    const removeNote = items({ name: "title", type: "text" });
+    await expect(apply(failing, removeNote)).rejects.toThrow("probe");
+    expect(await notes(first.backup!)).toEqual(["weg"]);
+    await expect((await host.open(`${id}:backup:v${removeNote.version + 1}`)).query("SELECT 1")).rejects.toThrow();
+
+    // The change that goes through replaces the backup: the new one holds "neu", the one before is gone.
+    const second = await apply(base, removeNote);
+    expect(await notes(second.backup!)).toEqual(["neu"]);
+    await expect((await host.open(first.backup!)).query("SELECT 1")).rejects.toThrow();
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    await expect(backup.query("SELECT 1")).rejects.toThrow();
+    await expect((await host.open(second.backup!)).query("SELECT 1")).rejects.toThrow();
   });
 });
