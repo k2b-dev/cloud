@@ -450,6 +450,35 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  test(
+    "green: a danger zone in a section keeps the line between its deeds; red: the same line on a plain part of the section",
+    async () => {
+      const zone = (part: string) =>
+        columns(
+          `<section class="k2-sec" data-k2-part="Section"><div class="k2-sh"><h3>Gefahrenzone</h3></div>` +
+            `<div ${part} style="margin:0 var(--k2-edge);border:1px solid var(--k2-line);border-radius:var(--k2-r-control)">` +
+            '<div class="row" style="border-bottom:0">Space löschen</div>' +
+            '<div class="row" style="border-top:var(--k2-hairline);border-bottom:0">Archivieren</div>' +
+            "</div></section>",
+        );
+      const kept = await open(zone('data-k2-part="DangerZone"'));
+      try {
+        expect((await measureV2Layout(kept)).inside).toEqual([]);
+      } finally {
+        await kept.close();
+      }
+      const loose = await open(zone('data-probe="loose"'));
+      try {
+        expect((await measureV2Layout(loose)).inside).toEqual([
+          expect.stringMatching(/^line inside section\.k2-sec: div\.row border-top at y \d+ separates parts of one thing/),
+        ]);
+      } finally {
+        await loose.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   // A control with too little room for its label, and the lines of v2 rows: a row of three lines cuts each line with
   // "…" (its stylesheet does); `line` overrides that the way a broken rule would.
   const cutPage = (room: string, line: string) =>
@@ -458,7 +487,9 @@ describe("measureV2Layout", () => {
         `<div class="k2-row" data-lines="3"><span class="k2-row-l1">Holzwerk Brandt</span><span class="k2-row-l2">Angebot</span>` +
         `<span class="k2-row-l3" data-probe="preview" style="max-width:120px;${line}">Guten Tag Frau Solberg, die Platten können wir liefern</span></div>` +
         // The title of a two-line row may wrap: it is what the row is about.
-        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>`,
+        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>` +
+        // A long name a part of the button shortens on purpose with "…", as a base switcher does: the part's own clip.
+        `<div class="row"><button type="button" class="k2-btn" data-k2-part="Button" aria-label="Base wechseln, aktuell Ersatzteilverwaltung" style="width:140px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ersatzteilverwaltung-und-Reparaturdokumentation</span></button></div>`,
     );
 
   test(
@@ -536,7 +567,7 @@ describe("measureV2Layout", () => {
     async () => {
       const page = await open(
         columns(
-          '<div class="row" style="display:flex;flex-wrap:wrap;gap:8px"><span style="display:contents;overflow:hidden"><span class="k2-chip">Wartet auf Antwort</span><span class="k2-chip">Angebot</span></span></div>',
+          '<div class="row" style="display:flex;flex-wrap:wrap;gap:8px"><span style="display:contents;overflow:hidden"><span class="k2-chip"><span class="k2-chip-text">Wartet auf Antwort</span></span><span class="k2-chip"><span class="k2-chip-text">Angebot</span></span></span></div>',
         ),
         { width: 390 },
       );

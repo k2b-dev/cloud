@@ -135,7 +135,8 @@ default; `devSourcemap` opts into `"inline"` or `"none"`.
 `transform()` in `src/transform.ts` runs one Babel pass:
 
 - the SSR-only wrapper plugin collects `.island` and `.client` default
-  imports, wraps their JSX usages in `<solid-island>` or `<solid-client>`,
+  imports, wraps their JSX usages by the import's own name (a variable that
+  holds the component is not seen, so its usage renders unwrapped) in `<solid-island>` or `<solid-client>`,
   injects `data-id` and dev-only `data-file`, writes the props as the
   wrapper's first child comment `<!--ssr-props:…-->` (`src/props-comment.ts`)
   through Solid's `ssr`, keeps SSR children for islands after it, emits only

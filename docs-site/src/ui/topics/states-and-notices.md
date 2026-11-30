@@ -24,7 +24,7 @@ Every state keeps these rules:
 ### Empty
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
-- One sentence and one way out.
+- One sentence and one way out; a second, quieter one only when a person often needs it, such as "Ganzes Notizbuch zeigen" after "Filter zurücksetzen".
 - A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
 
 ### Failed
@@ -44,7 +44,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-Nothing to show (yet): a round sign, one sentence, the one way out.
+Nothing to show (yet): a round sign, one sentence, the way out, and at most a second, quieter one after it.
 
 <Props of="Empty" />
 
@@ -65,6 +65,12 @@ Data that failed to load once, with "Erneut versuchen" in the language of the pa
 A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why.
 
 <Props of="Notice" />
+
+### ErrorScreen
+
+A whole page that could not open (403, 404, 5xx), alone in its pane and without a head: the code large as an outline, alone, then the title, one sentence and two ways out in the middle of the page, and a quiet foot such as the waiting game.
+
+<Props of="ErrorScreen" />
 
 ## Not in v2 yet
 
