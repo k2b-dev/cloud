@@ -204,7 +204,6 @@ describe("the access dialog on v2", () => {
     try {
       await dialog.getByRole("searchbox").fill("jonas");
       await dialog.getByText("already has Edit").waitFor();
-      // a new result says the level it gets instead
       await dialog
         .getByRole("button", { name: /Jonas Weber/ })
         .first()
