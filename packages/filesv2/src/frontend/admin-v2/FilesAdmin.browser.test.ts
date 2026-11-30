@@ -57,7 +57,7 @@ const admin = {
   managesGroupIds: [],
   ipa: null,
 };
-const states = { ...fixtures.storageStates };
+const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates };
 type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof admin } };
 const server = new Hono<Env>()
   .use(async (c, next) => {
@@ -123,6 +123,16 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   },
   "ablagen-inhalt": async (page) => {
     await page.getByRole("heading", { name: "mira.sommer" }).waitFor({ state: "visible" });
+  },
+  "freigaben-detail": async (page) => {
+    await page.getByRole("heading", { name: "Unterlagen Steuerberatung" }).waitFor({ state: "visible" });
+  },
+  uploads: async (page) => {
+    await page.getByText("Transferbeleg ist nicht verfügbar").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  vorlagen: async (page) => {
+    // a template nobody may use is for the administration only, in the waiting tone
+    await page.getByText("Nur Administration").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   fehler: async (page) => {
     await page.getByText("Filegate ist nicht erreichbar").waitFor({ state: "visible" });

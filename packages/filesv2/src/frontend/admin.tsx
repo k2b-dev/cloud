@@ -5,6 +5,8 @@ import { FilegateError } from "@k2b/filegate";
 import { ssr } from "../config";
 import { requestCall } from "../files-call";
 import { FilesError, filesService } from "../service";
+import { templateService } from "../service/templates";
+import type { TemplatePage } from "../template-contracts";
 import AdminWorkspace from "./AdminWorkspace.island";
 import FilesAdmin from "./admin-v2/FilesAdmin.island";
 import { filesAdminMessages } from "./admin-v2/messages";
@@ -16,7 +18,7 @@ import { activityRequest } from "./history-requests";
 import { filesMessages } from "./messages";
 
 /** The views already ported to v2; the others keep their v1 screen until their port lands. */
-const V2_VIEWS = new Set(["directories", "archive"]);
+const V2_VIEWS = new Set(["directories", "archive", "shares", "templates"]);
 
 export default ssr<AuthContext>(async (c) => {
   const { t } = filesMessages.resolve([getLocale(c)]);
@@ -30,6 +32,7 @@ export default ssr<AuthContext>(async (c) => {
   const timeZone = getTimeZone(c);
   const storages = location.view === "directories" || location.view === "archive" || location.view === "machines";
   let initial: AdminSnapshot;
+  let templates: TemplatePage = { items: [], next: null };
   try {
     const result = await filesService.admin(requestCall(c), {
       // The storages answer with the root and the personal directories still to be made (their exception line);
@@ -59,9 +62,11 @@ export default ssr<AuthContext>(async (c) => {
         after: location.after,
       });
     if (location.view === "shares") {
-      initial.shares = await filesService.listShares(requestCall(c), { admin: true });
-      initial.uploads = await filesService.adminUploadReservations(requestCall(c));
+      // each tab pages on its own with `after`
+      initial.shares = await filesService.listShares(requestCall(c), { admin: true, after: location.tab ? undefined : location.after });
+      initial.uploads = await filesService.adminUploadReservations(requestCall(c), { after: location.tab ? location.after : undefined });
     }
+    if (location.view === "templates") templates = await templateService.list(requestCall(c), { q: location.q ?? "", after: location.after }, true);
     if (activityFilters) {
       initial.now = new Date().toISOString();
       initial.activityBases = await filesService
@@ -99,7 +104,13 @@ export default ssr<AuthContext>(async (c) => {
       <FilesAdmin
         nav={nav}
         clock={{ now: new Date().toISOString(), dateConfig: getDateConfig(c) }}
-        data={{ view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse }}
+        data={
+          location.view === "templates"
+            ? { view: "templates", location, templates }
+            : location.view === "shares"
+            ? { view: "shares", location, shares: initial.shares ?? { items: [], next: null }, uploads: initial.uploads ?? { items: [], next: null } }
+            : { view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse }
+        }
       />
     </AdminLayout>
   );

@@ -26,6 +26,12 @@ export const useAdminFormat = (clock: () => AdminClock) => {
       if (day(iso) === yesterday) return `${words().yesterday}, ${time}`;
       return dates.formatDateTime(iso, clock().dateConfig);
     },
+    /** A moment ahead in whole days, such as "in 6 Tagen" or "morgen"; today by its time. */
+    until: (iso: string) => {
+      const days = Math.round((Date.parse(day(iso)) - Date.parse(day(clock().now))) / 86_400_000);
+      if (days <= 0) return `${words().today}, ${dates.formatTime(iso, clock().dateConfig)}`;
+      return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(days, "day");
+    },
     date: (iso: string) => dates.formatDate(iso, clock().dateConfig),
     time: (iso: string) => dates.formatTime(iso, clock().dateConfig),
     day,

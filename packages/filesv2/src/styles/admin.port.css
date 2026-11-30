@@ -44,6 +44,11 @@
 }
 .fa-tab {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fa-pb {
+  flex: 1;
+  min-width: 0;
 }
 .fa-sp {
   flex: 1;
@@ -324,6 +329,7 @@
   padding-right: 16px;
 }
 .fa-t :is(td, th)[data-num] {
+  white-space: nowrap;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -413,6 +419,9 @@ button.fa-open {
   border: 0;
   padding: 0;
   font: inherit;
+}
+button.fa-open.fa-ttl {
+  font-weight: 500;
 }
 .fa-open:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -914,10 +923,6 @@ button.fa-open {
   }
   .fa-prow:last-child {
     border-bottom: 0;
-  }
-  .fa-pb {
-    flex: 1;
-    min-width: 0;
   }
   .fa-l1 {
     font-weight: 500;

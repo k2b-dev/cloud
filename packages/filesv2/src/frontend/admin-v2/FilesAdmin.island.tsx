@@ -1,10 +1,15 @@
 import type { NavProps } from "@k2b/ui/v2";
 import { Match, Switch } from "solid-js";
 import type { AdminClock } from "./format";
+import Shares, { type SharesData } from "./Shares";
 import Storages, { type StoragesData } from "./Storages";
+import Templates, { type TemplatesData } from "./Templates";
 
 /** What the server read for the open view of the Files administration. */
-export type FilesAdminData = { view: "storages" } & StoragesData;
+export type FilesAdminData =
+  | ({ view: "storages" } & StoragesData)
+  | ({ view: "shares" } & SharesData)
+  | ({ view: "templates" } & TemplatesData);
 
 export type FilesAdminProps = { nav: NavProps; clock: AdminClock; data: FilesAdminData };
 
@@ -13,10 +18,19 @@ export type FilesAdminProps = { nav: NavProps; clock: AdminClock; data: FilesAdm
  * Freigaben, Aktivität, Vorlagen, Einstellungen), each one page the server renders; this island draws the open one.
  */
 export default function FilesAdmin(props: FilesAdminProps) {
+  const storages = () => (props.data.view === "storages" ? props.data : undefined);
+  const shares = () => (props.data.view === "shares" ? props.data : undefined);
+  const templates = () => (props.data.view === "templates" ? props.data : undefined);
   return (
     <Switch>
-      <Match when={props.data.view === "storages" && props.data}>
+      <Match when={storages()}>
         {(data) => <Storages nav={props.nav} clock={props.clock} {...data()} />}
+      </Match>
+      <Match when={shares()}>
+        {(data) => <Shares nav={props.nav} clock={props.clock} {...data()} />}
+      </Match>
+      <Match when={templates()}>
+        {(data) => <Templates nav={props.nav} clock={props.clock} {...data()} />}
       </Match>
     </Switch>
   );

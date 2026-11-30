@@ -1,4 +1,4 @@
-import type { AdminBrowseResult, AdminResult, ArchiveEntry, InventoryEntry, InventoryState, PublicConfiguration } from "../../contracts";
+import type { AdminBrowseResult, AdminResult, ArchiveEntry, InventoryEntry, InventoryState, PublicConfiguration, ShareView } from "../../contracts";
 import { type AdminLocation, AdminLocationSchema } from "../admin-location";
 import type { FilesAdminData } from "./FilesAdmin.island";
 
@@ -204,4 +204,99 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     browse: null,
   }),
   leer: () => ({ view: "storages", location: at({ q: "Lagerhalle" }), result: result([]), archives: null, browse: null }),
+};
+
+const share = (
+  title: string,
+  kind: "download" | "inbox",
+  passwordProtected: boolean,
+  base: string,
+  createdBy: string,
+  accessCount: number,
+  lastAccessedAt: string | null,
+  expiresAt: string | null,
+  state: ShareView["state"] = "active",
+): ShareView => ({
+  passwordProtected,
+  id: crypto.randomUUID(),
+  kind,
+  url: null,
+  title,
+  note: kind === "inbox" ? "Bitte alle Belege bis Mitte Dezember hochladen." : null,
+  publicNote: null,
+  base: { id: crypto.randomUUID(), name: base },
+  scope: kind === "inbox" ? "Eingang/Steuerberatung 2026" : "Projekte/Küche Lindqvist/Fotos",
+  items: [],
+  createdBy,
+  createdAt: "2026-11-06T09:00:00.000Z",
+  expiresAt,
+  state,
+  accessCount,
+  lastAccessedAt,
+  maxFileSize: 100_000_000,
+  maxTotalSize: 1_000_000_000,
+  showUploadNames: false,
+});
+export const shares: ShareView[] = [
+  share("Fotos Küche Lindqvist", "download", true, "Werkstatt", "Mira Sommer", 14, "2026-11-30T09:02:00.000Z", "2026-12-06T22:59:00.000Z"),
+  share("Unterlagen Steuerberatung", "inbox", true, "Buchhaltung", "Ada Renz", 3, "2026-11-29T15:20:00.000Z", "2026-12-23T22:59:00.000Z"),
+  share("Angebot 2026-118", "download", false, "Persönlich (Felix Thal)", "Felix Thal", 2, "2026-11-30T10:40:00.000Z", "2026-12-29T22:59:00.000Z"),
+  share("Bewerbungen Ausbildung", "inbox", true, "Personal", "Sara Yilmaz", 41, "2026-11-30T07:15:00.000Z", null),
+  share("Messe-Pressemappe", "download", false, "Messe 2027", "Jonas Kern", 128, "2026-11-28T10:00:00.000Z", "2026-12-02T22:59:00.000Z"),
+  share("Lieferplan November", "download", false, "Einkauf", "Einkaufshelfer", 6, "2026-11-26T10:00:00.000Z", "2026-11-27T22:59:00.000Z", "expired"),
+  share("Prüfbericht Hebebühne", "download", false, "Werkstatt", "Ben Schulz", 9, "2026-11-12T10:00:00.000Z", null, "revoked"),
+  share("Altes Logo", "download", false, "", "Paul Hahn", 0, null, "2026-10-01T22:59:00.000Z", "expired"),
+];
+export const uploads = [
+  {
+    id: "3f9c1e2a-77b0-4c1e-9d4f-2b8a1c0e5d71",
+    shareId: null,
+    path: "Eingang/Steuerberatung 2026/Kontoauszug Okt.pdf",
+    size: 18_000_000,
+    state: "unknown",
+    error: "receipt_unknown",
+    updatedAt: "2026-11-29T15:22:00.000Z",
+  },
+  {
+    id: "a41b07d3-0c55-4f6e-8e19-6d2f3b9a8c04",
+    shareId: null,
+    path: "Bewerbungen/Mappe Jana K.zip",
+    size: 1_400_000_000,
+    state: "unknown",
+    error: "storage_changed",
+    updatedAt: "2026-11-26T08:12:00.000Z",
+  },
+];
+export const shareStates: Record<string, () => FilesAdminData> = {
+  freigaben: () => ({ view: "shares", location: at({ view: "shares" }), shares: { items: shares, next: null }, uploads: { items: uploads, next: null } }),
+  "freigaben-detail": () => ({
+    view: "shares",
+    location: at({ view: "shares", open: shares[1]!.id }),
+    shares: { items: shares, next: null },
+    uploads: { items: uploads, next: null },
+  }),
+  uploads: () => ({ view: "shares", location: at({ view: "shares", tab: "uploads" }), shares: { items: shares, next: null }, uploads: { items: uploads, next: null } }),
+  "freigaben-leer": () => ({ view: "shares", location: at({ view: "shares" }), shares: { items: [], next: null }, uploads: { items: [], next: null } }),
+};
+
+const template = (name: string, filename: string, size: number, names: string[], count: number, updatedAt: string) => ({
+  id: crypto.randomUUID(),
+  name,
+  description: name === "Angebot" ? "Mit Firmenkopf und Zahlungsbedingungen" : "",
+  filename,
+  size,
+  updatedAt,
+  access: { names, count },
+});
+export const templates = [
+  template("Angebot", "Angebot.docx", 38_000, ["Werkstatt", "Einkauf"], 2, "2026-11-30T08:20:00.000Z"),
+  template("Materialliste", "Materialliste.xlsx", 22_000, ["Werkstatt"], 1, "2026-11-24T10:00:00.000Z"),
+  template("Protokoll Teamrunde", "Protokoll.md", 2_000, ["*"], 1, "2026-11-12T10:00:00.000Z"),
+  template("Prüfprotokoll Hebebühne", "Pruefprotokoll.pdf", 184_000, ["Werkstatt", "Ben Schulz"], 2, "2026-11-03T10:00:00.000Z"),
+  template("Reisekosten", "Reisekosten 2027.xlsx", 31_000, ["Buchhaltung", "Personal", "Vertrieb Süd"], 3, "2026-10-28T10:00:00.000Z"),
+  template("Urlaubsantrag", "Urlaubsantrag.odt", 19_000, [], 0, "2026-10-15T10:00:00.000Z"),
+];
+export const templateStates: Record<string, () => FilesAdminData> = {
+  vorlagen: () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: templates, next: null } }),
+  "vorlagen-leer": () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: [], next: null } }),
 };

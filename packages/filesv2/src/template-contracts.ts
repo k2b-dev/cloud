@@ -30,5 +30,14 @@ export const TemplateGrantSchema = z.object({
   ]),
 });
 export const TemplateQuerySchema = z.object({ q: z.string().max(160).default(""), after: z.string().uuid().optional() });
-export type FileTemplate = { id: string; name: string; description: string; filename: string; size: number; updatedAt: string };
+export type FileTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  filename: string;
+  size: number;
+  updatedAt: string;
+  /** The administration's list only: who may use the template, the first names and how many there are in all. */
+  access?: { names: string[]; count: number };
+};
 export type TemplatePage = { items: FileTemplate[]; next: string | null };
