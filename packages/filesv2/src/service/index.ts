@@ -1202,8 +1202,8 @@ export function createFilesService(
     }
     return output;
   }
-  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>): Promise<DownloadLease> {
-    void rememberOpened(current);
+  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember = true): Promise<DownloadLease> {
+    if (remember) void rememberOpened(current);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
   }
@@ -3034,10 +3034,13 @@ export function createFilesService(
       if (!input.path) throw new FilesError("not_file");
       return downloadLease(await authorized(actor, input.baseId, input.path, false));
     },
-    /** Leases stay path-based: the file ID was checked against the authorized path just before. */
-    async downloadById(call: UserFilesCall, id: string): Promise<DownloadLease> {
+    /**
+     * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
+     * the person's recent entries as they are, for a GET link that must change nothing.
+     */
+    async downloadById(call: UserFilesCall, id: string, options: { remember?: boolean } = {}): Promise<DownloadLease> {
       const actor = call.actor;
-      return downloadLease(await located(actor, id, false));
+      return downloadLease(await located(actor, id, false), options.remember !== false);
     },
     /** A PDF for the browser's own viewer: the same read right as a download, and only for a PDF by name and content. */
     async inlinePdf(

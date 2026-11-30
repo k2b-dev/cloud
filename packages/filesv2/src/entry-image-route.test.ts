@@ -24,8 +24,8 @@ mock.module("./service", () => ({
       if (answer instanceof FilesError) throw answer;
       return answer;
     },
-    downloadById: async (call: unknown, id: string) => {
-      requests.push({ call, id });
+    downloadById: async (call: unknown, id: string, options: unknown) => {
+      requests.push({ call, id, options });
       if (lease instanceof FilesError) throw lease;
       return lease;
     },
@@ -116,7 +116,10 @@ test("a download link checks access when it is followed, then sends the browser 
   expect(response.status).toBe(302);
   expect(response.headers.get("location")).toBe("https://files.example.test/lease/abc");
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(requests).toEqual([{ call: expect.objectContaining({ accessSubject: testCall(testActor).accessSubject }), id: "p:abc" }]);
+  // A GET link changes nothing: the route asks for the lease without remembering the entry as recently opened.
+  expect(requests).toEqual([
+    { call: expect.objectContaining({ accessSubject: testCall(testActor).accessSubject }), id: "p:abc", options: { remember: false } },
+  ]);
 });
 
 test("a refused, missing, or folder download answers with the same 404", async () => {

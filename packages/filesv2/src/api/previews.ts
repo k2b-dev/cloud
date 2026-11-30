@@ -108,7 +108,8 @@ export const previewApi = new Hono<AuthContext>()
     async (c) => {
       c.header("Cache-Control", "no-store");
       try {
-        const lease = await filesService.downloadById(requestCall(c), c.req.valid("param").id);
+        // A GET changes nothing: following the link leaves the person's recent entries as they are.
+        const lease = await filesService.downloadById(requestCall(c), c.req.valid("param").id, { remember: false });
         return c.redirect(lease.url, 302);
       } catch (error) {
         // A refused, foreign, or folder entry reads exactly like a missing one, as its picture does.

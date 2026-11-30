@@ -12,6 +12,7 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { bindings } from "../data/bases";
+import { recent } from "../data/marks";
 import { operations, ROOT_LOCK_WAIT_MS, withRootLock, withUploadLock } from "../data/operations";
 import { resolveEntryRefId } from "../data/references";
 import { markdownRevision } from "../document-assets";
@@ -2366,6 +2367,24 @@ suite("Files service and durable bindings", () => {
       code: "forbidden",
     });
     await expect(service.versions(testCall(actor), { baseId, path: "Docs/shared.txt" })).resolves.toEqual([]);
+  });
+  test("a download by ID without remembering leaves the person's recent entries untouched", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const touch = spyOn(recent, "touch");
+    try {
+      const lease = await service.downloadById(testCall(actor), entryRefId(baseId, "offer.pdf")!, { remember: false });
+      expect(lease.method).toBe("GET");
+      expect(touch).not.toHaveBeenCalled();
+      expect(await service.recent(testCall(actor))).toEqual([]);
+      // Without the option a download still counts as opening the file.
+      await service.downloadById(testCall(actor), entryRefId(baseId, "offer.pdf")!);
+      expect(touch).toHaveBeenCalledTimes(1);
+    } finally {
+      touch.mockRestore();
+    }
   });
   test("recent and favorites point at bindings the user can still reach", async () => {
     const actor = await user("alice", "ipa");
