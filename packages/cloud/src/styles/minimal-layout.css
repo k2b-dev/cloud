@@ -81,6 +81,13 @@
   }
 }
 
+/* A task (`measure="task"`) ends with its last part on every width, also when an island holds that part (a form):
+   no line under it, neither above the empty window on the phone nor beside the card's own edge. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > :last-child,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island:last-child > :last-child {
+  border-bottom: 0;
+}
+
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and
    lines. On touch screens every control is at least 44 px tall. */
 .minimal-layout-footer[data-ui="v2"] {
