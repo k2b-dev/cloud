@@ -38,6 +38,13 @@ const option = (dom: DomTestHarness, label: string) => {
   return input;
 };
 
+/** The value of a segmented control whose words are `label`. */
+const segment = (dom: DomTestHarness, label: string) => {
+  const item = [...dom.document.querySelectorAll<HTMLElement>(".k2-seg-item")].find((entry) => entry.textContent?.trim() === label);
+  if (!item) throw new Error(`No value ${label}`);
+  return item;
+};
+
 /** Types `value` into the input and leaves it, the way a browser reports it: a time applies when the field is left. */
 const type = (input: HTMLInputElement, value: string) => {
   input.value = value;
@@ -135,7 +142,7 @@ describe("Venue setup behavior", () => {
     );
     try {
       await flush();
-      option(dom, "Once").click();
+      segment(dom, "Once").click();
       await flush();
       expect(dom.document.querySelector('input[name="weekdays"]')).toBeNull();
       expect(dom.document.body.textContent).toContain("A single shift on one date.");
