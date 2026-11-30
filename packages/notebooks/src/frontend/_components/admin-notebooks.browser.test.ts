@@ -136,11 +136,10 @@ for (const width of [1440, 1024, 390]) {
       expect(await page.locator('[data-k2-part="Band"], [data-k2-part="Spark"]').count()).toBe(0);
       const views = page.locator('[data-slot="head"] [data-k2-part="Tabs"]');
       if (width > 600)
-        expect((await views.locator(".k2-tab").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
-          "Alle24",
-          "Ohne Zugriff1",
-          "Unverändert seit 30 Tagen6",
-        ]);
+        // the views in sight: a row of tabs keeps its "Mehr" hidden while every view has room
+        expect(
+          (await views.locator(".k2-tab").filter({ visible: true }).allTextContents()).map((text) => text.replace(/\s+/g, " ").trim()),
+        ).toEqual(["Alle24", "Ohne Zugriff1", "Unverändert seit 30 Tagen6"]);
       expect(await views.locator('[aria-current="page"]').first().textContent()).toContain("Alle");
       // every notebook carries its mark, also in the phone's rows
       expect(await page.locator(".nb-ad-row .nb-ad-mark").filter({ visible: true }).count()).toBeGreaterThanOrEqual(8);

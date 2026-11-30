@@ -1,4 +1,5 @@
 import { createContext } from "solid-js";
+import { foldable, measureBar, neverFolds } from "./fold-measure";
 import type { MenuEntry, MenuItem } from "./menu";
 
 /** Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. */
@@ -14,12 +15,12 @@ export const InBarStart = createContext(false);
  * Where the end already ends with a menu "…" of its own (an icon-only `Menu` that offered itself, see `Menu`), the
  * folded buttons are that menu's first section: no second "…" stands beside it. Otherwise the bar shows its own.
  *
- * The browser measures, the server cannot: one pass reads every watched bar with its parts at their whole width
- * (`data-k2-measuring`, set and taken away again before the browser paints), then marks the buttons that fold
+ * One pass reads every watched bar with its parts at their whole width (`data-k2-measuring`, set and taken away again
+ * before the browser paints; the measuring is `measureBar`, fold-measure.ts), then marks the buttons that fold
  * (`data-k2-folded`: out of sight, out of the tab order and out of the accessibility tree) and the bar as measured
- * (`data-k2-fitted`). Before that, on the server's page, the start keeps its least and the end cuts what it has no
- * room for; so at load only buttons turn into "…". A bar that fits is never changed. The buttons that stay keep their
- * order, so the keyboard reads the bar as the eye does. Each entry of the menu presses its button (a link entry
+ * (`data-k2-fitted`). The page's own script did the same before the first paint (`prepaint`), so the fold starts from
+ * what it marked and the live page keeps the server's page. A bar that fits is never changed. The buttons that stay keep
+ * their order, so the keyboard reads the bar as the eye does. Each entry of the menu presses its button (a link entry
  * leads where the link leads), so the button's deed, address and state stay the one truth.
  */
 
@@ -31,8 +32,6 @@ type Watched = {
   folded: HTMLElement[];
   /** What the menu shows now, as words and states: it is drawn again only when they change. */
   shown: string;
-  /** The icon-only menus of the end that can take the folded buttons as their first section. */
-  hosts: Set<HTMLElement>;
 };
 
 /**
@@ -41,37 +40,10 @@ type Watched = {
  */
 export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
 
-/** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
-export const foldable =
-  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
-/**
- * The people a head shows (an `Avatar` or its stack that is no button and no link) and a trend at the end (a `Spark`,
- * such as a status row's 30 days): they give way with the buttons, in their place in the end, but have no deed, so the
- * "…" lists nothing for them.
- */
-const givesWay = ":is(.k2-av, .k2-avs):not(button, a), .k2-spark";
-/** What gives way before the start's words are cut, whatever stands after it: a trend has no words to lose. */
-const yieldsFirst = ".k2-spark";
-/**
- * What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
- * of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
- */
-const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
-/** Whether a part folds: a button of `foldable`, or the menu of an action with further choices (`submenus`). */
-const folds = (part: Element) => part.matches(foldable) || submenus.has(part);
+export { foldable } from "./fold-measure";
 
-/**
- * The parts of an element as laid out in its row: a wrapper of `display: contents` (an island) is looked through; the
- * bar's own "…", a popup (`[popover]`, also while it is open) and whatever stands out of the flow are left out.
- */
-const laidOut = (element: Element): HTMLElement[] =>
-  [...element.children].flatMap((child) => {
-    if (!(child instanceof HTMLElement) || child.classList.contains("k2-bar-fold") || child.hasAttribute("popover")) return [];
-    const style = getComputedStyle(child);
-    // an island (`display: contents`) and a line of things (`Inline`, the chips of a status row) are looked through
-    if (style.display === "contents" || child.classList.contains("k2-inline")) return laidOut(child);
-    return style.position === "absolute" || style.position === "fixed" ? [] : [child];
-  });
+/** Whether a part is listed in the "…": a button that folds, or an action with further choices (a submenu). */
+const folds = (part: Element) => part.matches(foldable) || part.hasAttribute("data-k2-submenu");
 
 /** The name a person hears for a button: its own words or label, and what `about` adds to it. */
 const nameOf = (control: HTMLElement): string => {
@@ -103,110 +75,11 @@ const entryOf = (control: HTMLElement): MenuItem => {
   return href !== null ? { ...entry, href, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };
 
-type Found = { folded: HTMLElement[]; host: HTMLElement | undefined };
-
-/** What one bar folds, read while it is measured: the buttons from the end, until the end fits beside the whole start. */
-const measure = (entry: Watched): Found => {
-  const { bar } = entry;
-  const start = bar.querySelector<HTMLElement>(":scope > .k2-bar-start");
-  const end = bar.querySelector<HTMLElement>(":scope > .k2-bar-end");
-  if (!end) return { folded: [], host: undefined };
-  const style = getComputedStyle(bar);
-  // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
-  // keeps its own way: its name gives way beside its actions, and on the phone it wraps.
-  if (style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name")) return { folded: [], host: undefined };
-  const room = bar.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
-  const gap = Number.parseFloat(style.columnGap) || 0;
-  const endStyle = getComputedStyle(end);
-  const endGap = Number.parseFloat(endStyle.columnGap) || 0;
-  // the end's room for the rings of its buttons (v2.css: 4 px inside its cut, the one at the far edge outside the bar)
-  const rings =
-    (Number.parseFloat(endStyle.paddingLeft) || 0) +
-    (Number.parseFloat(endStyle.paddingRight) || 0) +
-    (Number.parseFloat(endStyle.marginRight) || 0);
-  const controls = laidOut(end).filter((control) => control.getClientRects().length > 0);
-  // the room a part takes in the row: a head's search open over its neighbours takes its 36 px place, not its field
-  // (its negative margins). A positive margin is never counted: an `auto` one, such as the way out of a selection at
-  // the bar's end, reads back as the free room itself, and counting it folds the bar, frees room and unfolds it again
-  const widths = controls.map((control) => {
-    const own = getComputedStyle(control);
-    const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
-    return control.getBoundingClientRect().width + pulled;
-  });
-  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
-  // only) shares the room with the end: it counts whole, as the start does (v2.css measures it at its whole width), so
-  // the end's buttons fold before the toolbar gives way. Below the head's row it takes none of it.
-  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
-  const toolbarBox = toolbar?.getBoundingClientRect();
-  const endBox = end.getBoundingClientRect();
-  const beside = toolbarBox && toolbarBox.top < endBox.bottom && toolbarBox.bottom > endBox.top ? toolbarBox.width + gap : 0;
-  // the gap before each part: its own line's (the chips of an `Inline` stand at that line's gap), the end's between
-  // parts of different lines
-  const gaps = controls.map((control, index) => {
-    if (index === 0) return 0;
-    const parent = control.parentElement;
-    return parent && parent === controls[index - 1]!.parentElement && parent !== end
-      ? Number.parseFloat(getComputedStyle(parent).columnGap) || 0
-      : endGap;
-  });
-  // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
-  // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
-  const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
-  const host = last && entry.hosts.has(last) ? last : undefined;
-  const more = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn");
-  // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
-  // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
-  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
-  const moreWidth = host
-    ? 0
-    : (more?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
-  let used =
-    rings +
-    beside +
-    (start ? start.getBoundingClientRect().width + gap : 0) +
-    widths.reduce((sum, width) => sum + width, 0) +
-    gaps.reduce((sum, width) => sum + width, 0);
-  const folded: HTMLElement[] = [];
-  // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
-  // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
-  const startBox = start?.getBoundingClientRect().width ?? 0;
-  let whole = used - startBox + (start ? Math.max(startBox, start.scrollWidth) : 0);
-  for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
-    const part = controls[index]!;
-    if (!part.matches(yieldsFirst)) continue;
-    folded.unshift(part);
-    used -= widths[index]! + gaps[index]!;
-    whole -= widths[index]! + gaps[index]!;
-  }
-  // not a fraction over: the start would give that fraction, and a tab of it would hide
-  for (let index = controls.length - 1; index >= 0 && used > room; index--) {
-    const part = controls[index]!;
-    if (folded.includes(part)) continue;
-    const entry = folds(part);
-    if (!entry && !part.matches(givesWay)) continue;
-    folded.unshift(part);
-    used -= widths[index]! + gaps[index]!;
-    // the "…" comes with the first part that is listed in it
-    if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
-  }
-  // a fold that gives no room (one icon button into a "…" as wide) is none: the start gives way instead
-  const saved =
-    folded.reduce((sum, part) => {
-      const index = controls.indexOf(part);
-      return sum + widths[index]! + gaps[index]!;
-    }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
-  if (saved <= 0) return { folded: [], host: undefined };
-  // in the end's order, as the keyboard reads it
-  folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
-  // a "…" takes only what it lists: people who gave way alone leave it as it is
-  return { folded, host: folded.some(folds) ? host : undefined };
-};
-
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
 const fold = (bars: Iterable<Watched>) => {
   const list = [...bars].filter((entry) => entry.bar.isConnected);
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
-  const found = list.map(measure);
+  const found = list.map((entry) => measureBar(entry.bar));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
     const { folded: next, host } = found[index]!;
@@ -214,7 +87,8 @@ const fold = (bars: Iterable<Watched>) => {
     // a button that folds while it has the focus hands it to the "…" that now holds it, once that is drawn
     const focused = next.find((control) => control === document.activeElement && !entry.folded.includes(control));
     // the bar's own "…" that holds the focus and goes (every button has room again) hands it to the last button
-    const leaving = next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement);
+    const leaving =
+      next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold:not([hidden])")?.contains(document.activeElement);
     if (!same) {
       for (const control of entry.folded) if (!next.includes(control)) control.removeAttribute("data-k2-folded");
       for (const control of next) control.setAttribute("data-k2-folded", "");
@@ -235,7 +109,8 @@ const fold = (bars: Iterable<Watched>) => {
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement)) return;
+        // the "…" stays in the page, hidden, once nothing folds
+        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold:not([hidden])")?.contains(document.activeElement)) return;
         [...entry.bar.querySelectorAll<HTMLElement>(`:scope > .k2-bar-end :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)
@@ -284,7 +159,16 @@ export type Fold = {
  * states in it.
  */
 export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
-  const entry: Watched = { bar, show, folded: [], shown: "", hosts: new Set() };
+  // what the page's script folded before the first paint (fold-measure.ts) is where the fold starts from, so the first
+  // measure takes back what no longer folds
+  const entry: Watched = {
+    bar,
+    show,
+    folded: [...bar.querySelectorAll<HTMLElement>(":scope > .k2-bar-end [data-k2-folded]")].filter(
+      (part) => part.closest(".k2-bar") === bar,
+    ),
+    shown: "",
+  };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
@@ -330,13 +214,10 @@ export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
       due.delete(entry);
       for (const control of entry.folded) control.removeAttribute("data-k2-folded");
     },
-    offer: (trigger) => {
-      entry.hosts.add(trigger);
+    // the menu that offers itself carries `data-k2-offers` (fold-measure.ts); its coming and going is measured again
+    offer: () => {
       later(entry);
-      return () => {
-        entry.hosts.delete(trigger);
-        later(entry);
-      };
+      return () => later(entry);
     },
   };
 };

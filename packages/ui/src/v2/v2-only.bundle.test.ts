@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { transform } from "../../../ssr/src/transform";
+import { browserStubs } from "../../scripts/browser-stubs";
 
 const src = resolve(import.meta.dir, "..");
 /**
@@ -52,6 +53,11 @@ const islandModules = async (source: string): Promise<Record<string, number>> =>
             build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
               const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
               return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
+            });
+            // what only the server runs, as the browser's build sends it (scripts/browser-stubs.ts)
+            build.onLoad({ filter: /\.ts$/ }, ({ path }) => {
+              const stub = browserStubs[relative(src, path)];
+              return stub === undefined ? undefined : { contents: stub, loader: "js" };
             });
             build.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
               contents: await transform(await Bun.file(path).text(), path, "dom"),

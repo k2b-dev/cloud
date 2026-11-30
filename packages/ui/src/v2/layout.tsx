@@ -19,7 +19,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, isServer } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -29,6 +29,7 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { prepaintScript } from "./fold-prepaint";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
@@ -114,6 +115,11 @@ const slackOf = (element: Element) => {
 // ── Workspace ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type WorkspaceProps = {
+  /**
+   * The page reads without a script of its own and never comes alive, such as a venue's public guest page: the
+   * Workspace sends no script, so its heads stand as they are drawn (the fold of a head needs a page that comes alive).
+   */
+  static?: boolean;
   /** The sidebar column, such as `Nav`. */
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
@@ -452,6 +458,13 @@ export const Workspace = (props: WorkspaceProps) => {
             </ol>
           </section>
         </div>
+      </Show>
+      {/* Before the browser first paints, every head folds as the live page will (fold-measure.ts): the browser runs
+          the server's script once, where it stands, after every rule of the workspace (a rule after it would change
+          the room it measures); made again in the browser, it is empty and runs nowhere. Without scripts the heads
+          take more lines instead (v2.css, `scripting: none`), so every tab and every button stays whole. */}
+      <Show when={!props.static}>
+        <script innerHTML={isServer ? prepaintScript() : ""} />
       </Show>
     </div>
   );
@@ -918,9 +931,8 @@ export type BarProps = {
  * closing ×, a menu with a symbol or words of its own), they are that menu's first section; an end made outside
  * the bar (an island of its own) gets the bar's own "…" instead. The primary action, a closing ×, a menu and a search
  * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least. The
- * browser measures the fold once the page is alive; before that the bar stands as it does when nothing folds (the end
- * whole, the start given way down to its least), so the server's page is the live one wherever nothing folds. Only an
- * end that has to fold cuts, from its start, until the fold takes over.
+ * `Workspace`'s script measures the fold before the browser first paints, with the measuring the live page uses
+ * (fold-measure.ts), so the server's page is the live one. Without scripts the bar takes more lines instead.
  */
 export const Bar = (props: BarProps) => {
   const t = useOverlayMessages();
@@ -931,6 +943,8 @@ export const Bar = (props: BarProps) => {
   const [twin, setTwin] = createSignal(false);
   let bar: HTMLDivElement | undefined;
   let watch: Fold | undefined;
+  // the bar's own "…", sent hidden; the page's script may have shown it before the first paint (fold-measure.ts)
+  let own: HTMLSpanElement | undefined;
   // menus that offered themselves before the bar watched (children mount before the bar's effect runs)
   const waiting = new Map<HTMLElement, () => void>();
   const offer = (trigger: HTMLElement) => {
@@ -950,16 +964,19 @@ export const Bar = (props: BarProps) => {
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
+  // where the page hydrates, Solid keeps what it found: the "…" starts hidden again, as the state does, and the first
+  // fold (the effect below, in the same task) shows it where the end still folds
+  onMount(() => own?.setAttribute("hidden", ""));
   createEffect(() => {
     if (!bar || !hasEnd()) return;
-    const own = t().moreActions;
+    const name = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
       setHost(menu);
       setTwin(
         !menu &&
           [...(bar?.querySelectorAll('.k2-bar-end [aria-haspopup="menu"][data-icon-only]') ?? [])].some(
-            (other) => !other.closest(".k2-bar-fold") && other.getAttribute("aria-label") === own,
+            (other) => !other.closest(".k2-bar-fold") && other.getAttribute("aria-label") === name,
           ),
       );
     });
@@ -985,13 +1002,18 @@ export const Bar = (props: BarProps) => {
       <Show when={hasEnd()}>
         <div class="k2-bar-end">
           {end()}
-          <Show when={folded().length > 0 && !host()}>
-            <span class="k2-bar-fold">
-              <BarFold.Provider value={undefined}>
-                <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-              </BarFold.Provider>
-            </span>
-          </Show>
+          {/* sent hidden, so the page can show it before it is alive where the end folds (fold-measure.ts) */}
+          <span
+            ref={(element: HTMLSpanElement) => {
+              own = element;
+            }}
+            class="k2-bar-fold"
+            hidden={folded().length === 0 || host() !== undefined}
+          >
+            <BarFold.Provider value={undefined}>
+              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+            </BarFold.Provider>
+          </span>
         </div>
       </Show>
     </div>

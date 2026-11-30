@@ -25,6 +25,7 @@ import { ActionButton } from "./button";
 import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
+import { measureTabs, settleTabs } from "./fold-measure";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -464,14 +465,21 @@ export type TabsProps = {
 };
 
 /** The words of a tab: its symbol, its name and its count. */
-const TabFace = (props: { tab: Tab }) => {
+/** A tab's face; `base`: the views' own menu tab, whose count grows by the hidden tabs, says its own for the page's script. */
+const TabFace = (props: { tab: Tab; base?: Tab["count"] }) => {
   const locale = useLocale();
   return (
     <>
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
+        <span
+          class="k2-tab-count"
+          data-k2-base={props.base === undefined ? undefined : JSON.stringify(props.base)}
+          data-k2-locale={props.base === undefined ? undefined : locale()}
+        >
+          {countIn(props.tab.count ?? "", locale())}
+        </span>
       </Show>
     </>
   );
@@ -518,8 +526,8 @@ export const Tabs = (props: TabsProps) => {
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
   // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
   // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
-  // after the tabs before it that still leave it room (`kept`). Measured in the browser; the server sends every tab,
-  // and the stylesheet already hides what wraps.
+  // after the tabs before it that still leave it room (`kept`). Measured by `measureTabs` (fold-measure.ts), before the
+  // first paint by the page's script and here once the page is alive; the stylesheet hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
@@ -536,44 +544,33 @@ export const Tabs = (props: TabsProps) => {
     if (!row || !nav || !held) return;
     if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
       [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
-    else if (fromMore && !held.isConnected) [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
+    // "Mehr" stays in the page, hidden, once every tab has room again
+    else if (fromMore && (!held.isConnected || held.closest("[hidden]") !== null))
+      [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
   };
   onMount(() => {
     if (!row) return;
+    // The page's script showed the tabs before the first paint (fold-measure.ts). Where the page hydrates, Solid keeps
+    // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden)
+    // before the first measure, in the same task, and nothing shows in between.
+    for (const tab of row.children) {
+      tab.removeAttribute("data-overflow");
+      tab.removeAttribute("data-kept");
+    }
+    const menuTab = nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+    menuTab?.setAttribute("hidden", "");
+    menuTab?.removeAttribute("aria-current");
+    // the views' own menu tab starts with its own count, before any hidden tab joins it
+    const last = withMenu().at(-1);
+    const own = [...(nav?.querySelectorAll(":scope > .k2-tab[data-menu]:not([data-k2-more]) .k2-tab-count[data-k2-base]") ?? [])].at(-1);
+    if (own && last?.count !== undefined) own.textContent = countIn(last.count, locale());
+    // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts)
     const measure = () => {
       // A row without a box yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every tab
       // until it has one. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
       // never widens again. A row that is laid out but squeezed to nothing (tabs that gave way to a title) measures.
       if (!row || row.getClientRects().length === 0) return;
-      const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
-      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-      const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
-      const room = row.getBoundingClientRect().width + 0.5;
-      // the room of the first `count` tabs with the gaps between them
-      const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
-      let count = 0;
-      while (count < tabs.length && span(count + 1) <= room) count += 1;
-      if (count === tabs.length) {
-        place(Number.POSITIVE_INFINITY);
-        return;
-      }
-      // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
-      // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
-      const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
-      const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-      if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) {
-        place(Number.POSITIVE_INFINITY);
-        return;
-      }
-      // the open tab that would hide stays, after as many tabs before it as leave it room
-      const open = plain().findIndex((tab) => tab.current);
-      if (open >= count && widths[open] !== undefined && widths[open] <= room) {
-        let before = count;
-        while (before > 0 && span(before) + gap + widths[open] > room) before -= 1;
-        place(before, open);
-        return;
-      }
-      place(count);
+      settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -586,7 +583,9 @@ export const Tabs = (props: TabsProps) => {
         measure();
       });
     };
-    measure();
+    // first once the bar around it has folded its end (its effect runs after this, in the same task): the tabs then
+    // measure the room they keep, as before the first paint, and the browser paints that
+    queueMicrotask(measure);
     const sizes = new ResizeObserver(later);
     sizes.observe(row);
     const watchAll = () => {
@@ -635,13 +634,17 @@ export const Tabs = (props: TabsProps) => {
             }
             current={tab().current}
           >
-            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()} />
+            <TabFace
+              tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()}
+              base={index === withMenu().length - 1 ? tab().count : undefined}
+            />
           </MenuTab>
         )}
       </Index>
-      <Show when={withMenu().length === 0 && more().length > 0}>
-        {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`) */}
-        <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more>
+      <Show when={withMenu().length === 0}>
+        {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`); sent hidden while every
+            tab has room, so the page can show it before it is alive (fold-measure.ts) */}
+        <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more hidden={more().length === 0}>
           <TabFace tab={{ label: t().more, count: `+${more().length}` }} />
         </MenuTab>
       </Show>

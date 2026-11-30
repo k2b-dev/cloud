@@ -54,7 +54,7 @@ test('1200 px: every deed stands; "Später" is a menu button with its chevron an
     expect(await later.getAttribute("aria-haspopup")).toBe("menu");
     expect(await later.locator('.k2-icon[data-name="chevron-down"]').count()).toBe(1);
     // nothing folded, so the bar has no "…"
-    expect(await page.locator(`${bar} .k2-bar-fold`).count()).toBe(0);
+    expect(await page.locator(`${bar} .k2-bar-fold:not([hidden])`).count()).toBe(0);
     await later.click();
     const menu = page.locator('[data-k2-part="Menu"]:visible');
     await menu.waitFor();

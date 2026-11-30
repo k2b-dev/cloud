@@ -4,6 +4,7 @@ import { type PresetItem, transformAsync } from "@babel/core";
 import tsPreset from "@babel/preset-typescript";
 import solidPreset from "babel-preset-solid";
 import tailwind from "bun-plugin-tailwind";
+import { browserStubs } from "./browser-stubs";
 import { indexClassGroups } from "./index-class-groups";
 import { buildPlexFonts } from "./plex-fonts";
 import { buildTablerPreset } from "./tabler-fonts";
@@ -56,6 +57,13 @@ const compileModules = async (mode: "dom" | "ssr", outputRoot: string): Promise<
     if (mode === "ssr" && sourceName === "content/map-view-live.ts") {
       await mkdir(dirname(outputPath), { recursive: true });
       await writeFile(outputPath, 'export function createMap() { throw new Error("MapView live rendering requires a browser"); }\n');
+      continue;
+    }
+    // what only the server runs stays out of the browser's build (browser-stubs.ts)
+    const stub = mode === "dom" ? browserStubs[sourceName] : undefined;
+    if (stub !== undefined) {
+      await mkdir(dirname(outputPath), { recursive: true });
+      await writeFile(outputPath, stub);
       continue;
     }
     // The PDF engine is no module of the package graph: it is bundled on its own below and loaded by address.

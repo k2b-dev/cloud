@@ -866,7 +866,13 @@ describe("Assistant on v2", () => {
           // The ported panel (mockup v2-assistant-panel-tabs, variant B): tabs as its one head, a tab only with
           // content, 384 px at the chat's full height behind one line, and the timeline ends where it begins.
           const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-          expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          // the tabs in sight: a row of tabs keeps its "Mehr" hidden in the markup while every tab has room
+          expect(await panel.locator(".k2-tab").filter({ visible: true }).allTextContents()).toEqual([
+            "Aktuell",
+            "Dateien2",
+            "Wecker1",
+            "Quellen3",
+          ]);
           expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual([
             "10:28 · 1 Datei abgelegt, Dateien gelesen",
             "10:20 · von dir geteilt",
@@ -887,7 +893,11 @@ describe("Assistant on v2", () => {
           // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
           expect(frame.width).toBeGreaterThanOrEqual(384);
           expect(frame.width).toBeLessThanOrEqual(420);
-          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          // no tab overflows, and "Mehr" (kept hidden in the markup while every tab has room) does not show
+          expect([
+            await panel.locator(".k2-tab[data-overflow]").count(),
+            await panel.locator(".k2-tab[data-k2-more]").filter({ visible: true }).count(),
+          ]).toEqual([0, 0]);
           expect(frame.height).toBe(frame.layout);
           // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
           await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
@@ -926,8 +936,17 @@ describe("Assistant on v2", () => {
           await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
           // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
           // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
-          expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
-          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          expect(await sheet.locator(".k2-tab").filter({ visible: true }).allTextContents()).toEqual([
+            "Aktuell",
+            "Dateien2",
+            "Wecker1",
+            "Quellen3",
+          ]);
+          // no tab overflows, and "Mehr" (kept hidden in the markup while every tab has room) does not show
+          expect([
+            await sheet.locator(".k2-tab[data-overflow]").count(),
+            await sheet.locator(".k2-tab[data-k2-more]").filter({ visible: true }).count(),
+          ]).toEqual([0, 0]);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           await sheet.getByRole("button", { name: "Schließen" }).click();
           await sheet.waitFor({ state: "detached" });
@@ -988,7 +1007,7 @@ describe("Assistant on v2", () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant", { alarms: true });
     try {
       const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-      expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
+      expect(await panel.locator(".k2-tab").filter({ visible: true }).allTextContents()).toEqual(["Aktuell", "Wecker2"]);
       const needs = panel.getByRole("region", { name: "Braucht dich" });
       expect(await needs.locator(".gv-nm").allTextContents()).toEqual(["Skontofrist Berger nachhaken"]);
       expect(await panel.getByRole("region", { name: "Als Nächstes" }).locator(".gv-nm").allTextContents()).toEqual([
