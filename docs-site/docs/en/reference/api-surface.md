@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-11-25
+updated: 2026-11-30
 ---
 
 # API surface
@@ -28,6 +28,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/cloud/start` | Supported, server-only | `startPlatform`, `initializePlatform`, and `PlatformStartOptions`; [startup contract](/en/docs/build/platform-start) |
 | `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, results, and access |
 | `@k2b/cloud/services` | Supported, server-only | Feature services named by a capability guide |
+| `@k2b/cloud/services/rsql` | Supported, server-only | App-scoped SQLite databases over the installation's shared connection; see [Application databases](/en/docs/platform/application-databases) |
 | `@k2b/cloud/shared` | Supported, portable | Shared helpers, including `previewSourceKind` and `PreviewVariant` for [file previews](/en/docs/platform/previews) |
 | `@k2b/cloud/shared/account-display` | Supported, portable | `groupDisplayName` and the other account names of `@k2b/cloud/shared`, alone: an island carries only them |
 | `@k2b/cloud/shared/format` | Supported, portable | `formatNumber`, `formatDateTime` and the other formatters of `@k2b/cloud/shared`, alone |
@@ -51,7 +52,9 @@ and such changes are not treated as breaking until then.
 | `@k2b/editor/styles.css` | Supported, Tailwind CSS | [Widget styles and source class scanning](/en/docs/frontend/editor#compose-markdown-extensions) |
 | `@k2b/editor/markdown` | Supported, CodeMirror | [Optional Markdown extensions and source parsers](/en/docs/frontend/editor#compose-markdown-extensions) |
 | `@k2b/editor/markdown/lib/*` | Supported, portable | Direct source parser imports for server and CLI consumers |
+| `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
+| `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
 | `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
@@ -545,7 +548,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/approvals/frame` | Supported, SolidJS | `ApprovalFrame` and its types without the list or proposal renderer | [Action approvals](/en/docs/ai/tools-and-approvals) |
 | `@k2b/cloud/approvals/list` | Supported, SolidJS | Default `Approvals` and `ApprovalsProps` | [Action approvals](/en/docs/ai/tools-and-approvals) |
 | `@k2b/cloud/approvals/navigation` | Supported, SolidJS | Default `ApprovalsNavStatus` and `approvalNavCount` | [Action approvals](/en/docs/ai/tools-and-approvals) |
-| `@k2b/cloud/blocks` | Supported, browser and server | The block view contract of capability results, approval details and search previews: `BlockViewSchema`, `bindView`, `validateBlocks`, `blocksText`, `blocksSummary` and the bounded limits | [Capability views](/en/docs/platform/capability-views) |
+| `@k2b/cloud/blocks` | Supported, browser and server | The block view contract of capability results, approval details and search previews: `BlockViewSchema`, `bindView`, `validateBlocks`, `ViewFormSchema`, `ViewFormFieldSchema`, `checkFormValues`, `FORM_ERROR_KEY`, `formInput`, `blocksText`, `blocksSummary` and the bounded limits | [Capability views](/en/docs/platform/capability-views) |
 | `@k2b/cloud/blocks/ui` | Supported, SolidJS | `BlockTree`, the one renderer of capability views, approval details, search previews and Code pages | [Capability views](/en/docs/platform/capability-views) |
 | `@k2b/cloud/code/ui` | Supported, SolidJS | `FeatCodeMark` and `FEAT_CODE_NAME`, the feat/code brand for every place that shows Code | [Code page](/en/docs/platform/code-page#show-the-featcode-brand) |
 | `@k2b/cloud/code/feat-code.svg` | Supported, asset | The feat/code sign as a favicon or app icon that follows the light or dark color scheme | [Code page](/en/docs/platform/code-page#show-the-featcode-brand) |

@@ -15,6 +15,39 @@ import { toBase64, fromBase64, ok, fail, err, parseSSE, parseNDJSON } from "@k2b
 
 ---
 
+## decimal
+
+Import `{ decimal, type Decimal }` from `@k2b/stdlib`, alongside Money, without
+optional finance-format peers. Exact bigint rationals preserve nonterminating
+quotients until the target field chooses scale and rounding.
+
+```ts
+const quantity = decimal.fromScaled(30000n, 4);
+const price = decimal.fromDecimal("0.3333");
+const net = decimal.multiply(quantity, price);
+decimal.toMoney(net, { currency: "EUR", rounding: "half-up" }); // 100 cents
+decimal.toScaled(net, { scale: 4 }); // 9999n
+decimal.toSafeScaled(net, { scale: 4 }); // 9999; throws on unsafe integers
+decimal.format(net, { locale: "de-DE", scale: 2, rounding: "half-up" }); // "1,00"
+```
+
+- `add`, `subtract`, `multiply`, `quotient`, `sum`, and `compare` are exact.
+  Use `quotient` in formulas, then round once into the target. `divide` and
+  `round` require `{ scale, rounding }`; policies alias `MoneyRounding`.
+- `toScaled`, `toSafeScaled`, `toDecimal`, `format`, and `toMoney` reject
+  precision loss unless `rounding` is explicit. `toMoney` uses currency digits;
+  `fromMoney` validates minor units. The decimal value carries no currency.
+- `fromDecimal` accepts canonical strings; `parse` requires an explicit locale
+  and Money's strict grouping/digit rules. Scales and parsed fraction lengths
+  range from 0 through `DECIMAL_MAX_SCALE` (100, Intl's fraction limit).
+- `Decimal` is `{ numerator: bigint, denominator: bigint }`, with a positive
+  denominator. It is not JSON-safe. Persist strings or checked scaled integers.
+  Bigint intermediates are unbounded; safe-number/Money exports throw on overflow.
+- Empty sums are zero. Divide by zero, invalid policies/scales and precision
+  loss throw `RangeError`; invalid syntax/types throw `TypeError`.
+- For VAT, round line net, sum by rate, then round the rate subtotal's tax.
+  See `docs/decimal.md`, `docs/money.md`, and `examples/decimal.ts`.
+
 ## money
 
 Exact JSON money values: `{ amount: number, currency: string }`, where amount is a

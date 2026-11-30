@@ -7,8 +7,9 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
-// An operator opens Betrieb and sees what matters in the window: one statement, the key figures, the signals with a
-// way to each, the error charts and the failing routes. The screen renders invented operations as the page does.
+// An operator opens Betrieb and sees what matters in the window: the server errors with their history, the key
+// figures, the signals with a way to each, the failing routes and the log severity, beside them the services and apps.
+// The screen is ported from the mockup (cloud-dev/v2-gwops-rest v7) and renders invented operations as the page does.
 // `CLOUD_OVERVIEW_V2_SHOTS=<dir>` also saves a light screenshot per data set and width.
 const ui = resolve(import.meta.dir, "../../../../ui");
 const origin = "https://cloud.example.test";
@@ -48,6 +49,7 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
+let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
@@ -55,6 +57,15 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // the page's fonts as Cloud serves them (IBM Plex), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
+    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+  );
+  for (const match of new Set(fonts.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
+    const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
+    fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
+  }
   const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
@@ -71,6 +82,7 @@ afterAll(async () => {
 const document = (state: string) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
+  `<link rel="stylesheet" href="${origin}/fonts.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
@@ -96,6 +108,7 @@ const open = async (view: View, address: string, state = "normal") => {
     if (url.pathname === "/admin/observability") return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(state) });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     return route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html><title>elsewhere</title>" });
   });
@@ -110,38 +123,82 @@ const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
 
+/**
+ * The head rule (maintainer, 29.11.): the admin bar names the place, so the overview draws no head above its content.
+ * Its first pane starts at the top of the workspace at 1440 and 390 px (between them the workspace keeps the row of
+ * the admin bar's drawer button, which is the shell's).
+ */
+const paneStartsAtTop = (page: Page) =>
+  page.evaluate(() => {
+    const workspace = window.document.querySelector("[data-k2-workspace]");
+    const pane = [...(workspace?.querySelectorAll('[data-k2-part="Pane"]') ?? [])].find((each) => each.getClientRects().length > 0);
+    if (!workspace || !pane) return "no workspace or pane";
+    const gap = Math.round(pane.getBoundingClientRect().top - workspace.getBoundingClientRect().top);
+    return gap <= 1 ? true : `the first pane starts ${gap} px below the top of the workspace`;
+  });
+
 describe("the operations overview on v2", () => {
   test("a new window is a new address; each signal leads to the page that looks at it", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability");
     try {
-      await tab.getByText("Eingriff erforderlich").first().waitFor({ state: "visible" });
       const failed = tab.getByRole("link", { name: /fehlgeschlagene Ausführung/ });
       expect(await failed.getAttribute("href")).toBe("/admin/observability/runs?kind=job&status=failed&time=last-24h");
-      await tab.locator('[data-k2-part="Statement"] button.k2-stmt-b').first().click();
-      await tab.getByRole("option", { name: "Letzte 7 Tage" }).click();
+      await tab.getByRole("button", { name: "Zeitraum 24 Std" }).click();
+      await tab.locator('[role^="menuitem"]', { hasText: "Letzte 7 Tage" }).click();
       await tab.waitForURL(/range=7d/);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByRole("group", { name: "Filter" }).innerText()).toContain("Letzte 7 Tage");
+      expect(await tab.getByRole("button", { name: "Zeitraum 7 Tage" }).innerText()).toContain("7 Tage");
       expect(await tab.getByRole("link", { name: /fehlgeschlagene Ausführung/ }).getAttribute("href")).toBe(
         "/admin/observability/runs?kind=job&status=failed&time=last-7d",
       );
+      // a new read is the same address again
+      expect(await tab.getByRole("link", { name: "Aktualisieren" }).getAttribute("href")).toBe("/admin/observability?range=7d");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("the three services stand with their state, each leading to its area of the infrastructure record", async () => {
+  test("the services and apps stand as a dot and a word, each leading to its record", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability", "worst");
     try {
-      const services = tab.getByRole("list", { name: "Infrastruktur" });
-      expect(await services.innerText()).toMatch(
-        /Postgres\s+Prüfung erforderlich[\s\S]*Valkey\s+Eingriff erforderlich[\s\S]*NATS\s+nicht verfügbar/,
-      );
+      const services = tab.getByRole("list", { name: "Dienste" });
+      expect(await services.innerText()).toMatch(/Postgres\s+Prüfen[\s\S]*Valkey\s+Gestört[\s\S]*NATS\s+nicht verfügbar/);
       expect(await services.getByRole("link", { name: /^Postgres/ }).getAttribute("href")).toBe(
         "/admin/observability/infrastructure/postgres",
       );
       expect(await services.getByRole("link", { name: /^NATS/ }).getAttribute("href")).toBe("/admin/observability/infrastructure/nats");
+      const apps = tab.getByRole("list", { name: "Apps" });
+      // a working app keeps its requests in the window; one that needs a look says so in a word, without a chip
+      expect(await apps.getByRole("link", { name: /^Mail/ }).innerText()).toMatch(/Mail\s+1\.403\.450\.650\s+Online/);
+      expect(await apps.getByRole("link", { name: /^Pulse/ }).innerText()).toMatch(/Pulse\s+Offline/);
+      expect(await apps.getByRole("link", { name: /^Chat/ }).innerText()).toMatch(/Chat\s+Prüfen/);
+      expect(await tab.locator('[data-k2-part="Chip"]').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the mockup's structure: the hero stands free, the exceptions are one flow line, the log chart is in sight", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/observability");
+    try {
+      const shape = await tab.evaluate(() => {
+        const box = (selector: string) => window.document.querySelector(selector)?.getBoundingClientRect();
+        const items = [...window.document.querySelectorAll(".gw-ov-exc > li")].map((li) => li.getBoundingClientRect());
+        return {
+          hero: window.document.querySelector(".gw-ov-hero")?.textContent,
+          // no figure sits in a boxed cell: the hero's block has no edge of its own
+          heroEdge: getComputedStyle(window.document.querySelector(".gw-ov-hfig")!).borderTopWidth,
+          // the exceptions flow: a line holds several of them side by side
+          exceptions: items.length,
+          lines: new Set(items.map((item) => Math.round(item.top))).size,
+          chartBottom: Math.round(box(".gw-ov-chart")?.bottom ?? 9_999),
+        };
+      });
+      expect(shape).toEqual({ hero: "311", heroEdge: "0px", exceptions: 4, lines: expect.any(Number), chartBottom: expect.any(Number) });
+      expect(shape.lines).toBeLessThanOrEqual(2);
+      expect(shape.chartBottom).toBeLessThanOrEqual(900);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -169,6 +226,14 @@ describe("the operations overview on v2", () => {
         });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
         expect({ name, width: view.width, problems: layout.problems }).toEqual({ name, width: view.width, problems: [] });
+        if (view.width !== 1024)
+          expect({ name, width: view.width, top: await paneStartsAtTop(tab) }).toEqual({ name, width: view.width, top: true });
+        // nothing reaches past the screen's edge sideways
+        expect({ name, width: view.width, wide: await tab.evaluate(() => window.document.documentElement.scrollWidth) }).toEqual({
+          name,
+          width: view.width,
+          wide: view.width,
+        });
         if (state === "quiet") await tab.getByText("Keine aktiven Störungen").first().waitFor({ state: "visible" });
         await shoot(tab, `overview-${name}-${view.width}`);
         expect(errors).toEqual([]);

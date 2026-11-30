@@ -7,6 +7,7 @@ describe("coreHelp", () => {
       "core-start",
       "core-profile",
       "core-security",
+      "core-sharing",
       "core-notifications",
       "core-admin",
       "core-ai-decisions",

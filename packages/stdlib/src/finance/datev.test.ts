@@ -182,3 +182,21 @@ test("header validation works before postings and shares batch rules and paths",
   expect(invalidRow.ok).toBe(false);
   if (!invalidRow.ok) expect(invalidRow.error.issues[0]?.path).toEqual(["rows", 0, "documentDate"]);
 });
+
+test("optional chartOfAccounts writes header field 27 without changing omitted bytes", () => {
+  const original = renderDatevBatch(input());
+  for (const chartOfAccounts of ["03", "04", "0004"]) {
+    const withChart = renderDatevBatch({ ...input(), chartOfAccounts });
+    const lines = new TextDecoder().decode(withChart.bytes).split("\r\n");
+    const header = lines[0]!.split(";");
+    expect(header[26]).toBe(`"${chartOfAccounts}"`);
+    header[26] = '""';
+    lines[0] = header.join(";");
+    expect(lines.join("\r\n")).toBe(new TextDecoder().decode(original.bytes));
+  }
+  for (const chartOfAccounts of ["", "4", "004", "00004", "SKR04", 4]) {
+    const checked = datev.validate({ ...input(), chartOfAccounts });
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(checked.error.issues[0]!.path).toEqual(["chartOfAccounts"]);
+  }
+});

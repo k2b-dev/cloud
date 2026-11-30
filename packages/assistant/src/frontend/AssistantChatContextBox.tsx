@@ -368,9 +368,28 @@ export function AssistantChatContextPlaces(props: {
   /** The chat's title, for the head row on phones, where the app's head names only the app. */
   title?: string | null;
   onSheet: () => void;
+  /** Whether the head row with the title and "In diesem Chat" stands above the timeline; the v2 page puts both in its head. */
+  head?: boolean;
+  /** The v2 page's own column (ported from its mockup) in place of the island. */
+  column?: () => JSX.Element;
+  /** The v2 page's name for its panel's button where the panel has no room beside the chat, such as "Inhalte dieses Chats". */
+  panelLabel?: string;
 }) {
   const copy = useCopy();
   const host = createChatContextHost({ onSheet: () => props.onSheet() });
+  const contextEmpty = () => {
+    const snapshot = props.state.snapshot();
+    // No snapshot yet (or none at all) is nothing to show either.
+    return (
+      !snapshot ||
+      (snapshot.results.length === 0 && snapshot.sourceCount === 0 && snapshot.fileCount === 0 && !snapshot.wakeups?.items.length)
+    );
+  };
+  /** What the v2 page's phone button counts, as the panel's folded button does: results, files and alarms. */
+  const contextCount = () => {
+    const snapshot = props.state.snapshot();
+    return snapshot ? snapshot.results.length + snapshot.fileCount + (snapshot.wakeups?.items.length ?? 0) : 0;
+  };
   createEffect(on(() => props.chatId, host.close, { defer: true }));
   const freeze = createReadingFreeze();
   /** In the popover, every action leaves the box: it closes first. */
@@ -390,39 +409,78 @@ export function AssistantChatContextPlaces(props: {
   return (
     <>
       {/* The button stands in a head row above the timeline, never over it, so it covers no message. */}
-      <div class="assistant-context-head">
-        <Show when={props.title}>
-          {(title) => (
-            <p class="assistant-context-head__title k2b-truncate-fade" title={title()}>
-              {title()}
-            </p>
-          )}
-        </Show>
-        <Button
-          ref={host.buttonRef}
-          class="assistant-context-button"
-          data-k2b-primary="ai"
-          size="sm"
-          variant="ghost"
-          aria-label={copy().title}
-          aria-haspopup="dialog"
-          aria-expanded={host.anchor() ? "true" : "false"}
-          onClick={host.toggle}
+      <Show when={props.head !== false}>
+        <div class="assistant-context-head">
+          <Show when={props.title}>
+            {(title) => (
+              <p class="assistant-context-head__title k2b-truncate-fade" title={title()}>
+                {title()}
+              </p>
+            )}
+          </Show>
+          <Button
+            ref={host.buttonRef}
+            class="assistant-context-button"
+            data-k2b-primary="ai"
+            size="sm"
+            variant="ghost"
+            aria-label={copy().title}
+            aria-haspopup="dialog"
+            aria-expanded={host.anchor() ? "true" : "false"}
+            onClick={host.toggle}
+          >
+            <i class="ti ti-layout-list" aria-hidden="true" />
+            <span>{copy().title}</span>
+          </Button>
+        </div>
+      </Show>
+      {/* The v2 page where its panel has no room beside the chat (the phone, or tabs open): the chat's title and the
+          panel's button with what it holds (approved mockup cloud-dev/v2-assistant-panel-tabs, `.chead`). Only with
+          something to show, so a new chat has no row above it. */}
+      <Show when={props.head === false && !contextEmpty() && props.panelLabel}>
+        {(label) => (
+          <div class="gv-phead">
+            <Show when={props.title}>
+              {(title) => (
+                <p class="gv-phead__title" title={title()}>
+                  {title()}
+                </p>
+              )}
+            </Show>
+            <button
+              type="button"
+              class="gv-phead__panel"
+              aria-label={label()}
+              aria-haspopup="dialog"
+              title={label()}
+              onClick={() => props.onSheet()}
+            >
+              <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
+              <em>{contextCount()}</em>
+            </button>
+          </div>
+        )}
+      </Show>
+      {/* On the v2 page (no head row here) the column stands beside the timeline only with something to show: results,
+          files, alarms or sources. v1 keeps its column as it was, so its head row and column never swap places while a
+          chat streams. */}
+      <div class="assistant-context-boxcol" data-empty={props.head === false && contextEmpty() ? "" : undefined}>
+        <Show
+          when={props.column}
+          fallback={
+            <AssistantChatContextBox
+              variant="island"
+              state={props.state}
+              actions={props.actions}
+              project={props.project}
+              frozen={freeze.frozen}
+              handlers={freeze.handlers}
+              headingId="assistant-chat-context-title"
+            />
+          }
         >
-          <i class="ti ti-layout-list" aria-hidden="true" />
-          <span>{copy().title}</span>
-        </Button>
-      </div>
-      <div class="assistant-context-boxcol">
-        <AssistantChatContextBox
-          variant="island"
-          state={props.state}
-          actions={props.actions}
-          project={props.project}
-          frozen={freeze.frozen}
-          handlers={freeze.handlers}
-          headingId="assistant-chat-context-title"
-        />
+          {(column) => column()()}
+        </Show>
       </div>
       <AnchoredPopover
         anchor={host.anchor()}

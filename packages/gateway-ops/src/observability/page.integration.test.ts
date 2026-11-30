@@ -39,14 +39,15 @@ const user = {
 /**
  * The statements of one warm SSR load of the operations overview. The area's shared reads (the health, the services'
  * states) answer from their 30 s caches and are measured where they live; the shell's rail is stubbed, as it belongs
- * to the platform. What stays: seven reads of the page, issued once each in one `Promise.all` (the telemetry overview,
- * its time series and failing routes, the log summary and time series, the job statistics), each in its own read-only
- * transaction of six framing statements (BEGIN, two SET LOCAL, SET TRANSACTION, the backend check, COMMIT), plus the
- * layout's screen preference: 7 × 6 + 7 + 1 = 50. Nothing repeats per app or per route; adding a read changes this on
- * purpose.
+ * to the platform. What stays: eight reads of the page, issued once each in one `Promise.all` (the telemetry overview,
+ * its time series, failing routes and requests per app (one grouped read), the log summary and time series, the job
+ * statistics), each in its own read-only transaction of six framing statements (BEGIN, two SET LOCAL, SET TRANSACTION,
+ * the backend check, COMMIT), plus the layout's screen preference: 8 × 6 + 8 + 1 = 57. Nothing repeats per app or per
+ * route; adding a read changes this on purpose. Failed or stuck runs add one bounded read each (a count and at most 20
+ * spans) to name whom their signals are about; the empty test database has none, so they stay out of this count.
  */
-const OVERVIEW_STATEMENTS = 50;
-const OVERVIEW_QUERIES = 8;
+const OVERVIEW_STATEMENTS = 57;
+const OVERVIEW_QUERIES = 9;
 const FRAMING = /^(BEGIN|COMMIT|ROLLBACK|SET |SELECT pid, extract\(epoch FROM backend_start\))/;
 
 dbTest(
