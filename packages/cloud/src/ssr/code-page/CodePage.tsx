@@ -289,7 +289,7 @@ const followLive = (data: CodePageData, state: CodePageReady, live: CodeLive, te
       if (event.state === "succeeded" || event.state === "failed") effects();
     },
     // A gap in the live stream: the page loads its state again instead of guessing.
-    () => refreshCurrentPath(),
+    () => void refreshCurrentPath(),
     state.liveCursor ?? null,
   );
   return () => {
