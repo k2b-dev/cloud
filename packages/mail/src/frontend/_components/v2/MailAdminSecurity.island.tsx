@@ -9,8 +9,8 @@ import {
   Chip,
   confirm,
   Failed,
+  HeadSearch,
   Inline,
-  Input,
   Mark,
   Menu,
   type MenuEntry,
@@ -225,55 +225,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
   ) => ("failed" in list ? <Failed text={list.failed} onRetry={() => refreshCurrentPath()} /> : view(list));
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      detail
-      detailEmpty={{ icon: "shield", text: t().noneOpen }}
-      head={
-        <Bar
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={searchWords().label}
-                placeholder={searchWords().placeholder}
-                value={props.searches[props.view]}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-              <Menu
-                icon="plus"
-                label={words().addRule}
-                items={[
-                  { label: words().addRule, icon: "shield-plus", onClick: () => setOpen({ kind: "rule" }) },
-                  { label: words().protectIdentity, icon: "user-shield", onClick: () => setOpen({ kind: "identity" }) },
-                ]}
-              />
-              <Menu
-                label={t().moreActions}
-                items={[
-                  {
-                    label: words().authentication,
-                    icon: "certificate",
-                    disabled: props.trustedAuthservIds === null,
-                    meta: props.trustedAuthservIds === null ? words().authenticationSettingsLoadFailed : undefined,
-                    onClick: () => setOpen({ kind: "authentication" }),
-                  },
-                ]}
-              />
-            </>
-          }
-        />
-      }
-    >
+    <AdminWorkspace nav={props.nav} detail detailEmpty={{ icon: "shield", text: t().noneOpen }}>
       <Pane.Split>
         <Pane
           label={t().phishingProtection}
@@ -281,31 +233,73 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
           width={{ min: 520, default: 640 }}
           scrollKey={`mail-admin-security-${props.view}`}
           head={
-            <Tabs
-              label={t().phishingProtection}
-              items={[
-                {
-                  label: t().tabReports,
-                  icon: "flag",
-                  count: count(props.reports),
-                  current: props.view === "reports",
-                  href: securityHref("reports", props.searches),
-                },
-                {
-                  label: t().tabRules,
-                  icon: "shield",
-                  count: count(props.rules),
-                  current: props.view === "rules",
-                  href: securityHref("rules", props.searches),
-                },
-                {
-                  label: t().tabIdentities,
-                  icon: "user-shield",
-                  count: count(props.identities),
-                  current: props.view === "identities",
-                  href: securityHref("identities", props.searches),
-                },
-              ]}
+            <Bar
+              start={
+                <Tabs
+                  label={t().phishingProtection}
+                  items={[
+                    {
+                      label: t().tabReports,
+                      icon: "flag",
+                      count: count(props.reports),
+                      current: props.view === "reports",
+                      href: securityHref("reports", props.searches),
+                    },
+                    {
+                      label: t().tabRules,
+                      icon: "shield",
+                      count: count(props.rules),
+                      current: props.view === "rules",
+                      href: securityHref("rules", props.searches),
+                    },
+                    {
+                      label: t().tabIdentities,
+                      icon: "user-shield",
+                      count: count(props.identities),
+                      current: props.view === "identities",
+                      href: securityHref("identities", props.searches),
+                    },
+                  ]}
+                />
+              }
+              end={
+                <>
+                  <HeadSearch
+                    label={searchWords().label}
+                    placeholder={searchWords().placeholder}
+                    value={props.searches[props.view]}
+                    onKeyDown={(event) => {
+                      if (event.isComposing) return;
+                      const input = event.currentTarget as HTMLInputElement;
+                      if (event.key === "Enter") search(input.value);
+                      if (event.key === "Escape" && input.value) {
+                        input.value = "";
+                        search("");
+                      }
+                    }}
+                  />
+                  <Menu
+                    icon="plus"
+                    label={words().addRule}
+                    items={[
+                      { label: words().addRule, icon: "shield-plus", onClick: () => setOpen({ kind: "rule" }) },
+                      { label: words().protectIdentity, icon: "user-shield", onClick: () => setOpen({ kind: "identity" }) },
+                    ]}
+                  />
+                  <Menu
+                    label={t().moreActions}
+                    items={[
+                      {
+                        label: words().authentication,
+                        icon: "certificate",
+                        disabled: props.trustedAuthservIds === null,
+                        meta: props.trustedAuthservIds === null ? words().authenticationSettingsLoadFailed : undefined,
+                        onClick: () => setOpen({ kind: "authentication" }),
+                      },
+                    ]}
+                  />
+                </>
+              }
             />
           }
         >

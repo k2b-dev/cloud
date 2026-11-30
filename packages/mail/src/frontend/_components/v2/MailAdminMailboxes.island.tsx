@@ -3,14 +3,14 @@ import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Band,
   Bar,
   Button,
   Chip,
+  HeadSearch,
   Inline,
-  Input,
   List,
-  Mark,
   Menu,
   type NavProps,
   Notice,
@@ -34,7 +34,6 @@ import { mailSettingsMessages } from "../mail-settings-messages";
 import { repairMailboxAccess } from "../mailbox-access-repair";
 
 /** Mail's colour (its app accent), the colour of a mailbox wherever administration shows one. */
-const MAIL_COLOR = "#0f766e";
 
 /** One mailbox as the table shows it; the page words and formats it, so the first render matches the server. */
 export type MailAdminMailboxRow = {
@@ -130,38 +129,39 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
   const search = (text: string) => void swapPage(listHref({ q: text.trim() }));
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      head={
-        <Bar
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchMailboxesLabel}
-                placeholder={t().searchMailboxesPlaceholder}
-                value={props.query}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-              <Menu
-                label={t().moreActions}
-                items={[{ label: settings().refreshStorageSnapshot, icon: "refresh", onClick: () => void reconcile.mutate() }]}
-              />
-            </>
-          }
-        />
-      }
-    >
-      <Pane label={t().adminMailboxes} scrollKey="mail-admin-mailboxes">
+    <AdminWorkspace nav={props.nav}>
+      {/* HEAD RULE: no head of the page; the list's own head names it and holds its search (a symbol until used) and "…" */}
+      <Pane
+        label={t().adminMailboxes}
+        scrollKey="mail-admin-mailboxes"
+        head={
+          <Bar
+            start={<Text type="lead">{t().adminMailboxes}</Text>}
+            end={
+              <>
+                <HeadSearch
+                  label={t().searchMailboxesLabel}
+                  placeholder={t().searchMailboxesPlaceholder}
+                  value={props.query}
+                  onKeyDown={(event) => {
+                    if (event.isComposing) return;
+                    const input = event.currentTarget as HTMLInputElement;
+                    if (event.key === "Enter") search(input.value);
+                    if (event.key === "Escape" && input.value) {
+                      input.value = "";
+                      search("");
+                    }
+                  }}
+                />
+                <Menu
+                  label={t().moreActions}
+                  items={[{ label: settings().refreshStorageSnapshot, icon: "refresh", onClick: () => void reconcile.mutate() }]}
+                />
+              </>
+            }
+          />
+        }
+      >
         <Show when={props.failure}>
           {(text) => (
             <Notice tone="bad" title={t().partialAdminError}>
@@ -227,7 +227,8 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
               : { icon: "inbox", text: t().noActiveMailboxes }
           }
           phone={(row) => ({
-            mark: { icon: "inbox", color: MAIL_COLOR },
+            // each mailbox its own face: its initials on the colour Cloud gives that name everywhere
+            avatar: { name: row.name },
             lines: [row.name, row.sync ? `${row.health.label} · ${row.sync.text}` : row.health.label],
             time: row.storage ?? undefined,
             marks:
@@ -244,9 +245,9 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
               title: t().adminMailboxes,
               width: { min: 180, default: 240 },
               cell: (row) => (
-                // k2b-ui gap: a Mark in an Inline gives way to a long name beside it (the recipes' pattern); reported
+                // the mailbox's face, then its name (the name says it, so the face is decoration)
                 <Inline>
-                  <Mark icon="inbox" color={MAIL_COLOR} />
+                  <Avatar name={row.name} decorative />
                   <Text>{row.name}</Text>
                 </Inline>
               ),
@@ -324,10 +325,10 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         </Show>
         <Show when={directory()}>
           {(view) => (
-            <Section icon="address-book" title={directoryText().title}>
+            // a setting of all of Mail, not a list entry: a section of its own with a quiet head and its sentence (A/B)
+            <Section title={directoryText().title} summary={directoryText().description} measure>
               <List label={directoryText().title}>
                 <Row
-                  mark={{ icon: "address-book", color: "#2563eb" }}
                   lines={[
                     directoryApp(view()),
                     <>

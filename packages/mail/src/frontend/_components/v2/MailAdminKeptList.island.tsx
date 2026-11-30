@@ -9,8 +9,8 @@ import {
   Button,
   Chip,
   Failed,
+  HeadSearch,
   Inline,
-  Input,
   Mark,
   type NavProps,
   Pane,
@@ -89,34 +89,32 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
   const search = (text: string) => void swapPage(keptListHref({ q: text.trim() }));
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      head={
-        <Bar
-          end={
-            <Input
-              type="search"
-              icon="search"
-              label={t().searchLabel}
-              placeholder={t().searchPlaceholder}
-              value={props.query}
-              onKeyDown={(event) => {
-                if (event.isComposing) return;
-                const input = event.currentTarget as HTMLInputElement;
-                if (event.key === "Enter") search(input.value);
-                if (event.key === "Escape" && input.value) {
-                  input.value = "";
-                  search("");
-                }
-              }}
-            />
-          }
-        />
-      }
-    >
+    <AdminWorkspace nav={props.nav}>
+      {/* HEAD RULE: no head of the page; the list's own head names it and holds its search, a symbol until used */}
       <Pane
         label={t().title}
         scrollKey="mail-admin-kept"
+        head={
+          <Bar
+            start={<Text type="lead">{t().title}</Text>}
+            end={
+              <HeadSearch
+                label={t().searchLabel}
+                placeholder={t().searchPlaceholder}
+                value={props.query}
+                onKeyDown={(event) => {
+                  if (event.isComposing) return;
+                  const input = event.currentTarget as HTMLInputElement;
+                  if (event.key === "Enter") search(input.value);
+                  if (event.key === "Escape" && input.value) {
+                    input.value = "";
+                    search("");
+                  }
+                }}
+              />
+            }
+          />
+        }
         status={
           <StatusRow
             lead={lead()}
