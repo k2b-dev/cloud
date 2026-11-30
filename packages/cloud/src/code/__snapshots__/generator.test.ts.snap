@@ -362,7 +362,7 @@ exports[`Code SDK generation Mail content paths distinguish inline text from ori
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: declarations 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 // Numbered InputN and DataN types are legacy aliases.
-/** Opaque, expiring, single-use file from this run. Only Core can redeem it; it contains no bytes or URL. */
+/** Expiring, single-use file from this run. Only Core can redeem it; no bytes or URL. */
 declare const __codeFileRef: unique symbol;
 export type FileRef = {
   readonly [__codeFileRef]: true;
@@ -372,30 +372,30 @@ export type FileRef = {
   readonly size: number;
 };
 
-/** A generated SDK method bound to its application and optional resource. Only accepted in AI tools arrays. */
+/** Bound SDK method; accepted only in AI tools arrays. */
 declare const __codeAiTool: unique symbol;
 export type CodeAiTool = { readonly [__codeAiTool]: true };
 
-/** A target identity created by a generated factory, never an authorization grant. */
+/** Factory-created target identity, never an authorization grant. */
 declare const __codeHandle: unique symbol;
 export type CodeHandle<Type extends string, Id extends string = string> = {
   readonly [__codeHandle]: Type;
   readonly type: Type;
   readonly id: Id;
 };
-/** Query data and the capability envelope's optional pagination, shared by queries returning domain data. */
+/** Query data with optional pagination. */
 export type CodeQueryResult<Data> = {
   data: Data;
   page?: { hasMore: true; nextCursor: string } | { hasMore: false };
 };
-/** Visitor identity is presentation and handler input, never the authority for SDK data calls. */
+/** Visitor identity for presentation and handlers; grants no SDK authority. */
 export type CodeUser = {
   id: string;
-  /** Cloud login handle, distinct from the immutable user ID. */
+  /** Cloud login handle, distinct from user ID. */
   username: string;
   groupIds: string[];
   groupNames: string[];
-  /** The signed-in person's Cloud account profile. Workload accounts cannot visit private pages. */
+  /** Visitor's account kind; workload accounts cannot visit private pages. */
   kind: "user" | "guest";
   name: string;
 };
@@ -412,14 +412,14 @@ export type CodeRequest = {
 };
 /** Authenticated route context. */
 export type CodeContext<Variables extends object = {}> = {
-  /** Request-local variables, declared once on app.use<Variables>(). */
+  /** Request-local variables from app.use<Variables>(). */
   set<Key extends keyof Variables & string>(key: Key, value: Variables[Key]): void;
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
-  /** Draws a page built from SDK blocks; its root is \`<Page>\`. */
+  /** Draws SDK blocks rooted in \`<Page>\`. */
   page(page: CodePageBlock): Response;
   redirect(location: string, status?: number): Response;
 };
@@ -430,7 +430,7 @@ export type CodeMiddleware<Variables extends object = {}> = (
   c: CodeContext<Variables>,
   next: CodeNext,
 ) => Response | void | Promise<Response | void>;
-/** One schedule occurrence, stable across retries. Manual runs have scheduledAt null. */
+/** Stable across retries; scheduledAt is null for manual runs. */
 export type CodeScheduleContext = { runId: string; scheduledAt: string | null; input: unknown };
 export type CodeScheduleHandler = (context: CodeScheduleContext) => void | Promise<void>;
 /** Known platform refusals. Applications may add their own stable codes. */
@@ -668,9 +668,9 @@ export type KnownCodeErrorCode =
   | "quota_exhausted"
   | "quota_usage_unknown"
   | "runner_lease_lost";
-/** Keeps application-defined codes valid while offering the known codes in editors. */
+/** Known codes plus application-defined codes. */
 export type CodeErrorCode = KnownCodeErrorCode | (string & {});
-/** A refused SDK call. Codes are lowercase snake_case; status distinguishes forbidden and missing targets. */
+/** SDK refusal. Lowercase snake_case codes; status distinguishes forbidden/missing targets. */
 export declare class CodeError extends Error {
   readonly code: CodeErrorCode;
   readonly status: number;
@@ -678,10 +678,10 @@ export declare class CodeError extends Error {
   constructor(code: CodeErrorCode, status?: number, message?: string, details?: unknown);
 }
 
-/** Opaque header placeholder. It never contains a value; only Core can substitute it at an approved destination. */
+/** Valueless header placeholder; Core substitutes only at approved destinations. */
 declare const __codeSecret: unique symbol;
 export type CodeSecret = string & { readonly [__codeSecret]: true };
-/** Bounded public HTTPS result. Raw bytes are base64; text/json decode UTF-8 after Core redacts echoed credentials. */
+/** Bounded HTTPS result. Base64 bytes; UTF-8 text/json after Core redacts echoed credentials. */
 export type CodeHttpResult = {
   status: number;
   headers: Record<string, string>;
@@ -690,7 +690,7 @@ export type CodeHttpResult = {
   json(): Promise<unknown>;
 };
 export type CodeHttp = {
-  /** Declare exact HTTPS origins for dynamic URLs and redirects. Literal array; never grants runtime authority. */
+  /** Literal exact HTTPS origins for dynamic URLs/redirects; grants no runtime authority. */
   allow(origins: readonly string[]): void;
   fetch(
     url: string,
@@ -702,32 +702,32 @@ export type CodeHttp = {
   ): Promise<CodeHttpResult>;
 };
 
-/** SQLite scalar parameters are sent as bound values, never interpolated into SQL. */
+/** Bound SQLite scalars; never interpolate into SQL. */
 export type CodeDatabaseValue = string | number | boolean | null;
 export type CodeDatabaseStatement = { sql: string; params?: readonly CodeDatabaseValue[] };
-/** Persistent database owned by this Code, shared across its versions. */
+/** This Code's persistent database, shared across versions. */
 export type CodeDatabase = {
   query<Row = Record<string, CodeDatabaseValue>>(sql: string, params?: readonly CodeDatabaseValue[]): Promise<Row[]>;
   exec(sql: string, params?: readonly CodeDatabaseValue[]): Promise<{ changes: number }>;
   batch(statements: readonly CodeDatabaseStatement[]): Promise<{ changes: number }[]>;
 };
 
-/** JSON state in this Code's own database. Generic reads describe, but do not validate, stored values. */
+/** JSON state in this Code's database. Generic reads do not validate values. */
 export type CodeKv = {
   get<T = unknown>(key: string): Promise<T | undefined>;
   set(key: string, value: CodeJsonValue): Promise<void>;
   delete(key: string): Promise<void>;
-  /** Keys in UTF-8 byte order. Continue after the last returned key; default and maximum limit: 85. */
+  /** UTF-8 byte order; after = last key returned. Default/max limit: 85. */
   list(prefix?: string, options?: { limit?: number; after?: string }): Promise<string[]>;
 };
 export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
 
-/** Decision questions accept boolean as an alias for the historical noul spelling. */
+/** boolean aliases the historical noul spelling. */
 export type CodeDecisionQuestion =
   | { type: "noul" | "boolean"; instructions: unknown; criteria?: { true?: unknown; false?: unknown } }
   | { type: "choice"; instructions: unknown; criteria: Record<string, unknown> }
   | { type: "score"; instructions: unknown; criteria: readonly unknown[] };
-/** input aliases state; when both are present state retains precedence. */
+/** input aliases state; state takes precedence. */
 export type CodeDecisionInput<Input> = Omit<Input, "state" | "questions"> &
   ({ state: unknown; input?: unknown } | { input: unknown; state?: unknown }) & { questions: Record<string, CodeDecisionQuestion> };
 export type CodeDecisionAnswer<Question, Answer> = Question extends { type: "boolean" | "noul" }
@@ -750,7 +750,7 @@ type CodeJsonRequiredKeys<Schema> = Schema extends { required: readonly (infer R
     ? never
     : Required
   : never;
-/** The supported JSON output schema projected into its validated result. */
+/** Validated result of the supported JSON output schema. */
 export type CodeJsonOutput<Schema> = Schema extends { enum: readonly (infer Value)[] }
   ? Value
   : Schema extends { type: "string" }
@@ -776,7 +776,7 @@ export type CodeGenerationOutput<Input> = Input extends { output: infer Output }
       : unknown
   : unknown;
 
-/** A run-local step. Its first terminal result wins; later calls do nothing. */
+/** Run-local step; first terminal result wins. */
 export type CodeLogStep = {
   start(): void;
   succeed(message?: string): void;
@@ -784,7 +784,7 @@ export type CodeLogStep = {
   skip(reason: string): void;
 };
 export type CodeLogStepOptions = { icon?: string; description?: string };
-/** Structured output visible only to people who may manage the Code. */
+/** Structured output for Code managers only. */
 export type CodeLogger = {
   info(text: string): void;
   warn(text: string): void;
@@ -932,13 +932,12 @@ type CodePageRef0 = ((S74d33dc1d944 | S3d52bedc5066 | Sfd63ba3e49b7 | S34c2f1d4e
 export type CodePageTree = { asOf?: string; children: Array<CodePageRef0>; color?: (("zinc" | "blue" | "emerald" | "amber" | "red")) & (string); eyebrow?: string; follow?: Array<string>; icon?: string; kind: ("Page") & (string); subtitle?: string; title: string; version: (1) & (number) };
 export type CodeChartDescription = (Sc731f500124b | S9c03cb5a3302 | Sdda147b6785c | S1b69bf224ffe | Se91e56a2986c | S59ef4b158af4 | S2aa515990a9c | S8d14adeeaf74 | S9b9c7678925c | Sc05000fd895c | Sdf289439ae47 | Sdb5c57fbbc5a | (Sde04f7de3f13 | Sb1dc445a76e2) | S2b209d7c7a8a | S597064cf2f55 | Se434e8daea47 | Scb1d604e2024 | S2e4574ad6b22 | S7405123d54ef | Sfbe43f3b3ef2 | Sbd866db8dbab);
 /**
- * Page building blocks for TSX. Blocks return descriptions, never DOM nodes or callback handlers; Core checks the
- * page and draws it. A part such as a field or a column belongs inside its block (\`cld code check\` names a misplaced
- * one); JSX cannot type which element a child is, so the checker and Core enforce it.
+ * TSX blocks return descriptions, never DOM nodes or callbacks. Core checks and draws them.
+ * Nest fields/columns in their block; \`cld code check\` and Core enforce nesting that JSX cannot type.
  */
 export type CodePageNode = CodePageTree["children"][number];
 declare const __codePageBlock: unique symbol;
-/** A block made by an SDK component. Only blocks make pages; what a block holds is Cloud's business. */
+/** Opaque SDK block; only blocks make pages. */
 export type CodePageBlock = { readonly [__codePageBlock]: true };
 export type CodePageChild = CodePageBlock | readonly CodePageChild[] | false | null | undefined;
 export type CodePageComponent<P> = (props: P) => CodePageBlock;
@@ -952,15 +951,15 @@ type TextChildren = string | number | readonly (string | number)[];
 export declare const Text: CodePageComponent<{ text?: string; children?: TextChildren }>;
 export declare const Heading: CodePageComponent<{ text?: string; children?: TextChildren; level?: 2 | 3 | 4 }>;
 
-/** One key figure inside \`Stats\`: value first, then how it changed against what. */
+/** Key figure in \`Stats\`: value, change and comparison. */
 export declare const Stat: CodePageComponent<CodeNodeProps<"Stats">["items"][number] & NoChildren>;
-/** A row of up to six key figures; its children are \`Stat\` blocks. */
+/** Up to six \`Stat\` children. */
 export declare const Stats: CodePageComponent<Parts>;
-/** One column inside \`Table\`; \`key\` names the row field it shows. */
+/** \`Table\` column; \`key\` names its row field. */
 export declare const Column: CodePageComponent<CodeNodeProps<"Table">["columns"][number] & NoChildren>;
-/** Rows are data, such as the result of an SDK call; columns are \`Column\` children. */
+/** Data rows with \`Column\` children. */
 export declare const Table: CodePageComponent<Omit<CodeNodeProps<"Table">, "columns"> & Parts>;
-/** One label and value inside \`Detail\`. */
+/** Label/value in \`Detail\`. */
 export declare const Item: CodePageComponent<CodeNodeProps<"Detail">["items"][number] & NoChildren>;
 export declare const Detail: CodePageComponent<Omit<CodeNodeProps<"Detail">, "items"> & Parts>;
 
@@ -968,19 +967,19 @@ type CodePageField = CodeNodeProps<"Form">["fields"][number];
 type FieldProps<V> = Omit<CodePageField, "type" | "value" | "options"> & { value?: V } & NoChildren;
 /** One choice inside \`Field.Select\`. */
 export declare const Option: CodePageComponent<NonNullable<CodePageField["options"]>[number] & NoChildren>;
-/** Form fields, each a block of its own inside \`Form\`. The submitted value arrives under \`name\`. */
+/** \`Form\` children; submitted values use \`name\`. */
 export declare const Field: {
   Text: CodePageComponent<FieldProps<string>>;
   Email: CodePageComponent<FieldProps<string>>;
   Number: CodePageComponent<FieldProps<number>>;
   Textarea: CodePageComponent<FieldProps<string>>;
   Checkbox: CodePageComponent<FieldProps<boolean>>;
-  /** A text field with a camera button; the read code goes into the field. */
+  /** Text field with camera input for scanned codes. */
   Scan: CodePageComponent<FieldProps<string>>;
   /** Its choices are \`Option\` children. */
   Select: CodePageComponent<Omit<FieldProps<string>, "children"> & Parts>;
 };
-/** Sends its fields to an own route with POST; its children are \`Field\` blocks. */
+/** POSTs \`Field\` children to this Code's route. */
 export declare const Form: CodePageComponent<Omit<CodeNodeProps<"Form">, "fields"> & Parts>;
 export declare const Link: CodePageComponent<CodeNodeProps<"Link"> & NoChildren>;
 export declare const Button: CodePageComponent<Omit<Extract<CodePageNode, { kind: "Button" }>, "kind"> & NoChildren>;
@@ -993,7 +992,7 @@ type CodeChartProps<K> = CodeChartDescription extends infer D
       : never
     : never
   : never;
-/** Charts with their data as props, like \`@k2b/ui/charts\`; \`Chart.Empty\` keeps a chart's place while there is no data. */
+/** Chart data as props, like \`@k2b/ui/charts\`; \`Chart.Empty\` holds its place without data. */
 export declare const Chart: {
   [K in CodeChartDescription["kind"] as Capitalize<K>]: CodePageComponent<CodeChartProps<K>>;
 } & {
