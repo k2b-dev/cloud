@@ -41,11 +41,12 @@ const body =
 const plainBody = "<title>Plain</title><p>Hello</p>";
 /** The Cloud page without the frame's document: what the browser parses as the Cloud page's own markup. */
 const cloudMarkup = (html: string) => html.replace(/\ssrcdoc="[^"]*"/, "");
-/** The frame's document as the browser parses it from the Cloud page: the `srcdoc` attribute, decoded. */
-const srcdoc = (html: string) => {
-  const value = html.match(/\ssrcdoc="([^"]*)"/)?.[1];
-  return value?.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&#39;", "'").replaceAll("&amp;", "&");
-};
+const decoded = (value: string | undefined) =>
+  value?.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+/** The wrapper's document as the browser parses it from the Cloud page: the outer `srcdoc` attribute, decoded. */
+const wrapperOf = (html: string) => decoded(html.match(/\ssrcdoc="([^"]*)"/)?.[1]);
+/** The frame's document inside the wrapper, decoded once more. */
+const srcdoc = (html: string) => decoded(wrapperOf(html)?.match(/\ssrcdoc="([^"]*)"/)?.[1]);
 test("Core hosts a complete page document with the page in a sandboxed frame, never as its own markup", async () => {
   const rate = spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
     id,
@@ -78,7 +79,6 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     .route(
       "/",
       createCodeHostingRoutes({
-        origin: async () => "https://cloud.test",
         version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
         request: async () => ({ kind: "html", status: 200, body, reads: [] }),
       }),
@@ -91,7 +91,9 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     expect(html).toContain("data-code-page-frame");
     // The page is the frame's document: Cloud's policy first, then the page, decoded exactly from the attribute.
     expect(srcdoc(html)).toBe(codeFrameDocument({ body, locale: "en", theme: "light" }));
-    expect(html).toContain(`sandbox="${CODE_FRAME_SANDBOX}"`);
+    // The wrapper of the Cloud origin holds the sandboxed frame and lets no frame navigate.
+    expect(wrapperOf(html)).toContain(`sandbox="${CODE_FRAME_SANDBOX}"`);
+    expect(wrapperOf(html)).toContain(`content="frame-src 'none'"`);
     expect(CODE_FRAME_SANDBOX).not.toContain("allow-same-origin");
     expect(CODE_FRAME_SANDBOX).not.toContain("allow-top-navigation");
     expect(CODE_FRAME_SANDBOX).not.toContain("allow-popups");
@@ -101,8 +103,8 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     expect(outside).not.toContain('name="barcode"');
     expect(outside.match(/<\/iframe>/g)).toHaveLength(1);
     // The Cloud page keeps the frame on its own document: it may not navigate to another site.
-    // Without side-panel apps nothing may load in a frame of this page, so the Code frame's own navigations go nowhere.
-    expect(response.headers.get("Content-Security-Policy")).toBe("frame-src 'none'");
+    // The Cloud page keeps its own frames, such as the side panel; the wrapper alone bounds the Code frame.
+    expect(response.headers.get("Content-Security-Policy") ?? "").not.toContain("frame-src");
     expect(html).not.toContain('name="_csrf"');
     expect(response.headers.get("Set-Cookie")).toBeNull();
     expect(response.headers.get("X-Code-CSRF")).toBeNull();
@@ -119,7 +121,6 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
       .route(
         "/",
         createCodeHostingRoutes({
-          origin: async () => "https://cloud.test",
           version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
           request: async () => ({
             kind: "html",
@@ -248,7 +249,6 @@ describe("Code pages in the Cloud layout", () => {
       .route(
         "/",
         createCodeHostingRoutes({
-          origin: async () => "https://cloud.test",
           version: async () => {
             if (options.fails) throw new CodeRequestError(options.fails.code, options.fails.status);
             return {

@@ -1,4 +1,4 @@
-import { CODE_FRAME_SANDBOX } from "@k2b/cloud/code";
+import { codeFrameWrapper } from "@k2b/cloud/code";
 import PageProvenance from "./PageProvenance.island";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
 
@@ -18,13 +18,13 @@ export default function CodePageHost(props: {
   return (
     // The host is the print region, so a printed or saved page keeps its label after the page.
     <div class="code-page-host" data-code-page-host="" data-print-region="">
+      {/* The wrapper of the Cloud origin, without scripts, holds the sandboxed frame; its policy keeps the frame on
+          its own document. */}
       <iframe
         class="code-page-host__frame"
         data-code-page-frame=""
         title={props.title}
-        sandbox={CODE_FRAME_SANDBOX}
-        referrerpolicy="no-referrer"
-        srcdoc={props.document}
+        srcdoc={codeFrameWrapper(props.document, props.title)}
       />
       <div class="code-page-provenance" data-code-provenance="">
         <PageProvenance provenance={props.provenance} codeId={props.codeId} locale={props.locale} />

@@ -46,10 +46,10 @@ capacity competes with scheduled runs and authoring checks.
 A page response is HTML, at most 128 KiB, in the same runner response budget.
 Core never serves it as a document of the Cloud origin: it puts the HTML into a
 sandboxed `srcdoc` frame (`allow-scripts allow-forms`, no `allow-same-origin`)
-with a policy that allows no network. The page around it sends a `frame-src`
-that names only the routes of the side panel's apps below the public origin
-(`app.url`), never a Code route, or `'none'`; so the frame cannot navigate, and
-a blocked navigation sends no request. A reverse proxy that adds its own `Content-Security-Policy` to Cloud
+with a policy that allows no network. The frame sits in a script-free wrapper
+document whose only policy is `frame-src 'none'`, so the frame cannot navigate
+anywhere, and a blocked navigation sends no request. The Cloud page's own
+frames, such as the side panel, stay outside that wrapper. A reverse proxy that adds its own `Content-Security-Policy` to Cloud
 pages also applies it inside the frame; keep `script-src 'unsafe-inline'`
 possible there, or Code pages lose their scripts. Page HTML and visitor
 identities are transient; the retained run records the outcome and timings.

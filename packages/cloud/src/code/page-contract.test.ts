@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { CODE_FRAME_POLICY, CODE_FRAME_SANDBOX, codeFrameDocument, codePageHostPolicy, codePageTitle } from "./page-contract";
+import {
+  CODE_FRAME_POLICY,
+  CODE_FRAME_SANDBOX,
+  CODE_FRAME_WRAPPER_POLICY,
+  codeFrameDocument,
+  codeFrameWrapper,
+  codePageTitle,
+} from "./page-contract";
 
 test("the title outside the frame is the page's own <title>, decoded and bounded, or null", () => {
   expect(codePageTitle("<title>Orders &amp; returns</title><h1>x</h1>")).toBe("Orders & returns");
@@ -10,11 +17,20 @@ test("the title outside the frame is the page's own <title>, decoded and bounded
   expect([...codePageTitle(`<title>${"é".repeat(500)}</title>`)!]).toHaveLength(200);
 });
 
-test("the host page lets frames load only below the side panel's app routes, never a Code route", () => {
-  expect(codePageHostPolicy("https://cloud.example", [])).toBe("frame-src 'none'");
-  expect(
-    codePageHostPolicy("https://cloud.example", ["/app/assistant", "/app/assistant/", "/code", "/code/c_other", "/", "//evil", "/a b"]),
-  ).toBe("frame-src https://cloud.example/app/assistant/");
+test("the frame sits in a script-free wrapper whose policy lets no frame navigate, with the document escaped once more", () => {
+  const document = codeFrameDocument({ body: '<p>"</iframe><script>x</script></p>', locale: "en", theme: "light" });
+  const wrapper = codeFrameWrapper(document, 'Orders "A" <B>');
+  expect(CODE_FRAME_WRAPPER_POLICY).toBe("frame-src 'none'");
+  expect(wrapper).toContain(`<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">`);
+  expect(wrapper).toContain(
+    `<iframe sandbox="${CODE_FRAME_SANDBOX}" referrerpolicy="no-referrer" title="Orders &quot;A&quot; &lt;B>" srcdoc="`,
+  );
+  // The only markup of the wrapper is its own: the page lives inside one attribute value.
+  const outside = wrapper.replace(/ srcdoc="[^"]*"/, "");
+  expect(outside).not.toContain("<script");
+  expect(outside.match(/<iframe/g)).toHaveLength(1);
+  const inner = /srcdoc="([^"]*)"/.exec(wrapper)![1]!.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&amp;", "&");
+  expect(inner).toBe(document);
 });
 
 test("Cloud's head comes first: its policy holds before any byte of the page, which cannot lift it", () => {

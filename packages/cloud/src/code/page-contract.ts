@@ -34,21 +34,22 @@ export const CODE_FRAME_POLICY = [
 ].join("; ");
 
 /**
- * The policy of the Cloud page that hosts the frame. `frame-src` also governs where the frame may navigate itself,
- * which no policy inside the frame can stop, and a blocked navigation never sends its request. So it names only the
- * route prefixes of Cloud's own frames on that page, the side panel's apps, below the public origin, and never a Code
- * route: the frame can neither reach another site nor carry data to another Code. Without such frames it is `'none'`;
- * the `srcdoc` frame itself loads under any `frame-src`.
+ * The policy of the wrapper the frame sits in. A frame's own navigations are governed by the `frame-src` of the
+ * document that embeds it, and a blocked navigation never sends its request; no policy inside the frame could stop
+ * them. So the frame sits in a wrapper of its own, a `srcdoc` document of the Cloud origin without any script, whose
+ * policy lets no frame load anything: the frame can neither reach another site nor carry data to another page of the
+ * Cloud, and the Cloud page's own frames, such as the side panel, stay outside this boundary. A `srcdoc` frame loads
+ * under any `frame-src`. Only `frame-src` is set, because the frame inherits the wrapper's policy.
  */
-export function codePageHostPolicy(origin: string, framePrefixes: readonly string[]): string {
-  const sources = [
-    ...new Set(
-      framePrefixes
-        .filter((prefix) => /^(?:\/[A-Za-z0-9_.~-]+)+\/?$/.test(prefix) && prefix !== "/code" && !prefix.startsWith("/code/"))
-        .map((prefix) => `${origin}${prefix.replace(/\/+$/, "")}/`),
-    ),
-  ];
-  return `frame-src ${sources.length ? sources.join(" ") : "'none'"}`;
+export const CODE_FRAME_WRAPPER_POLICY = "frame-src 'none'";
+
+/** The wrapper document around the frame: no script, no styles but its own, and the frame filling it. */
+export function codeFrameWrapper(document: string, title: string): string {
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CODE_FRAME_WRAPPER_POLICY}">` +
+    `<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>` +
+    `</head><body><iframe sandbox="${CODE_FRAME_SANDBOX}" referrerpolicy="no-referrer" title="${attribute(title)}" srcdoc="${attribute(document)}"></iframe></body></html>`
+  );
 }
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -58,6 +59,8 @@ const decode = (text: string) =>
     const point = entity[1] === "x" || entity[1] === "X" ? Number.parseInt(entity.slice(2), 16) : Number.parseInt(entity.slice(1), 10);
     return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;
   });
+
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
 /** The page's own `<title>`, as the Cloud draws it outside the frame; null when the page names none. */
 export function codePageTitle(body: string): string | null {
