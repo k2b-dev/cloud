@@ -46,6 +46,15 @@ const open = async (options: { doc?: string; device?: BrowserContextOptions } = 
 };
 
 const cell = (page: Page, row: number, column: number) => page.locator(`.k2b-ste-cell[data-r="${row}"][data-c="${column}"]`);
+const wideTableDoc = (() => {
+  const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
+  return `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
+})();
+const guardUnrelatedCaretAnimation = (page: Page) =>
+  page.evaluate(() => {
+    // A caret blink does not change table geometry. A global animation barrier would exhaust this test's budget (#4939).
+    document.querySelector(".cm-cursorLayer")!.animate({ opacity: [1, 1] }, { duration: 60_000 });
+  });
 const toolbarButton = (page: Page, name: string) => page.locator(".notebooks-editor-toolbar").getByRole("button", { name, exact: true });
 // Rarer marks stand in the pill's "⋮" (cloud-dev/notebooks-editor-pill v1).
 const moreAction = async (page: Page, name: string) => {
@@ -926,17 +935,15 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("approved WAVE1 wide tables freeze their first column and phone adds reserve space", async () => {
-    const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
-    const doc = `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
-    const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" } });
+  test("approved WAVE1 wide tables freeze their first column without shifting content on activation", async () => {
+    const { page, close } = await open({
+      doc: wideTableDoc,
+      device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
+    });
     try {
       const wrap = page.locator(".k2b-ste-table");
       await settled(page);
-      // Guard against waiting for unrelated document animations (#4939). A caret blink does not change table geometry.
-      await page.evaluate(() => {
-        document.querySelector(".cm-cursorLayer")!.animate({ opacity: [1, 1] }, { duration: 60_000 });
-      });
+      await guardUnrelatedCaretAnimation(page);
       const top = await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top);
       await cell(page, 1, 0).tap();
       await page.getByRole("button", { name: "+ Row", exact: true }).waitFor();
@@ -949,6 +956,20 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.scrollLeft === 260);
       expect(Math.abs((await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left)) - start)).toBeLessThan(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  test("approved WAVE1 phone table menus reserve space and retain touch-sized actions", async () => {
+    const { page, close } = await open({
+      doc: wideTableDoc,
+      device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
+    });
+    try {
+      await settled(page);
+      await guardUnrelatedCaretAnimation(page);
+      await cell(page, 1, 0).tap();
       await toolbarButton(page, "Table").tap();
       const item = page.locator(".k2b-gesture-menu__sheet-menu").getByRole("menuitem", { name: /^Below(?:\s*Enter)?$/ });
       await item.waitFor();
@@ -982,7 +1003,7 @@ describe("Notebook on the shared text editor", () => {
       expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await done.tap();
       await frame.waitFor({ state: "detached" });
-      expect(await text(page)).toBe(doc);
+      expect(await text(page)).toBe(wideTableDoc);
       expect(await activeCell(page)).toBe("1,0");
     } finally {
       await close();
