@@ -42,7 +42,7 @@ const withPage = async (
     slowSheet = false,
     toEnd = false,
     reducedMotion = false,
-    sign = false,
+    sign = false as boolean | "long",
   } = {},
 ) => {
   // a phone: a touch screen with a coarse pointer
@@ -57,7 +57,7 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${sign ? " data-sign" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
     // another island with its own copy of the library and no Workspace of its own
@@ -848,6 +848,23 @@ for (const touch of [false, true])
       { sign: true, touch, width: touch ? 390 : 1440 },
     );
   });
+
+test("dialog with a sign and a long name on a phone: the name wraps beside its sign and stays clear of the close button", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Zugang anlegen" }).click();
+      await page.locator(".k2-dialog").waitFor();
+      await settled(page);
+      const head = '.k2-dialog > [data-slot="head"] > .k2-bar';
+      const title = await box(page.locator(`${head} .k2-dialog-title`));
+      const close = await box(page.locator(`${head} .k2-btn`));
+      expect(title.height).toBeGreaterThan(20);
+      expect(title.x + title.width).toBeLessThanOrEqual(close.x);
+      expect(await problems(page, ".k2-dialog")).toEqual([]);
+    },
+    { sign: "long", touch: true, width: 390 },
+  );
+});
 
 // `dismissible={false}` (a secret shown once): a press outside, on the phone a tap on the backdrop, does not close it;
 // Escape and its own buttons do, and the focus returns.
