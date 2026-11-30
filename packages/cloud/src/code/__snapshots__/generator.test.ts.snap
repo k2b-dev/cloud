@@ -420,11 +420,22 @@ export type CodeContext<Variables extends object = {}> = {
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
   redirect(location: string, status?: number): Response;
+  /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
+  file(
+    body:
+      | string
+      | Uint8Array
+      | ArrayBuffer
+      | ReadableStream<string | Uint8Array>
+      | AsyncIterable<string | Uint8Array>
+      | Iterable<string | Uint8Array>,
+    options: { name: string; type?: string },
+  ): Response;
 };
 declare const __codeHtml: unique symbol;
 /**
  * A page made with the \`html\` tag. Return it from a route to show it: Cloud draws it in a sandboxed frame with the
- * kit's styles and the \`cloud\` browser bridge. A plain string is never a page.
+ * kit's styles and plain web links, forms and fetch. A plain string is never a page.
  */
 export type CodeHtml = { readonly [__codeHtml]: true };
 /** What a value inside \`html\` may be. Text is escaped; \`html\`, \`raw()\` and \`inlineJson()\` values are inserted as they are. */
@@ -785,6 +796,10 @@ export type CodeLogger = {
   step(label: string, options?: CodeLogStepOptions): CodeLogStep;
   step(options: CodeLogStepOptions & { label: string }): CodeLogStep;
 };
+export type DatevCsvHeader = { accountLength: number; applicationInformation?: string; clientNumber: string; consultantNumber: string; createdAt: string; currency: ("EUR") & (string); finalize: boolean; fiscalYearStart: string; format: ("datev-700-13") & (string); label: ((unknown & unknown)) & (string); periodEnd: string; periodStart: string };
+export type DatevPosting = { account: string; amount: string; costCenter1?: ((unknown & unknown)) & (string); costCenter2?: ((unknown & unknown)) & (string); counterAccount: string; direction: (("S" | "H")) & (string); documentDate: string; documentGuid?: string; documentNumber: ((unknown & unknown)) & (string); taxKey?: string; text?: string };
+export type CodeDatevCsv = { header: string; row(row: DatevPosting): string };
+export declare function datevCsv(header: DatevCsvHeader): CodeDatevCsv;
 /** Catalog input. */
 export type Work$hshop_Catalog_ListInput = Record<string, never>;
 export type Work$hshop_Catalog_ListData = Array<string>;
@@ -823,8 +838,8 @@ export type CodeEvent<Type extends string, Data> = {
   cause?: { requestId: string }; data: Data;
 };
 export type CodeEvents = { "work-shop.changed": CodeEvent<"work-shop.changed", { title: string }> };
-/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check. */
-export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data" };
+/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */
+export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true };
 export type CodeApp<Variables extends object = {}> = {
   /** Applies to later HTTP routes, optionally within a literal path prefix. Capture the return to type variables. */
   use<Added extends object = {}>(middleware: CodeMiddleware<Variables & Added>): CodeApp<Variables & Added>;
@@ -910,7 +925,7 @@ export declare const logger: CodeLogger;
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: runtime 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 const __codeSdk = (() => {
-const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"htmlBytes":131072,"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}}};
+const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"fileChunkBytes":65536,"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"htmlBytes":131072,"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}}};
 const RESOURCE_ID_MAX = 512;
 const CODE_BOUND_CHAT_ID = "bound-chat";
 
@@ -1156,6 +1171,48 @@ const inlineJson = value => {
   if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
   return htmlValue(text.replace(/</g, "\\\\u003c").replace(/>/g, "\\\\u003e").replace(/&/g, "\\\\u0026").replace(/\\u2028/g, "\\\\u2028").replace(/\\u2029/g, "\\\\u2029"));
 };
+// One transport chunk, independent of file size. Pulling the next chunk advances the source.
+function fileStream(body) {
+  const reader = body instanceof ReadableStream ? body.getReader() : null;
+  let released = false;
+  const closeReader = async () => {
+    if (!reader || released) return;
+    released = true;
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  };
+  const source = reader ? { async *[Symbol.asyncIterator]() {
+    try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
+    finally { await closeReader(); }
+  } } : body;
+  const chunks = (async function* () {
+    let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
+    for await (const value of source) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array))
+        throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
+      // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
+      const parts = typeof value === "string" ? (function* () {
+        for (let start = 0; start < value.length;) {
+          let end = Math.min(start + 16384, value.length);
+          if (end < value.length && /[\\uD800-\\uDBFF]/.test(value[end - 1])) end--;
+          yield new TextEncoder().encode(value.slice(start, end)); start = end;
+        }
+      })() : [value];
+      for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {
+        const size = Math.min(buffer.length - used, bytes.length - offset);
+        buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
+        if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      }
+    }
+    if (used) yield buffer.subarray(0, used);
+  })();
+  return new ReadableStream({
+    async pull(controller) {
+      try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
+      catch (error) { controller.error(error); }
+    },
+    async cancel() { await closeReader(); await chunks.return(); },
+  }, { highWaterMark: 0 });
+}
 const __codeSdk = Object.freeze({
   html, raw, inlineJson,
   namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
@@ -1188,6 +1245,15 @@ const __codeSdk = Object.freeze({
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
+        file: (body, options = {}) => {
+          const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
+          const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
+          const bytes = body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          const source = bytes ? [bytes] : typeof body === "string" ? [body] : body;
+          if (!source || !(source instanceof ReadableStream) && typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function")
+            throw new CodeError("code_file_body", 500, "c.file takes text, bytes or a stream of text and bytes.");
+          return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
+        },
       };
       const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
@@ -1238,6 +1304,10 @@ const __codeSdk = Object.freeze({
 
 return __codeSdk;
 })();
+export const datevCsv=function(batch){const text=(value,max)=>typeof value==="string"&&value.length<=max&&/^[^\\p{Cc}\\p{Cs}]*$/u.test(value),matches=(value,pattern)=>typeof value==="string"&&pattern.test(value),date=(value)=>matches(value,/^20\\d{2}-\\d{2}-\\d{2}$/)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value,keys=(value,allowed)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).every((key)=>allowed.includes(key)),optional=(value,check)=>value===undefined||check(value),account=(value)=>matches(value,/^(?!0+$)\\d{1,9}$/),costCenter=(value)=>text(value,36)&&/^[\\p{L}\\p{N}_ ]*$/u.test(value);if(!keys(batch,["format","currency","applicationInformation","consultantNumber","clientNumber","fiscalYearStart","accountLength","periodStart","periodEnd","label","finalize","createdAt"])||batch.format!=="datev-700-13"||batch.currency!=="EUR"||!optional(batch.applicationInformation,(value)=>text(value,16))||!matches(batch.consultantNumber,/^[1-9]\\d{3,6}$/)||Number(batch.consultantNumber)<1001||!matches(batch.clientNumber,/^[1-9]\\d{0,4}$/)||!date(batch.fiscalYearStart)||!date(batch.periodStart)||!date(batch.periodEnd)||!Number.isInteger(batch.accountLength)||batch.accountLength<4||batch.accountLength>8||!text(batch.label,30)||!/^[\\p{L}\\p{N}_.\\-/ ]+$/u.test(batch.label)||typeof batch.finalize!=="boolean"||!matches(batch.createdAt,/^20\\d{2}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$/)||!date(batch.createdAt.slice(0,10)))throw Error("Invalid DATEV header.");const fiscalEnd=new Date(batch.fiscalYearStart);fiscalEnd.setUTCFullYear(fiscalEnd.getUTCFullYear()+1);if(batch.periodStart<batch.fiscalYearStart||batch.periodEnd>=fiscalEnd.toISOString().slice(0,10)||batch.periodStart>batch.periodEnd)throw Error("Invalid DATEV posting period.");const columns=["Umsatz (ohne Soll/Haben-Kz)","Soll/Haben-Kennzeichen","WKZ Umsatz","Kurs","Basis-Umsatz","WKZ Basis-Umsatz","Konto","Gegenkonto (ohne BU-Schlüssel)","BU-Schlüssel","Belegdatum","Belegfeld 1","Belegfeld 2","Skonto","Buchungstext","Postensperre","Diverse Adressnummer","Geschäftspartnerbank","Sachverhalt","Zinssperre","Beleglink",...Array.from({length:8},(_,i)=>[\`Beleginfo - Art \${i+1}\`,\`Beleginfo - Inhalt \${i+1}\`]).flat(),"KOST1 - Kostenstelle","KOST2 - Kostenstelle","Kost-Menge","EU-Land u. UStID (Bestimmung)","EU-Steuersatz (Bestimmung)","Abw. Versteuerungsart","Sachverhalt L+L","Funktionsergänzung L+L","BU 49 Hauptfunktionstyp","BU 49 Hauptfunktionsnummer","BU 49 Funktionsergänzung",...Array.from({length:20},(_,i)=>[\`Zusatzinformation - Art \${i+1}\`,\`Zusatzinformation- Inhalt \${i+1}\`]).flat(),"Stück","Gewicht","Zahlweise","Forderungsart","Veranlagungsjahr","Zugeordnete Fälligkeit","Skontotyp","Auftragsnummer","Buchungstyp","USt-Schlüssel (Anzahlungen)","EU-Land (Anzahlungen)","Sachverhalt L+L (Anzahlungen)","EU-Steuersatz (Anzahlungen)","Erlöskonto (Anzahlungen)","Herkunft-Kz","Buchungs GUID","KOST-Datum","SEPA-Mandatsreferenz","Skontosperre","Gesellschaftername","Beteiligtennummer","Identifikationsnummer","Zeichnernummer","Postensperre bis","Bezeichnung SoBil-Sachverhalt","Kennzeichen SoBil-Buchung","Festschreibung","Leistungsdatum","Datum Zuord. Steuerperiode","Fälligkeit","Generalumkehr (GU)","Steuersatz","Land","Abrechnungsreferenz","BVV-Position","EU-Land u. UStID (Ursprung)","EU-Steuersatz (Ursprung)","Abw. Skontokonto"],quoted=(value)=>\`"\${value.replaceAll('"','""')}"\`,compactDate=(value)=>value.replaceAll("-",""),datevDate=(value)=>\`\${value.slice(8,10)}\${value.slice(5,7)}\`;function renderHeader(batch){const timestamp=batch.createdAt.replace(/[-:TZ.]/g,"");return[quoted("EXTF"),"700","21",quoted("Buchungsstapel"),"13",timestamp,"",quoted("RE"),quoted(""),quoted(""),batch.consultantNumber,batch.clientNumber,compactDate(batch.fiscalYearStart),String(batch.accountLength),compactDate(batch.periodStart),compactDate(batch.periodEnd),quoted(batch.label),quoted(""),"1","0",batch.finalize?"1":"0",quoted("EUR"),"",quoted(""),"","",quoted(""),"","",quoted(""),quoted(batch.applicationInformation??"")].join(";")}function renderRow(row,finalize){const fields=Array.from({length:columns.length},()=>"");fields[0]=row.amount.replace(".",",");fields[1]=quoted(row.direction);fields[2]=quoted("EUR");fields[6]=row.account;fields[7]=row.counterAccount;fields[8]=row.taxKey===undefined?"":quoted(row.taxKey);fields[9]=datevDate(row.documentDate);fields[10]=quoted(row.documentNumber);fields[13]=row.text===undefined?"":quoted(row.text);fields[19]=row.documentGuid===undefined?"":quoted(\`BEDI "\${row.documentGuid}"\`);fields[36]=row.costCenter1===undefined?"":quoted(row.costCenter1);fields[37]=row.costCenter2===undefined?"":quoted(row.costCenter2);fields[113]=finalize?"1":"0";return fields.join(";")}return{header:\`\\uFEFF\${renderHeader(batch)}\\r
+\${columns.join(";")}\\r
+\`,row(row){const r={...row};if(!keys(r,["amount","direction","account","counterAccount","documentDate","documentNumber","documentGuid","text","taxKey","costCenter1","costCenter2"])||!matches(r.amount,/^(?:0|[1-9]\\d{0,9})\\.\\d{2}$/)||!/[1-9]/.test(r.amount)||!["S","H"].includes(r.direction)||!account(r.account)||!account(r.counterAccount)||!date(r.documentDate)||!text(r.documentNumber,36)||!/^[A-Za-z0-9_$&%*+\\-/]+$/.test(r.documentNumber)||!optional(r.documentGuid,(value)=>matches(value,/^[\\da-fA-F]{8}-[\\da-fA-F]{4}-[\\da-fA-F]{4}-[\\da-fA-F]{4}-[\\da-fA-F]{12}$/))||!optional(r.text,(value)=>text(value,60))||!optional(r.taxKey,(value)=>matches(value,/^\\d{4}$/))||!optional(r.costCenter1,costCenter)||!optional(r.costCenter2,costCenter))throw Error("Invalid DATEV posting.");if(r.documentDate<batch.periodStart||r.documentDate>batch.periodEnd||r.account.length>batch.accountLength+1||r.counterAccount.length>batch.accountLength+1)throw Error("DATEV posting is outside the configured period or account length.");return\`\${renderRow(r,batch.finalize)}\\r
+\`}}};
 export const { html, raw, inlineJson } = __codeSdk;
 export const logger = __codeSdk.logger;
 export const secrets = __codeSdk.secrets;
