@@ -54,6 +54,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
       items: group.places.map((place) => ({
         label: place.name,
         icon: place.icon,
+        color: place.color,
         count: place.count,
         href: v2Paths.table(props.base.id, place.id),
         current: props.current === place.id,
