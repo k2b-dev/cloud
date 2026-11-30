@@ -341,7 +341,7 @@ export const createAppPwaService = (options: AppPwaOptions) => {
       }[]
     >`SELECT f.sid,f.auth_epoch,u.auth_epoch AS user_epoch,f.expires_at,f.revoked_at,f.pwa_device_id,k.state AS key_state,
         f.last_input_at + ${await sharedWorkstationIdleSeconds()} * interval '1 second' AS idle_ends_at,
-        u.account_expires, (NOT f.legal_pending OR EXISTS(SELECT 1 FROM auth.legal_acceptances a WHERE a.user_id=u.id)) AS legal_allowed,
+        u.account_expires, NOT f.legal_pending AS legal_allowed,
         e.value AS category_value
       FROM auth.session_families f JOIN auth.signing_keys k ON k.kid=f.signing_kid JOIN auth.users u ON u.id=f.user_id
       LEFT JOIN settings.entries e ON e.key = 'user.category.' ||

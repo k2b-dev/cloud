@@ -13,6 +13,30 @@ export const authMessages = i18n.define({
       consentFailed: "Could not save your choice. Please try again.",
       consentChanged: "The documents have changed. Reload this page and review them again.",
       consentReload: "Reload documents",
+      consentChangedTitle: ({ which }: { which: "terms" | "privacy" | "both" }): string =>
+        which === "terms"
+          ? "Changed terms of service"
+          : which === "privacy"
+            ? "Changed privacy policy"
+            : "Changed terms and privacy policy",
+      consentChangedLede: ({ which, date }: { which: "terms" | "privacy" | "both"; date: string }): string =>
+        which === "terms"
+          ? `Since you agreed on ${date}, the terms of service have changed. Please confirm them to continue.`
+          : which === "privacy"
+            ? `Since you agreed on ${date}, the privacy policy has changed. Please confirm it to continue.`
+            : `Since you agreed on ${date}, the terms of service and the privacy policy have changed. Please confirm them to continue.`,
+      consentChangedCheck: ({ which }: { which: "terms" | "privacy" | "both" }): string =>
+        which === "terms"
+          ? "I accept the changed terms of service."
+          : which === "privacy"
+            ? "I have read the changed privacy policy."
+            : "I accept the changed terms of service and have read the changed privacy policy.",
+      consentChangedOn: ({ date }: { date: string | null }) => (date ? `Changed on ${date}` : "Changed"),
+      consentAsOf: ({ date }: { date: string }) => `As of ${date}`,
+      consentUnchanged: "Unchanged",
+      consentNew: "What's new:",
+      consentReadTerms: "Read the terms of service",
+      consentReadPrivacy: "Read the privacy policy",
       appLoginIntro: "Confirm your sign-in in your paired app.",
       emailLoginIntro: "We will email you a sign-in link.",
       passwordLoginIntro: "Sign in with your FreeIPA password.",
@@ -110,6 +134,7 @@ export const authMessages = i18n.define({
       backToSignInLink: "Back to sign-in",
       adminTokenHint: "Only for emergencies, when no other sign-in works.",
       readingMinutes: ({ minutes }: { minutes: number }) => (minutes === 1 ? "About 1 minute" : `About ${minutes} minutes`),
+      readingMinutesAfter: ({ minutes }: { minutes: number }) => (minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`),
       resetSentLede: ({ address }: { address: string }) =>
         `If the password for ${address} can be reset, a link is on its way. It is valid for 15 minutes.`,
       noResetMailHint: "No message arrived? Check your spam folder or ask your administrator.",
@@ -133,6 +158,30 @@ export const authMessages = i18n.define({
       consentFailed: "Deine Auswahl konnte nicht gespeichert werden. Bitte versuche es erneut.",
       consentChanged: "Die Dokumente wurden geändert. Lade die Seite neu und prüfe sie erneut.",
       consentReload: "Dokumente neu laden",
+      consentChangedTitle: ({ which }) =>
+        which === "terms"
+          ? "Geänderte Nutzungsbedingungen"
+          : which === "privacy"
+            ? "Geänderte Datenschutzerklärung"
+            : "Geänderte Nutzungsbedingungen und Datenschutzerklärung",
+      consentChangedLede: ({ which, date }) =>
+        which === "terms"
+          ? `Seit deiner Zustimmung am ${date} haben sich die Nutzungsbedingungen geändert. Bestätige sie bitte, dann geht es weiter.`
+          : which === "privacy"
+            ? `Seit deiner Zustimmung am ${date} hat sich die Datenschutzerklärung geändert. Bestätige sie bitte, dann geht es weiter.`
+            : `Seit deiner Zustimmung am ${date} haben sich die Nutzungsbedingungen und die Datenschutzerklärung geändert. Bestätige sie bitte, dann geht es weiter.`,
+      consentChangedCheck: ({ which }) =>
+        which === "terms"
+          ? "Ich akzeptiere die geänderten Nutzungsbedingungen."
+          : which === "privacy"
+            ? "Ich habe die geänderte Datenschutzerklärung gelesen."
+            : "Ich akzeptiere die geänderten Nutzungsbedingungen und habe die geänderte Datenschutzerklärung gelesen.",
+      consentChangedOn: ({ date }) => (date ? `Geändert am ${date}` : "Geändert"),
+      consentAsOf: ({ date }) => `Stand ${date}`,
+      consentUnchanged: "Unverändert",
+      consentNew: "Das ist neu:",
+      consentReadTerms: "Nutzungsbedingungen lesen",
+      consentReadPrivacy: "Datenschutzerklärung lesen",
       appLoginIntro: "Bestätige deine Anmeldung in deiner gekoppelten App.",
       emailLoginIntro: "Wir senden dir einen Link zur Anmeldung.",
       passwordLoginIntro: "Melde dich mit deinem FreeIPA-Passwort an.",
@@ -233,6 +282,7 @@ export const authMessages = i18n.define({
       backToSignInLink: "Zurück zur Anmeldung",
       adminTokenHint: "Nur für Notfälle, wenn keine andere Anmeldung geht.",
       readingMinutes: ({ minutes }: { minutes: number }) => (minutes === 1 ? "Etwa 1 Minute" : `Etwa ${minutes} Minuten`),
+      readingMinutesAfter: ({ minutes }) => (minutes === 1 ? "etwa 1 Minute" : `etwa ${minutes} Minuten`),
       resetSentLede: ({ address }: { address: string }) =>
         `Wenn das Passwort für ${address} zurückgesetzt werden kann, ist jetzt ein Link unterwegs. Er gilt 15 Minuten.`,
       noResetMailHint: "Kommt keine Nachricht an? Prüfe den Spam-Ordner oder wende dich an die Administration.",

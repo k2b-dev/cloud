@@ -38,9 +38,24 @@ an email link, FreeIPA, a passkey or a paired app. Until you confirm, you cannot
 open applications or use the new session for API access. You can cancel and
 sign out instead. Later sign-ins continue directly to your destination.
 
+When the terms or the privacy policy change after you agreed, your next browser
+sign-in asks again. The page names the day you agreed and shows each changed
+document with the day it changed and, if the operator wrote one, what is new.
+You confirm only the changed documents. Browsers that are already signed in keep
+working until they sign in again, and confirming in one browser also continues
+your other sign-ins that are waiting. A paired phone app keeps working.
+
 Operators configure the documents under **Administration → Base settings → Legal** (`/admin/base/legal`). Configure
 them before inviting users. Existing sessions remain valid after an upgrade;
 accounts without a recorded acceptance are asked at their next sign-in.
+
+Every saved change to a document's text, address or source asks everyone again
+at their next sign-in, also a fixed typo. Write what changed in **Terms of
+Service changes** or **Privacy Policy changes**, one point per line. People see
+the note only when it was saved after they last agreed, so update it with each
+change. The account keeps only its latest acceptance; each acceptance is also an
+`auth.legal.accept` event in the audit log and stays there as long as the audit
+log keeps its events.
 
 Guest accounts cannot use Spaces, Grids, Contacts, Mail, Pulse, or Venue,
 including their APIs and CLI commands, even with an object grant. Public links

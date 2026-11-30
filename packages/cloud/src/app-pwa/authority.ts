@@ -56,8 +56,7 @@ export const lockWebAuthority = async (tx: TransactionSQL, signIn: AppPwaWebSign
   // Settings has no shared category writer lock; ordinary DML conflicts with SHARE.
   await tx`LOCK TABLE settings.entries IN SHARE MODE`;
   const [category] = await tx<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = ${categoryKey} FOR SHARE`;
-  const legal =
-    !family.legal_pending || (await tx`SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${signIn.userId}::uuid LIMIT 1`).length > 0;
+  const legal = !family.legal_pending;
   const categoryEnabled = await decodeAccountCategoryEnabled(category?.value);
   const check = (time: Date) => {
     if (

@@ -149,6 +149,74 @@ export const VisitDocs = (props: { docs: readonly VisitDoc[] }) => (
   </div>
 );
 
+/** A document that changed since the visitor agreed: when it changed, what the operator says is new, and where to read it. */
+export type VisitChange = {
+  icon: string;
+  /** The document's data colour, for its symbol. */
+  color: string;
+  name: string;
+  /** When it changed, such as "Geändert am 28. November 2026". */
+  when: string;
+  /** The quiet rest of the line, such as how long it reads. */
+  meta: string;
+  /** "Das ist neu:" over the points, when there are points. */
+  intro: string;
+  points: readonly string[];
+  read: VisitLink;
+};
+
+/** The documents of a consent after a change: each changed one on its tint with what is new, the unchanged ones below. */
+export const VisitChangedDocs = (props: { changed: readonly VisitChange[]; unchanged: readonly VisitDoc[] }) => (
+  <div class="cv-gap">
+    <For each={props.changed}>
+      {(doc) => (
+        <div class="cv-changed">
+          <div class="cv-changed-head">
+            <span class="cv-changed-mark" style={{ color: doc.color }} aria-hidden="true">
+              <i class={`ti ti-${doc.icon}`} />
+            </span>
+            <span class="cv-row-text">
+              <span class="cv-row-name">{doc.name}</span>
+              <span class="cv-row-meta">
+                <span class="cv-changed-when">{doc.when}</span>
+                {doc.meta ? ` · ${doc.meta}` : ""}
+              </span>
+            </span>
+          </div>
+          <div class="cv-changed-body">
+            <Show when={doc.points.length}>
+              {doc.intro}
+              <ul>
+                <For each={doc.points}>{(point) => <li>{point}</li>}</For>
+              </ul>
+            </Show>
+            <a href={doc.read.href} target="_blank" rel="noopener">
+              {doc.read.label}
+              <i class="ti ti-arrow-up-right" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+      )}
+    </For>
+    <Show when={props.unchanged.length}>
+      <div class="cv-rows">
+        <For each={props.unchanged}>
+          {(doc) => (
+            <a class="cv-row" href={doc.href} target="_blank" rel="noopener">
+              {doc.mark}
+              <span class="cv-row-text">
+                <span class="cv-row-name">{doc.name}</span>
+                <span class="cv-row-meta">{doc.meta}</span>
+              </span>
+              <i class="ti ti-arrow-up-right" aria-hidden="true" />
+            </a>
+          )}
+        </For>
+      </div>
+    </Show>
+  </div>
+);
+
 /** A sentence with one part of it in the text's strong colour, such as the address a link was sent to. */
 export const VisitEmphasis = (props: { text: string; part: string }) => {
   const at = () => props.text.indexOf(props.part);

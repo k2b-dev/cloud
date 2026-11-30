@@ -2,13 +2,21 @@ import { afterAll } from "bun:test";
 import { Hono } from "hono";
 import { sql } from "../../runtime/clients";
 import type { NewBrowserSignInNotifier } from "../known-browsers";
+import { legalDocuments } from "../legal-documents";
 import { session } from "./index";
+
+/** The account agreed to the documents as they are now, so its next browser sign-in is not held for consent. */
+const acceptCurrentDocuments = async (userId: string) => {
+  const { version, documents } = await legalDocuments();
+  await sql`INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
+    VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, ${version}, ${JSON.stringify(documents)}::text::jsonb)
+    ON CONFLICT (user_id) DO UPDATE SET document_version = EXCLUDED.document_version, documents = EXCLUDED.documents`;
+};
 
 /** Integration fixture: run with an isolated Core authority and its public JWKS endpoint. */
 export const createTestSession = async (userId: string, notify: NewBrowserSignInNotifier = async () => {}): Promise<string> => {
   // Most session fixtures represent established users, not first-use onboarding.
-  await sql`INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
-    VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, 'test-fixture', '[]'::jsonb) ON CONFLICT DO NOTHING`;
+  await acceptCurrentDocuments(userId);
   const app = new Hono().post("/login", async (c) => c.json({ token: await session.create(c, userId, { method: "password", notify }) }));
   const response = await app.request("/login", { method: "POST" });
   if (response.status !== 200) throw new Error(`Session fixture login failed: ${response.status}`);
@@ -21,8 +29,7 @@ export const createTestSession = async (userId: string, notify: NewBrowserSignIn
 
 /** Integration fixture: an app session of the mobile app for a phone inserted directly, without pairing. */
 export const createTestAppSession = async (userId: string): Promise<{ token: string; deviceId: string }> => {
-  await sql`INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
-    VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, 'test-fixture', '[]'::jsonb) ON CONFLICT DO NOTHING`;
+  await acceptCurrentDocuments(userId);
   const deviceId = crypto.randomUUID();
   await sql`INSERT INTO auth.pwa_devices (id, user_id, name, platform, auth_epoch, secret_hash, rotated_at)
     SELECT ${deviceId}::uuid, id, 'Test phone', 'other', auth_epoch, ${"0".repeat(64)}, now() FROM auth.users WHERE id = ${userId}::uuid`;

@@ -310,6 +310,13 @@ export const migrate = async (): Promise<void> => {
       documents JSONB NOT NULL
     )
   `.simple();
+  // Acceptance now releases the waiting sign-ins itself, and the request gate reads only the flag. Release sign-ins
+  // that an acceptance given after them unlocked before, when the gate looked the acceptance up.
+  await sql`
+    UPDATE auth.session_families sf SET legal_pending = false
+    WHERE sf.legal_pending AND sf.revoked_at IS NULL AND sf.expires_at > now()
+      AND EXISTS (SELECT 1 FROM auth.legal_acceptances a WHERE a.user_id = sf.user_id AND a.accepted_at >= sf.issued_at)
+  `.simple();
   console.log("  ✓ auth.session_families table");
 
   await sql`

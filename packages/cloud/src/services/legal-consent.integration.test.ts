@@ -114,6 +114,100 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
     expect(await sql`SELECT user_id FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`).toHaveLength(0);
   });
 
+  test("a changed document asks again at the next browser sign-in; running sessions keep working", async () => {
+    userId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`changed-${userId}`}, 'local', 'user')`;
+    const first = await issue();
+    const agreed = (await legalConsent.documents()).version;
+    expect((await accept(first, { accepted: true, version: agreed })).status).toBe(204);
+    const [before] = await sql<{ accepted_at: Date }[]>`SELECT accepted_at FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`;
+    await settings.set("legal.terms.content", "Changed fixture terms");
+    try {
+      const { version } = await legalConsent.documents();
+      // the sign-in that runs keeps working; the next ones wait, although an acceptance of the old version exists
+      expect((await session.authenticate(first))?.user.id).toBe(userId);
+      const next = await issue();
+      const other = await issue();
+      expect(await session.authenticate(next)).toBeNull();
+      expect((await router.request("/protected", { headers: headers(next) })).status).toBe(401);
+      expect(await (await router.request("/pending", { headers: headers(next) })).json()).toEqual({ pending: true });
+      expect(await (await router.request("/pending", { headers: headers(first) })).json()).toEqual({ pending: false });
+      // the review names what changed since the acceptance; a note written after it says what is new
+      await settings.set("legal.terms.changes", "- Groups get 50 GB\n\nTrash keeps 30 days ");
+      const review = await legalConsent.review(userId);
+      expect(review.acceptedAt?.getTime()).toBe(before!.accepted_at.getTime());
+      expect(review.documents.map((document) => [document.kind, document.changed, document.changes])).toEqual([
+        ["terms", true, ["Groups get 50 GB", "Trash keeps 30 days"]],
+        ["privacy", false, []],
+      ]);
+      expect(review.documents[0]?.updatedAt?.getTime()).toBeGreaterThan(before!.accepted_at.getTime());
+      // the old version is refused; agreeing to the current one in one browser releases every waiting sign-in
+      expect((await accept(next, { accepted: true, version: agreed })).status).toBe(409);
+      expect((await accept(next, { accepted: true, version })).status).toBe(204);
+      expect((await session.authenticate(next))?.user.id).toBe(userId);
+      expect((await session.authenticate(other))?.user.id).toBe(userId);
+      expect((await accept(other, { accepted: true, version })).status).toBe(401);
+      const [after] = await sql`SELECT document_version FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`;
+      expect(after.document_version).toBe(version);
+      // the row keeps the latest acceptance; the audit log keeps each one
+      expect(await sql`SELECT 1 FROM audit.events WHERE action = 'auth.legal.accept' AND target_id = ${userId}`).toHaveLength(2);
+      expect((await session.authenticate(await issue()))?.user.id).toBe(userId);
+      // a note older than the latest acceptance tells of an earlier change
+      await settings.set("legal.terms.content", "Changed fixture terms again");
+      expect((await legalConsent.review(userId)).documents[0]).toMatchObject({ changed: true, changes: [] });
+      expect(await session.authenticate(await issue())).toBeNull();
+    } finally {
+      await settings.set("legal.terms.content", "Fixture terms");
+      await settings.set("legal.terms.changes", "");
+    }
+  });
+
+  test("an app device's renewal is not held by a change, which cannot show it the documents", async () => {
+    userId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`device-${userId}`}, 'local', 'user')`;
+    expect((await accept(await issue(), { accepted: true, version: (await legalConsent.documents()).version })).status).toBe(204);
+    const deviceId = crypto.randomUUID();
+    await sql`INSERT INTO auth.pwa_devices (id, user_id, name, platform, auth_epoch, secret_hash, rotated_at)
+      SELECT ${deviceId}::uuid, id, 'Fixture phone', 'other', auth_epoch, ${"0".repeat(64)}, now() FROM auth.users WHERE id = ${userId}::uuid`;
+    await settings.set("legal.privacy.content", "Changed fixture privacy");
+    try {
+      const renewal = new Hono().post("/renew", async (c) => {
+        const { token } = await session.issueInTransaction(c, async (_tx, renew) => {
+          await renew(userId, { ttlSeconds: 3600, pwaDeviceId: deviceId, recordLogin: false });
+        });
+        return c.json({ token });
+      });
+      expect((await renewal.request("/renew", { method: "POST" })).status).toBe(200);
+      const families = await sql<{ pending: boolean; device: string | null }[]>`
+        SELECT legal_pending AS pending, pwa_device_id::text AS device FROM auth.session_families
+        WHERE user_id = ${userId}::uuid AND revoked_at IS NULL ORDER BY issued_at`;
+      expect(families.find((family) => family.device === deviceId)?.pending).toBe(false);
+      expect(await session.authenticate(await issue())).toBeNull();
+    } finally {
+      await settings.set("legal.privacy.content", "Fixture privacy");
+    }
+  });
+
+  test("the upgrade releases sign-ins that a later acceptance unlocked before, and no sign-in after a change", async () => {
+    userId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`legacy-${userId}`}, 'local', 'user')`;
+    const legacy = await issue();
+    // the earlier acceptance wrote its row and left the flag; the request gate looked the row up
+    await sql`INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
+      VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, ${(await legalConsent.documents()).version}, '[]'::jsonb)`;
+    const changedId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${changedId}::uuid, ${`after-${changedId}`}, 'local', 'user')`;
+    await sql`INSERT INTO auth.legal_acceptances (user_id, accepted_at, session_id, document_version, documents)
+      VALUES (${changedId}::uuid, now() - interval '1 day', ${crypto.randomUUID()}::uuid, 'an-older-version', '[]'::jsonb)`;
+    userId = changedId;
+    const waiting = await issue();
+    expect(await session.authenticate(legacy)).toBeNull();
+    expect(await session.authenticate(waiting)).toBeNull();
+    await (await import("../../../core/src/migrate/core/auth.ts")).migrate();
+    expect((await session.authenticate(legacy))?.user.id).toBeDefined();
+    expect(await session.authenticate(waiting)).toBeNull();
+  });
+
   test("existing unflagged sessions survive the additive upgrade without fabricated acceptance", async () => {
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`existing-${userId}`}, 'local', 'user')`;

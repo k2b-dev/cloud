@@ -335,10 +335,13 @@ its stale cookie is cleared. Failure before commit returns
 `500 SIGN_OUT_OTHERS_FAILED`.
 
 After credential verification, Core completes browser sign-in through
-`/auth/continue`. If the account has not accepted the terms yet, the new session
-cannot authorize application requests until the user confirms there. This
-applies to every browser sign-in method; applications do not collect consent
-themselves. See [First use](/en/docs/accounts#before-your-first-use).
+`/auth/continue`. If the account has not accepted the current terms and privacy
+policy yet (first use, or a change since its last acceptance), the new session
+cannot authorize application requests until the user confirms there. A pending
+session requires an acceptance made since its sign-in; the acceptance continues
+every pending session of the account. Sessions that already run are not held
+by a later change. This applies to every browser sign-in method; applications
+do not collect consent themselves. See [First use](/en/docs/accounts#before-your-first-use).
 
 Revocation takes effect without waiting for tokens to expire. API keys and
 background mandates keep their own lifecycles.

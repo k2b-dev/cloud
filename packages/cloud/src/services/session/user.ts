@@ -183,9 +183,7 @@ const loadSessionRow = async (
       AND sf.revoked_at IS NULL
       AND sf.expires_at > now()
       AND NOT ${accountLockedSql(sql`u.id`)}
-      AND (${params.allowPendingLegalConsent === true} OR NOT sf.legal_pending OR EXISTS (
-        SELECT 1 FROM auth.legal_acceptances la WHERE la.user_id = u.id
-      ))
+      AND (${params.allowPendingLegalConsent === true} OR NOT sf.legal_pending)
   `;
   if (!row || !(await decodeAccountCategoryEnabled(row.category_enabled))) return null;
   const idle = await checkIdle(row, params.sid, query);
