@@ -8248,12 +8248,14 @@
   .k2-ui .k2-split > .k2-pane[data-phone="sheet"],
   .k2-ui .k2-pane[data-phone="sheet"] {
     --k2-sheet-top: 14px;
+    /* how far a swipe has pulled it down; pane-sheet.ts sets it on the pane while the finger moves */
+    --k2-sheet-drag: 0px;
     position: fixed;
     inset: 0;
     z-index: 65;
     padding-top: calc(var(--k2-sheet-top) + 16px);
     background: rgb(9 9 11 / 0.32);
-    translate: 0 var(--k2-sheet-drag, 0px);
+    translate: 0 var(--k2-sheet-drag);
     transition: translate 200ms ease-out;
     overflow: clip;
   }
