@@ -354,7 +354,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: ghcr.io/k2b-dev/rsql:1.2.0
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.0
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -498,6 +498,15 @@ jobs:
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      rsql:
+        image: *rsql-image
+        env:
+          RSQL_LISTEN: 0.0.0.0:8080
+          RSQL_API_TOKEN: cloud-code-test-token
+        ports: ["8081:8080"]
+        options: >-
+          --health-cmd "wget -q -O - http://127.0.0.1:8080/healthz"
+          --health-interval 2s --health-timeout 2s --health-retries 30
       gotenberg:
         image: *gotenberg-image
         ports: ["3001:3000"]
@@ -512,6 +521,9 @@ jobs:
       CLOUD_TEST_NATS_SERVERS: nats://127.0.0.1:4222
       CLOUD_TEST_VALKEY_URL: redis://127.0.0.1:6379
       CLOUD_TEST_GOTENBERG_URL: http://127.0.0.1:3001
+      # The Grids engine's integration suites run against rsql.
+      CLOUD_TEST_RSQL_URL: http://127.0.0.1:8081
+      RSQL_API_TOKEN: cloud-code-test-token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
