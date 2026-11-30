@@ -48,6 +48,7 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
+let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
@@ -55,6 +56,15 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // the page's fonts as Cloud serves them (IBM Plex), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
+    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+  );
+  for (const match of new Set(fonts.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
+    const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
+    fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
+  }
   const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
@@ -71,6 +81,7 @@ afterAll(async () => {
 const document = (locale: string, state: string) =>
   `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
+  `<link rel="stylesheet" href="${origin}/fonts.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
@@ -112,6 +123,7 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(options.locale ?? "en", options.state ?? "normal") });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     if (/^\/api\/gateway\/runs(\/minutes)?\/?$/.test(url.pathname)) {
       calls.push(url.search);
@@ -132,7 +144,8 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/gateway/runs";
-const rowTexts = (tab: Page) => tab.locator('[data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+const rowTexts = (tab: Page) =>
+  tab.locator('.gw-rn-tbl tbody tr:not(.gw-rn-grp), [data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -172,6 +185,7 @@ describe("the runs list on v2", () => {
       const jobs = await open(desktop, "/admin/observability/runs?kind=job");
       try {
         await jobs.tab
+          .locator(".gw-rn-tbl")
           .getByRole("link", { name: /Postfach abgleichen/ })
           .first()
           .click();
@@ -203,6 +217,9 @@ describe("the runs list on v2", () => {
       ["runs-minutes-1440", "tab=minutes", desktop],
       ["runs-minutes-390", "tab=minutes", { width: 390, height: 844, touch: true }],
       ["runs-job-record-1440", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      // the open run beside the list of every kind, with its group heads, as the mockup shows it
+      ["runs-all-record-1440", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      ["runs-all-record-390", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-job-record-390", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-empty-1440", "q=gibtesnicht", desktop],
       ["runs-schedules-1440", "tab=schedules", desktop],
