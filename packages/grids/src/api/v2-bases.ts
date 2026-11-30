@@ -7,10 +7,21 @@ import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "../v2/bases";
+import { setGroups } from "../v2/tables";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
 
 const Level = z.enum(["read", "write", "admin"]);
+const PersonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["user", "code", "service_account"]),
+  avatarHash: z.string().optional(),
+});
+const GroupSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  tables: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).max(200),
+});
 const BaseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -24,10 +35,16 @@ const BaseSchema = z.object({
       records: z.number(),
       createdSince: z.number().optional(),
       changedAt: z.string().nullable(),
+      changedBy: PersonSchema.nullable(),
     }),
+  ),
+  groups: z.array(GroupSchema),
+  activity: z.array(
+    z.object({ at: z.string(), by: PersonSchema, table: z.string(), record: z.number(), op: z.enum(["insert", "update", "delete"]) }),
   ),
 });
 const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, updatedAt: true }));
+const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
 const Id = z.object({ id: z.string().uuid() });
 const AccessId = z.object({ id: z.string().uuid(), accessId: z.string().uuid() });
@@ -109,6 +126,24 @@ const v2BasesApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     async (c) => respond(c, await deleteBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+  )
+  .put(
+    "/:id/groups",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Replace the table groups of the base's navigation (Manage)",
+      responses: {
+        200: jsonResponse(z.object({ schemaVersion: z.number(), groups: z.array(GroupSchema) }), "The groups"),
+        ...errors,
+      },
+    }),
+    v("param", Id),
+    v("json", GroupsSchema),
+    async (c) =>
+      respond(
+        c,
+        await setGroups(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      ),
   )
   .get(
     "/:id/access",

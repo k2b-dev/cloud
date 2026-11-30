@@ -400,9 +400,13 @@ export function storedColumns(t: Table): string[] {
   return [...systemColumns, ...t.fields.filter((f) => stored(t, f)).map((f) => f.name), ...(t.rules.finalise ? finaliseColumns : [])];
 }
 
-/** An index for every reference (lookups and sums over references stay fast) and a unique index per unique field. */
+/**
+ * An index for every reference (lookups and sums over references stay fast), a unique index per unique field, and
+ * one on `updated_at`, so the latest change of a table is a lookup, not a scan.
+ */
 export function tableIndexes(t: Table): string[] {
   return [
+    `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
       .map((f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_ref`)} ON ${q(t.name)} (${q(f.name)})`),

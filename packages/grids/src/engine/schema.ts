@@ -125,7 +125,10 @@ const table = z
       .strict(),
   })
   .strict();
-const baseSchema = z.object({ version: z.number().int().min(0), tables: z.array(table).max(200) }).strict();
+const group = z.object({ name: z.string().trim().min(1).max(200), tables: z.array(name).max(200) }).strict();
+const baseSchema = z
+  .object({ version: z.number().int().min(0), tables: z.array(table).max(200), groups: z.array(group).max(50).optional() })
+  .strict();
 
 /** Parse a schema from outside, or refuse it with code "schema". */
 export function parseSchema(input: unknown): BaseSchema {
@@ -183,6 +186,14 @@ function meaningIssue(schema: BaseSchema): string | null {
   // SQLite's schema names and catalog: a table named like them could make a qualified name look harmless.
   const sqliteName = schema.tables.find((t) => ["main", "temp"].includes(t.name) || t.name.startsWith("sqlite_"));
   if (sqliteName) return `${sqliteName.name} is a reserved table name`;
+  const groups = schema.groups ?? [];
+  const dupGroup = duplicate(groups.map((g) => g.name));
+  if (dupGroup) return `group ${dupGroup} twice`;
+  const grouped = groups.flatMap((g) => g.tables);
+  const unknown = grouped.find((n) => !tables.has(n));
+  if (unknown) return `a group names the unknown table ${unknown}`;
+  const twice = duplicate(grouped);
+  if (twice) return `table ${twice} is in two groups`;
   for (const t of schema.tables) {
     const field = (name: string) => t.fields.find((f) => f.name === name);
     const dupField = duplicate(t.fields.map((f) => f.name));

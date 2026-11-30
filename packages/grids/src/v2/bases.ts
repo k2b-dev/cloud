@@ -6,6 +6,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
+import { people, type V2Person } from "./people";
 import { PlatformHost } from "./platform-store";
 
 export type V2Base = {
@@ -15,6 +16,10 @@ export type V2Base = {
   createdAt: string;
   updatedAt: string;
   tables: V2TableSummary[];
+  /** Groups of tables in the base's navigation, in order; tables in none stand alone. */
+  groups: { name: string; tables: string[] }[];
+  /** The latest writes in the base, newest first. */
+  activity: V2Activity[];
 };
 
 /** A table on the base home: how many records, how many new since `since`, when one last changed. */
@@ -25,7 +30,14 @@ export type V2TableSummary = {
   /** Records created at or after the `since` the caller asked about; absent without one. */
   createdSince?: number;
   changedAt: string | null;
+  changedBy: V2Person | null;
 };
+
+/** One write in a base: who, what, which table and record, when. */
+export type V2Activity = { at: string; by: V2Person; table: string; record: number; op: "insert" | "update" | "delete" };
+
+/** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
+const ACTIVITY = 5;
 export type V2BaseListItem = Pick<V2Base, "id" | "name" | "updatedAt">;
 
 /** Default page and the platform's pagination cap. */
@@ -80,10 +92,9 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
   // Without read the base does not exist for the caller.
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
-  let tables: V2Base["tables"];
+  let home: Pick<V2Base, "tables" | "groups" | "activity">;
   try {
-    const base = await GridsBase.open(await host.open(id), clock);
-    tables = await tableSummaries(base, opts.since);
+    home = await baseHome(await GridsBase.open(await host.open(id), clock), opts.since);
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
@@ -94,35 +105,61 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
     permission,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
-    tables,
+    ...home,
   });
 };
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-/** Every table's counts in one statement; rsql answers it in one round trip however many tables there are. */
-async function tableSummaries(base: GridsBase, since?: string): Promise<V2TableSummary[]> {
+/**
+ * What the base home shows, in two reads of the base and one of Cloud's directory, however many tables there are:
+ * per table its records, those since `since` and the latest change (an index lookup); the last writes from the audit
+ * (by its key); then the names of everyone named.
+ */
+async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
-  if (!tables.length) return [];
-  const created = since === undefined ? "NULL" : "sum(created_at >= ?)";
-  const rows = await base.store.query(
-    tables
-      .map((t, i) => `SELECT ${i} AS i, count(*) AS records, ${created} AS created, max(updated_at) AS changed FROM ${q(t.name)}`)
-      .join(" UNION ALL "),
-    // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
-    since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
-  );
+  const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
+  const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
+  const rows = tables.length
+    ? await base.store.query(
+        tables
+          .map(
+            (t, i) =>
+              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by`,
+          )
+          .join(" UNION ALL "),
+        // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
+        since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
+      )
+    : [];
+  const writes = await base.store.query("SELECT at, actor, table_name, row_id, op FROM grids_audit ORDER BY id DESC LIMIT ?", [ACTIVITY]);
   const byIndex = new Map(rows.map((row) => [Number(row.i), row]));
-  return tables.map((t, i) => {
-    const row = byIndex.get(i);
-    return {
-      name: t.name,
-      label: t.label,
-      records: Number(row?.records ?? 0),
-      ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
-      changedAt: (row?.changed as string | null | undefined) ?? null,
-    };
-  });
+  const named = await people([
+    ...rows.flatMap((row) => (typeof row.changed_by === "string" ? [row.changed_by] : [])),
+    ...writes.map((w) => String(w.actor)),
+  ]);
+  return {
+    tables: tables.map((t, i) => {
+      const row = byIndex.get(i);
+      const by = typeof row?.changed_by === "string" ? row.changed_by : null;
+      return {
+        name: t.name,
+        label: t.label,
+        records: Number(row?.records ?? 0),
+        ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+        changedAt: (row?.changed as string | null | undefined) ?? null,
+        changedBy: by ? named.get(by)! : null,
+      };
+    }),
+    groups: base.schema.groups ?? [],
+    activity: writes.map((w) => ({
+      at: String(w.at),
+      by: named.get(String(w.actor))!,
+      table: String(w.table_name),
+      record: Number(w.row_id),
+      op: w.op as V2Activity["op"],
+    })),
+  };
 }
 
 /**

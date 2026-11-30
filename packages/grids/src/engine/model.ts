@@ -73,7 +73,9 @@ export type TableRules = {
 
 /** `record` is what one record is called ("Rechnung"), for actions and dialogs. */
 export type Table = { name: string; label: string; record?: string; fields: Field[]; rules: TableRules };
-export type BaseSchema = { version: number; tables: Table[] };
+/** Groups of tables in a base's navigation, in order; a table belongs to at most one, the rest stand alone. */
+export type TableGroup = { name: string; tables: string[] };
+export type BaseSchema = { version: number; tables: Table[]; groups?: TableGroup[] };
 
 export const currencyDigits = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;

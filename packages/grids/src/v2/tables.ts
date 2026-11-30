@@ -1,4 +1,3 @@
-import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import type { BaseSchema, Table } from "../engine/model";
@@ -7,6 +6,7 @@ import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
+import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
 
@@ -31,7 +31,7 @@ export type V2TableConfig = {
 export type V2SchemaVersion = {
   version: number;
   at: string;
-  by: { id: string; name: string };
+  by: V2Person;
   steps: { kind: SchemaStep["kind"]; field?: { id: string; name: string } }[];
   /** The base's backup holds the state before this version (only the latest destructive change keeps one). */
   backup: boolean;
@@ -44,12 +44,7 @@ export type FieldsPreview = { issues: MapIssue[]; preview: SchemaPreview | null 
 const VERSIONS = 50;
 
 /** Who changes the schema, as the engine stores it. */
-const engineActor = (caller: BaseCaller) => ({
-  id:
-    caller.accessSubject.type === "user"
-      ? `account:${caller.accessSubject.userId}`
-      : `service_account:${caller.accessSubject.serviceAccountId}`,
-});
+const engineActor = (caller: BaseCaller) => ({ id: actorIdOf(caller.accessSubject) });
 
 /** Engine refusals as answers: what the caller can resolve is a conflict, what the base cannot do now is unavailable. */
 const refused = (error: unknown): Result<never> => {
@@ -75,24 +70,6 @@ const refused = (error: unknown): Result<never> => {
 const tableOf = (base: GridsBase, id: string): Table | undefined => base.schema.tables.find((t) => t.name === id);
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-async function names(ids: string[]): Promise<Map<string, string>> {
-  const uuid = /^[0-9a-f-]{36}$/;
-  const users = ids
-    .filter((id) => id.startsWith("account:"))
-    .map((id) => id.slice(8))
-    .filter((id) => uuid.test(id));
-  const accounts = ids
-    .filter((id) => id.startsWith("service_account:"))
-    .map((id) => id.slice(16))
-    .filter((id) => uuid.test(id));
-  if (!users.length && !accounts.length) return new Map();
-  const rows = await sql<{ id: string; name: string | null }[]>`
-    SELECT 'account:' || id::text AS id, coalesce(nullif(display_name, ''), uid) AS name FROM auth.users WHERE id = ANY(${users}::uuid[])
-    UNION ALL
-    SELECT 'service_account:' || id::text AS id, name FROM auth.service_accounts WHERE id = ANY(${accounts}::uuid[])`;
-  return new Map(rows.map((row) => [row.id, row.name ?? row.id]));
-}
-
 async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   const [counts] = await base.store.query(
     t.rules.finalise
@@ -101,7 +78,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   );
   const all = await schemaVersions(base, VERSIONS);
   const history = all.filter((v) => v.steps.some((s) => typeof s === "object" && s !== null && (s as SchemaStep).table === t.name));
-  const people = await names([...new Set(history.map((v) => v.actor))]);
+  const named = await people(history.map((v) => v.actor));
   const labels = new Map(t.fields.map((f) => [f.name, f.label || f.name]));
   // Only the newest destructive change keeps a backup; older versions name a backup that was replaced.
   const newestBackup = all.find((v) => v.backup)?.version;
@@ -118,7 +95,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     versions: history.map((v) => ({
       version: v.version,
       at: v.at,
-      by: { id: v.actor, name: people.get(v.actor) ?? v.actor },
+      by: named.get(v.actor)!,
       steps: (v.steps as SchemaStep[])
         .filter((s) => s.table === t.name)
         .map((s) => ({ kind: s.kind, ...("field" in s ? { field: { id: s.field, name: labels.get(s.field) ?? s.field } } : {}) })),
@@ -241,8 +218,25 @@ export const renameTable = async (
 export const removeTable = async (baseId: string, table: string, input: { version: number }, caller: BaseCaller): Promise<Result<void>> => {
   const changed = await change(baseId, caller, input.version, (schema) =>
     schema.tables.some((t) => t.name === table)
-      ? ok({ ...schema, tables: schema.tables.filter((t) => t.name !== table) })
+      ? ok({
+          ...schema,
+          tables: schema.tables.filter((t) => t.name !== table),
+          // The table leaves its group with it; the group itself stays, also when it is empty now.
+          ...(schema.groups ? { groups: schema.groups.map((g) => ({ ...g, tables: g.tables.filter((t) => t !== table) })) } : {}),
+        })
       : fail(err.notFound("Table")),
   );
   return changed.ok ? ok() : changed;
+};
+
+/** The groups of the base's navigation, replaced as a whole; Manage is required. Unknown tables are refused. */
+export const setGroups = async (
+  baseId: string,
+  input: { version: number; groups: { name: string; tables: string[] }[] },
+  caller: BaseCaller,
+): Promise<Result<{ schemaVersion: number; groups: { name: string; tables: string[] }[] }>> => {
+  const changed = await change(baseId, caller, input.version, (schema) =>
+    ok({ ...schema, groups: input.groups.map((g) => ({ name: g.name.trim(), tables: g.tables })) }),
+  );
+  return changed.ok ? ok({ schemaVersion: changed.data.schema.version, groups: changed.data.schema.groups ?? [] }) : changed;
 };

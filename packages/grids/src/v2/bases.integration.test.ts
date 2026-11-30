@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
@@ -13,7 +14,7 @@ import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
 import { PlatformHost } from "./platform-store";
-import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "./tables";
+import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -201,11 +202,33 @@ describe("Grids v2 base directory", () => {
 
     // Stored records decide what a later change may do; the preview says so first.
     const base = await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock());
-    await base.insert(engineAnna, "kunden", { name: "Küche Lindqvist", rabatt: "zehn" });
+    await base.insert({ id: `account:${anna.user.id}` }, "kunden", { name: "Küche Lindqvist", rabatt: "zehn" });
     // The base home counts per table in one read: all records, those since a moment, the last change.
     const home = must(await getBase(id, anna.caller, { since: "2026-11-29T00:00:00+01:00" }));
     expect(home.tables.find((t) => t.name === "kunden")).toMatchObject({ records: 1, createdSince: 1, changedAt: expect.any(String) });
-    expect(home.tables.find((t) => t.name === "zahlungen")).toMatchObject({ records: 0, createdSince: 0, changedAt: null });
+    expect(home.tables.find((t) => t.name === "zahlungen")).toMatchObject({
+      records: 0,
+      createdSince: 0,
+      changedAt: null,
+      changedBy: null,
+    });
+    const annaPerson = { id: `account:${anna.user.id}`, name: anna.user.displayName, kind: "user" as const };
+    expect(home.tables.find((t) => t.name === "kunden")?.changedBy).toEqual(annaPerson);
+    expect(home.activity).toEqual([{ at: expect.any(String), by: annaPerson, table: "kunden", record: 1, op: "insert" }]);
+    // However many tables and writes: the base row, its grants, the effective permission and the names.
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => getBase(id, anna.caller, { since: "2026-11-29T00:00:00Z" }))).toHaveLength(4);
+    } finally {
+      await meter.close();
+    }
+    const grouped = must(
+      await setGroups(id, { version, groups: [{ name: "Abrechnung", tables: ["rechnungen", "zahlungen"] }] }, anna.caller),
+    );
+    version = grouped.schemaVersion;
+    expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen", "zahlungen"] }]);
+    const lost = await setGroups(id, { version, groups: [{ name: "Lager", tables: ["teile"] }] }, anna.caller);
+    expect(lost.ok ? 200 : lost.error.status).toBe(400);
     const later = must(await getBase(id, anna.caller, { since: "2026-11-29T12:00:01Z" }));
     expect(later.tables.find((t) => t.name === "kunden")?.createdSince).toBe(0);
     expect(must(await getBase(id, anna.caller)).tables[0]).not.toHaveProperty("createdSince");
@@ -251,6 +274,8 @@ describe("Grids v2 base directory", () => {
     const withoutPayments = current.fields.filter((f) => f.id !== "bezahlt" && f.id !== "offen");
     version = must(await changeFields(id, "rechnungen", { version, fields: withoutPayments }, anna.caller)).schemaVersion;
     must(await removeTable(id, "zahlungen", { version }, anna.caller));
+    // The removed table leaves its group; the group stays.
+    expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen"] }]);
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
