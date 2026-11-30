@@ -29,6 +29,8 @@ export const codePageMessages = i18n.define({
       openExternalTitle: "Open another website?",
       openExternal: ({ host }: { host: string }) => `This page wants to open ${host} in a new tab. Open it only if you trust the site.`,
       open: "Open",
+      pageAsksTitle: "The Code page asks",
+      ok: "OK",
       linkRefused: "This link does not lead anywhere Cloud can open.",
     },
     de: {
@@ -56,6 +58,8 @@ export const codePageMessages = i18n.define({
       openExternalTitle: "Andere Website öffnen?",
       openExternal: ({ host }) => `Diese Seite möchte ${host} in einem neuen Tab öffnen. Öffne sie nur, wenn du der Website vertraust.`,
       open: "Öffnen",
+      pageAsksTitle: "Die Code-Seite fragt",
+      ok: "OK",
       linkRefused: "Dieser Link führt nirgendwohin, wo Cloud ihn öffnen kann.",
     },
   },

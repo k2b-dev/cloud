@@ -454,22 +454,54 @@ test("a page fetch of a large file fails with the existing answer bound", async 
   }
 }, 20_000);
 
-test("confirm() and alert() work natively; the page's question decides whether it sends", async () => {
+test("confirm() and alert() are Cloud's dialogs naming the page; the browser's own never open, and a yes repeats the action", async () => {
   state.pages.set("POST", "<title>Deleted</title><p>Deleted</p>");
   const { page, frame } = await open(
-    '<title>Confirm</title><form method="post" action="./delete" onsubmit="if (!confirm(\'Delete order A1?\')) event.preventDefault()"><button id="send">Delete</button></form>',
+    `<title>Confirm</title>
+    <form method="post" action="./delete" onsubmit="return confirm('Delete order A1?')"><button id="send">Delete</button></form>`,
   );
+  const native: string[] = [];
+  page.on("dialog", (dialog) => {
+    native.push(dialog.message());
+    void dialog.dismiss();
+  });
   try {
-    page.once("dialog", (dialog) => void dialog.dismiss());
+    const dialog = page.getByRole("dialog");
+    // No: nothing is sent.
     await frame().click("#send");
+    await dialog.waitFor();
+    expect(await dialog.textContent()).toContain("Delete order A1?");
+    expect(await dialog.textContent()).toContain("From the Code page “Confirm”");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
     await page.waitForTimeout(200);
     expect(state.seen.filter((seen) => seen.method === "POST")).toEqual([]);
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toBe("Delete order A1?");
-      void dialog.accept();
-    });
+    // Yes: the submit runs again, now with confirm() true, and the form is sent once.
     await frame().click("#send");
+    await dialog.getByRole("button", { name: "OK" }).click();
     await page.waitForFunction(() => document.querySelector("iframe")?.title === "Deleted");
+    expect(state.seen.filter((seen) => seen.method === "POST")).toHaveLength(1);
+    expect(native).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("alert() is a Cloud notice naming the page, and prompt() answers nothing", async () => {
+  const { page, frame } = await open(
+    `<title>Tell</title><button id="tell" onclick="alert('Saved for later'); document.getElementById('asked').textContent = String(prompt('Name?'))">Tell</button><p id="asked"></p>`,
+  );
+  const native: string[] = [];
+  page.on("dialog", (dialog) => {
+    native.push(dialog.message());
+    void dialog.dismiss();
+  });
+  try {
+    await frame().click("#tell");
+    await page.locator(".k2b-toast", { hasText: "Saved for later" }).waitFor();
+    expect(await page.locator(".k2b-toast", { hasText: "Saved for later" }).textContent()).toContain("From the Code page “Tell”");
+    expect(await frame().textContent("#asked")).toBe("null");
+    expect(native).toEqual([]);
   } finally {
     await page.close();
   }
@@ -619,14 +651,22 @@ test("without a script grant only Cloud's script runs: the page's scripts and ha
   const { page, frame } = await open(
     `<title>Plain</title><main class="page"><h1>Plain</h1>
       <p id="script">untouched</p>
-      <button id="handler" onclick="document.getElementById('script').textContent = 'handler ran'">Press</button>
-      <script>document.getElementById("script").textContent = "script ran";</script>
+      <button id="handler" onclick="window.ran = (window.ran ?? []).concat('handler')">Press</button>
+      <script>window.ran = (window.ran ?? []).concat("script");</script>
+      <script type="module">window.ran = (window.ran ?? []).concat("module");</script>
+      <svg onload="window.ran = (window.ran ?? []).concat('svg')" width="1" height="1"></svg>
+      <img alt="" src="data:,x" onerror="window.ran = (window.ran ?? []).concat('image')">
+      <iframe srcdoc="&lt;script&gt;window.ran = ['nested'];&lt;/script&gt;"></iframe>
+      <a id="javascript" href="javascript:window.ran = ['link']">Run</a>
       <a id="link" href="./next">Next</a></main>`,
   );
   try {
     // Cloud's hashed script runs: the frame got its height.
     expect(await settledHeight(page)).toBeGreaterThan(0);
     await frame().click("#handler");
+    await frame().click("#javascript");
+    await page.waitForTimeout(300);
+    for (const each of page.frames()) expect(await each.evaluate(() => (window as unknown as { ran?: string[] }).ran ?? [])).toEqual([]);
     expect(await frame().textContent("#script")).toBe("untouched");
     expect(await page.locator("[data-code-page-host][data-scripts]").count()).toBe(0);
     await frame().click("#link");
