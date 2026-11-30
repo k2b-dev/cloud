@@ -1,4 +1,4 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { query } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -17,6 +17,7 @@ import {
   TextInput,
   toast,
 } from "@k2b/ui";
+import { Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import { TEMPLATE_LIMIT } from "../document-assets";
@@ -102,7 +103,8 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
         revokeAccess: async (accessId) => {
           await read(await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: item.id, accessId } }), t().failed);
         },
-        extraSections: <InlineGuidance>{t().grantsHint}</InlineGuidance>,
+        // the dialog is v2: its own note in v2 type, after the list
+        extraSections: <Text muted>{t().grantsHint}</Text>,
         signal: owner.signal,
       });
     } catch (error) {
