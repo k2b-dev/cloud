@@ -1468,7 +1468,7 @@ optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
 rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-Unit tests run in fourteen shards, WebKit tests in twenty-six, and integration
+Unit tests run in fifteen shards, WebKit tests in twenty-six, and integration
 tests in six. Each mode uses its own measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
@@ -1477,7 +1477,11 @@ name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
 A shard names each suite that ran more than 1.2 times its weight, so the table
-is refreshed before the shard reaches its budget. Integration keeps the Grids
+is refreshed before the shard reaches its budget. Each suite runs in a session of
+its own. A process that is still running in that session after the suite
+exited is stopped, and the shard names the suite and the process in a
+"Test suite left processes running" warning. Such a process holds the job's
+output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
 exclusion; Grids certification runs in its own path-filtered job. Every
 integration shard gets fresh service containers, and `gate` requires the whole
 matrix to succeed. Stalwart starts on every integration shard because suite
@@ -1868,7 +1872,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in twenty-six shards with `bun run test --browser`, against
+them again in WebKit in thirty shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the

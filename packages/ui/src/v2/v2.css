@@ -455,8 +455,8 @@
 }
 /* The sidebar as a drawer (a tablet, a narrow window): where the workspace cannot hold the sidebar at its default
    beside every column at its minimum, the rule the workspace makes from its own widths hides the sidebar and sets
-   --k2-ws-toggle and --k2-ws-drawer on the head. The button that opens the drawer then stands at the start of the
-   head, its icon on the text edge, and the head's own content moves past it. */
+   --k2-ws-toggle and --k2-ws-drawer on the main column. The button that opens the drawer then stands at the start of
+   the head, its icon on the text edge, and the head's own content moves past it. */
 /* the workspace's width is the one the rule asks for, so it takes the width of its place and brings none of its own */
 .k2-ui .k2-ws {
   container-type: inline-size;
@@ -472,11 +472,30 @@
 .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
-/* a workspace without a head: the button stands in a head of its own */
+/* a workspace without a head: the button stands in a head of its own, unless the first line below can hold it */
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-toggle {
   position: static;
   margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
     calc(var(--k2-edge) - 10px);
+}
+/* A workspace without a head whose first column starts with a line of its own (its head or its status row): no row
+   exists only for the workspace's buttons (the head rule, 29.11.). They stand at the start of that line, in its
+   middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
+   the row of the buttons, so they never cover a word. */
+.k2-ui
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child)
+  > [data-slot="head"][data-toggle-only]
+  > :is(.k2-ws-toggle, .k2-ws-collapse) {
+  position: absolute;
+  margin: 0;
+  top: calc((var(--k2-ws-line, var(--k2-h-head)) - var(--k2-h-control)) / 2);
+}
+.k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="status"]:first-child, > .k2-split > .k2-pane:first-child > [data-slot="status"]:first-child) {
+  --k2-ws-line: var(--k2-h-status);
+}
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
 /* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
    column; while it is hidden, the column and its line are gone and the head's content stays past the button. The
@@ -494,7 +513,7 @@
     calc(var(--k2-edge) - 10px);
 }
 /* weaker than the workspace's drawer rule, which hides the button again while the sidebar is a drawer */
-.k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main > [data-slot="head"] {
+.k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main {
   --k2-ws-collapse: inline-flex;
   --k2-ws-drawer: 1;
 }
@@ -504,7 +523,7 @@
 }
 /* the phone has no sidebar column to hide */
 @media not all and (min-width: 768px) {
-  .k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main > [data-slot="head"] {
+  .k2-ui :where(.k2-ws[data-collapsible]) > .k2-ws-main {
     --k2-ws-collapse: none;
     --k2-ws-drawer: 0;
   }
@@ -934,7 +953,8 @@
 }
 /* A narrow head (below 600 px, the phone): its controls stay (safe by default), so a control at its end that has a
    symbol keeps only the symbol, as in a narrow status row; its words stay its name. The control keeps the width of a
-   symbol button in every state, so nothing moves; a menu keeps its chevron. The title beside them has the room. */
+   symbol button in every state, so nothing moves; a worded menu with a symbol does the same and gives up its chevron
+   too (W2's Book head: ~30 px that folded the face beside it). The title beside them has the room. */
 @container k2-head (max-width: 599px) {
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
     position: absolute;
@@ -945,9 +965,12 @@
     white-space: nowrap;
   }
   /* only a button that had words: a symbol button (a dialog's close) keeps its own size */
-  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:not([data-menu]):has(> .k2-icon:first-child):has(> .k2-btn-label) {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn:has(> .k2-icon:first-child):has(> .k2-btn-label) {
     width: var(--k2-h-control);
     padding: 0;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn[data-menu]:has(> .k2-icon:first-child):has(> .k2-btn-label) > .k2-icon:last-child:not(:first-child) {
+    display: none;
   }
 }
 .k2-ui .k2-bar[data-status-row] {
@@ -1005,14 +1028,17 @@
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
+/* a head without a start shares the toolbar's row, as high as a status row: a detail beside it meets its line (K1) */
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-areas: "status end";
+  height: var(--k2-h-status);
 }
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   margin-inline-end: 0;
-  padding-top: 6px;
+  height: auto;
+  padding-block: 6px;
 }
 /* In one row the toolbar shares the room with the head's end: the fold measures it whole, as it does the start, so the
    end's buttons fold before the toolbar gives way (`bar-fold.ts`). */
@@ -1061,7 +1087,7 @@
    info) the detail keeps the head's 56 px, so the two lines meet, and alone it keeps them too, so nothing moves when
    its context opens. */
 .k2-ui
-  .k2-split:has(> .k2-pane > [data-slot="status"]:first-child)
+  .k2-split:has(> .k2-pane > :is([data-slot="status"], [data-slot="head"][data-block="row"]):first-child)
   > .k2-pane[data-detail]
   > [data-slot="head"]
   > .k2-bar {
@@ -1964,6 +1990,12 @@
 }
 .k2-ui .k2-row > * {
   min-width: 0;
+}
+/* A Row placed directly in markup ported from a mockup (`data-port`, a screen's own HTML in a Canvas): the port's
+   column is its edge, so its text and its line start there, as the mockups draw rows in a column; a row at a level
+   keeps its steps. In a v2 List, Section, Band or Group inside the port it keeps that primitive's edge. */
+.k2-ui [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-digest) > .k2-row {
+  --k2-edge: 0px;
 }
 /* a row at a level (Row level): one step further in per level, five steps at the sixth; its line stays edge to
    edge, and nothing folds */
@@ -4984,6 +5016,7 @@
 .k2-ui .k2-nav-primary {
   display: flex;
   flex: none;
+  gap: 2px;
   margin-inline-start: auto;
   font-weight: normal;
 }
@@ -5524,6 +5557,46 @@
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {
   flex: none;
 }
+/* A search in a narrow status row (below 600 px: a list beside its detail, the phone) stands as its symbol, 36 px
+   like an icon button, so the lead keeps its words and the actions their place. A tap goes into the field itself,
+   which then opens over the row from edge to edge, as a head's search on the phone; its words keep it open. */
+.k2-ui .k2-bar[data-status-row] {
+  position: relative;
+}
+@container k2-status (max-width: 599px) {
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search] {
+    display: flex;
+    position: relative;
+    width: var(--k2-h-control);
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+  }
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) > .k2-icon {
+    color: var(--k2-muted);
+  }
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) > input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+  }
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) > .k2-input-end {
+    display: none;
+  }
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+    position: absolute;
+    z-index: 2;
+    top: calc((100% - var(--k2-h-control)) / 2);
+    left: var(--k2-edge);
+    right: var(--k2-edge);
+    width: auto;
+    padding: 0 12px;
+    justify-content: flex-start;
+    border-color: var(--k2-blue);
+    background: var(--k2-surface);
+  }
+}
 /* The loading mark: 16 px after the lead, there while the row can refresh (`loading` given), turning only while it
    does, so it moves nothing when it comes and goes. */
 .k2-ui .k2-status-busy {
@@ -5771,6 +5844,145 @@
   bottom: -6px;
   width: 1px;
   background: var(--k2-line);
+}
+
+/* A record's own head (RecordHead as a pane's head; accounts-v2-mockup v4, v2-taste-parts "Detail"): on the app's
+   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them up to four facts,
+   label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
+   edge. Facts, problem and tabs start where the name starts. */
+.k2-ui .k2-ohead {
+  display: flex;
+  flex-direction: column;
+  padding: 20px var(--k2-edge) 18px;
+  background: var(--k2-app-tint);
+  border-bottom: var(--k2-hairline);
+  min-width: 0;
+}
+.k2-ui .k2-ohead-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+.k2-ui .k2-ohead-top > .k2-mk > .k2-icon {
+  font-size: 20px;
+}
+.k2-ui .k2-ohead-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-name > .k2-record-title {
+  margin: 0;
+  font: var(--k2-t-lead);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-top > .k2-chip {
+  margin-top: 2px;
+}
+.k2-ui .k2-ohead-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.k2-ui .k2-ohead-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+  margin: 16px 0 0;
+}
+.k2-ui .k2-ohead-fact {
+  min-width: 0;
+}
+.k2-ui .k2-ohead-fact > dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.k2-ui .k2-ohead-fact > dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-hint {
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-ohead-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  font: var(--k2-t-row);
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-ohead-problem > .k2-icon {
+  font-size: 16px;
+}
+/* the tabs stand on the head's bottom edge: the open tab's mark lies on its line */
+.k2-ui .k2-ohead-tabs {
+  margin: 10px 0 -19px;
+  min-width: 0;
+}
+.k2-ui .k2-ohead-tabs > .k2-tabs-nav,
+.k2-ui .k2-ohead-tabs > .k2-bar {
+  height: 36px;
+}
+.k2-ui .k2-ohead-tabs > .k2-bar {
+  padding: 0;
+  border: 0;
+}
+/* beside a sign, what follows the name starts where the name starts (40 px of the sign and 14 px) */
+.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+  margin-left: 54px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ohead {
+    padding: 14px var(--k2-edge) 14px;
+  }
+  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+    margin-left: 0;
+  }
+  /* two by two */
+  .k2-ui .k2-ohead-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin-top: 14px;
+  }
+  .k2-ui .k2-ohead-fact > dd {
+    white-space: normal;
+  }
+  .k2-ui .k2-ohead-tabs {
+    margin: 12px 0 -15px;
+  }
+  /* a deed with a symbol keeps only its symbol, as in a head's bar */
+  .k2-ui .k2-ohead-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+    display: none;
+  }
 }
 
 /* Record: the identity in a head */
@@ -6817,6 +7029,50 @@
   font-weight: 500;
 }
 
+/* The deeds that cannot be taken back (DangerZone): a frame with a thin edge in the colour of wrong, a row per deed
+   (title, sentence, its button at the end), lines in the same colour between the rows. In a column it stands on the
+   text edge, as a flow part does; on a narrow screen the words wrap beside the button, which keeps its place. */
+.k2-ui .k2-danger {
+  --k2-danger-line: color-mix(in srgb, var(--k2-bad) 22%, var(--k2-surface));
+  margin: 0 var(--k2-edge);
+  border: 1px solid var(--k2-danger-line);
+  border-radius: var(--k2-r-control);
+  min-width: 0;
+}
+/* the frame ends the section it closes: that section draws no line of its own under it (a second line 9 px below) */
+.k2-ui .k2-sec:has(> .k2-danger:last-child) {
+  border-bottom: 0;
+}
+.k2-ui .k2-danger-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+.k2-ui .k2-danger-row + .k2-danger-row {
+  border-top: 1px solid var(--k2-danger-line);
+}
+.k2-ui .k2-danger-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.k2-ui .k2-danger-title {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-danger-text {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-danger-row > .k2-btn {
+  color: var(--k2-bad);
+  border-color: var(--k2-danger-line);
+}
+
 /* the main action floats on the phone only (K12) */
 .k2-ui .k2-fab {
   display: none;
@@ -7103,7 +7359,7 @@
      action) keeps the head at its height, the path leaves and the folded search stays in reach. The main action the
      floating button repeats (`Button floats`) is not such a control; on the phone it leaves the head. A head search's
      words and its held menu keep it open, as above. */
-  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > [data-floats] {
+  .k2-ui :is([data-slot="head"] > .k2-bar, .k2-bar[data-status-row]) > .k2-bar-end > [data-floats] {
     display: none;
   }
   .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
