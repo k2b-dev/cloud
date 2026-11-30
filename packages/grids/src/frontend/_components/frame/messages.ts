@@ -66,6 +66,8 @@ export const frameMessages = i18n.define({
       apps: "Apps",
       groups: "Groups",
       allResources: "All resources",
+      // the last row of a long group of the sidebar, which shows the rest of it in place
+      morePlaces: ({ formatted }: { formatted: string }) => `${formatted} more`,
       allBases: "All bases",
       newBase: "New base",
       editMode: "Edit mode",
@@ -176,6 +178,7 @@ export const frameMessages = i18n.define({
       apps: "Apps",
       groups: "Gruppen",
       allResources: "Alle Ressourcen",
+      morePlaces: ({ formatted }) => `${formatted} weitere`,
       allBases: "Alle Bases",
       newBase: "Neue Base",
       editMode: "Bearbeiten",

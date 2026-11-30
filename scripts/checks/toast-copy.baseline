@@ -111,9 +111,6 @@ packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx |
 packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | summary ? t().enrichmentSummary(summary) : t().enrichmentDone
 packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | t().freeIpaReachable
 packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().boardFull({ max: DASHBOARD_MAX_ITEMS })
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().saveFailed
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().shortcutsFull({ max: DASHBOARD_MAX_SHORTCUTS })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : a().actionFailed
@@ -334,14 +331,3 @@ packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().endp
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().enterEndpointName
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().requestSentRefreshFailed
 packages/ui/src/inputs/file-drop.ts | untitled | fileDropRejectionMessage(rejected, options, messages, entry.locale())
-packages/venue/src/frontend/_components/VenueWorkspace.island.tsx | untitled | successMessage
-packages/venue/src/frontend/_components/venue-workspace/calendar-subscription.tsx | untitled | t().copyCalendarLinkFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.copyPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.openPageOptionsFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.openPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | t.publicPageLinkCopied
-packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | untitled | error instanceof Error ? error.message : t().copyPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | untitled | kind === "monitor" ? t().monitorLinkCopied : t().publicPageLinkCopied
-packages/venue/src/frontend/_components/venue-workspace/settings.tsx | untitled | successMessage
-packages/venue/src/frontend/_components/venue-workspace/shift-actions.ts | untitled | t.noShiftsTaken
-packages/venue/src/frontend/_components/venue-workspace/signup.tsx | untitled | t().shiftLeft

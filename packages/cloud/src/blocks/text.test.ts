@@ -40,3 +40,32 @@ test("long recipient text finishes within the isolated formatting budget", () =>
   expect(run.exitCode).toBe(0);
   expect(run.stdout.toString()).toBe("formatted\n");
 }, 20_000);
+
+test("a form reads its choices by their labels, never by their stable values", () => {
+  const form = (value: string | string[], mode: "one" | "many") =>
+    blocksText([
+      {
+        kind: "Form",
+        id: "plan",
+        title: "Tarif",
+        fields: [
+          {
+            kind: "choice",
+            name: "plan",
+            label: "Tarif",
+            mode,
+            options: [
+              { value: "basic_2026", label: "Basis" },
+              { value: "pro_2026", label: "Profi" },
+            ],
+            value,
+          },
+        ],
+        submit: "Weiter",
+        then: { query: "shop.query.offer" },
+      },
+    ]);
+  expect(form("pro_2026", "one")).toBe(["Tarif", "Tarif (choice): Profi", "Weiter"].join("\n"));
+  expect(form(["basic_2026", "pro_2026"], "many")).toBe(["Tarif", "Tarif (choice): Basis, Profi", "Weiter"].join("\n"));
+  expect(form("pro_2026", "one")).not.toContain("pro_2026");
+});
