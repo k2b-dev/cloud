@@ -6,7 +6,13 @@ import { z } from "zod";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { futureLibrary } from "../../test/future-capability-manifest";
 import { compileCapabilities } from "../_internal/capabilities";
-import { compileReviewFixture, outcomeCheckCases, receiptCases, reviewCases } from "../_internal/capability-review.test-fixture";
+import {
+  compileReviewFixture,
+  outcomeCheckCases,
+  receiptCases,
+  reviewCases,
+  reviewFixture,
+} from "../_internal/capability-review.test-fixture";
 import { CAPABILITY_DISCOVERY_TIMEOUT_MS, capabilityTimeoutMs } from "../_internal/capability-timeout";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { CodeBridgeRefusal } from "../code/bridge-contract";
@@ -1217,6 +1223,34 @@ describe("capability API", () => {
     }
   });
 
+  test("an app names only its own objects: Cloud drops the titles it wrote for other apps' objects before anyone reads them", async () => {
+    const table = {
+      kind: "Table",
+      title: "Related",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    };
+    const routes = createCapabilityRoutes({
+      getCapability: async () => entry(),
+      getApp: async () => ({ ...summary(entry()), routes: ["/api/demo", "/app/demo"] }),
+      authenticate,
+      fetch: async () => Response.json({ data: { id: "one" }, view: { version: 1, blocks: [table] } }),
+    });
+    const response = await routes.request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).view.blocks[0].rows).toEqual([
+      { ref: { type: "demo.item", id: "1", title: "Own item" } },
+      { ref: { type: "mail.message", id: "m1" } },
+    ]);
+  });
+
   test("preserves structured throttling errors from the owning app", async () => {
     const routes = createCapabilityRoutes({
       getCapability: async () => entry(),
@@ -1267,6 +1301,38 @@ describe("capability API", () => {
     expect(response.status).toBe(200);
     expect(requestedUrl).toBe("http://demo:3000/api/_internal/capabilities/v1/actions/rename/review");
     expect(await response.json()).toEqual({ message: "Rename one to Two.", approvalScope: "item:one" });
+  });
+
+  test("an approval shows only the app's own object titles: Cloud drops those it wrote for other apps' objects", async () => {
+    const compiled = compileReviewFixture();
+    const capability = { ...entry(), manifest: compiled.manifest, presentation: compiled.presentation };
+    const table = {
+      kind: "Table",
+      title: "Affected",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    };
+    const routes = createCapabilityRoutes({
+      getCapability: async () => capability,
+      getApp: async () => ({ ...summary(capability), routes: ["/api/demo", "/app/demo"] }),
+      authenticate,
+      fetch: async () => Response.json({ ...reviewFixture(), view: { version: 1, blocks: [table] } }),
+    });
+    const response = await routes.request("/capabilities/v1/actions/demo/send/review", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: {} }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(JSON.stringify(body)).not.toContain("Kündigung Müller");
+    expect(body.view.blocks[0].rows).toEqual([
+      { ref: { type: "demo.item", id: "1", title: "Own item" } },
+      { ref: { type: "mail.message", id: "m1" } },
+    ]);
   });
 
   test("rejects an Action review that is not advertised", async () => {
