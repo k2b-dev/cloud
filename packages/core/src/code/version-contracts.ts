@@ -16,18 +16,18 @@ import { CodeReviewOutcomeSchema, CodeSubmissionOriginSchema } from "./review-co
 const hash = z
   .string()
   .regex(/^[a-f0-9]{64}$/)
-  .describe("Unchanged lowercase SHA-256.");
+  .describe("Lowercase SHA-256.");
 /** Exact comparison evidence. Decisions must send this unchanged from version.diff or submit. */
 export const CodeVersionBindingSchema = z
   .object({
     codeId: CodeIdSchema,
-    versionId: z.uuid().describe("Version UUID from submit/list."),
+    versionId: z.uuid().describe("Saved version UUID."),
     sourceHash: hash,
     bundleHash: hash,
     manifestHash: hash,
-    comparisonVersionId: z.uuid().nullable().describe("Baseline UUID; null for none."),
-    comparisonSourceHash: hash.nullable().describe("Baseline source hash; null for none."),
-    comparisonBundleHash: hash.nullable().describe("Baseline bundle hash; null for none."),
+    comparisonVersionId: z.uuid().nullable().describe("Baseline UUID or null."),
+    comparisonSourceHash: hash.nullable().describe("Baseline source hash or null."),
+    comparisonBundleHash: hash.nullable().describe("Baseline bundle hash or null."),
   })
   .strict();
 /** Hash and baseline binding, also persisted independently of expiring platform requests. */
@@ -62,6 +62,7 @@ const submission = z
       "submitted",
       "pending",
       "approved",
+      "revoked",
       "rejected",
       "changes_requested",
       "withdrawn",
@@ -112,11 +113,11 @@ export const codeVersionContracts = {
     input: z
       .object({
         codeId: CodeIdSchema,
-        versionId: z.uuid().describe("Version UUID from submit/list."),
-        comparisonVersionId: z.uuid().nullable().describe("Baseline UUID; null for none."),
-        offset: z.number().int().nonnegative().default(0).describe("UTF-16 offset returned by the previous content chunk; start at zero."),
+        versionId: z.uuid().describe("Saved version UUID."),
+        comparisonVersionId: z.uuid().nullable().describe("Baseline UUID or null."),
+        offset: z.number().int().nonnegative().default(0).describe("Returned nextOffset; initially 0."),
         // At most 3 UTF-8 bytes per UTF-16 character (JSON escaping costs at most 2), leaving room under 256 KiB.
-        length: z.number().int().min(1).max(65_536).default(65_536).describe("Maximum UTF-16 characters in this chunk, up to 65536."),
+        length: z.number().int().min(1).max(65_536).default(65_536).describe("UTF-16 chunk limit, at most 65536."),
       })
       .strict(),
     data: z.object({ content: z.object({ text: z.string(), nextOffset: z.number().int().nullable() }).strict() }).strict(),
@@ -125,19 +126,17 @@ export const codeVersionContracts = {
     input: z
       .object({
         codeId: CodeIdSchema,
-        before: z.number().int().positive().optional().describe("Version number from nextBefore, exclusive."),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(CODE_VERSION_CARD_BATCH_LIMIT)
-          .default(20)
-          .describe("Maximum receipts in this byte-bounded page, up to 50."),
+        before: z.number().int().positive().optional().describe("Exclusive nextBefore number."),
+        limit: z.number().int().min(1).max(CODE_VERSION_CARD_BATCH_LIMIT).default(20).describe("Receipt limit, at most 50."),
       })
       .strict(),
     data: z.object({ items: z.array(submission), nextBefore: z.number().int().positive().nullable() }).strict(),
   },
   decide: { input: CodeVersionBindingSchema, data: submission },
+  revoke: {
+    input: z.object({ codeId: CodeIdSchema, versionId: z.uuid().describe("Approved version UUID.") }).strict(),
+    data: z.object({ state: z.enum(["draft", "active", "paused"]), versionId: z.uuid() }).strict(),
+  },
   pause: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("paused") }).strict() },
   resume: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("active") }).strict() },
 } as const;

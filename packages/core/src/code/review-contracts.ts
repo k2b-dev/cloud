@@ -118,6 +118,7 @@ export const CodeReviewStatusSchema = z.enum([
   "approved",
   "changes_requested",
   "rejected",
+  "revoked",
   "withdrawn",
   "superseded",
   "expired",
