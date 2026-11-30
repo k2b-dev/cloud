@@ -183,14 +183,14 @@ describe("Hosts on v2", () => {
     const { context, tab, errors } = await open(phone, "/admin/ipa-hosts");
     try {
       const fab = tab.locator(".k2-fab");
-      expect(await fab.isVisible()).toBe(true);
+      await fab.waitFor({ state: "visible" });
       // the open entry by its address, as a row press leads there
       await tab.goto(`${origin}/admin/ipa-hosts?group=server`);
       await tab.waitForSelector('body[data-ready="true"]');
       expect(await fab.count()).toBe(0);
-      expect(await tab.getByRole("button", { name: "Bearbeiten" }).isVisible()).toBe(true);
+      await tab.getByRole("button", { name: "Bearbeiten" }).waitFor({ state: "visible" });
       await tab.getByRole("button", { name: "Weitere Aktionen für server" }).first().click();
-      expect(await tab.getByRole("menuitem", { name: "Löschen" }).isVisible()).toBe(true);
+      await tab.getByRole("menuitem", { name: "Löschen" }).waitFor({ state: "visible" });
       await tab.keyboard.press("Escape");
       await tab.getByRole("link", { name: "Hostgruppen" }).first().click();
       await fab.waitFor();
