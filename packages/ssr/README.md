@@ -335,7 +335,7 @@ Navigation behavior:
 
 Available exports:
 
-- `Link`, `installPageSwap()`, `swapPage()`, `onBeforeLeave()`, `protectUnsavedInput()`
+- `Link`, `installPageSwap()`, `swapPage()`, `announceSessionChange()`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
 - `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
@@ -386,14 +386,15 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
-`installPageSwap({ prefetch: true })` loads a swappable link's page before the
-click: after the mouse or keyboard focus rests on it for 80 ms, or at once when
-it is pressed. The click swaps that page without a second request, with every
-check. Nav keeps at most 4 prefetched pages for 10 seconds each and uses each
-once. It skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s
-with `onNavigate`, and data saver or 2G connections. A non-GET `fetch()` or
-`XMLHttpRequest` and a form submission drop every prefetched page when they
-start and end. Prefetches send `Purpose: prefetch`.
+`installPageSwap({ prefetch: true })` starts a swappable link's request when it
+is pressed, so the click does not wait the press duration for the server. Only
+the click of that press uses the answer, within 2 seconds and with every check.
+Hover and focus fetch nothing. It skips the shown page, links inside
+`data-nav-prefetch="off"`, `Link`s with `onNavigate`, and data saver or 2G
+connections. A non-GET `fetch()` or `XMLHttpRequest`, a form submission, a
+bfcache return, or `announceSessionChange()` in any tab drops it, also after the
+click took it; the swap then fetches again. Early requests send
+`Purpose: prefetch`.
 
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`

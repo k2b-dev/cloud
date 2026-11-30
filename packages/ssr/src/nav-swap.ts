@@ -293,12 +293,11 @@ const wrappers = (root: HTMLElement): HTMLElement[] => [
 ];
 const assetPrefix = (doc: Document): string | null | undefined =>
   doc.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-assets");
-/** Lets the browser fetch a fetched page's modules early: the shared ones its loader lists, and with `entries` each island's entry. */
-const preloadModules = (fetched: Document, root: HTMLElement, entries: boolean): void => {
+/** Lets the browser fetch the shared modules a fetched page's loader lists, before the entries import them. */
+const preloadModules = (fetched: Document): void => {
   const prefix = assetPrefix(fetched);
   if (!prefix || prefix !== assetPrefix(document)) return;
   const names = fetched.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-preload")?.split(/\s+/).filter(Boolean) ?? [];
-  if (entries) names.push(...new Set(wrappers(root).map((element) => `${element.dataset.id}.js`)));
   const known = new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel~="modulepreload"]')].map((link) => link.href));
   for (const name of names) {
     const href = new URL(`${prefix}/${name}`, document.baseURI).href;
@@ -358,8 +357,8 @@ export type PageSwapOptions = {
    */
   timeout?: number;
   /**
-   * Loads a swappable link's page before the click: after the pointer or keyboard focus rests on it for 80 ms, or at
-   * once when it is pressed. Off by default.
+   * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
+   * duration for the server. Only the click of that press uses the answer. Off by default.
    */
   prefetch?: boolean;
 };
@@ -797,11 +796,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
     return { url, scope: context.scope };
   };
-  if (options.prefetch)
-    state.prefetch = installPrefetch(prefetchTarget, inScope, (fetched) => {
-      const next = shellContext(fetched);
-      if (next) preloadModules(fetched, next.root, true);
-    });
+  if (options.prefetch) state.prefetch = installPrefetch(prefetchTarget, inScope);
   shared[swapKey] = state;
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
@@ -819,6 +814,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
  * showing the current page again after a change; by default a swap opens the page at the top or its hash.
  */
 export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" };
+/** `asked`: the leave checks already allowed this navigation; a swap that starts over does not ask again. */
+type RunOptions = SwapPageOptions & { asked?: boolean };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -833,14 +830,14 @@ const parseUrl = (href: string): URL | undefined => {
   }
 };
 
-async function runSwap(href: string, options: SwapPageOptions, traversal?: Traversal): Promise<void> {
+async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
-  if (swaps && !traversal) {
+  if (swaps && !traversal && !options.asked) {
     const restored = allowsLeave(context.root, requested);
     if (restored) {
       restored();
@@ -902,6 +899,8 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
   let finalUrl: URL;
   const prefetched = traversal ? undefined : state.prefetch?.take(requested.href, context.scope);
   if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
+  // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
+  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true });
   try {
     let page: LoadedPage;
     try {
@@ -917,6 +916,7 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       return;
     }
     if (!active()) return;
+    if (prefetched?.stale()) return restart();
     finalUrl = new URL(page.url);
     const rejected: SwapFallbackReason | undefined =
       page.status !== 200
@@ -930,7 +930,7 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       fail(rejected ?? "redirect", undefined, rejected === "status" ? page.status : undefined);
       return;
     }
-    fetched = page.document ?? new DOMParser().parseFromString(page.text, "text/html");
+    fetched = new DOMParser().parseFromString(page.text, "text/html");
     const parsed = shellContext(fetched);
     const prefix = assetPrefix(fetched);
     const mismatch: SwapFallbackReason | undefined =
@@ -953,7 +953,7 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       return;
     }
     next = parsed;
-    preloadModules(fetched, next.root, false);
+    preloadModules(fetched);
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
     // but only an active swap inserts its column. Registered components need no import: even a loaded module's
     // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
@@ -973,6 +973,7 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       }
       if (!active()) return;
     }
+    if (prefetched?.stale()) return restart();
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {

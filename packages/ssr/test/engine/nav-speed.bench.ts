@@ -1,6 +1,7 @@
 /**
  * Measures where a page swap spends its time: click to response, body, parse, module loading, disposal, commit,
- * and the next frame. Usage: `bun packages/ssr/test/engine/nav-speed.bench.ts [--delay ms] [--runs n] [--prefetch]`.
+ * and the next frame. Usage: `bun packages/ssr/test/engine/nav-speed.bench.ts [--delay ms] [--hold ms] [--runs n] [--prefetch]`.
+ * `--hold` keeps the mouse button down that long before the click, as a person does (about 100 ms).
  * TEST_BROWSER=webkit measures WebKit. Prints one JSON line per scenario.
  */
 import { rmSync, writeFileSync } from "node:fs";
@@ -15,16 +16,18 @@ import { makeTempRoot } from "../temp-root";
 const { values } = parseArgs({
   options: {
     delay: { type: "string", default: "0" },
+    hold: { type: "string", default: "0" },
     runs: { type: "string", default: "20" },
     prefetch: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
 });
 if (values.help) {
-  console.log("bun nav-speed.bench.ts [--delay ms] [--runs n] [--prefetch]");
+  console.log("bun nav-speed.bench.ts [--delay ms] [--hold ms] [--runs n] [--prefetch]");
   process.exit(0);
 }
 const delay = Number(values.delay);
+const hold = Number(values.hold);
 const runs = Number(values.runs);
 
 const root = makeTempRoot(".ssr-nav-speed-");
@@ -149,11 +152,11 @@ try {
       for (const key of Object.keys(marks)) delete marks[key];
     });
     const link = tab.locator(`nav a[href="${target}"]`);
-    if (values.prefetch) {
-      await link.hover();
-      await tab.waitForTimeout(delay + 250);
-    }
-    await link.click();
+    await link.hover();
+    await tab.mouse.down();
+    // fixed wait: the press duration is the measured condition.
+    if (hold) await tab.waitForTimeout(hold);
+    await tab.mouse.up();
     await tab.waitForFunction(() => (window as unknown as { __marks: Record<string, number> }).__marks.frame !== undefined);
     const marks = await tab.evaluate(() => (window as unknown as { __marks: Record<string, number> }).__marks);
     const at = (key: string, fallback: number) => marks[key] ?? fallback;
@@ -178,6 +181,7 @@ try {
     JSON.stringify({
       browser: browserName,
       delayMs: delay,
+      holdMs: hold,
       prefetch: values.prefetch,
       htmlKB: Math.round(htmlBytes / 1024),
       runs: runs - 1,
