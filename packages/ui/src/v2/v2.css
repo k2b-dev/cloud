@@ -456,6 +456,14 @@
   flex: 1;
   min-height: 0;
 }
+/* `Workspace top`: the page as a whole across every column, under the head and above a list and its detail. A box of
+   its own (a slot draws none elsewhere), as high as its content, whatever opens beside the list; its line parts it
+   from the columns, which start under it. */
+.k2-ui .k2-ws-main > [data-slot="top"] {
+  display: block;
+  min-width: 0;
+  border-bottom: var(--k2-hairline);
+}
 /* The sidebar as a drawer (a tablet, a narrow window): where the workspace cannot hold the sidebar at its default
    beside every column at its minimum, the rule the workspace makes from its own widths hides the sidebar and sets
    --k2-ws-toggle and --k2-ws-drawer on the main column. The button that opens the drawer then stands at the start of
@@ -486,7 +494,7 @@
    middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
    the row of the buttons, so they never cover a word. */
 .k2-ui
-  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child)
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> [data-slot="top"]))
   > [data-slot="head"][data-toggle-only]
   > :is(.k2-ws-toggle, .k2-ws-collapse) {
   position: absolute;
@@ -496,8 +504,8 @@
 .k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="status"]:first-child, > .k2-split > .k2-pane:first-child > [data-slot="status"]:first-child) {
   --k2-ws-line: var(--k2-h-status);
 }
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
 /* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
@@ -2688,6 +2696,91 @@
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
+}
+/* A task's tick (Row tick): a round face of 18 px in the lead, never the square box of a selection. Its check is
+   always there: the pointer over it shows it in the colour of done, done fills the face; nothing moves. A done row's
+   title is struck through and quiet. On a touch screen the box takes 44 px around the face. */
+.k2-ui .k2-tick {
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+}
+/* in a list of tasks every lead is as wide as the tick, so the titles of tasks and dates start in one line */
+.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) > .k2-row > .k2-row-lead {
+  min-width: 18px;
+}
+.k2-ui .k2-row[data-open] .k2-tick {
+  z-index: 1;
+}
+.k2-ui .k2-tick-face {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  color: transparent;
+}
+.k2-ui .k2-tick-face > .k2-icon {
+  font-size: 12px;
+}
+@media (hover: hover) {
+  .k2-ui .k2-tick:hover > .k2-tick-face:not([data-checked]) {
+    border-color: var(--k2-ok);
+    color: var(--k2-ok);
+  }
+}
+.k2-ui .k2-tick-face[data-checked] {
+  border-color: var(--k2-ok);
+  background: var(--k2-ok);
+  color: var(--k2-white);
+}
+/* a tick the person may not change shows its state, dimmed, and takes no hover */
+.k2-ui .k2-tick-face[data-disabled] {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .k2-ui .k2-tick:hover > .k2-tick-face[data-disabled]:not([data-checked]) {
+    border-color: var(--k2-n400);
+    color: transparent;
+  }
+}
+/* a change on its way: a ring turns around the face (outside its 18 px, so nothing moves); still for less motion */
+.k2-ui .k2-tick-face[data-saving] {
+  position: relative;
+}
+.k2-ui .k2-tick-face[data-saving]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--k2-ok);
+  border-top-color: transparent;
+  border-radius: var(--k2-r-round);
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tick-face[data-saving]::after {
+    border-top-color: var(--k2-ok);
+    animation: none;
+  }
+}
+.k2-ui .k2-tick > .k2-mark-input:focus-visible + .k2-tick-face {
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tick > .k2-mark-input {
+    inset: -13px;
+    width: 44px;
+    height: 44px;
+  }
+}
+.k2-ui .k2-row[data-done] .k2-row-title {
+  color: var(--k2-subtle);
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
 }
 /* "Now" between two rows (NowLine): a line of 1.5 px in the app's colour from edge to edge, centred on the boundary of
    the two rows (it covers their quiet line instead of doubling it), and the time at its start on the surface. The line
@@ -7686,6 +7779,23 @@
   .k2-ui .k2-ws-main > .k2-split::-webkit-scrollbar {
     display: none;
   }
+  /* With a `top`, the main column is the page's scroll instead, so the top scrolls away with the list above it; the
+     split under it grows with its panes. While a detail is the page, the top gives way, as the list does. */
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"])::-webkit-scrollbar {
+    display: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) > .k2-split {
+    flex: none;
+    overflow: visible;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
+    display: none;
+  }
   .k2-ui .k2-split > .k2-seam {
     width: auto;
     height: 1px;
@@ -7845,6 +7955,12 @@
      floating button repeats (`Button floats`) is not such a control; on the phone it leaves the head. A head search's
      words and its held menu keep it open, as above. */
   .k2-ui :is([data-slot="head"] > .k2-bar, .k2-bar[data-status-row]) > .k2-bar-end > [data-floats] {
+    display: none;
+  }
+  /* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
+     `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its
+     views. Without that mark it stays. */
+  .k2-ui[data-k2-host-menu] [data-slot="head"] > .k2-bar > .k2-bar-end > [data-hosted] {
     display: none;
   }
   .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
