@@ -51,11 +51,17 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
     props.store.setPicker(props.store.picker() === picker ? null : picker);
   };
   const close = () => {
-    props.store.setPicker(null);
-    // the focus goes back where the picker came from: the offer, the symbol, the cover's button, or the sheet's
-    const back = opener?.isConnected ? opener : root?.querySelector<HTMLElement>(".nb-pageicon, .nb-offer");
-    back?.focus({ preventScroll: true });
+    const picker = props.store.picker();
+    const from = opener;
     opener = null;
+    props.store.setPicker(null);
+    // The focus goes back where the picker came from. A pick that took its offer away (the offer shows only while
+    // there is nothing to change) hands it to what now changes the same: the symbol, or the cover's first button.
+    queueMicrotask(() => {
+      const same = picker === "symbol" ? ".nb-pageicon" : ".nb-cover-act button";
+      const back = from?.isConnected ? from : (root?.querySelector<HTMLElement>(same) ?? root?.querySelector<HTMLElement>(".nb-offer"));
+      back?.focus({ preventScroll: true });
+    });
   };
   createEffect(() => {
     if (props.store.picker() && !Pickers()) void import("./NoteLookPickers").then((module) => setPickers(() => module.default));

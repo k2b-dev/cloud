@@ -34,6 +34,8 @@ function Harness() {
   const [toolbarMounted, setToolbarMounted] = createSignal(true);
   // A device copy the pill offers to keep or discard, as after a reload with pending text.
   const [deviceCopy, setDeviceCopy] = createSignal(false);
+  const [connected, setConnected] = createSignal(true);
+  const [unsent, setUnsent] = createSignal(false);
   const locale = new URLSearchParams(window.location.search).get("locale") ?? "en";
   let pending = false;
   const sync = createSyncEnded({
@@ -109,6 +111,10 @@ function Harness() {
       resumeSync() {
         sync.ready();
       },
+      sending(next: { unsent: boolean; connected?: boolean }) {
+        setUnsent(next.unsent);
+        setConnected(next.connected ?? true);
+      },
       async remountToolbar() {
         setToolbarMounted(false);
         // Let the test open the keyboard while no toolbar is listening.
@@ -139,7 +145,8 @@ function Harness() {
             when={sync.ended()}
             fallback={
               <EditorToolbar
-                connected={true}
+                connected={connected()}
+                unsent={unsent()}
                 editor={editorState}
                 notebookId="Book01"
                 noteId="Note01"
@@ -160,6 +167,7 @@ function Harness() {
                     initialRich
                     comments={{ open: 2, onOpen: () => {} }}
                     writing={writing}
+                    look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
                   />
                 )}
                 onUndo={() => {
@@ -214,6 +222,8 @@ export type ToolbarHarness = {
   blur: () => void;
   endSync: (code: string, unsent: boolean, recovery?: boolean) => void;
   resumeSync: () => void;
+  /** Edits on their way (and the connection), as the editor reports them to the pill. */
+  sending: (next: { unsent: boolean; connected?: boolean }) => void;
   remountToolbar: () => Promise<void>;
   settle: () => Promise<void>;
 };

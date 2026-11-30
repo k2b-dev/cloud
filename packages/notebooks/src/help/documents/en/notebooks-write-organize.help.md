@@ -106,6 +106,19 @@ Use short paragraphs. Keep one idea per section.
 - Keep one evening open
 ```
 
+## Give a note a symbol and a cover {icon="mood-smile"}
+
+A symbol and a cover make a note easy to find again. Both stand above the title, outside the text. The title stays the first line of the note.
+
+Move the pointer over the title. Choose **Add symbol** or **Add cover**. On a phone, open the note's menu with the round button and choose **Symbol** or **Cover**.
+
+:::reference
+- **Symbol:** Choose an emoji or a sign. Both tabs have a search and show your recent choices first. The symbol also shows in the sidebar, the notes list, Book, and the note details.
+- **Cover:** Choose a colour, an image of the note, or **Upload image**. An uploaded image becomes an attachment of the note, up to 10 MB. If you delete that attachment, the note shows no cover.
+- **Change or remove:** Choose the symbol to change it. Point at the cover for **Change cover** and **Remove**.
+- **Who:** With **Edit** access, you can change both. A locked note keeps its symbol and cover. Readers see them in **Read-only** and **Book**.
+:::
+
 ## Format text {icon="typography"}
 
 The toolbar shows the current text style and active formats. Its buttons and keys turn a format on and off.

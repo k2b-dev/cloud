@@ -145,12 +145,12 @@ export const migrate = async (): Promise<void> => {
     DO $$
     BEGIN
       IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'notes_cover_chk' AND conrelid = 'notebooks.notes'::regclass
+        SELECT 1 FROM pg_constraint WHERE conname = 'notes_cover_pair_chk' AND conrelid = 'notebooks.notes'::regclass
       ) THEN
         ALTER TABLE notebooks.notes
-        ADD CONSTRAINT notes_cover_chk CHECK (
-          (cover_kind IS NULL AND cover_value IS NULL)
-          OR (cover_kind IN ('color', 'gradient', 'image') AND cover_value IS NOT NULL)
+        ADD CONSTRAINT notes_cover_pair_chk CHECK (
+          (cover_kind IS NULL) = (cover_value IS NULL)
+          AND (cover_kind IS NULL OR cover_kind IN ('color', 'gradient', 'image'))
         );
       END IF;
     END $$
