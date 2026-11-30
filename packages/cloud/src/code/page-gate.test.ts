@@ -77,3 +77,33 @@ test("depth is counted in the text before any DOM, template contents included, r
   expect(codePageDepth(`<!-- ${"<div>".repeat(70)} --><p/>`)).toBe(0);
   expect(await codes(`<title>T</title><h1>T</h1><template>${"<div>".repeat(80)}</template>`)).toContain("warning:page_too_deep_to_check");
 });
+
+test("the gate opens no connection for anything the page names: preloads, images, fonts, styles, scripts or frames", async () => {
+  let connections = 0;
+  const listener = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: { open: () => void connections++, data: () => {} },
+  });
+  try {
+    const at = (path: string) => `http://127.0.0.1:${listener.port}/${path}`;
+    const secure = (path: string) => `https://127.0.0.1:${listener.port}/${path}`;
+    await checkCodePage(`<title>Probe</title><main><h1>Probe</h1>
+      <link rel="preload" as="fetch" crossorigin="use-credentials" href="${secure("preload")}">
+      <link rel="preload" as="fetch" href="${at("preload-plain")}">
+      <link rel="prefetch" href="${at("prefetch")}"><link rel="modulepreload" href="${at("module")}">
+      <link rel="stylesheet" href="${at("style")}"><link rel="icon" href="${at("icon")}">
+      <link rel="preload" as="image" imagesrcset="${at("set")} 1x">
+      <img alt="" src="${at("image")}" srcset="${at("srcset")} 2x">
+      <picture><source srcset="${at("source")}"><img alt="" src="data:,x"></picture>
+      <video poster="${at("poster")}" src="${at("video")}"></video>
+      <style>@import url("${at("import")}"); @font-face { font-family: P; src: url("${at("font")}") } h1 { font-family: P; background: url("${at("background")}") }</style>
+      <script src="${at("script")}"></script><script type="module" src="${at("module-script")}"></script>
+      <iframe src="${at("frame")}"></iframe><object data="${at("object")}"></object><embed src="${at("embed")}">
+      <meta http-equiv="refresh" content="0; url=${at("refresh")}"></main>`);
+    await Bun.sleep(300);
+    expect(connections).toBe(0);
+  } finally {
+    listener.stop(true);
+  }
+}, 30_000);

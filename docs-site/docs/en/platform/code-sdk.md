@@ -433,7 +433,9 @@ Cloud's root, outside this Code. The Code's root without its slash moves to
   seconds, for example while an export is prepared.
 - `confirm()` and `alert()` show Cloud's dialog and notice, which name the
   page. `confirm()` returns `false` at once; when the viewer agrees, Cloud
-  repeats the click or submit that asked, and then it returns `true`. So ask
+  repeats the click or submit that asked, and then it returns `true`. The yes
+  holds only for the request the page would have sent when it asked; if the page
+  changes it, Cloud sends nothing and says so. So ask
   inside a click or submit handler, as in
   `<form onsubmit="return confirm('Delete order A1?')">`. `prompt()` returns
   `null`; ask with a form instead. The browser's own dialogs never open. Like

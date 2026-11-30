@@ -356,6 +356,22 @@ test("pages that need no data return html that passes Cloud's quality gate", asy
   // Each page goes through the gate's own process, one after another; that process has 10 seconds per page.
 }, 60_000);
 
+test("every recipe that writes text into a CSV guards cells as Core does, formulas behind spaces, tabs and a BOM included", async () => {
+  // Core's CSV writer for Code (renderCsv) is the reference; a recipe repeats its rule because Code imports only @sdk.
+  const guard = String.raw`/^[\s\uFEFF]*[=+\-@\t\r]/u`;
+  expect(await Bun.file(join(packages, "core/src/code/files/capabilities.ts")).text()).toContain(guard);
+  const rule = /^[\s\uFEFF]*[=+\-@\t\r]/u;
+  for (const value of ["=1+1", "\t=1+1", " =1", "\uFEFF=1", "\r=1", "\n@x", "+1", "-1", "@SUM(A1)", "\tplain"])
+    expect(rule.test(value)).toBe(true);
+  for (const value of ["Chair", "1+1=2", "a=b", ""]) expect(rule.test(value)).toBe(false);
+  for (const name of await readdir(join(skillDir, "templates"))) {
+    const text = await Bun.file(join(skillDir, "templates", name)).text();
+    // Text cells need the guard; a CSV of only dates and numbers has none to guard.
+    if (/type: "text\/csv"/.test(text) && /const cell = /.test(text))
+      expect({ name, guarded: text.includes(guard) }).toEqual({ name, guarded: true });
+  }
+});
+
 test("every capability and event the skill names exists in the generated SDK", () => {
   const known = new Set([
     ...personal.manifest.operations.map((op) => op.capability),

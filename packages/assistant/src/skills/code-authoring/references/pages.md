@@ -205,11 +205,11 @@ Write the page as any web page. Scripts need the route option
 - `confirm()` and `alert()` show Cloud's dialog and notice. Ask inside a click
   or submit handler, such as `<form onsubmit="return confirm('Delete?')">`:
   `confirm()` returns `false` at once, and when the viewer agrees Cloud
-  repeats that click or submit with `confirm()` returning `true`. `prompt()`
-  returns `null`; ask with a form. The handler needs `{ scripts: true }`; without
-  it the form sends without asking, so show a confirmation page from the route
-  instead. A message after an action belongs in the page the route returns
-  (`.notice`).
+  repeats that click or submit with `confirm()` returning `true`, for exactly
+  the request it asked about. `prompt()` returns `null`; ask with a form. The
+  handler needs `{ scripts: true }`; without it the form sends without asking,
+  so show a confirmation page from the route instead. A message after an action
+  belongs in the page the route returns (`.notice`).
 - Other sites, other Codes and the rest of the Cloud are not reachable from the
   page. Do that on the server, in a route. `location.href`/`location.reload()`
   do not navigate; use links, forms or the refresh tag.
