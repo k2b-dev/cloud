@@ -13,7 +13,7 @@ describe("Accounts page swaps", () => {
 
   test("show the current page again in place, and open other pages in the column", async () => {
     const swapped = spyOn(navigation, "swapPage").mockResolvedValue();
-    const refreshed = spyOn(navigation, "refreshCurrentPath").mockResolvedValue();
+    const refreshed = spyOn(navigation, "refreshCurrentPath").mockResolvedValue("refreshed");
     window.history.replaceState(null, "", "/app/accounts/groups?scope=all#ignored");
     try {
       await createRoot(async (dispose) => {
@@ -35,7 +35,7 @@ describe("Accounts page swaps", () => {
 
   test("an action that finishes after its island left the page navigates nowhere", async () => {
     const swapped = spyOn(navigation, "swapPage").mockResolvedValue();
-    const refreshed = spyOn(navigation, "refreshCurrentPath").mockResolvedValue();
+    const refreshed = spyOn(navigation, "refreshCurrentPath").mockResolvedValue("refreshed");
     try {
       const { showChanges, openPage } = createRoot((dispose) => {
         const pageSwap = usePageSwap();

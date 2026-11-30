@@ -80,7 +80,8 @@ build, mount runtime, or adapters reaches every application: also run the
   place. `data-key` gives records their identity; state and typed text never
   cross it. A dry run checks every node the refresh would remove, replace or
   render again and defers the whole refresh (`ssr:nav-refresh-deferred`)
-  when unsaved work would be lost. Islands that render again leave without
+  when unsaved work would be lost or its record is ambiguous; an island
+  holding work is never rendered again. A deferral retries by itself. Islands that render again leave without
   `ssr:island-dispose`, which would close every `@k2b/ui` dialog.
 
 ## Build pipeline

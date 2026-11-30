@@ -21,6 +21,7 @@ import { reportPageSwapFallbacks } from "../browser/page-swap-fallbacks";
 import { openPanel, type PanelRequest } from "../browser/panel";
 import { installPrivacyScreen } from "../browser/privacy-screen";
 import { onPrivacyTimer, requestPrivacyScreen } from "../browser/privacy-timer";
+import { installRefreshNotice } from "../browser/refresh-notice";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
 import { noteBrowserSession } from "../browser/session-epoch";
@@ -109,6 +110,11 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   onMount(() => syncTimezoneCookie(true));
   // Every page tells the other tabs when it shows another browser session than the last one did.
   onMount(() => noteBrowserSession(props.browserSession?.sid));
+  // A soft refresh that waits for unsaved work says so, with a way to try again.
+  onMount(() => {
+    if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;
+    onCleanup(installRefreshNotice(() => ({ message: t().newerDataAvailable, action: t().refreshPage })));
+  });
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));
   });

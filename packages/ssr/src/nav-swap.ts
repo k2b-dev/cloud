@@ -1,9 +1,9 @@
 import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMount, registered, serverProps } from "./mount";
 import type { ScrollSnapshot } from "./nav";
-import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
+import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
-import { allowsLeave, holdsUnsavedInput } from "./nav-veto";
-import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields, typedField } from "./typed-fields";
+import { allowsLeave, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
+import { captureTypedFields, composingField, composingIn, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -38,7 +38,9 @@ type SwapState = {
   rollback?: { page: string; position: number; key?: string; restored: () => void };
   prefetch?: Prefetcher;
   /** refreshCurrentPath(): shows the current page again from the server in place, or undefined outside the scope. */
-  refresh: () => Promise<void> | undefined;
+  refresh: () => Promise<RefreshOutcome> | undefined;
+  /** A deferred soft refresh waiting for the person's work to end. */
+  deferred?: { stop: () => void };
 };
 const documentKey = Symbol.for("@k2b/ssr/nav-document");
 const shared: typeof globalThis & {
@@ -434,7 +436,16 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       if (!context || !inScope(new URL(window.location.href), context.scope)) return;
       // The page changed on the server: what was prefetched before may show the old state.
       state.prefetch?.invalidate();
-      return runSwap(window.location.href, { replace: true, scroll: "preserve", refresh: true });
+      state.deferred?.stop();
+      let outcome: RefreshOutcome = "loaded";
+      return runSwap(window.location.href, {
+        replace: true,
+        scroll: "preserve",
+        refresh: true,
+        settled: (result) => {
+          outcome = result;
+        },
+      }).then(() => outcome);
     },
     // The navigation entry keeps the URL the document loaded from, also across a reinstall after a swap.
     headBase: timing?.name || window.location.href,
@@ -450,6 +461,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       window.removeEventListener("pagehide", pagehide);
       navigation?.removeEventListener("navigate", onNavigate);
       state.prefetch?.uninstall();
+      state.deferred?.stop();
       window.history.scrollRestoration = scrollRestoration;
       announcer.remove();
       abort(state);
@@ -829,7 +841,13 @@ export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" }
  * `refresh`: update the shown column in place. `asked`: the leave checks already allowed this navigation.
  * `activation`: the pressed link whose click this is; only it may take the request its press started.
  */
-type RunOptions = SwapPageOptions & { refresh?: boolean; asked?: boolean; activation?: HTMLAnchorElement };
+type RunOptions = SwapPageOptions & {
+  refresh?: boolean;
+  /** A soft refresh's commit tells how it ended. */
+  settled?: (outcome: "refreshed" | "deferred") => void;
+  asked?: boolean;
+  activation?: HTMLAnchorElement;
+};
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -1038,8 +1056,25 @@ const place = (parent: Node, node: Node, before: Node | null): void => {
 /** What the person would lose with this node: text typed and not saved, a guarded draft, an unfinished character. */
 const holdsWork = (node: Node): boolean =>
   node instanceof Element && (typedField(node) || captureTypedFields(node).length > 0 || holdsUnsavedInput(node) || composingIn(node));
-/** A typed field directly inside `node`: its record is `node` itself, so changed text around it means another record. */
-const holdsTypedField = (node: Element): boolean => [...node.children].some(typedField);
+/**
+ * Work in `node` that no keyed record inside it owns: only its place tells which record it belongs to, so moving it or
+ * changing the server text around it could hand it to another record.
+ */
+const holdsLooseWork = (node: Node): boolean => {
+  if (!(node instanceof Element)) return false;
+  const loose = (element: Element) => {
+    const record = element.closest("[data-key]");
+    return node.contains(element) && (!record || !node.contains(record));
+  };
+  const fields = [...(node.matches("input,textarea") ? [node] : []), ...node.querySelectorAll("input,textarea")];
+  const composing = composingField();
+  return fields.some((field) => typedField(field) && loose(field)) || unsavedIslands().some(loose) || (!!composing && loose(composing));
+};
+/** Siblings that share a key cannot be told apart: such a parent matches by place only. */
+const duplicateKeys = (parent: Node): boolean => {
+  const keys = [...parent.childNodes].map(keyOf).filter((key) => key !== undefined);
+  return new Set(keys).size !== keys.length;
+};
 const sameKind = (shown: Node, next: Node): boolean =>
   shown.nodeType === next.nodeType &&
   (!(shown instanceof Element) ||
@@ -1049,74 +1084,71 @@ const sameKind = (shown: Node, next: Node): boolean =>
       (!isWrapper(shown) || shown.getAttribute("data-id") === next.getAttribute("data-id"))));
 /** The shown children paired with the fetched ones: keyed by `data-key`, the rest by position among unkeyed ones. */
 const pairChildren = (shown: Node, next: Node) => {
+  const ambiguous = duplicateKeys(shown) || duplicateKeys(next);
   const keyed = new Map<string, Node>();
   const unkeyed: Node[] = [];
   for (const node of shown.childNodes) {
-    const key = keyOf(node);
-    if (key !== undefined && !keyed.has(key)) keyed.set(key, node);
+    const key = ambiguous ? undefined : keyOf(node);
+    if (key !== undefined) keyed.set(key, node);
     else unkeyed.push(node);
   }
   let cursor = 0;
   const pairs: { before?: Node; after: Node }[] = [];
   const taken = new Set<Node>();
   for (const after of next.childNodes) {
-    const key = keyOf(after);
+    const key = ambiguous ? undefined : keyOf(after);
     const candidate = key !== undefined ? keyed.get(key) : unkeyed[cursor++];
     const before = candidate && !taken.has(candidate) && sameKind(candidate, after) ? candidate : undefined;
     if (before) taken.add(before);
     pairs.push(before ? { before, after } : { after });
   }
   const leaving = [...shown.childNodes].filter((node) => !taken.has(node));
-  return { pairs, leaving };
+  return { pairs, leaving, ambiguous };
 };
 /**
- * One island of a soft refresh. Same props: it stays as it is. Otherwise it renders the new props in the same wrapper,
- * the focus moves to the same place, and typed text moves only inside a keyed record (`inRecord`), where the island
- * still shows the same record. Unsaved work that cannot move this way stops the refresh (returns false in the check).
+ * One island of a soft refresh. Same props: it stays as it is. An island that holds work (typed text, a guarded draft,
+ * an unfinished character) is never rendered again, since its new markup may drop, rename or disable the field: in a
+ * keyed record (`inRecord`) it keeps its older data, elsewhere the refresh waits (false in the check). Otherwise it
+ * renders the new props in the same wrapper, and the focus moves to the same place.
  */
-const refreshIsland = (shown: HTMLElement, next: HTMLElement, inRecord: boolean, apply: boolean): boolean => {
+const refreshIsland = (shown: HTMLElement, next: HTMLElement, inRecord: boolean, held?: HTMLElement[]): boolean => {
   if (serverProps(next) === mountedProps(shown)) return true;
-  if (holdsUnsavedInput(shown) || composingIn(shown)) {
-    // A keyed draft keeps its older data until it is saved or discarded; an unkeyed one may now be another record's.
+  if (holdsWork(shown)) {
+    held?.push(shown);
     return inRecord;
   }
-  const typed = captureTypedFields(shown);
-  if (typed.length > 0 && !inRecord) return false;
-  if (!apply) return true;
+  if (!held) return true;
   const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
   disposeIslands(shown, false);
   syncAttributes(shown, next);
   shown.replaceChildren(...next.childNodes);
   mountIslands(shown);
-  const typedFocus = restoreTypedFields(shown, typed);
-  if (typedFocus) focusTypedField(typedFocus);
   // Focus carries no data: it goes to the same place rather than to the body.
-  else focusAt(shown.getElementsByTagName("*"), focused);
+  focusAt(shown.getElementsByTagName("*"), focused);
   return true;
 };
 /**
  * Brings the shown children to the fetched ones. Records with `data-key` move with their nodes; unkeyed nodes match by
- * position. With `apply` false it only checks that no unsaved work would be lost or move into another record.
+ * position. Without `held` it only checks that no unsaved work would be lost or could end up in another record; with
+ * it, it applies the page and collects the islands that keep their older data for the person's work.
  */
-const refreshChildren = (shown: Node, next: Node, inRecord: boolean, apply: boolean): boolean => {
-  // An unkeyed row with a typed field whose server text changed may now show another record.
-  // The column itself is the page, not a record.
-  if (
-    !inRecord &&
-    shown instanceof Element &&
-    !shown.hasAttribute("data-nav-root") &&
-    holdsTypedField(shown) &&
-    shown.textContent !== next.textContent
-  )
-    return false;
-  const { pairs, leaving } = pairChildren(shown, next);
-  if (!apply) {
+const refreshChildren = (shown: Node, next: Node, inRecord: boolean, held?: HTMLElement[]): boolean => {
+  const { pairs, leaving, ambiguous } = pairChildren(shown, next);
+  if (!held) {
     if (leaving.some(holdsWork)) return false;
-    return pairs.every(({ before, after }) => {
+    // Keys shared by siblings say nothing about which record holds the work, wherever it sits.
+    if (ambiguous && holdsWork(shown)) return false;
+    const kept: Node[] = [...shown.childNodes];
+    return pairs.every(({ before, after }, index) => {
       if (!before) return true;
       const record = inRecord || keyOf(before) !== undefined;
-      if (isWrapper(before)) return refreshIsland(before, after as HTMLElement, record, false);
-      return !(before instanceof Element) || refreshChildren(before, after, record, false);
+      // Unkeyed work stays only where nothing around it says it now shows another record.
+      if (!record && holdsLooseWork(before)) {
+        if (kept.indexOf(before) !== index) return false;
+        if (!isWrapper(before) && before.textContent !== after.textContent) return false;
+      }
+      if (isWrapper(before)) return refreshIsland(before, after as HTMLElement, record);
+      return !(before instanceof Element) || refreshChildren(before, after, record);
     });
   }
   for (const node of leaving) removeNode(node);
@@ -1127,30 +1159,69 @@ const refreshChildren = (shown: Node, next: Node, inRecord: boolean, apply: bool
     at = node.nextSibling;
     if (!before) continue;
     const record = inRecord || keyOf(before) !== undefined;
-    if (isWrapper(before)) refreshIsland(before, after as HTMLElement, record, true);
+    if (isWrapper(before)) refreshIsland(before, after as HTMLElement, record, held);
     else if (before instanceof Element) {
       syncAttributes(before, after as Element);
-      refreshChildren(before, after, record, true);
+      refreshChildren(before, after, record, held);
     } else if (before.nodeValue !== after.nodeValue) before.nodeValue = after.nodeValue;
   }
   return true;
 };
+/** How often a deferred refresh checks again whether the person's work still stands in the way, in ms. */
+const DEFERRED_CHECK_MS = 1_000;
+/**
+ * Waits until the work that deferred a soft refresh is saved or discarded, then refreshes again with fresh data: work
+ * that blocked the whole page (`ready` checks the fetched page again, without a request), or islands that kept their
+ * older data. It checks once a second and right after the person leaves a field, changes a value or finishes a
+ * composition. Any other navigation or refresh ends the wait.
+ */
+const deferRefresh = (state: SwapState, context: NonNullable<ReturnType<typeof shellContext>>, ready: () => boolean): void => {
+  state.deferred?.stop();
+  const triggers = ["focusout", "change", "compositionend"];
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  const check = (): void => {
+    if (shared[swapKey] !== state || !context.root.isConnected) return stop();
+    if (!ready()) return;
+    stop();
+    void state.refresh();
+  };
+  // After the event's own handlers: a focusout runs before the island saved or cleared its draft.
+  const later = (): void => {
+    clearTimeout(soon);
+    soon = setTimeout(check, 0);
+  };
+  const interval = setInterval(check, DEFERRED_CHECK_MS);
+  for (const type of triggers) window.addEventListener(type, later, true);
+  const deferred = {
+    stop: () => {
+      clearInterval(interval);
+      clearTimeout(soon);
+      for (const type of triggers) window.removeEventListener(type, later, true);
+      if (state.deferred === deferred) state.deferred = undefined;
+    },
+  };
+  const stop = deferred.stop;
+  state.deferred = deferred;
+};
+
 /**
  * A soft refresh's commit: the shown column takes the fetched page's markup in place. Nodes that stay keep their
  * focus, scroll position, typed text and open state; new islands mount. Title, description and shell attributes follow.
- * Returns false, changing nothing, when unsaved work would be lost or end up in another record.
+ * Returns undefined, changing nothing, when unsaved work would be lost or end up in another record; otherwise the
+ * islands that kept their older data for the person's work.
  */
 const refreshColumn = (
   context: NonNullable<ReturnType<typeof shellContext>>,
   next: NonNullable<ReturnType<typeof shellContext>>,
   fetched: Document,
-): boolean => {
-  if (!refreshChildren(context.root, next.root, false, false)) return false;
+): HTMLElement[] | undefined => {
+  if (!refreshChildren(context.root, next.root, false)) return undefined;
+  const held: HTMLElement[] = [];
   const focused = document.activeElement;
   const record = focused instanceof Element ? focused.closest("[data-key]") : null;
   const placeInRecord = record && context.root.contains(record) ? [...record.getElementsByTagName("*")].indexOf(focused!) : -1;
   syncAttributes(context.root, next.root);
-  refreshChildren(context.root, next.root, false, true);
+  refreshChildren(context.root, next.root, false, held);
   mountIslands(context.root);
   if (focused instanceof HTMLElement && focused.isConnected && document.activeElement !== focused)
     // A record moved without `moveBefore` lost the focus of an element that is still there.
@@ -1165,7 +1236,7 @@ const refreshColumn = (
     if (value === null) context.shell.removeAttribute(name);
     else context.shell.setAttribute(name, value);
   }
-  return true;
+  return held;
 };
 
 /**
@@ -1206,13 +1277,24 @@ const commit = (
     // Still the same page (no redirect): update the shown column in place, without history, scroll or focus moves.
     if (options.refresh && target.href === window.location.href) {
       committed = true;
-      if (!refreshColumn(context, next, fetched)) {
-        // Unsaved work would be lost or move into another record: the column stays, and the host can say so.
+      const held = refreshColumn(context, next, fetched);
+      if (!held) {
+        // Unsaved work would be lost or move into another record: the column stays, and the host says so.
+        deferRefresh(state, context, () => refreshChildren(context.root, next.root, false));
+        options.settled?.("deferred");
         window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
         return;
       }
       swappedRoot = context.root;
       window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root: swappedRoot } }));
+      if (held.length === 0) {
+        options.settled?.("refreshed");
+        return;
+      }
+      // Keyed islands kept their older data for the person's work: show it again once that work ends.
+      deferRefresh(state, context, () => held.every((island) => !island.isConnected || !holdsWork(island)));
+      options.settled?.("deferred");
+      window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
       return;
     }
     let hashId = requested.hash.slice(1);
@@ -1264,6 +1346,8 @@ const commit = (
       if (window.location.href !== target.href) throw new HistoryLimitError();
     }
     committed = true;
+    // Another page shows now: a deferred refresh of the old one has nothing left to do.
+    state.deferred?.stop();
     state.currentPage = entry.page;
     state.currentEntry = entry;
     state.shown = entry;

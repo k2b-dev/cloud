@@ -22,6 +22,12 @@ export const TYPED_INPUT_SCRIPT = `addEventListener("input",e=>{e.isTrusted&&(gl
  * Whether a composition (an input method building a character, say for Japanese) runs inside `root`. Rendering over it
  * would cancel the person's unfinished character, so the island waits for `compositionend`.
  */
+/** The field with an input method composition in progress, if any. */
+export const composingField = (): Element | undefined => {
+  const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
+  return target instanceof Element ? target : undefined;
+};
+
 export const composingIn = (root: Element): boolean => {
   const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
   return target instanceof Node && root.contains(target);

@@ -59,7 +59,7 @@ describe("user actions", () => {
     dom = createDomTestHarness();
     ({ prompts } = await import("@k2b/ui"));
     spyOn(navigation, "swapPage").mockResolvedValue();
-    spyOn(navigation, "refreshCurrentPath").mockResolvedValue();
+    spyOn(navigation, "refreshCurrentPath").mockResolvedValue("refreshed");
   });
   afterEach(() => {
     unmount();

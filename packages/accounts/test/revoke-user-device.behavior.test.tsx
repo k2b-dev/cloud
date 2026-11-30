@@ -36,7 +36,10 @@ describe("revoking another user's sign-in device", () => {
   let prompts: typeof import("@k2b/ui").prompts;
   beforeEach(async () => {
     dom = createDomTestHarness();
-    spyOn(navigation, "refreshCurrentPath").mockImplementation(async () => refreshed());
+    spyOn(navigation, "refreshCurrentPath").mockImplementation(async () => {
+      refreshed();
+      return "refreshed";
+    });
     ({ prompts } = await import("@k2b/ui"));
     cleanup = () => dom.cleanup();
   });

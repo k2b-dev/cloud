@@ -2,6 +2,13 @@ import type { EnhancedNavigateOptions, PopStateNavigationEvent, ScrollSnapshot }
 
 const SCROLL_PRESERVE_SELECTOR = "[data-scroll-preserve]";
 
+/**
+ * How refreshCurrentPath() ended: `refreshed` in place; `deferred` because unsaved work would be lost or could move into
+ * another record (nav refreshes again by itself once the work no longer stands in the way); `loaded` for a document
+ * load, a swap to another page after a redirect, or a newer navigation that took over.
+ */
+export type RefreshOutcome = "refreshed" | "deferred" | "loaded";
+
 /** Where an installed page swap keeps its per-document state (see nav-swap.ts). */
 export const swapKey = Symbol.for("@k2b/ssr/nav-swap");
 
@@ -14,7 +21,7 @@ type SharedSwap = typeof globalThis & {
     deferScrollRestore?: (event: PopStateEvent) => () => void;
     /** The departing scroll a history helper captured before the island changed the page, for the next push. */
     departure?: ScrollSnapshot;
-    refresh?: () => Promise<void> | undefined;
+    refresh?: () => Promise<RefreshOutcome> | undefined;
   };
 };
 
@@ -58,15 +65,15 @@ export const currentPathWithQuery = (): string => {
  * Shows the current page again from the server. With an installed page swap and the page in its scope, this is a soft
  * refresh: the column updates in place and keeps scroll, focus, open dialogs and unsaved input. Otherwise it is a full
  * document navigation to the current path + query. The promise settles once the page shows the server's state, or the
- * document load started.
+ * document load started, with how it ended.
  */
-export const refreshCurrentPath = (): Promise<void> => {
+export const refreshCurrentPath = (): Promise<RefreshOutcome> => {
   const shared: SharedSwap = globalThis;
   const soft = shared[swapKey]?.refresh?.();
   if (soft) return soft;
   cancelPageSwap();
   window.location.assign(currentPathWithQuery());
-  return Promise.resolve();
+  return Promise.resolve("loaded");
 };
 
 /**

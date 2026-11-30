@@ -404,10 +404,12 @@ change. Early requests send
 refresh: it updates the shown column in place, without a history entry, and
 keeps scroll, focus, open dialogs and every island whose props did not change.
 Elements with `data-key` are records: they match by key and move with their
-nodes, and typed text moves only within its record. When unsaved work would be
-lost or could move into another record, the refresh is deferred and `window`
-receives `ssr:nav-refresh-deferred`. It drops the early request of a pressed
-link; a failure loads the document once.
+nodes. An island that holds work never renders again; in a keyed record it
+keeps its older data. When unsaved work would be lost or could move into
+another record, the refresh is deferred, `window` receives
+`ssr:nav-refresh-deferred`, and nav refreshes by itself once the work ends. It
+resolves with `"refreshed"`, `"deferred"`, or `"loaded"`, drops the early
+request of a pressed link, and a failure loads the document once.
 
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`

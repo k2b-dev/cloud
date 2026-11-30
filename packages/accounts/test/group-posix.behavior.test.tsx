@@ -36,7 +36,10 @@ describe("group POSIX actions", () => {
   beforeEach(async () => {
     dom = createDomTestHarness();
     ({ prompts } = await import("@k2b/ui"));
-    spyOn(navigation, "refreshCurrentPath").mockImplementation(async () => refreshed());
+    spyOn(navigation, "refreshCurrentPath").mockImplementation(async () => {
+      refreshed();
+      return "refreshed";
+    });
     cleanup = () => dom.cleanup();
   });
   afterEach(() => {

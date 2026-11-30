@@ -25,6 +25,8 @@ let requests: string[] = [];
 /** The records the list shows, and whether rows and islands carry `data-key`. */
 let rows = ["a", "b"];
 let keyed = true;
+/** Whether the changing island's new props still render its field. */
+let changingField = true;
 const wrapper = (name: string, props: unknown, body = "") =>
   `<solid-island data-id="${ids[name]}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${body}</solid-island>`;
 const record = (key: string, body: string) => (keyed ? `<div data-key="${key}">${body}</div>` : `<div>${body}</div>`);
@@ -35,10 +37,10 @@ const html = (path: string) => `<!doctype html><html lang="en"><head><title>${pa
     <p id="static">revision ${revision}</p>
     <input id="static-field" aria-label="Static note">
     <div id="region" data-scroll-preserve="region" style="height:80px;overflow:auto"><div style="height:800px">tall</div></div>
-    ${record("changing", wrapper("Changing", { revision }))}
+    ${record("changing", wrapper("Changing", { revision, field: changingField }))}
     ${wrapper("Stable", { label: "stable" })}
     ${record("guarded", wrapper("Guarded", { revision }))}
-    <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><input name="note" aria-label="Note"></li>`).join("")}</ul>
+    <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><div><input name="note" aria-label="Note"></div></li>`).join("")}</ul>
     <a id="leave" href="/app/other">other</a>
     <div style="height:3000px"></div>
   </main></div>
@@ -51,9 +53,9 @@ const islands = {
       onMount(() => { onCleanup(installPageSwap()); document.documentElement.dataset.ready = "yes"; });
       let count = 0;
       onMount(() => window.addEventListener("ssr:nav-refresh-deferred", () => (document.documentElement.dataset.deferred = "yes")));
-      return <button id="refresh" onClick={() => void refreshCurrentPath().then(() => (document.documentElement.dataset.refreshed = String(++count)))}>refresh</button>;
+      return <button id="refresh" onClick={() => void refreshCurrentPath().then((outcome) => { document.documentElement.dataset.outcome = outcome; document.documentElement.dataset.refreshed = String(++count); })}>refresh</button>;
     }`,
-  Changing: `export default (props) => <section><p id="changing">r{props.revision}</p><input id="changing-field" aria-label="Changing note" /></section>;`,
+  Changing: `export default (props) => <section><p id="changing">r{props.revision}</p>{props.field ? <input id="changing-field" aria-label="Changing note" /> : null}</section>;`,
   Stable: `import { createSignal } from "solid-js";
     export default function Stable(props) {
       const [count, setCount] = createSignal(0);
@@ -105,6 +107,7 @@ beforeEach(() => {
   requests = [];
   rows = ["a", "b"];
   keyed = true;
+  changingField = true;
 });
 afterAll(async () => {
   try {
@@ -141,6 +144,7 @@ const rowNotes = (page: Page) =>
     [...document.querySelectorAll("#rows li")].map((row) => [row.querySelector("b")!.textContent, row.querySelector("input")!.value]),
   );
 const deferred = (page: Page) => page.evaluate(() => document.documentElement.dataset.deferred === "yes");
+const outcome = (page: Page) => page.evaluate(() => document.documentElement.dataset.outcome);
 const refresh = async (page: Page, times = 1) => {
   // From code, as an application does after a change: a click would move focus to the button.
   await page.evaluate(() =>
@@ -181,18 +185,26 @@ test(`${browserName}: a soft refresh keeps scroll, focus, typed text, island sta
     });
     revision = 1;
     await refresh(page);
-    expect(await page.locator("#changing").textContent()).toBe("r1");
-    // The island with new props rendered again: its typed text and focus moved to the same field.
+    expect(await page.locator("#static").textContent()).toBe("revision 1");
+    // The keyed island holding typed text keeps its older data rather than rendering again.
+    expect(await page.locator("#changing").textContent()).toBe("r0");
+    expect(await outcome(page)).toBe("deferred");
     expect(await page.locator("#changing-field").inputValue()).toBe("typed here");
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("changing-field");
     expect(await page.locator("#static-field").inputValue()).toBe("static text");
     expect(await page.locator("#count").textContent()).toBe("stable 1");
     expect(await page.evaluate(() => [window.scrollY, document.querySelector("#region")!.scrollTop])).toEqual([240, 120]);
 
+    // Discarding the text lets the waiting refresh show the newer data by itself.
+    await page.fill("#changing-field", "");
+    await page.locator("#count").focus();
+    await page.waitForFunction(() => document.querySelector("#changing")?.textContent === "r1");
+
     await page.click("#open");
     await page.fill("#dialog-field", "in the dialog");
     revision = 2;
     await refresh(page, 2);
+    expect(await outcome(page)).toBe("refreshed");
     expect(await page.locator("#changing").textContent()).toBe("r2");
     expect(await page.evaluate(() => document.querySelector<HTMLDialogElement>("#dialog")!.matches(":modal"))).toBe(true);
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("dialog-field");
@@ -336,7 +348,8 @@ test(`${browserName}: an unkeyed dirty editor defers the refresh; a keyed one ke
       await page.locator("#draft").pressSequentially("unsaved");
       revision = 1;
       await refresh(page);
-      expect(await deferred(page)).toBe(!withKeys);
+      // Both wait for the work; only the keyed page updated everything else meanwhile.
+      expect(await deferred(page)).toBe(true);
       expect(await page.locator("#guarded").textContent()).toBe("r0");
       expect(await page.locator("#draft").inputValue()).toBe("unsaved");
       // A keyed page refreshed everything else; a deferred one changed nothing.
@@ -360,12 +373,71 @@ test(`${browserName}: an unfinished input method character keeps its island, and
       await page.dispatchEvent("#changing-field", "compositionstart");
       revision = 1;
       await refresh(page);
-      expect(await deferred(page)).toBe(!withKeys);
+      // Both wait for the work; only the keyed page updated everything else meanwhile.
+      expect(await deferred(page)).toBe(true);
       expect(await page.locator("#changing").textContent()).toBe("r0");
       expect(await page.locator("#static").textContent()).toBe(withKeys ? "revision 1" : "revision 0");
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("changing-field");
     } finally {
       await context.close();
     }
+  }
+});
+
+test(`${browserName}: duplicate keys around typed text defer the refresh instead of guessing the record`, async () => {
+  rows = ["a", "a"];
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#rows li").nth(1).locator("input").pressSequentially("second a");
+    await recordFieldEvents(page);
+    rows = ["z", "a", "a"];
+    await refresh(page);
+    expect(await deferred(page)).toBe(true);
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["a", "second a"],
+    ]);
+    expect(await fieldEvents(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a keyed island whose new props drop its typed field keeps the field and its text`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#changing-field").pressSequentially("keep me");
+    changingField = false;
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await page.locator("#changing-field").inputValue()).toBe("keep me");
+    expect(await page.locator("#static").textContent()).toBe("revision 1");
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a deferred refresh runs by itself once the blocking work is discarded`, async () => {
+  keyed = false;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#draft").pressSequentially("unsaved");
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await page.locator("#static").textContent()).toBe("revision 0");
+    await page.fill("#draft", "");
+    await page.locator("#static-field").focus();
+    await page.waitForFunction(() => document.querySelector("#static")?.textContent === "revision 1");
+    expect(await page.locator("#guarded").textContent()).toBe("r1");
+  } finally {
+    await context.close();
   }
 });

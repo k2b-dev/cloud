@@ -266,29 +266,35 @@ a record that moved keeps its nodes, typed text, and focus. Other nodes are
 matched by their place among unkeyed siblings.
 
 An island whose props changed renders the new props in its wrapper, and the
-focus moves to the same place. Typed text moves along only inside a keyed
-record. Unsaved work never moves into another record: before nav changes
-anything, it checks every node it would remove, replace, or render again. The
-soft refresh is deferred when work would be lost or could belong to another
-record:
+focus moves to the same place. An island that holds work (typed text, a dirty
+`protectUnsavedInput()` editor, or an input method composition) never renders
+again, because its new markup could drop, rename, or disable the field. Inside
+a keyed record it keeps its older data while the rest of the page updates.
 
-- typed text in an unkeyed island with new props;
-- typed text in an unkeyed row whose server text changed;
-- a dirty `protectUnsavedInput()` editor or an input method composition outside
-  a keyed record;
-- any of these in a node that leaves.
+Unsaved work never moves into another record. Before nav changes anything, it
+checks every node it would remove, replace, move, or render again, and defers
+the whole soft refresh when:
 
-A deferred refresh leaves the column as it is, and `window` receives
-`ssr:nav-refresh-deferred` with `detail: { root }`, so the page can say that
-newer data is waiting; call `refreshCurrentPath()` again after the save. Inside
-a keyed record, a dirty editor or a composition keeps its island with the older
-data while the rest of the page updates. The soft refresh asks nobody.
+- a node with work would leave;
+- an island with work and new props sits outside a keyed record;
+- work outside a keyed record would move, or the server text around it
+  changed, also when the field sits deeper in the row;
+- siblings share a `data-key` and work sits among them: duplicate keys cannot
+  tell records apart, so such siblings match only by place.
 
-A soft refresh drops the early request of a pressed link. Its promise settles
-once the column shows the server's state, or once the refresh was deferred.
-When the page redirects elsewhere, it swaps to that page; a failure loads the
-document once. Without a swap, or outside its scope, `refreshCurrentPath()`
-loads the document as before.
+A deferred refresh leaves the column as it is. `window` receives
+`ssr:nav-refresh-deferred` with `detail: { root }`, also when keyed islands kept
+their older data. Nav then refreshes again by itself once the work no longer
+stands in the way: it checks the fetched page once a second and right after the
+person leaves a field, changes a value, or finishes a composition. A
+navigation or another refresh ends the wait. The soft refresh asks nobody.
+
+`refreshCurrentPath()` resolves with how it ended: `"refreshed"`,
+`"deferred"`, or `"loaded"` (a document load, a swap after a redirect, or a
+newer navigation that took over). A soft refresh drops the early request of a
+pressed link. When the page redirects elsewhere, it swaps to that page; a
+failure loads the document once. Without a swap, or outside its scope,
+`refreshCurrentPath()` loads the document as before.
 
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the
@@ -434,7 +440,8 @@ press without a
 click, such as a touch that becomes a scroll, costs the server one page render.
 In these apps `refreshCurrentPath()` is the
 [soft refresh](#swap-server-rendered-pages): show a change with it instead of a
-page swap of the current URL.
+page swap of the current URL. While unsaved work defers it, the shell shows
+"Newer data available" with a Refresh action until the page refreshed.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of
