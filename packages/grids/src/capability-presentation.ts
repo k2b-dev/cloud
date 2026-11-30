@@ -19,6 +19,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Grids-Tabelle",
           description: "Eine lesbare gespeicherte oder kombinierte Tabelle in einer Base.",
         },
+        v2_base: {
+          title: "Grids-Base (v2)",
+          description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
+        },
         view: {
           title: "Grids-Ansicht",
           description: "Eine gespeicherte GQL-Datenansicht mit Berechtigungsbereich.",
@@ -125,6 +129,21 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "container.type": "Typ des erwarteten Orts.",
             "container.id": "Öffentliche ID des erwarteten Orts.",
             principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
+          },
+        },
+        "v2.base.read": {
+          title: "Grids-v2-Base lesen",
+          description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",
+          input: { id: "ID der Base." },
+        },
+        "v2_base.managers": {
+          title: "Verwaltende ermitteln",
+          description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
+          input: {
+            id: "ID der Base.",
+            afterId: "Letzte Personen-UUID der vorherigen Seite; sortiert nach UUID.",
+            userId: "Nur diese Person unmittelbar vor der Zustellung erneut prüfen.",
+            limit: "Höchstzahl verwaltender Personen auf dieser Seite.",
           },
         },
         "base.read": {
