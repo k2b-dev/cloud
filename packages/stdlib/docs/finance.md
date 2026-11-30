@@ -201,7 +201,7 @@ import type { DatevMasterDataHeader } from "@k2b/stdlib/finance";
 const header: DatevMasterDataHeader = {
   consultantNumber: "29098", clientNumber: "55003",
   fiscalYearStart: "2026-01-01", accountLength: 4,
-  createdAt: "2026-11-29T12:34:56.789Z", // optional caller timestamp
+  createdAt: "2026-11-29T12:34:56.789Z", // required caller timestamp for writing
   chartOfAccounts: "04", // optional; header field 27
 };
 const batch = datev.masterData.validate({
@@ -222,7 +222,7 @@ if (!file.ok) throw new Error(JSON.stringify(file.error));
 
 const parsed = datev.masterData.parse(file.data.bytes);
 // parse returns this object directly, not FinanceResult.
-parsed.header;   // DatevMasterDataHeader | null
+parsed.header;   // DatevParsedHeader | null
 parsed.rows;     // valid DatevMasterDataRow[] only, in source order
 parsed.encoding; // "utf-8" | "windows-1252"
 for (const issue of parsed.issues) {
@@ -236,11 +236,16 @@ const labels = datev.accountLabels.serialize({
 });
 ```
 
-Headers share the booking header's consultant/client, fiscal-year,
-`accountLength`, optional `applicationInformation` and `chartOfAccounts` rules.
-Optional `label` accepts 0–30 characters; optional `createdAt` uses the same
-UTC timestamp syntax as bookings. No clock is read. Both writers reject empty
-batches, unknown fields, controls and unpaired surrogates.
+`DatevMasterDataHeader` is the shared write header for master data and account
+labels; `DatevParsedHeader` is their shared read header. Headers share the booking
+header's consultant/client, fiscal-year, `accountLength`, optional
+`applicationInformation` and `chartOfAccounts` rules.
+Writing requires a caller-supplied `createdAt` in the same UTC timestamp syntax
+as bookings. Reading also accepts an absent timestamp. No clock is read.
+Optional `label` accepts 0–30 characters; writing uses the booking label's
+character rule, while reading preserves punctuation such as `Export (2024)`.
+Both writers reject empty batches, unknown fields, controls and unpaired
+surrogates.
 DATEV header timestamps carry no time zone: the reader preserves their digits
 in the UTC-shaped `createdAt` string without recovering the exporter's zone.
 
@@ -255,14 +260,16 @@ The supported master-data fields are:
 | `recipientType` | 7 | `"0"` unspecified, `"1"` person, `"2"` company; omitted uses DATEV's company default |
 | `shortName` | 8 | 15 characters |
 | `euCountry`, `vatId` | 9, 10 | Two uppercase country letters (including EL/XI); VAT ID without country prefix, up to 13 characters |
-| `street`, `postalCode`, `city`, `country` | 16, 18, 19, 20 | 36 characters, 1–10 digits, 30 characters, two uppercase country letters |
+| `street`, `postalCode`, `city`, `country` | 16, 18, 19, 20 | 36 characters, up to 10 characters (including international postal codes), 30 characters, two uppercase country letters |
 | `email`, `iban` | 33, 45 | 60 and 34 characters; syntax/checksum and ownership are not checked |
 | `customerNumber`, `taxNumber` | 99, 100 | 15 and 20 characters |
 | `diverseAccount` | 105 | Optional boolean, written as unquoted 0/1 |
 
 Only `account` and `accountType` are required on a master-data row. Names are
-optional for partial updates, but supplied nonempty names must match the
-recipient type. Account type is inferred from the first digit when parsing.
+optional for partial updates. On write, supplied nonempty names must match the
+recipient type. Reading preserves mismatching names already stored by DATEV;
+resolve them before re-exporting. Account type is inferred from the first digit
+when parsing.
 Empty optional cells are omitted from parsed rows. Other columns are ignored
 on read and left empty on write: parsing returns the supported field projection,
 not a lossless representation of all 254 fields. Applications must preserve
@@ -275,7 +282,10 @@ digits, excluding all-zero accounts. Other language IDs are unsupported.
 
 Readers recognize UTF-8 **with BOM**; BOM-less input uses Windows-1252, which
 also handles the shared ISO-8859-1 repertoire. These two legacy encodings cannot
-be reliably distinguished. A UTF-8 file without BOM is treated as legacy text.
+be reliably distinguished. BOM-less bytes that form valid multi-byte UTF-8 are
+ambiguous: the reader returns a line-1 `encoding` issue, a null header and no
+rows, rather than returning potentially corrupted text. Confirm the source
+encoding and convert to UTF-8 with BOM to recover. ASCII-only legacy files remain valid.
 UTF-16/32 input is unsupported. Readers accept EXTF and DATEV's DTVF marker,
 check header 700, category, name, format version, account length and dates, and
 require the declared column count. DATEV's official sample and prose table use
@@ -288,7 +298,9 @@ Once that boundary passes, a bad row is omitted and following rows continue.
 Each issue includes a one-based physical `line` and a `field`; `path` retains
 the zero-based source row index, including rejected rows. When present,
 `column` is the one-based CSV field number. Malformed quotes and invalid UTF-8
-recover at the next physical line; DATEV forbids embedded line breaks. A file
+recover at the next physical line; DATEV forbids embedded line breaks. Completely
+empty data lines are skipped, while issue locations retain physical line
+numbers. A file
 with only header and headings can be read as zero rows. Readers and writers
 hold the file in memory; applications own upload and row budgets.
 

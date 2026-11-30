@@ -8,7 +8,7 @@ type HeaderInput = {
   clientNumber: string;
   fiscalYearStart: string;
   accountLength: number;
-  createdAt?: string;
+  createdAt: string;
   label?: string;
   chartOfAccounts?: string;
   applicationInformation?: string;
@@ -26,7 +26,7 @@ export function writeDatevHeader(
     format.category,
     quoted(format.name),
     format.version,
-    input.createdAt?.replace(/[-:TZ.]/g, "") ?? "",
+    input.createdAt.replace(/[-:TZ.]/g, ""),
     "",
     quoted("RE"),
     quoted(""),
@@ -62,11 +62,22 @@ export function encodeDatev(lines: readonly string[]): Uint8Array {
 export type DatevEncoding = "utf-8" | "windows-1252";
 
 /** ISO-8859-1 and CP1252 cannot be distinguished reliably; Windows-1252 covers their shared repertoire. */
-export function decodeDatev(bytes: Uint8Array): { text: string; encoding: DatevEncoding; invalidLines: number[] } {
+export function decodeDatev(bytes: Uint8Array): { text: string; encoding: DatevEncoding; invalidLines: number[]; missingUtf8Bom: boolean } {
   // DATEV requires a BOM for Unicode. A BOM-less file uses its default code page.
   // https://developer.datev.de/de/file-formats/details/datev-format/character-set
   const encoding = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? "utf-8" : "windows-1252";
   const invalidLines: number[] = [];
+  let missingUtf8Bom = false;
+  if (encoding === "windows-1252" && bytes.some((byte) => byte >= 0x80)) {
+    // Valid multi-byte UTF-8 without its required BOM is ambiguous legacy input.
+    // Report it instead of returning mojibake or silently selecting a different encoding.
+    try {
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      missingUtf8Bom = true;
+    } catch {
+      // Ordinary CP1252/ISO-8859-1 bytes are not valid UTF-8.
+    }
+  }
   if (encoding === "utf-8") {
     const strict = new TextDecoder("utf-8", { fatal: true });
     let start = 0;
@@ -83,7 +94,7 @@ export function decodeDatev(bytes: Uint8Array): { text: string; encoding: DatevE
       line++;
     }
   }
-  return { text: new TextDecoder(encoding).decode(bytes), encoding, invalidLines };
+  return { text: new TextDecoder(encoding).decode(bytes), encoding, invalidLines, missingUtf8Bom };
 }
 
 /** DATEV forbids embedded line breaks: recover from a broken quote at the next physical line. */

@@ -6,10 +6,12 @@
 `serialize({ header, rows })` and `parse(Uint8Array)`. Writers revalidate and
 return `FinanceResult<{ bytes, rowCount }>` (UTF-8 BOM/CRLF). Namespace selects
 category/version; headers contain consultant/client, fiscalYearStart,
-accountLength and optional createdAt, label, chartOfAccounts,
-applicationInformation. No period, currency or finalize. Person accounts have
+accountLength, a required caller createdAt for writing, and optional label,
+chartOfAccounts, applicationInformation. No period, currency or finalize. Person accounts have
 exactly `accountLength + 1` digits; explicit row `accountType` is `debtor` (1–6)
 or `creditor` (7–9). Optional `recipientType` is `"0"`, `"1"`, `"2"`.
+`DatevMasterDataHeader` is the shared write header for both namespaces;
+`DatevParsedHeader` is their shared read header, where createdAt is optional.
 
 `parse` returns `{ header, rows, issues, encoding }` directly. It accepts EXTF
 and DTVF, UTF-8 with BOM or BOM-less CP1252/ISO-8859-1; encoding reports
@@ -21,6 +23,12 @@ unmapped columns are ignored, not preserved. Keep original bytes for lossless
 storage. See `docs/finance.md#write-and-read-datev-master-data` for the field
 table and examples. These APIs are absent from 0.36.1 and older; check the
 installed finance exports.
+
+Reading preserves name/recipient-type mismatches and header-label punctuation
+stored by DATEV; writers keep their stricter rules. International postal codes
+accept up to 10 text characters. Empty data lines are skipped without changing
+physical issue line numbers. BOM-less valid multi-byte UTF-8 produces a line-1
+encoding issue with no rows; confirm the source encoding and convert to UTF-8 with BOM.
 
 All DATEV CSV writers accept optional `chartOfAccounts` for header field 27:
 two or four digits such as `"04"`; omission preserves existing booking bytes.

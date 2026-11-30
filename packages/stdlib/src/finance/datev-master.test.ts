@@ -67,6 +67,109 @@ function cp1252(value: string): Uint8Array {
 }
 
 describe("DATEV master data 16/5 and account labels 20/3", () => {
+  test("accepts international postal codes on write and read without dropping the row", () => {
+    for (const postalCode of ["SW1A 1AA", "1012 AB", "00-950", "K1A 0B1", "1234567890"]) {
+      const batch = master();
+      batch.rows[0]!.postalCode = postalCode;
+      expect(datev.masterData.validate(batch).ok).toBe(true);
+      expect(datev.masterData.serialize(batch).ok).toBe(true);
+      const lines = csv();
+      lines[2] = lines[2]!.replace('"01234"', `"${postalCode}"`);
+      const parsed = datev.masterData.parse(bytes(lines.join("\r\n")));
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.rows).toHaveLength(batch.rows.length);
+      expect(parsed.rows[0]!.postalCode).toBe(postalCode);
+    }
+  });
+
+  test("preserves DATEV names that do not match the recipient type on read only", () => {
+    const batch = master();
+    batch.rows[0]!.recipientType = "1";
+    expect(datev.masterData.validate(batch).ok).toBe(false);
+    expect(datev.masterData.serialize(batch).ok).toBe(false);
+    const lines = csv();
+    lines[2] = lines[2]!.replace(';"2";', ';"1";');
+    const parsed = datev.masterData.parse(bytes(lines.join("\r\n")));
+    expect(parsed.rows).toEqual(batch.rows);
+    expect(parsed.issues).toEqual([]);
+  });
+
+  test("requires a caller timestamp for both writers but accepts absent timestamps on read", () => {
+    const { createdAt: _, ...withoutTimestamp } = header;
+    for (const api of [datev.masterData, datev.accountLabels]) {
+      expect(api.validateHeader(withoutTimestamp).ok).toBe(false);
+      expect(api.validate({ header: withoutTimestamp, rows: api === datev.masterData ? master().rows : labels().rows }).ok).toBe(false);
+    }
+    const masterBatch = { ...master(), header: { ...header } };
+    const labelBatch = { ...labels(), header: { ...header } };
+    Reflect.deleteProperty(masterBatch.header, "createdAt");
+    Reflect.deleteProperty(labelBatch.header, "createdAt");
+    expect(datev.masterData.serialize(masterBatch).ok).toBe(false);
+    expect(datev.accountLabels.serialize(labelBatch).ok).toBe(false);
+    for (const [api, lines] of [
+      [datev.masterData, csv()],
+      [datev.accountLabels, text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n")],
+    ] as const) {
+      const fields = lines[0]!.split(";");
+      fields[5] = "";
+      lines[0] = fields.join(";");
+      const parsed = api.parse(bytes(lines.join("\r\n")));
+      expect(parsed.header).not.toBeNull();
+      expect(parsed.header?.createdAt).toBeUndefined();
+      expect(parsed.issues).toEqual([]);
+    }
+  });
+
+  test("accepts punctuation in read header labels while keeping the write label rule", () => {
+    for (const [api, lines] of [
+      [datev.masterData, csv()],
+      [datev.accountLabels, text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n")],
+    ] as const) {
+      expect(api.validateHeader({ ...header, label: "Export (2024)" }).ok).toBe(false);
+      const fields = lines[0]!.split(";");
+      fields[16] = '"Export (2024)"';
+      lines[0] = fields.join(";");
+      const parsed = api.parse(bytes(lines.join("\r\n")));
+      expect(parsed.header?.label).toBe("Export (2024)");
+      expect(parsed.rows.length).toBeGreaterThan(0);
+      expect(parsed.issues).toEqual([]);
+      fields[16] = `"${"x".repeat(31)}"`;
+      lines[0] = fields.join(";");
+      expect(api.parse(bytes(lines.join("\r\n"))).issues).toContainEqual(expect.objectContaining({ line: 1, field: "label" }));
+    }
+  });
+
+  test("skips completely empty data lines while retaining physical line numbers", () => {
+    for (const [api, lines] of [
+      [datev.masterData, csv()],
+      [datev.accountLabels, text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n")],
+    ] as const) {
+      const expected = api.parse(bytes(lines.join("\r\n")));
+      const withBlanks = [lines[0], lines[1], "", lines[2], "", ...lines.slice(3), "", ""];
+      const parsed = api.parse(bytes(withBlanks.join("\r\n")));
+      expect(parsed.rows).toEqual(expected.rows);
+      expect(parsed.issues).toEqual([]);
+      withBlanks[4] = '10001;"unterminated';
+      expect(api.parse(bytes(withBlanks.join("\r\n"))).issues).toContainEqual(expect.objectContaining({ line: 5 }));
+      withBlanks[4] = " ";
+      expect(api.parse(bytes(withBlanks.join("\r\n"))).issues).toContainEqual(expect.objectContaining({ line: 5, field: "row" }));
+    }
+  });
+
+  test("reports BOM-less valid multi-byte UTF-8 instead of silently returning mojibake", () => {
+    for (const [api, encoded] of [
+      [datev.masterData, unwrap(datev.masterData.serialize(master())).bytes],
+      [datev.accountLabels, unwrap(datev.accountLabels.serialize(labels())).bytes],
+    ] as const) {
+      const parsed = api.parse(encoded.subarray(3));
+      expect(parsed.issues).toContainEqual(expect.objectContaining({ line: 1, field: "encoding" }));
+      expect(parsed.header).toBeNull();
+      expect(parsed.rows).toEqual([]);
+    }
+    const ascii = { header, rows: [{ account: "4400", label: "Office", languageId: "de-DE" as const }] };
+    expect(datev.accountLabels.parse(unwrap(datev.accountLabels.serialize(ascii)).bytes.subarray(3)).issues).toEqual([]);
+  });
+
   test("round trips typed rows, quoting, Unicode, flags and deterministic headers", () => {
     const batch = master();
     const file = unwrap(datev.masterData.serialize(batch));
@@ -290,7 +393,8 @@ describe("DATEV master data 16/5 and account labels 20/3", () => {
       { companyName: "bad\nname" },
       { shortName: "\ud800" },
       { recipientType: "9" },
-      { postalCode: "AB123" },
+      { postalCode: "12345678901" },
+      { postalCode: "bad\tcode" },
       { euCountry: "XYZ" },
       { country: "de" },
     ])

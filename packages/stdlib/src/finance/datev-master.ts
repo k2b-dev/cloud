@@ -12,8 +12,10 @@ import {
   DatevMasterDataBatchSchema,
   type DatevMasterDataHeader,
   DatevMasterDataHeaderSchema,
+  DatevMasterDataReadRowSchema,
   type DatevMasterDataRow,
-  DatevMasterDataRowSchema,
+  type DatevParsedHeader,
+  DatevParsedHeaderSchema,
   labelAccountIssue,
   masterAccountIssue,
 } from "./datev-master-contracts";
@@ -22,7 +24,7 @@ export type DatevMasterDataFile = { bytes: Uint8Array; rowCount: number };
 export type DatevParseIssue = FinanceIssue & { line: number; field: string };
 export type DatevParsedFile<Row> = {
   /** Null when header metadata cannot be trusted; rows are then empty. */
-  header: DatevMasterDataHeader | null;
+  header: DatevParsedHeader | null;
   /** Valid rows only, in source order. This is the supported field projection, not a lossless CSV archive. */
   rows: Row[];
   issues: DatevParseIssue[];
@@ -64,7 +66,7 @@ type Format<Row> = {
   schema: z.ZodType<Row>;
   toCells: (row: Row) => string[];
   fromCells: (cells: string[]) => unknown;
-  accountIssue: (row: Row, header: DatevMasterDataHeader) => string | undefined;
+  accountIssue: (row: Row, header: DatevParsedHeader) => string | undefined;
   fieldAt: (column: number) => string;
 };
 
@@ -84,7 +86,7 @@ const masterFormat: Format<DatevMasterDataRow> = {
     6: "Adressatentyp",
     98: "Kundennummer",
   },
-  schema: DatevMasterDataRowSchema,
+  schema: DatevMasterDataReadRowSchema,
   accountIssue: masterAccountIssue,
   fieldAt: (column) =>
     masterTextFields.find(([index]) => index === column - 1)?.[1] ??
@@ -156,6 +158,13 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
   const report = (line: number, field: string, message: string, path: (string | number)[], column?: number) =>
     result.issues.push({ code: "invalid_input", path, line, field, message, ...(column === undefined ? {} : { column }) });
 
+  if (decoded.missingUtf8Bom) {
+    report(1, "encoding", "Possible UTF-8 input without its required BOM; confirm the source encoding and convert to UTF-8 with BOM.", [
+      "header",
+    ]);
+    return result;
+  }
+
   const first = readDatevLine(lines[0] ?? "");
   const header = first.cells;
   if (first.errorColumn !== undefined || header.length !== 31)
@@ -172,7 +181,7 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
     if (!expected.some((value) => value === header[index]))
       report(1, field, `Expected ${expected.map((value) => JSON.stringify(value)).join(" or ")}.`, ["header", field], index + 1);
   }
-  const checkedHeader = validate(DatevMasterDataHeaderSchema, {
+  const checkedHeader = validate(DatevParsedHeaderSchema, {
     consultantNumber: header[10],
     clientNumber: header[11],
     fiscalYearStart: isoDate(header[12] ?? ""),
@@ -209,6 +218,7 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
   result.header = checkedHeader.data;
 
   for (let index = 2; index < lines.length; index++) {
+    if (lines[index] === "") continue;
     const line = index + 1;
     const path = ["rows", index - 2];
     if (invalidLines.has(line)) {
