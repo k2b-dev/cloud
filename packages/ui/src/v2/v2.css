@@ -1400,8 +1400,20 @@
   .k2-ui .k2-figure[data-wide] {
     display: none;
   }
+  /* the lines stand between the figures that are shown: the first one shown has none and no room before it */
+  .k2-ui .k2-figure + .k2-figure {
+    border-inline-start: 0;
+  }
+  .k2-ui .k2-figure:not([data-wide]) ~ .k2-figure:not([data-wide]) {
+    border-inline-start: var(--k2-hairline);
+  }
+  .k2-ui .k2-figure:not([data-wide]):not(.k2-figure:not([data-wide]) ~ .k2-figure) {
+    padding-inline-start: 0;
+  }
 }
-@media not all and (min-width: 768px) {
+/* a column as narrow as a phone (600 px, as the approved statements measure it on their column, not on the window):
+   the figures stand under the main figure */
+@container k2-pane (max-width: 600px) {
   .k2-ui .k2-figures-main {
     flex: 1 1 100%;
   }

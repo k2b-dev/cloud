@@ -60,6 +60,7 @@ render(
             <Figures.List
               label="Kennzahlen der Routen"
               figures={[
+                { label: "Anfragen", value: "45.530", unit: "24h", wide: true },
                 { label: "Präfixe", value: 13, unit: "Tabelle v412" },
                 { label: "Router", value: "6 Tg.", unit: "seit 09:12" },
               ]}

@@ -126,7 +126,7 @@ for (const width of [1440, 1024, 390])
 
 // A statement a ported screen draws itself (its own figure in a Canvas) with only its figures from Figures.List at the
 // end of its row: the same list, label and value in the tokens of the theme, light and dark.
-for (const width of [1440, 390])
+for (const width of [1440, 1024, 390])
   for (const theme of ["light", "dark"] as const)
     test(`${width} px, ${theme}: Figures.List stands at the end of a ported statement with the figures' look`, async () => {
       await withPage(width, async (page) => {
@@ -135,7 +135,7 @@ for (const width of [1440, 390])
         const list = await page.evaluate(() => {
           const dl = document.querySelector<HTMLElement>('dl[aria-label="Kennzahlen der Routen"]')!;
           const row = dl.parentElement!;
-          const figures = [...dl.querySelectorAll<HTMLElement>(".k2-figure")];
+          const figures = [...dl.querySelectorAll<HTMLElement>(".k2-figure")].filter((figure) => figure.checkVisibility());
           const probe = (token: string) => {
             const span = document.createElement("span");
             span.style.color = `var(${token})`;
@@ -148,6 +148,8 @@ for (const width of [1440, 390])
             listRight: Math.round(dl.getBoundingClientRect().right),
             rowRight: Math.round(row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight)),
             lines: figures.map((figure) => getComputedStyle(figure).borderInlineStartWidth),
+            firstRoom: getComputedStyle(figures[0]!).paddingInlineStart,
+            names: figures.map((figure) => figure.querySelector("dt")!.textContent),
             label: getComputedStyle(figures[0]!.querySelector("dt")!).color,
             value: getComputedStyle(figures[0]!.querySelector("dd > b")!).color,
             unit: getComputedStyle(figures[0]!.querySelector(".k2-figure-unit")!).color,
@@ -157,7 +159,11 @@ for (const width of [1440, 390])
         });
         // at the end of its row on the desktop; the label and unit quiet, the value in the ink of the text
         if (width === 1440) expect(list.listRight).toBe(list.rowRight);
-        expect(list.lines).toEqual(["0px", "1px"]);
+        // a leading wide figure leaves in a narrower pane; the lines stay between the figures shown, the first shown has
+        // none and no room before it
+        expect(list.names).toEqual(width === 1440 ? ["Anfragen", "Präfixe", "Router"] : ["Präfixe", "Router"]);
+        expect(list.lines).toEqual(width === 1440 ? ["0px", "1px", "1px"] : ["0px", "1px"]);
+        expect(list.firstRoom).toBe("0px");
         expect(list.label).toBe(list.subtle);
         expect(list.unit).toBe(list.subtle);
         expect(list.value).toBe(list.text);
@@ -171,3 +177,19 @@ for (const width of [1440, 390])
         else expect(lightness(list.value)).toBeLessThan(200);
       });
     }, 20_000);
+
+// The figures follow the width of their column, not of the window: in a window of 800 px whose column is only 551 px
+// wide (a sidebar beside it), they stand under the main figure in equal columns, without the wide one.
+test("a column of 551 px in a window of 800 px: the figures stand under the main figure, as on the phone", async () => {
+  await withPage(800, async (page) => {
+    await page.evaluate(() => {
+      document.getElementById("root")!.style.right = "249px";
+    });
+    await settled(page);
+    const errors = await read(page, "Serverfehler");
+    expect(errors.figures.map((figure) => figure.line)).toEqual(["0px", "1px"]);
+    expect(errors.figures[0]!.room).toBe("10px");
+    expect(errors.figures[0]!.box!.y).toBeGreaterThanOrEqual(errors.meta!.bottom);
+    expect(errors.span).toEqual(["Fr. 15:00", "jetzt"]);
+  });
+}, 20_000);

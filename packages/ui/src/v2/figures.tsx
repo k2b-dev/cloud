@@ -16,7 +16,7 @@ export type Figure = {
   status?: Status;
   /** A quiet way to the things it counts after the value, such as "prüfen". */
   link?: { label: string; href: string; onNavigate?: OnNavigate };
-  /** A figure for wide panes only, such as "Logeinträge 9.120": it leaves in a pane narrower than 1180 px and on the phone. */
+  /** A figure for wide panes only, such as "Logeinträge 9.120": it leaves in a pane narrower than 1180 px. */
   wide?: boolean;
 };
 
@@ -73,7 +73,7 @@ export type FiguresProps = {
    * times. `status` colours the bars by the state they count.
    */
   trend?: SparkProps & { from: string; to: string; status?: Status };
-  /** Up to three figures beside it, each with its label; side by side also on the phone, without the `wide` ones. */
+  /** Up to three figures beside it, each with its label; in a pane under 600 px in equal columns under it, without the `wide` ones. */
   figures?: readonly Figure[];
 };
 

@@ -231,8 +231,8 @@ The head of a page whose question is a number ("311 Serverfehler",
 `trend` (56 px bars beside it, `label` between `from` and `to` under
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
-24 px each side of a line; `wide` leaves in a pane under 1180 px and on the
-phone, where the rest share equal columns). Only where the figure answers
+24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
+pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
