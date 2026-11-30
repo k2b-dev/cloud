@@ -319,7 +319,7 @@ loads and when it fails. No `src`: no cover, never an empty band.
 
 ### Section
 
-A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
+A titled part: `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
 room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
@@ -333,7 +333,9 @@ words on their text edge, never at the right: "All deliveries ›"; its
 such as `/me#screen`), children. No line under
 the head or between entries, one line at the end: the section owns it, so a
 `Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
-`Notice` that ends it meets its line. A long title (a
+`Notice` that ends it meets its line. Its head carries no symbol (section
+heads A and B): its title stands on the text edge, and an `icon` or `color`
+passed to it is not drawn; leave them out. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
 A section of a list that people fold (Chat's sections) takes `open` and
@@ -626,7 +628,7 @@ name wraps in a small table and ends with "…" in one with column widths.
   side that compare should share `max`: the same value then has the same
   height, and a value above it stands at the top.
 - Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`,
-  `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
+  `Group`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
