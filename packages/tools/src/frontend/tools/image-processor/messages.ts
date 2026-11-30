@@ -48,6 +48,12 @@ export const imageProcessorMessages = i18n.define({
       subtitleDimensionsSize: ({ width, height, kb }: { width: number; height: number; kb: string }) =>
         `${width} × ${height} px · ${kb} KB`,
       addImages: "Add images",
+      leaveTitle: "Leave the photo editor?",
+      leaveDescription: ({ count }: { count: number }) =>
+        count === 1
+          ? "The open photo and its edits are only in this page and will be lost."
+          : `The ${count} open photos and their edits are only in this page and will be lost.`,
+      leaveAction: "Leave",
       addingImages: "Adding images",
       removeImage: "Remove image",
       moreImageActions: "More image actions",
@@ -218,6 +224,12 @@ export const imageProcessorMessages = i18n.define({
       imageControls: "Bildwerkzeuge",
       subtitleDimensionsSize: ({ width, height, kb }) => `${width} × ${height} px · ${kb} KB`,
       addImages: "Bilder hinzufügen",
+      leaveTitle: "Fotobearbeitung verlassen?",
+      leaveDescription: ({ count }) =>
+        count === 1
+          ? "Das offene Foto und seine Bearbeitungen gibt es nur in dieser Seite. Sie gehen verloren."
+          : `Die ${count} offenen Fotos und ihre Bearbeitungen gibt es nur in dieser Seite. Sie gehen verloren.`,
+      leaveAction: "Verlassen",
       addingImages: "Bilder werden hinzugefügt",
       removeImage: "Bild entfernen",
       moreImageActions: "Weitere Aktionen für Bilder",

@@ -16,16 +16,17 @@ import {
   Show,
   Switch,
   splitProps,
+  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { type Fold, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -119,7 +120,9 @@ export type WorkspaceProps = {
   /** The name of the sidebar's grip, such as "Width of the sidebar". */
   sidebarLabel?: string;
   /**
-   * The sidebar can be hidden on a wide screen: a button at the start of the head and Mod+Alt+S hide and show it.
+   * The sidebar can be hidden on a wide screen: a button at the end of the first `Nav`'s title row hides it (a sidebar
+   * without a `Nav` has it at the start of the head), the head's button at its start shows it again, and Mod+Alt+S
+   * does both; the focus goes to the button that now stands.
    * `attachWorkspace` reports each change (`onSidebarCollapsedChange`) for the page to keep. A command of the page
    * ("Hide navigation") does the same with `toggleWorkspaceSidebar()`.
    */
@@ -230,7 +233,19 @@ export const Workspace = (props: WorkspaceProps) => {
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
-  const sidebar = resolveChildren(() => props.sidebar);
+  const id = createUniqueId();
+  // the first Nav in a sidebar the person may put away carries the button that puts it away, and says so here
+  const [awayInNav, setAwayInNav] = createSignal(false);
+  const claim = () => {
+    if (untrack(awayInNav)) return undefined;
+    setAwayInNav(true);
+    return () => setAwayInNav(false);
+  };
+  const sidebar = resolveChildren(() => (
+    <SidebarAwayContext.Provider value={{ collapsible: () => props.collapsible === true, controls: `${id}-side`, claim }}>
+      {props.sidebar}
+    </SidebarAwayContext.Provider>
+  ));
   const head = resolveChildren(() => props.head);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
   const detailEmpty = createMemo(() => props.detailEmpty);
@@ -262,7 +277,6 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const id = createUniqueId();
   const collapsible = () => props.collapsible === true && !!sidebar();
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
@@ -273,7 +287,7 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main > [data-slot="head"] { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
@@ -318,6 +332,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
       data-collapsed={collapsed() ? "" : undefined}
+      data-collapse-in-nav={collapsible() && awayInNav() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
@@ -475,6 +490,11 @@ export type PaneProps = {
    * names itself after the way back by its `label`: "‹ Werkstatt  Notizen.md".
    */
   back?: Action;
+  /**
+   * The content brings the pane's identity head itself, such as a ported screen's head with the item's name and facts:
+   * the way back then carries itself alone ("‹ Planning"), so the name stands once on the page, in that head.
+   */
+  ownHead?: boolean;
   /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
    * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
@@ -651,7 +671,7 @@ export const Pane = (props: PaneProps) => {
             {/* a long name is cut with "…"; the whole name is the hint under the pointer */}
             <ActionButton action={{ icon: "chevron-left", ...back() }} variant="text" titled />
             {/* the workspace's head gives way here: a pane without a head of its own names what stands open */}
-            <Show when={!head() && props.label}>
+            <Show when={!head() && !props.ownHead && props.label}>
               {(label) => (
                 // the page's name for assistive technology too: it heads the pane as its title would
                 <span class="k2-pane-back-name" role="heading" aria-level={2}>
@@ -902,7 +922,7 @@ export const Bar = (props: BarProps) => {
   };
   // the first bar of a pane's head claims its block, before its parts are made (a bar inside them finds it taken)
   const headBlock = useContext(HeadBlockContext)?.();
-  const start = resolveChildren(() => props.start);
+  const start = resolveChildren(() => <InBarStart.Provider value={true}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
   createRenderEffect(() => headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : ""));

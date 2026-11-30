@@ -20,6 +20,9 @@ export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
+// An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
+// board loads none of its drag and drop.
+export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
@@ -36,6 +39,7 @@ export {
   type NoticeProps,
   Path,
   type PathProps,
+  type RecordFact,
   RecordHead,
   type RecordHeadProps,
   type RecordId,
@@ -101,6 +105,8 @@ export {
   TagsInput,
   type TagsInputProps,
 } from "./controls";
+// The deeds of a page that cannot be taken back, framed at its end.
+export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
@@ -108,6 +114,8 @@ export { type DescribeV2Options, describeV2 } from "./describe";
 export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
+// the head of a page that answers with a number: a module of its own, so a page without it loads none of it
+export { type Figure, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -173,6 +181,7 @@ export {
 } from "./menu";
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
+export { type NavFace, navFace } from "./nav-face";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
