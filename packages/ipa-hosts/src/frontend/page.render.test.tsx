@@ -79,6 +79,7 @@ test("hosts render on v2; an open host is read on its own, so it stays open outs
       lastSyncedAt: null,
       hostsWithoutKeys: 3,
       firstWithoutKeys: "db9.werkstatt.example",
+      firstUngrouped: "neu-01.werkstatt.example",
     }),
   ];
   try {

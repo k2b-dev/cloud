@@ -12,6 +12,7 @@ describe("IPA Hosts widget localization", () => {
         lastSyncedAt: null,
         hostsWithoutKeys: 0,
         firstWithoutKeys: null,
+        firstUngrouped: null,
       },
       "de-CH",
     );
@@ -34,6 +35,7 @@ describe("IPA Hosts widget localization", () => {
       lastSyncedAt: null,
       hostsWithoutKeys: 0,
       firstWithoutKeys: null,
+      firstUngrouped: null,
     };
     expect(ipaHostsWidgetBody(stats, "en", "small").blocks.map((block) => block.kind)).toEqual(["status"]);
     expect(ipaHostsWidgetBody(stats, "en", "medium").blocks.map((block) => block.kind)).toEqual(["status", "pills"]);
@@ -50,6 +52,7 @@ describe("IPA Hosts widget localization", () => {
           lastSyncedAt: null,
           hostsWithoutKeys: 0,
           firstWithoutKeys: null,
+        firstUngrouped: null,
         },
         "en",
       ).blocks[0],
@@ -67,6 +70,7 @@ describe("IPA Hosts widget localization", () => {
           lastSyncedAt: null,
           hostsWithoutKeys: 0,
           firstWithoutKeys: null,
+        firstUngrouped: null,
         },
         "de-CH",
       ).blocks[0],

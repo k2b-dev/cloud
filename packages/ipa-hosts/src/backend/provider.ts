@@ -194,6 +194,8 @@ export const hostStats = async (): Promise<{
   /** Hosts whose FreeIPA client stored no SSH keys, and the first of them by name. */
   hostsWithoutKeys: number;
   firstWithoutKeys: string | null;
+  /** The first host without a group by name, for the exceptions line. */
+  firstUngrouped: string | null;
 }> => {
   const [row] = await sql<
     {
@@ -204,6 +206,7 @@ export const hostStats = async (): Promise<{
       last_synced_at: Date | null;
       hosts_without_keys: number;
       first_without_keys: string | null;
+      first_ungrouped: string | null;
     }[]
   >`
     SELECT
@@ -216,7 +219,10 @@ export const hostStats = async (): Promise<{
       (SELECT max(synced_at) FROM ipa_hosts.hosts)                                                 AS last_synced_at,
       (SELECT COUNT(*)::int FROM ipa_hosts.hosts WHERE cardinality(ssh_fingerprints) = 0)          AS hosts_without_keys,
       (SELECT fqdn FROM ipa_hosts.hosts WHERE cardinality(ssh_fingerprints) = 0
-        ORDER BY fqdn LIMIT 1)                                                                     AS first_without_keys
+        ORDER BY fqdn LIMIT 1)                                                                     AS first_without_keys,
+      (SELECT h.fqdn FROM ipa_hosts.hosts h
+        WHERE NOT EXISTS (SELECT 1 FROM ipa_hosts.host_hostgroups hh WHERE hh.host_fqdn = h.fqdn)
+        ORDER BY h.fqdn LIMIT 1)                                                                   AS first_ungrouped
   `;
   return {
     hostsTotal: row?.hosts_total ?? 0,
@@ -226,6 +232,7 @@ export const hostStats = async (): Promise<{
     lastSyncedAt: row?.last_synced_at ? new Date(row.last_synced_at).toISOString() : null,
     hostsWithoutKeys: row?.hosts_without_keys ?? 0,
     firstWithoutKeys: row?.first_without_keys ?? null,
+    firstUngrouped: row?.first_ungrouped ?? null,
   };
 };
 

@@ -53,9 +53,9 @@ const runtime = {
   ],
 } as unknown as CloudRuntime;
 
-type Data = "normal" | "worst" | "empty";
+type Data = "normal" | "worst" | "empty" | "overdue";
 const dataOf = (data: Data) =>
-  data === "normal"
+  data === "normal" || data === "overdue"
     ? { groups: denseGroups(), ungrouped: denseUngrouped() }
     : data === "worst"
       ? { groups: worstGroups(), ungrouped: worstUngrouped() }
@@ -97,16 +97,19 @@ const firstHtml = async (search: string, data: Data) => {
       // the long group of the worst case holds thousands of hosts; the page shows its first 50
       return group ? { ...group, hostTotal: data === "worst" && cn === LONG_GROUP ? 4_321 : group.hostDetails.length } : null;
     }),
+    spyOn(ipaHostsService.sync, "getCron").mockResolvedValue("*/5 * * * *"),
     spyOn(ipaHostsService.host, "get").mockImplementation(async ({ fqdn }) => hosts.find((host) => host.fqdn === fqdn) ?? null),
     spyOn(ipaHostsService, "stats").mockResolvedValue({
       hostsInGroups: data === "worst" ? 98_765 : groups.reduce((sum, group) => sum + group.hostDetails.length, 0),
       hostsTotal: data === "worst" ? 123_456 : hosts.length,
       hostsUngrouped: data === "worst" ? 24_691 : ungrouped.length,
       hostgroupsTotal: data === "worst" ? 12_345 : groups.length,
-      // real clock: the page words the last sync relative to now, so it lies twelve minutes before now on any day
-      lastSyncedAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+      // real clock: the page words the last sync relative to now, so it lies twelve minutes (overdue: three hours)
+      // before now on any day
+      lastSyncedAt: data === "empty" ? null : new Date(Date.now() - (data === "overdue" ? 180 : 12) * 60 * 1000).toISOString(),
       hostsWithoutKeys: data === "worst" ? 3_210 : hosts.filter((host) => host.sshFingerprints.length === 0).length,
-      firstWithoutKeys: hosts.find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+      firstWithoutKeys: [...hosts].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+      firstUngrouped: [...ungrouped].sort((a, b) => a.fqdn.localeCompare(b.fqdn))[0]?.fqdn ?? null,
     }),
   ];
   try {
@@ -177,13 +180,16 @@ afterAll(async () => {
 describe("Hosts in the Cloud shell", () => {
   test("the first picture keeps the v2 rules at 1440 and 390 px: groups, an open group and host, ungrouped, empty and worst case", async () => {
     const cases: [string, string, Data][] = [
-      ["hostgruppen", "", "normal"],
-      ["gruppe-offen", "?group=server", "normal"],
-      ["host-offen", "?group=server&host=db1.werkstatt.example", "normal"],
-      ["ohne-gruppe", "?tab=ungrouped", "normal"],
-      // a host's name finds its groups, and each row says which of its hosts was found
+      ["liste", "", "normal"],
+      ["host", "?host=pc-01.werkstatt.example", "normal"],
+      ["gruppe", "?group=server", "normal"],
+      ["filter", "?filter=nokey", "normal"],
+      ["ohne-gruppe", "?filter=ungrouped", "normal"],
+      ["flach", "?by=none", "normal"],
+      // a host's name finds its groups
       ["suche", "?search=db1", "normal"],
       ["leer", "", "empty"],
+      ["fehler", "", "overdue"],
       ["worst-case", "", "worst"],
       ["worst-case-gruppe", `?group=${LONG_GROUP}`, "worst"],
       ["worst-case-host", `?host=${LONG_HOST}`, "worst"],

@@ -2,68 +2,64 @@ import { formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import {
-  Band,
-  Bar,
   Button,
-  Cells,
+  Canvas,
   confirm,
   Dialog,
-  Empty,
-  Facts,
   Field,
-  Inline,
+  Icon,
   Input,
-  List,
   Lookup,
   Menu,
   type NavProps,
   Notice,
   Pane,
-  Row,
-  Section,
-  Table,
-  Tabs,
   Text,
   useToast,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createSignal, For, Index, Show } from "solid-js";
+import { createSignal, For, Index, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type IpaHost, type IpaHostgroup, normalizeMacAddress } from "@/contracts";
 import { hostMessages } from "../messages";
 import { readFingerprint } from "./ssh-fingerprint";
 
-export type HostsTab = "groups" | "ungrouped";
+/** What the list shows: every host, only those without a group, or only those without an SSH key. */
+export type HostsFilter = "ungrouped" | "nokey";
+/** How the list stands: under their host groups, or one flat list by name. */
+export type HostsGrouping = "group" | "none";
+
+type Group = IpaHostgroup & { hostDetails: IpaHost[] };
 
 export type HostsScreenProps = {
   nav: NavProps;
-  tab: HostsTab;
   search: string;
-  /** Counts of the list (`groups`, `ungrouped` as the search shows them) and of the whole mirror for the hero. */
+  filter: HostsFilter | null;
+  grouping: HostsGrouping;
+  /** The whole mirror for the band: its size, its last sync and what needs a hand, whatever the list shows. */
   figures: {
-    groups: number;
     hostsTotal: number;
-    ungrouped: number;
-    ungroupedAll: number;
     groupsAll: number;
+    ungroupedAll: number;
     lastSyncedAt: string | null;
-    /** Hosts of the whole mirror whose client stored no SSH keys, and the first of them. */
+    /** The last sync is more than three runs of the schedule ago (worked out by the server, so both renders agree). */
+    overdue: boolean;
     withoutKeys: number;
     firstWithoutKeys: string | null;
+    firstUngrouped: string | null;
   };
-  /** The colour of the host mirror: its figures carry it inside the Administration shell. */
+  /** The sync schedule as cron, null when it could not be read. */
+  cron: string | null;
+  /** The colour of the host mirror: its figure and group signs carry it inside the Administration shell. */
   accent: string;
-  groups: (IpaHostgroup & { hostDetails: IpaHost[] })[];
+  groups: Group[];
   ungrouped: IpaHost[];
-  /** Pages of the visible list: the groups or the hosts without a group. */
+  /** Pages of host groups. */
   paging: { page: number; pages: number };
-  /**
-   * The group open beside the list (`group=<cn>`), read on its own with one page of its hosts (`hosts_page`) and the
-   * number of all of them; `found` is null when there is none with that name.
-   */
+  /** The group open beside the list (`group=<cn>`), read on its own; `found` is null when there is none. */
   group: {
     cn: string;
-    found: (IpaHostgroup & { hostDetails: IpaHost[]; hostTotal: number }) | null;
+    found: (Group & { hostTotal: number }) | null;
     paging: { page: number; pages: number };
   } | null;
   /** The host open beside the list (`host=<fqdn>`), read on its own. */
@@ -72,34 +68,84 @@ export type HostsScreenProps = {
 
 const PATH = "/admin/ipa-hosts";
 const MAC_ADDRESS = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
+const LOGS = "/admin/observability/logs?source=ipa-hosts:sync";
+
+/** The sign of a host's system: a brand where Tabler has one, a router for RouterOS, else a server. */
+const osIcon = (os: string | null) =>
+  !os
+    ? "server"
+    : /debian/i.test(os)
+      ? "brand-debian"
+      : /ubuntu/i.test(os)
+        ? "brand-ubuntu"
+        : /fedora|red hat|rhel|rocky|alma/i.test(os)
+          ? "brand-redhat"
+          : /windows/i.test(os)
+            ? "brand-windows"
+            : /routeros/i.test(os)
+              ? "router"
+              : /raspberry/i.test(os)
+                ? "cpu"
+                : "server";
+
+/** A host's name as the list shows it: the short name strong, the domain quiet. */
+const splitName = (fqdn: string) => {
+  const dot = fqdn.indexOf(".");
+  return dot > 0 ? [fqdn.slice(0, dot), fqdn.slice(dot)] : [fqdn, ""];
+};
+
+const byName = (a: IpaHost, b: IpaHost) => a.fqdn.localeCompare(b.fqdn);
+
+/** A key's type without the `ssh-` of its algorithm name, as the mockup writes it: `ed25519`, `rsa`. */
+const keyType = (type: string | null | undefined) => type?.replace(/^ssh-/, "") ?? null;
 
 /**
- * Hosts on v2: the host groups mirrored from FreeIPA and the hosts without a group. A group opens beside the list with
- * its hosts; a host opens with its facts and every deed on it (edit, groups, delete). Everything comes with the first
- * HTML; the address holds the view, the search, the page and what is open.
+ * Hosts on v2, ported from the approved mockup cloud-dev/ipa-hosts-v2 v9 (styles/hosts.port.css): the mirror's size
+ * with its last sync and what needs a hand, then every host under its host group in one dense table; a host or a
+ * group opens beside it with a tinted head. Everything comes with the first HTML; the address holds the filter, the
+ * search, the page and what is open.
  */
 export default function HostsScreen(props: HostsScreenProps) {
   const locale = useLocale();
   const t = () => hostMessages.resolve([locale()]).t;
   const toast = useToast();
   const number = (value: number) => value.toLocaleString(locale());
+  /** A quiet copy symbol beside a value; the toast says when it is on the clipboard. */
+  const CopyName = (copy: { value: string; label: string }) => (
+    <span class="ih-cpy">
+      <Button
+        variant="ghost"
+        icon="copy"
+        label={copy.label}
+        onClick={() =>
+          void navigator.clipboard
+            ?.writeText(copy.value)
+            .then(() => toast(t().copied, { status: "ok" }))
+            .catch(() => toast(t().notDone, { status: "bad" }))
+        }
+      />
+    </span>
+  );
 
   /** The address of this view with some parameters changed; open records close unless they are named. */
   const href = (change: {
-    tab?: HostsTab;
     search?: string;
+    filter?: HostsFilter | null;
+    grouping?: HostsGrouping;
     page?: number;
     group?: string | null;
     host?: string | null;
     hostsPage?: number;
   }) => {
     const params = new URLSearchParams();
-    const tab = change.tab ?? props.tab;
-    if (tab !== "groups") params.set("tab", tab);
     const search = change.search ?? props.search;
     if (search) params.set("search", search);
-    const page = change.page ?? (change.tab || change.search !== undefined ? 1 : props.paging.page);
-    if (page > 1) params.set(tab === "ungrouped" ? "ungrouped_page" : "page", String(page));
+    const filter = change.filter === undefined ? props.filter : change.filter;
+    if (filter) params.set("filter", filter);
+    const grouping = change.grouping ?? props.grouping;
+    if (grouping === "none") params.set("by", "none");
+    const page = change.page ?? (change.search !== undefined || change.filter !== undefined ? 1 : props.paging.page);
+    if (page > 1) params.set("page", String(page));
     if (change.group) params.set("group", change.group);
     if (change.group && (change.hostsPage ?? 1) > 1) params.set("hosts_page", String(change.hostsPage));
     if (change.host) params.set("host", change.host);
@@ -107,6 +153,7 @@ export default function HostsScreen(props: HostsScreenProps) {
     return text ? `${PATH}?${text}` : PATH;
   };
   const openGroup = () => props.group?.cn ?? null;
+  const when = (iso: string) => formatRelative(iso, { locale: locale() });
 
   // ── Deeds ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const [busy, setBusy] = createSignal(false);
@@ -126,16 +173,16 @@ export default function HostsScreen(props: HostsScreenProps) {
     return true;
   };
 
+  // a sync changes nothing in FreeIPA, so it starts at once; the sync line says it runs and offers its logs
+  const [syncing, setSyncing] = createSignal(false);
   const sync = async () => {
-    if (!(await confirm({ title: t().runSync, description: t().syncConfirm, confirm: t().startSync }))) return;
     const response = await apiClient.sync.$post().catch(() => null);
     if (!response?.ok) {
       toast(t().notDone, { status: "bad", retry: () => void sync() });
       return;
     }
-    if (await confirm({ title: t().syncStarted, description: t().syncStartedBody, confirm: t().showLogs, cancel: t().stayHere })) {
-      location.assign("/admin/observability/logs?source=ipa-hosts:sync");
-    }
+    setSyncing(true);
+    toast(t().syncRunning, { status: "ok" });
   };
 
   // the sync schedule: read when its dialog opens
@@ -158,11 +205,12 @@ export default function HostsScreen(props: HostsScreenProps) {
     setBusy(false);
     if (!response?.ok) return setFailure(t().failedSaveSchedule);
     setSchedule(null);
-    toast(t().saved, { status: "ok" });
+    done();
   };
 
   // a host group: new or edited, name and description
   const [groupDraft, setGroupDraft] = createSignal<{ cn: string | null; name: string; description: string } | null>(null);
+  const newGroup = () => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" }));
   const saveGroup = async () => {
     const draft = groupDraft();
     if (!draft) return;
@@ -185,6 +233,11 @@ export default function HostsScreen(props: HostsScreenProps) {
   // a host: description, place, MAC addresses
   const [hostDraft, setHostDraft] = createSignal<{ description: string; locality: string; location: string; macs: string[] } | null>(null);
   const [macErrors, setMacErrors] = createSignal<string[]>([]);
+  const editHost = (host: IpaHost) => {
+    setFailure(null);
+    setMacErrors([]);
+    setHostDraft({ description: host.description ?? "", locality: host.locality ?? "", location: host.location ?? "", macs: [...host.macAddress] });
+  };
   const saveHost = async (fqdn: string) => {
     const draft = hostDraft();
     if (!draft) return;
@@ -206,9 +259,14 @@ export default function HostsScreen(props: HostsScreenProps) {
     setHostDraft(null);
     done();
   };
-  const deleteHost = async (fqdn: string) => {
-    if (!(await confirm({ title: t().deleteHost, description: t().deleteHostConfirm({ host: fqdn }), confirm: t().delete }))) return;
-    await run(() => apiClient[":fqdn"].$delete({ param: { fqdn } }), href({ host: null, group: openGroup() }));
+  // deleting always asks: the host goes in FreeIPA, and the question names the groups it leaves
+  const deleteHost = async (host: IpaHost) => {
+    const description =
+      host.memberofHostgroup.length > 0
+        ? t().deleteHostLosing({ host: host.fqdn, groups: host.memberofHostgroup.join(", ") })
+        : t().deleteHostNoGroups({ host: host.fqdn });
+    if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost }))) return;
+    await run(() => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }), href({ host: null, group: openGroup() }));
   };
   const removeFromGroup = async (fqdn: string, group: string) => {
     const agreed = await confirm({
@@ -263,488 +321,639 @@ export default function HostsScreen(props: HostsScreenProps) {
     if (added().length > 0) done();
   };
 
+  // the search opens over the list's head line on its symbol or "/", and searches on Enter
+  const [searching, setSearching] = createSignal(props.search !== "");
+  const openSearch = () => {
+    setSearching(true);
+    queueMicrotask(() => document.querySelector<HTMLInputElement>(".ih-srch input")?.focus());
+  };
+  onMount(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      event.preventDefault();
+      openSearch();
+    };
+    document.addEventListener("keydown", onKey);
+    onCleanup(() => document.removeEventListener("keydown", onKey));
+  });
+
   // ── Parts ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const place = (host: IpaHost) => [host.locality, host.location].filter(Boolean).join(" · ");
-  /** A phone row's second line in one short line: cut by grapheme, the open record says it whole. */
-  const PHONE_LINE = 48;
-  const short = (text: string, room = PHONE_LINE) => {
-    const graphemes = [...new Intl.Segmenter(locale(), { granularity: "grapheme" }).segment(text)].map((part) => part.segment);
-    return graphemes.length > room
-      ? `${graphemes
-          .slice(0, room - 1)
-          .join("")
-          .trimEnd()}…`
-      : text;
-  };
-  /** A host marks only the exception, as dot and word: its client stored no SSH keys yet. */
-  const hostState = (host: IpaHost) => (host.sshFingerprints.length === 0 ? <Text tone="warn">{`● ${t().noKeys}`}</Text> : undefined);
-  /** How many hosts of a group stored no SSH keys. */
-  const keyless = (group: IpaHostgroup & { hostDetails: IpaHost[] }) =>
-    group.hostDetails.filter((host) => host.sshFingerprints.length === 0).length;
-  /** A group's exception after its name: how many of its hosts have no keys. */
-  const groupState = (group: IpaHostgroup & { hostDetails: IpaHost[] }) =>
-    keyless(group) > 0 ? <Text tone="warn">{`● ${t().keylessCount({ count: number(keyless(group)) })}`}</Text> : undefined;
-  /** A group's line on the phone: its hosts, the keyless ones, what it contains or what a search found. */
-  const groupPhoneLine = (group: IpaHostgroup & { hostDetails: IpaHost[] }) =>
-    [
-      t().hostCount({ count: group.hostDetails.length }),
-      ...(keyless(group) > 0 ? [t().keylessCount({ count: number(keyless(group)) })] : []),
-      foundHosts(group) || nestedWords(group),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  /** The second line of a host: what the mirror holds, else how many groups it is in, so every row has one height. */
-  const hostLine = (host: IpaHost) =>
-    [place(host), host.description, host.osVersion].filter(Boolean).join(" · ") ||
-    (host.macAddress[0] ?? host.platform ?? t().memberOfCount({ count: host.memberofHostgroup.length }));
-  const hostRow = (host: IpaHost, open: string) => (
-    <Row icon="server" lines={[host.fqdn, hostLine(host)]} marks={hostState(host)} current={props.host?.fqdn === host.fqdn} href={open} />
-  );
-  /** The sub-groups in words: one or two by name, more by their number; the open group lists them all. */
-  const nestedWords = (group: IpaHostgroup) =>
-    group.hostgroups.length === 0
-      ? ""
-      : t().contains({
-          what: group.hostgroups.length <= 2 ? group.hostgroups.join(", ") : t().nestedCount({ count: group.hostgroups.length }),
-        });
-  /** The hosts of a group whose names hold the search: a search finds a host in its groups and the row says which. */
-  const foundHosts = (group: IpaHostgroup & { hostDetails: IpaHost[] }) => {
-    const query = props.search.toLowerCase();
-    // a group found by its own name or description needs no host to explain it
-    if (!query || `${group.cn} ${group.description ?? ""}`.toLowerCase().includes(query)) return "";
-    const found = group.hostDetails.filter((host) => host.fqdn.toLowerCase().includes(query)).map((host) => host.fqdn);
-    if (found.length === 0) return "";
-    return t().foundHosts({ names: found.length <= 2 ? found.join(", ") : t().hostCount({ count: found.length }) });
+  const system = (host: IpaHost) => [host.osVersion, host.platform].filter(Boolean).join(" · ");
+  const keyless = (host: IpaHost) => host.sshFingerprints.length === 0;
+  const keyTypes = (host: IpaHost) =>
+    [...new Set(host.sshFingerprints.map((fingerprint) => keyType(readFingerprint(fingerprint).type)).filter(Boolean))].join(", ") || "–";
+  const matches = (host: IpaHost) => (props.filter === "nokey" ? keyless(host) : true);
+  const emptyMirror = () => props.figures.hostsTotal === 0 && props.groups.length === 0 && !props.search && !props.filter;
+
+  /** The cron of the schedule in words where it is a common one, else as it stands. */
+  const scheduleWords = () => {
+    const cron = props.cron?.trim() ?? "";
+    const minutes = /^\*\/(\d+) \* \* \* \*$/.exec(cron);
+    if (minutes) return t().everyMinutes({ count: Number(minutes[1]) });
+    if (cron === "* * * * *") return t().everyMinutes({ count: 1 });
+    if (/^\d+ \* \* \* \*$/.test(cron)) return t().everyHour;
+    return cron || "–";
   };
 
-  // a mirror that holds nothing yet: its one way on is a sync
-  const emptyMirror = () => props.figures.hostsTotal === 0 && props.figures.groups === 0 && !props.search;
-  /**
-   * The one statement of the page with its figure: how many hosts have no group yet, the groups and the last sync. A
-   * slot of its own, so the hero band of @k2b/ui (figure type) replaces it in one step. The mirror keeps no history, so
-   * the hero has no trend.
-   */
-  const hero = () => {
-    const f = props.figures;
+  const sign = (icon: string, title?: string) => (
+    <span class="ih-os" title={title}>
+      <Icon name={icon} />
+    </span>
+  );
+  const hostName = (fqdn: string) => {
+    const [short, domain] = splitName(fqdn);
     return (
-      <Cells>
-        <Cells.Cell
-          icon={f.ungroupedAll > 0 ? "server-off" : "folders"}
-          color={props.accent}
-          label={f.ungroupedAll > 0 ? t().ungroupedLabel : t().allGroupedLabel}
-          value={number(f.ungroupedAll > 0 ? f.ungroupedAll : f.hostsTotal)}
-          meta={
-            props.search
-              ? t().shownOf({
-                  shown: number(props.tab === "groups" ? f.groups : f.ungrouped),
-                  total: number(props.tab === "groups" ? f.groupsAll : f.ungroupedAll),
-                })
-              : [
-                  ...(f.ungroupedAll > 0 ? [t().ofHosts({ count: number(f.hostsTotal) })] : []),
-                  f.lastSyncedAt ? t().lastSynced({ when: formatRelative(f.lastSyncedAt, { locale: locale() }) }) : t().neverSynced,
-                ].join(" · ")
-          }
-        />
-      </Cells>
+      <>
+        <b>{short}</b>
+        <em>{domain}</em>
+      </>
     );
   };
-  /** The one exception line under the hero: the hosts without SSH keys, how many and which first. */
-  const exceptions = () => (
-    <Show when={props.figures.withoutKeys > 0}>
-      <Band>
-        <Inline>
-          <Text>
-            <Text tone="warn">●</Text> <Text weight="strong">{number(props.figures.withoutKeys)}</Text> {t().keylessWord}
-          </Text>
-          <Text type="meta" muted>
-            {props.figures.withoutKeys > 1
-              ? t().nameAndMore({ name: short(props.figures.firstWithoutKeys ?? "", 32), count: number(props.figures.withoutKeys - 1) })
-              : short(props.figures.firstWithoutKeys ?? "", 32)}
-          </Text>
-        </Inline>
-      </Band>
-    </Show>
+  const keyCell = (host: IpaHost) =>
+    keyless(host) ? <span class="ih-state ih-warn">{t().noKey}</span> : <span class="ih-mono ih-quiet">{keyTypes(host)}</span>;
+  const macCell = (host: IpaHost) =>
+    host.macAddress.length > 0 ? (
+      <>
+        <span class="ih-mono">{host.macAddress[0]}</span>
+        <Show when={host.macAddress.length > 1}>
+          {" "}
+          <span class="ih-muted">+{number(host.macAddress.length - 1)}</span>
+        </Show>
+      </>
+    ) : (
+      <span class="ih-muted">–</span>
+    );
+  const dash = (text: string | null | undefined) => text || <span class="ih-muted">–</span>;
+
+  /** One host as a row: its name, what it is for, its place, system, MAC address and key. */
+  const hostRow = (host: IpaHost) => (
+    <a class="ih-grid ih-hr" href={href({ host: host.fqdn, group: null })} data-sel={props.host?.fqdn === host.fqdn ? "" : undefined}>
+      <span class="ih-h">
+        {sign(osIcon(host.osVersion), host.osVersion ?? t().unknown)}
+        <span class="ih-t">
+          <span class="ih-l1">{hostName(host.fqdn)}</span>
+          <span class="ih-ph2">
+            {[place(host), host.osVersion].filter(Boolean).join(" · ")}
+            <Show when={keyless(host)}>
+              {place(host) || host.osVersion ? " · " : ""}
+              <span class="ih-warn-ink">{t().noKey}</span>
+            </Show>
+          </span>
+        </span>
+      </span>
+      <span class="ih-c2 ih-c-desc">{dash(host.description)}</span>
+      <span class="ih-c3 ih-c-place">{dash(place(host))}</span>
+      <span class="ih-c3 ih-c-sys">{dash(system(host))}</span>
+      <span class="ih-c-mac">{macCell(host)}</span>
+      <span class="ih-c-key">{keyCell(host)}</span>
+    </a>
+  );
+
+  /** A group's head: its sign, name, number of hosts, what it is, what it contains, and its hosts without a key. */
+  const groupHead = (
+    group: { cn: string | null; description: string | null; hostgroups: string[] },
+    hosts: IpaHost[],
+    first: boolean,
+  ) => {
+    const missing = hosts.filter(keyless).length;
+    const parts = (
+      <>
+        <span class="ih-gs" data-warn={group.cn === null ? "" : undefined}>
+          <Icon name={group.cn === null ? "stack-pop" : "stack-2"} />
+        </span>
+        <span class="ih-nm">{group.cn ?? t().withoutGroup}</span>
+        <span class="ih-c">{number(hosts.length)}</span>
+        <Show when={group.description}>
+          <span class="ih-d">{group.description}</span>
+        </Show>
+        <Show when={group.hostgroups.length > 0}>
+          <span class="ih-nest">
+            <Icon name="corner-down-right" />
+            {t().contains({ what: group.hostgroups.join(", ") })}
+          </span>
+        </Show>
+        <span class="ih-end">
+          <Show when={missing > 0 && props.filter !== "nokey"}>
+            <span class="ih-state ih-warn ih-flag">{t().keylessCount({ count: number(missing) })}</span>
+          </Show>
+          <Show when={group.cn !== null}>
+            <span class="ih-go">
+              <Icon name="chevron-right" />
+            </span>
+          </Show>
+        </span>
+      </>
+    );
+    return group.cn === null ? (
+      <div class="ih-gh" data-first={first ? "" : undefined} data-static="">
+        {parts}
+      </div>
+    ) : (
+      <a class="ih-gh" href={href({ group: group.cn })} data-first={first ? "" : undefined} data-sel={openGroup() === group.cn ? "" : undefined}>
+        {parts}
+      </a>
+    );
+  };
+
+  /** The sections of the list in their order: the hosts without a group first, then every group with its hosts. */
+  const sections = () => {
+    const out: { group: { cn: string | null; description: string | null; hostgroups: string[] }; hosts: IpaHost[] }[] = [];
+    const ungrouped = [...props.ungrouped].sort(byName).filter(matches);
+    if (ungrouped.length > 0) out.push({ group: { cn: null, description: t().withoutGroupText, hostgroups: [] }, hosts: ungrouped });
+    if (props.filter !== "ungrouped")
+      for (const group of [...props.groups].sort((a, b) => a.cn.localeCompare(b.cn))) {
+        const hosts = [...group.hostDetails].sort(byName).filter(matches);
+        if (hosts.length > 0) out.push({ group, hosts });
+      }
+    return out;
+  };
+  /** Groups without a host: one quiet closing line, each name opens its group (to delete it, say). */
+  const emptyGroups = () =>
+    props.filter
+      ? []
+      : props.groups
+          .filter((group) => group.hostDetails.length === 0)
+          .map((group) => group.cn)
+          .sort((a, b) => a.localeCompare(b));
+  /** Every host the list shows once, by name: the flat list and the count of a filtered view. */
+  const shownHosts = () => {
+    const seen = new Map<string, IpaHost>();
+    for (const section of sections()) for (const host of section.hosts) seen.set(host.fqdn, host);
+    return [...seen.values()].sort(byName);
+  };
+
+  const band = () => {
+    const f = props.figures;
+    const syncLine = () => (
+      <div>
+        <div class="ih-s1">
+          <Show
+            when={syncing()}
+            fallback={
+              <span class={f.overdue ? "ih-state ih-bad" : "ih-state"}>
+                {f.overdue ? t().syncOverdue : f.lastSyncedAt ? t().syncedWhen({ when: when(f.lastSyncedAt) }) : t().notSyncedYet}
+              </span>
+            }
+          >
+            <span class="ih-state ih-run">{t().syncStarted}</span>
+          </Show>
+        </div>
+        <div class="ih-s2">
+          {t().scheduleLabel}{" "}
+          <button type="button" class="ih-link" onClick={() => void openSchedule()}>
+            {scheduleWords()}
+          </button>
+        </div>
+      </div>
+    );
+    return (
+      <section class="ih-band" aria-label={t().mirror}>
+        <div class="ih-top">
+          <div class="ih-fig">
+            <div class="ih-n">
+              <b>{number(f.hostsTotal)}</b>
+              <span>{t().fromFreeIpa}</span>
+            </div>
+            <div class="ih-m">{t().inGroups({ count: number(f.groupsAll) })}</div>
+          </div>
+          <div class="ih-sync">
+            {syncLine()}
+            <div class="ih-acts">
+              <Show
+                when={syncing()}
+                fallback={
+                  <Show when={!f.overdue}>
+                    <Button icon="refresh" onClick={() => void sync()}>
+                      {t().syncNow}
+                    </Button>
+                  </Show>
+                }
+              >
+                <Button icon="file-text" href={LOGS}>
+                  {t().logs}
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+        <Show when={f.overdue && f.lastSyncedAt}>
+          {(last) => (
+            <div class="ih-alert">
+              <Icon name="alert-circle" />
+              <div>
+                {t().overdueTitle({ when: when(last()) })}
+                <span class="ih-sub">{t().overdueText({ when: when(last()) })}</span>
+              </div>
+              <div class="ih-acts">
+                <Button icon="file-text" href={LOGS}>
+                  {t().logs}
+                </Button>
+                <Button icon="refresh" onClick={() => void sync()}>
+                  {t().syncAgain}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Show>
+        <Show when={f.ungroupedAll > 0 || f.withoutKeys > 0}>
+          <ul class="ih-ex" aria-label={t().exceptions}>
+            <Show when={f.ungroupedAll > 0}>
+              <li>
+                <a class="ih-exr" href={href({ filter: "ungrouped", group: null, host: null })}>
+                  <span class="ih-state ih-warn" />
+                  <b>{f.ungroupedAll === 1 ? t().ungroupedHostCount : t().ungroupedHostsCount({ count: number(f.ungroupedAll) })}</b>
+                  <Show when={f.firstUngrouped}>
+                    {(first) => (
+                      <span class="ih-who">
+                        {f.ungroupedAll > 1 ? t().nameAndMore({ name: first(), count: number(f.ungroupedAll - 1) }) : first()}
+                      </span>
+                    )}
+                  </Show>
+                  <span class="ih-go">
+                    <Icon name="chevron-right" />
+                  </span>
+                </a>
+              </li>
+            </Show>
+            <Show when={f.withoutKeys > 0}>
+              <li>
+                <a class="ih-exr" href={href({ filter: "nokey", group: null, host: null })}>
+                  <span class="ih-state ih-warn" />
+                  <b>{t().withoutKeyCount({ count: number(f.withoutKeys) })}</b>
+                  <Show when={f.firstWithoutKeys}>
+                    {(first) => (
+                      <span class="ih-who">
+                        {f.withoutKeys > 1 ? t().nameAndMore({ name: first(), count: number(f.withoutKeys - 1) }) : first()}
+                      </span>
+                    )}
+                  </Show>
+                  <span class="ih-go">
+                    <Icon name="chevron-right" />
+                  </span>
+                </a>
+              </li>
+            </Show>
+          </ul>
+        </Show>
+      </section>
+    );
+  };
+
+  const filterName = (filter: HostsFilter) => (filter === "ungrouped" ? t().filterUngrouped : t().filterNoKey);
+  const toolbar = () => (
+    <div class="ih-tool" data-filtered={props.filter || props.search ? "" : undefined}>
+      <Show when={props.filter}>
+        {(filter) => (
+          <span class="ih-fchip">
+            <Icon name={filter() === "ungrouped" ? "stack-pop" : "key-off"} />
+            {filterName(filter())}
+            <a class="ih-x" href={href({ filter: null })} aria-label={t().removeFilter({ name: filterName(filter()) })}>
+              <Icon name="x" />
+            </a>
+          </span>
+        )}
+      </Show>
+      <Menu
+        variant="ghost"
+        icon="plus"
+        label={t().addFilter}
+        items={(["ungrouped", "nokey"] as const).map((filter) => ({
+          label: filterName(filter),
+          icon: filter === "ungrouped" ? "stack-pop" : "key-off",
+          checked: props.filter === filter,
+          href: href({ filter: props.filter === filter ? null : filter, group: null, host: null }),
+        }))}
+      >
+        {t().filter}
+      </Menu>
+      <Menu
+        variant="ghost"
+        icon="arrows-sort"
+        label={t().grouping({ name: props.grouping === "none" ? t().noGrouping : t().byGroup })}
+        items={[
+          { label: t().byGroup, checked: props.grouping === "group", href: href({ grouping: "group" }) },
+          { label: t().noGrouping, checked: props.grouping === "none", href: href({ grouping: "none" }) },
+        ]}
+      >
+        {props.grouping === "none" ? t().noGrouping : t().byGroup}
+      </Menu>
+      <span class="ih-end">
+        <Show when={props.filter || props.search}>
+          <span class="ih-cnt">{t().shownOfHosts({ shown: number(shownHosts().length), total: number(props.figures.hostsTotal) })}</span>
+          <Button variant="ghost" href={href({ filter: null, search: "", group: null, host: null })}>
+            {t().reset}
+          </Button>
+        </Show>
+        <Show
+          when={searching()}
+          fallback={<Button variant="ghost" icon="search" label={`${t().searchHosts} (/)`} onClick={openSearch} />}
+        >
+          <span class="ih-srch">
+            <Input
+              type="search"
+              icon="search"
+              label={t().searchHosts}
+              placeholder={t().searchHosts}
+              value={props.search}
+              onKeyDown={(event) => {
+                if (event.isComposing) return;
+                const input = event.currentTarget as HTMLInputElement;
+                if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
+                if (event.key === "Escape") {
+                  if (props.search) location.assign(href({ search: "", group: null, host: null }));
+                  else setSearching(false);
+                }
+              }}
+            />
+          </span>
+        </Show>
+        <Show when={!emptyMirror()}>
+          <span class="ih-primary">
+            <Button variant="primary" icon="plus" floats onClick={newGroup}>
+              {t().newGroup}
+            </Button>
+          </span>
+        </Show>
+      </span>
+    </div>
+  );
+
+  const head = () => (
+    <div class="ih-grid ih-ch" aria-hidden="true">
+      <span>{t().host}</span>
+      <span class="ih-c-desc">{t().description}</span>
+      <span class="ih-c-place">{t().place}</span>
+      <span class="ih-c-sys">{t().system}</span>
+      <span class="ih-c-mac">{t().macColumn}</span>
+      <span class="ih-c-key">{t().ssh}</span>
+    </div>
   );
 
   const list = () => (
-    // k2b-ui gap: with nothing open, the two-column group table spans the whole width on a large screen; the context
-    // column of #4340 (the latest sync beside the list) takes that room, so the list keeps the width of rule 5
-    <Pane label={t().hosts} scrollKey={`ipa-hosts-${props.tab}`}>
-      <Show when={!emptyMirror()}>
-        {hero()}
-        {exceptions()}
-      </Show>
+    <nav class="ih-lst" aria-label={t().hostsByGroup}>
+      {head()}
       <Show
-        when={props.tab === "groups"}
+        when={props.grouping === "group"}
         fallback={
-          <Show
-            when={props.ungrouped.length > 0}
-            fallback={
-              <Empty
-                icon={props.search ? "search-off" : "check"}
-                text={props.search ? t().noUngroupedMatch({ query: props.search }) : t().noUngrouped}
-              />
-            }
-          >
-            {/* one line per host: its name, a state only where keys are missing, its place and system */}
-            <Table
-              label={t().ungroupedHosts}
-              rows={props.ungrouped}
-              rowKey={(host) => host.fqdn}
-              sticky
-              current={props.host?.fqdn}
-              open={(host) => ({ href: href({ host: host.fqdn }) })}
-              phone={(host) => ({ lines: [host.fqdn, short(hostLine(host))], marks: hostState(host) })}
-              columns={[
-                {
-                  title: t().host,
-                  width: { min: 220, default: 320 },
-                  // k2b-ui gap: the 28 px sign of a row comes with the table's column mark (#4223, #4360); an icon in the text flow sits askew
-                  // in the cell's own text flow, not an Inline: the cell cuts a long name with “…”, a flex row would clip it bare
-                  cell: (host) => (
-                    <>
-                      <Text weight="strong">{host.sshFingerprints.length === 0 ? short(host.fqdn, 40) : host.fqdn}</Text>
-                      <Show when={hostState(host)}>{(state) => <> {state()}</>}</Show>
-                    </>
-                  ),
-                },
-                { title: t().location, width: { min: 140, default: 180 }, cell: (host) => place(host), drop: true },
-                ...(props.host
-                  ? []
-                  : [
-                      {
-                        title: t().platform,
-                        width: { min: 140, default: 180 },
-                        cell: (host: IpaHost) => [host.osVersion, host.platform].filter(Boolean).join(" · "),
-                        drop: true,
-                      },
-                    ]),
-              ]}
-            />
+          <Show when={shownHosts().length > 0} fallback={<p class="ih-none">{t().noMatch}</p>}>
+            <For each={shownHosts()}>{(host) => hostRow(host)}</For>
           </Show>
         }
       >
-        <Show
-          when={props.groups.length > 0}
-          fallback={
-            <Empty
-              icon={props.search ? "search-off" : "folders"}
-              text={
-                props.search ? t().noGroupMatch({ query: props.search }) : props.figures.hostsTotal === 0 ? t().syncToFill : t().noGroups
-              }
-              // the empty state holds its way on: an empty mirror is filled by a sync, a mirror without groups gets its first
-              action={
-                props.search
-                  ? undefined
-                  : emptyMirror()
-                    ? { label: t().syncNow, icon: "refresh", onClick: () => void sync() }
-                    : {
-                        label: t().newGroup,
-                        icon: "folder-plus",
-                        onClick: () => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" })),
-                      }
-              }
-            />
-          }
-        >
-          {/* one line per group: its name, its number of hosts aligned on the right, what it is in words */}
-          <Table
-            label={t().hostgroups}
-            rows={props.groups}
-            rowKey={(group) => group.cn}
-            sticky
-            // the open group, or the first group of the open host: the list shows where the detail belongs
-            current={openGroup() ?? props.host?.found?.memberofHostgroup[0]}
-            open={(group) => ({ href: href({ group: group.cn }) })}
-            phone={(group) => ({
-              lines: [group.cn, short(groupPhoneLine(group))],
-            })}
-            columns={[
-              {
-                title: t().hostgroup,
-                width: { min: 220, default: 360 },
-                // k2b-ui gap: the 28 px sign of a row comes with the table's column mark (#4223, #4360); an icon in the text flow sits askew
-                // in the cell's own text flow, not an Inline: the cell cuts a long name with “…”, a flex row would clip it bare
-                cell: (group) => (
-                  <>
-                    <Text weight="strong">{keyless(group) > 0 ? short(group.cn, 40) : group.cn}</Text>
-                    <Show when={groupState(group)}>{(state) => <> {state()}</>}</Show>
-                  </>
-                ),
-              },
-              {
-                title: t().hosts,
-                width: { min: 80, default: 90 },
-                align: "end",
-                cell: (group) => number(group.hostDetails.length),
-              },
-              // what a search found in a group, while nothing stands open; its description stands in its detail
-              ...(props.search && !props.group && !props.host
-                ? [
-                    {
-                      title: t().found,
-                      width: { min: 180, default: 280 },
-                      cell: (group: IpaHostgroup & { hostDetails: IpaHost[] }) => foundHosts(group),
-                      drop: true,
-                    },
-                  ]
-                : []),
-            ]}
-          />
+        <Show when={sections().length > 0} fallback={<p class="ih-none">{t().noMatch}</p>}>
+          <For each={sections()}>
+            {(section, index) => (
+              <>
+                {groupHead(section.group, section.hosts, index() === 0)}
+                <For each={section.hosts}>{(host) => hostRow(host)}</For>
+              </>
+            )}
+          </For>
+        </Show>
+        <Show when={emptyGroups().length > 0}>
+          <div class="ih-eg">
+            <Icon name="stack-2" />
+            <span>{t().emptyGroups({ count: emptyGroups().length })}</span>
+            <For each={emptyGroups()}>
+              {(cn, index) => (
+                <>
+                  <Show when={index() > 0}>
+                    <span class="ih-sep">·</span>
+                  </Show>
+                  <a href={href({ group: cn })}>{cn}</a>
+                </>
+              )}
+            </For>
+          </div>
         </Show>
       </Show>
       <Show when={props.paging.pages > 1}>
-        <Bar
-          start={<Text type="meta">{`${number(props.paging.page)} / ${number(props.paging.pages)}`}</Text>}
-          end={
-            <>
-              <Button
-                icon="chevron-left"
-                href={href({ page: props.paging.page - 1 })}
-                disabled={props.paging.page <= 1}
-                label={t().previous}
-              />
-              <Button
-                icon="chevron-right"
-                href={href({ page: props.paging.page + 1 })}
-                disabled={props.paging.page >= props.paging.pages}
-                label={t().next}
-              />
-            </>
-          }
-        />
+        <div class="ih-pages">
+          <span>{`${number(props.paging.page)} / ${number(props.paging.pages)}`}</span>
+          <Button
+            variant="ghost"
+            icon="chevron-left"
+            href={href({ page: props.paging.page - 1 })}
+            disabled={props.paging.page <= 1}
+            label={t().previous}
+          />
+          <Button
+            variant="ghost"
+            icon="chevron-right"
+            href={href({ page: props.paging.page + 1 })}
+            disabled={props.paging.page >= props.paging.pages}
+            label={t().next}
+          />
+        </div>
       </Show>
-    </Pane>
+      <div class="ih-tail" />
+    </nav>
   );
 
-  const groupRecord = (group: IpaHostgroup & { hostDetails: IpaHost[]; hostTotal: number }, paging: { page: number; pages: number }) => (
-    <Pane
-      detail
-      label={group.cn}
-      back={{ label: t().hostgroups, href: href({ group: null }) }}
-      head={
-        <Bar
-          start={<Text type="lead">{group.cn}</Text>}
-          end={
-            <>
-              <Menu
-                label={t().moreActionsFor({ name: group.cn })}
-                items={[{ label: t().delete, icon: "trash", danger: true, onClick: () => void deleteGroup(group.cn) }]}
-              />
-              <Button
-                icon="pencil"
-                onClick={() => (setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" }))}
-              >
-                {t().edit}
-              </Button>
-              <Button variant="ghost" icon="x" label={t().close} href={href({ group: null })} />
-            </>
-          }
-        />
-      }
-    >
-      <Cells>
-        <Cells.Cell
-          icon="server"
-          label={t().hosts}
-          // the count only: the hosts stand by name in their section below
-          value={number(group.hostTotal)}
-        />
-        <Cells.Cell
-          icon="key-off"
-          label={t().noKeys}
-          value={number(keyless(group))}
-          meta={keyless(group) > 0 ? t().onThisPage : t().allHaveKeys}
-        />
-        <Cells.Cell
-          icon="folders"
-          label={t().nested}
-          // the count only: the groups inside stand by name in the details below
-          value={number(group.hostgroups.length)}
-        />
-      </Cells>
-      <Show when={group.description || group.hostgroups.length > 0}>
-        <Section title={t().details}>
-          <Facts
-            items={[
-              ...(group.description ? [{ label: t().description, value: group.description }] : []),
-              // the sub-groups by name; the strip above counts them
-              ...(group.hostgroups.length > 0 ? [{ label: t().nested, value: group.hostgroups.join(", ") }] : []),
-            ]}
-          />
-        </Section>
+  const empty = () => (
+    <div class="ih-empty">
+      <span class="ih-ic">
+        <Icon name="server" />
+      </span>
+      <div>
+        <h2>{t().emptyTitle}</h2>
+        <p class="ih-t2">{t().emptyText({ schedule: scheduleWords() })}</p>
+        <div class="ih-acts">
+          <Button variant="primary" icon="refresh" onClick={() => void sync()}>
+            {t().syncNow}
+          </Button>
+          <Button variant="ghost" onClick={() => void openSchedule()}>
+            {t().changeSchedule}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  /** The head of an open record: its sign, name, line and deeds, its three figures and its one problem. */
+  const recordHead = (record: {
+    icon: string;
+    group?: boolean;
+    name: JSX.Element;
+    copy?: string;
+    meta: string;
+    deeds: JSX.Element;
+    figures: { label: string; value: number; warn?: boolean }[];
+    problem?: { title: string; text: string };
+  }) => (
+    <div class="ih-bhead">
+      <div class="ih-top">
+        <span class="ih-sg" data-group={record.group ? "" : undefined}>
+          <Icon name={record.icon} />
+        </span>
+        <div class="ih-who">
+          <h1>
+            <span class="ih-t">{record.name}</span>
+            <Show when={record.copy}>{(value) => <CopyName value={value()} label={t().copyName} />}</Show>
+          </h1>
+          <div class="ih-meta">{record.meta}</div>
+        </div>
+        <div class="ih-acts">{record.deeds}</div>
+      </div>
+      <dl class="ih-bfig">
+        <For each={record.figures}>
+          {(figure) => (
+            <div>
+              <dt>{figure.label}</dt>
+              <dd data-warn={figure.warn ? "" : undefined}>{number(figure.value)}</dd>
+            </div>
+          )}
+        </For>
+      </dl>
+      <Show when={record.problem}>
+        {(problem) => (
+          <div class="ih-prob">
+            <Icon name="key-off" />
+            <div>
+              {problem().title}
+              <span>{problem().text}</span>
+            </div>
+          </div>
+        )}
       </Show>
-      <Section title={t().hostsOfGroup} count={number(group.hostTotal)}>
-        <Show when={group.hostDetails.length > 0} fallback={<Empty icon="server-off" text={t().noHostsInGroup} />}>
-          <List label={t().hostsOfGroup}>
-            <For each={group.hostDetails}>
-              {(host) => hostRow(host, href({ group: group.cn, host: host.fqdn, hostsPage: paging.page }))}
-            </For>
-          </List>
-        </Show>
-        <Show when={paging.pages > 1}>
-          <Bar
-            start={<Text type="meta">{`${number(paging.page)} / ${number(paging.pages)}`}</Text>}
-            end={
-              <>
-                <Button
-                  icon="chevron-left"
-                  href={href({ group: group.cn, hostsPage: paging.page - 1 })}
-                  disabled={paging.page <= 1}
-                  label={t().previous}
-                />
-                <Button
-                  icon="chevron-right"
-                  href={href({ group: group.cn, hostsPage: paging.page + 1 })}
-                  disabled={paging.page >= paging.pages}
-                  label={t().next}
-                />
-              </>
-            }
-          />
-        </Show>
-      </Section>
-    </Pane>
+    </div>
   );
 
   const hostRecord = (host: IpaHost) => {
-    // back to the group's page this host was opened from
+    // back to the group this host was opened from
     const back = openGroup() ? href({ group: openGroup(), host: null, hostsPage: props.group?.paging.page }) : href({ host: null });
     return (
-      <Pane
-        detail
-        label={host.fqdn}
-        back={{ label: openGroup() ?? (props.tab === "groups" ? t().hostgroups : t().ungroupedHosts), href: back }}
-        head={
-          <Bar
-            start={<Text type="lead">{host.fqdn}</Text>}
-            end={
-              <>
-                <Menu
-                  label={t().moreActionsFor({ name: host.fqdn })}
-                  items={[{ label: t().delete, icon: "trash", danger: true, onClick: () => void deleteHost(host.fqdn) }]}
-                />
-                <Button
-                  icon="pencil"
-                  onClick={() => {
-                    setFailure(null);
-                    setMacErrors([]);
-                    setHostDraft({
-                      description: host.description ?? "",
-                      locality: host.locality ?? "",
-                      location: host.location ?? "",
-                      macs: [...host.macAddress],
-                    });
-                  }}
-                >
-                  {t().edit}
-                </Button>
-                <Button variant="ghost" icon="x" label={t().close} href={back} />
-              </>
-            }
-          />
-        }
-      >
-        <Show when={host.sshFingerprints.length === 0}>
-          <Notice tone="warn" title={t().noKeysTitle}>
-            {t().noKeysText}
-          </Notice>
-        </Show>
-        <Cells>
-          <Cells.Cell
-            icon="folders"
-            label={t().memberOf}
-            // the count only: the groups stand by name in their section below
-            value={number(host.memberofHostgroup.length)}
-          />
-          <Cells.Cell
-            icon="key"
-            label={t().sshKeys}
-            value={number(host.sshFingerprints.length)}
-            meta={
-              [...new Set(host.sshFingerprints.map((fingerprint) => readFingerprint(fingerprint).type).filter(Boolean))].join(", ") ||
-              t().noKeys
-            }
-          />
-          <Cells.Cell
-            icon="network"
-            label={t().macAddressesLabel}
-            // the count only: the addresses stand with copy in the details below
-            value={number(host.macAddress.length)}
-          />
-        </Cells>
-        <Section title={t().details}>
-          <Facts
-            items={[
-              { label: t().host, value: host.fqdn, mono: true, copy: host.fqdn },
-              ...(host.description ? [{ label: t().description, value: host.description }] : []),
-              ...(place(host) ? [{ label: t().location, value: place(host) }] : []),
-              ...(host.platform || host.osVersion
-                ? [{ label: t().platform, value: [host.osVersion, host.platform].filter(Boolean).join(" · ") }]
-                : []),
-              ...host.macAddress.map((mac, index) => ({
-                label: index === 0 ? t().macAddressesLabel : "",
-                value: mac,
-                mono: true,
-                copy: mac,
-              })),
-            ]}
-          />
-        </Section>
-        <Section
-          title={t().memberOf}
-          actions={
-            host.memberofHostgroup.length > 0
-              ? [{ label: t().addToGroup, icon: "folder-plus", onClick: () => (setFailure(null), setAdding([])) }]
-              : undefined
-          }
-        >
-          <Show
-            when={host.memberofHostgroup.length > 0}
-            fallback={
-              <Empty
-                icon="folder-off"
-                text={t().noGroupYet}
-                action={{ label: t().addToGroup, icon: "folder-plus", onClick: () => (setFailure(null), setAdding([])) }}
-              />
-            }
-          >
-            <List label={t().memberOf}>
-              <For each={host.memberofHostgroup}>
-                {(cn) => (
-                  <Row
-                    icon="folders"
-                    lines={[cn]}
-                    href={href({ group: cn })}
-                    end={
-                      <Button variant="ghost" icon="folder-minus" onClick={() => void removeFromGroup(host.fqdn, cn)}>
-                        {t().remove}
-                      </Button>
-                    }
+      <Pane detail label={host.fqdn} back={{ label: openGroup() ?? t().hosts, href: back }}>
+        <Canvas label={host.fqdn}>
+          <section class="ih ih-det" style={{ "--ih-app": props.accent }}>
+            {recordHead({
+              icon: osIcon(host.osVersion),
+              name: hostName(host.fqdn),
+              copy: host.fqdn,
+              meta: [host.description, place(host), system(host)].filter(Boolean).join(" · "),
+              deeds: (
+                <>
+                  <Button icon="pencil" onClick={() => editHost(host)}>
+                    {t().edit}
+                  </Button>
+                  <Menu
+                    label={t().moreActionsFor({ name: host.fqdn })}
+                    items={[{ label: t().deleteHost, icon: "trash", danger: true, onClick: () => void deleteHost(host) }]}
                   />
-                )}
-              </For>
-            </List>
-          </Show>
-        </Section>
-        <Show when={host.sshFingerprints.length > 0}>
-          <Section title={t().sshFingerprints}>
-            {/* k2b-ui gap: Facts mono breaks an ID or hash at any sign; IDs need one line with an ellipsis and copy (DP).
-                The key's comment is a quiet line of its own, so a name like root@host never breaks mid-word. */}
-            <Facts
-              items={host.sshFingerprints.map((fingerprint) => {
-                const key = readFingerprint(fingerprint);
-                return {
-                  label: key.type ?? t().sshKey,
-                  value: key.hash,
-                  hint: key.comment || undefined,
-                  mono: true,
-                  copy: key.hash,
-                };
-              })}
-            />
-          </Section>
-        </Show>
+                  <span class="ih-close">
+                    <Button variant="ghost" icon="x" label={t().close} href={back} />
+                  </span>
+                </>
+              ),
+              figures: [
+                { label: t().memberOf, value: host.memberofHostgroup.length },
+                { label: t().macAddressesLabel, value: host.macAddress.length },
+                { label: t().sshKeys, value: host.sshFingerprints.length, warn: keyless(host) },
+              ],
+              problem: keyless(host) ? { title: t().noKeyTitle, text: t().noKeyText } : undefined,
+            })}
+            <div class="ih-dbody">
+              <div class="ih-sec">
+                <div class="ih-sh">
+                  <h2>{t().details}</h2>
+                </div>
+                <dl class="ih-facts">
+                  <dt>{t().description}</dt>
+                  <dd data-none={host.description ? undefined : ""}>{host.description ?? t().none}</dd>
+                  <dt>{t().locality}</dt>
+                  <dd data-none={host.locality ? undefined : ""}>{host.locality ?? t().none}</dd>
+                  <dt>{t().location}</dt>
+                  <dd data-none={host.location ? undefined : ""}>{host.location ?? t().none}</dd>
+                  <dt>{t().system}</dt>
+                  <dd data-none={host.osVersion ? undefined : ""}>{host.osVersion ?? t().unknown}</dd>
+                  <dt>{t().platform}</dt>
+                  <dd class="ih-mono">{host.platform ?? "–"}</dd>
+                </dl>
+              </div>
+              <div class="ih-sec" data-right="">
+                <div class="ih-sh">
+                  <h2>{t().memberOf}</h2>
+                  <span class="ih-c">{number(host.memberofHostgroup.length)}</span>
+                  <span class="ih-end">
+                    <Button variant="ghost" icon="plus" onClick={() => (setFailure(null), setAdding([]))}>
+                      {t().addToGroup}
+                    </Button>
+                  </span>
+                </div>
+                <Show when={host.memberofHostgroup.length > 0} fallback={<p class="ih-note">{t().noGroupYet}</p>}>
+                  <For each={host.memberofHostgroup}>
+                    {(cn) => (
+                      <div class="ih-vrow">
+                        <span class="ih-gs" data-sm="">
+                          <Icon name="stack-2" />
+                        </span>
+                        <a class="ih-b" href={href({ group: cn })}>
+                          <b>{cn}</b>
+                          <Show when={props.groups.find((group) => group.cn === cn)?.description}>
+                            {(description) => <em> · {description()}</em>}
+                          </Show>
+                        </a>
+                        <span class="ih-x">
+                          <Button variant="ghost" icon="minus" onClick={() => void removeFromGroup(host.fqdn, cn)}>
+                            {t().remove}
+                          </Button>
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </Show>
+              </div>
+              <div class="ih-sec">
+                <div class="ih-sh">
+                  <h2>{t().macAddressesLabel}</h2>
+                  <span class="ih-c">{number(host.macAddress.length)}</span>
+                </div>
+                <Show when={host.macAddress.length > 0} fallback={<p class="ih-note">{t().noMacYet}</p>}>
+                  <For each={host.macAddress}>
+                    {(mac) => (
+                      <div class="ih-vrow">
+                        <span class="ih-b ih-mono">{mac}</span>
+                        <CopyName value={mac} label={t().copyValue({ value: mac })} />
+                      </div>
+                    )}
+                  </For>
+                </Show>
+              </div>
+              <Show when={host.sshFingerprints.length > 0}>
+                <div class="ih-sec">
+                  <div class="ih-sh">
+                    <h2>{t().sshKeys}</h2>
+                    <span class="ih-c">{number(host.sshFingerprints.length)}</span>
+                  </div>
+                  <For each={host.sshFingerprints}>
+                    {(fingerprint) => {
+                      const key = readFingerprint(fingerprint);
+                      return (
+                        <div class="ih-vrow" data-key="">
+                          <span class="ih-r ih-mono">{keyType(key.type) ?? t().sshKey}</span>
+                          <span class="ih-b">
+                            <span class="ih-mono">{key.hash}</span>
+                            <Show when={key.comment}>
+                              <span class="ih-cmt">{key.comment}</span>
+                            </Show>
+                          </span>
+                          <CopyName value={key.hash} label={t().copyValue({ value: key.type ?? t().sshKey })} />
+                        </div>
+                      );
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
+            <div class="ih-srcline">
+              <Icon name="arrows-exchange" />
+              {props.figures.lastSyncedAt ? t().mirrored({ when: when(props.figures.lastSyncedAt) }) : t().mirroredNever}
+            </div>
+          </section>
+        </Canvas>
         <Dialog
           title={t().addToGroup}
           open={adding() !== null}
@@ -832,106 +1041,146 @@ export default function HostsScreen(props: HostsScreenProps) {
           <Text type="meta" muted>
             {(hostDraft()?.macs.length ?? 0) === 0 ? t().noMac : t().macHint}
           </Text>
-          <Bar
-            end={
-              <Button icon="plus" onClick={() => setHostDraft((draft) => draft && { ...draft, macs: [...draft.macs, ""] })}>
-                {t().addMac}
-              </Button>
-            }
-          />
+          <Button icon="plus" onClick={() => setHostDraft((draft) => draft && { ...draft, macs: [...draft.macs, ""] })}>
+            {t().addMac}
+          </Button>
         </Dialog>
+      </Pane>
+    );
+  };
+
+  const groupRecord = (group: Group & { hostTotal: number }, paging: { page: number; pages: number }) => {
+    const hosts = [...group.hostDetails].sort(byName);
+    const back = href({ group: null });
+    return (
+      <Pane detail label={group.cn} back={{ label: t().hosts, href: back }}>
+        <Canvas label={group.cn}>
+          <section class="ih ih-det" style={{ "--ih-app": props.accent }}>
+            {recordHead({
+              icon: "stack-2",
+              group: true,
+              name: group.cn,
+              meta: group.description ?? t().noDescription,
+              deeds: (
+                <>
+                  <Button
+                    icon="pencil"
+                    onClick={() => (setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" }))}
+                  >
+                    {t().edit}
+                  </Button>
+                  <Menu
+                    label={t().moreActionsFor({ name: group.cn })}
+                    items={[{ label: t().deleteGroup, icon: "trash", danger: true, onClick: () => void deleteGroup(group.cn) }]}
+                  />
+                  <span class="ih-close">
+                    <Button variant="ghost" icon="x" label={t().close} href={back} />
+                  </span>
+                </>
+              ),
+              figures: [
+                { label: t().hosts, value: group.hostTotal },
+                { label: t().nested, value: group.hostgroups.length },
+                { label: t().filterNoKey, value: hosts.filter(keyless).length, warn: hosts.some(keyless) },
+              ],
+            })}
+            <div class="ih-dbody">
+              <div class="ih-sec">
+                <div class="ih-sh">
+                  <h2>{t().hosts}</h2>
+                  <span class="ih-c">{number(group.hostTotal)}</span>
+                </div>
+                <Show when={hosts.length > 0} fallback={<p class="ih-note">{t().noHostsInGroup}</p>}>
+                  <For each={hosts}>
+                    {(host) => (
+                      <a class="ih-vrow" href={href({ group: group.cn, host: host.fqdn, hostsPage: paging.page })}>
+                        {sign(osIcon(host.osVersion), host.osVersion ?? t().unknown)}
+                        <span class="ih-b">{hostName(host.fqdn)}</span>
+                        <span class="ih-r ih-pl">{place(host)}</span>
+                        <span class="ih-k">{keyCell(host)}</span>
+                      </a>
+                    )}
+                  </For>
+                </Show>
+                <Show when={paging.pages > 1}>
+                  <div class="ih-pages">
+                    <span>{`${number(paging.page)} / ${number(paging.pages)}`}</span>
+                    <Button
+                      variant="ghost"
+                      icon="chevron-left"
+                      href={href({ group: group.cn, hostsPage: paging.page - 1 })}
+                      disabled={paging.page <= 1}
+                      label={t().previous}
+                    />
+                    <Button
+                      variant="ghost"
+                      icon="chevron-right"
+                      href={href({ group: group.cn, hostsPage: paging.page + 1 })}
+                      disabled={paging.page >= paging.pages}
+                      label={t().next}
+                    />
+                  </div>
+                </Show>
+                <p class="ih-note">{t().addHostNote}</p>
+              </div>
+              <div class="ih-sec" data-right="">
+                <div class="ih-sh">
+                  <h2>{t().nested}</h2>
+                  <span class="ih-c">{number(group.hostgroups.length)}</span>
+                </div>
+                <For each={group.hostgroups}>
+                  {(sub) => {
+                    const found = props.groups.find((candidate) => candidate.cn === sub);
+                    return (
+                      <a class="ih-vrow" href={href({ group: sub })}>
+                        <span class="ih-gs" data-sm="">
+                          <Icon name="stack-2" />
+                        </span>
+                        <span class="ih-b">
+                          <b>{sub}</b>
+                          <Show when={found?.description}>{(description) => <em> · {description()}</em>}</Show>
+                        </span>
+                        <Show when={found}>{(match) => <span class="ih-r">{t().hostCount({ count: match().hostDetails.length })}</span>}</Show>
+                      </a>
+                    );
+                  }}
+                </For>
+                <p class="ih-note">{t().nestedNote({ cn: group.cn })}</p>
+              </div>
+            </div>
+          </section>
+        </Canvas>
       </Pane>
     );
   };
 
   const missing = (text: string) => (
     <Pane detail label={text} back={{ label: t().hosts, href: href({ group: null, host: null }) }}>
-      <Empty icon="file-off" text={text} action={{ label: t().hosts, href: href({ group: null, host: null }) }} />
+      <Notice tone="warn">{text}</Notice>
     </Pane>
   );
 
   return (
     <AdminWorkspace
       nav={props.nav}
-      detail={props.group || props.host ? 460 : undefined}
-      // the groups list floats "Neue Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state.
-      // With a group or host open there is none: on the phone it is a page of its own with back and its deeds in its
-      // head
-      primary={
-        emptyMirror()
-          ? undefined
-          : props.tab === "groups" && !props.group && !props.host
-            ? {
-                label: t().newGroup,
-                icon: "folder-plus",
-                onClick: () => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" })),
-              }
-            : undefined
-      }
-      head={
-        <Bar
-          start={
-            <Tabs
-              label={t().views}
-              items={[
-                {
-                  label: t().hostgroups,
-                  icon: "folders",
-                  href: href({ tab: "groups", group: null, host: null }),
-                  count: number(props.figures.groupsAll),
-                  current: props.tab === "groups",
-                },
-                {
-                  label: t().ungrouped,
-                  icon: "server-off",
-                  href: href({ tab: "ungrouped", group: null, host: null }),
-                  count: number(props.figures.ungroupedAll),
-                  current: props.tab === "ungrouped",
-                },
-              ]}
-            />
-          }
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchLabel}
-                placeholder={t().search}
-                value={props.search}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
-                  if (event.key === "Escape" && input.value) location.assign(href({ search: "", group: null, host: null }));
-                }}
-              />
-              {/* the head keeps the search and the one create action; syncing is rarer and waits in "…" */}
-              <Menu
-                label={t().moreActions}
-                items={[
-                  { label: t().syncNow, icon: "refresh", onClick: () => void sync() },
-                  { label: t().syncSettings, icon: "settings", onClick: () => void openSchedule() },
-                ]}
-              />
-              {/* an empty mirror's way on stands in its empty state, not a second time in the head */}
-              <Show when={!emptyMirror() && props.tab === "groups"}>
-                <Button
-                  variant="primary"
-                  icon="folder-plus"
-                  floats
-                  onClick={() => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" }))}
-                >
-                  {t().newGroup}
-                </Button>
-              </Show>
-            </>
-          }
-        />
-      }
+      // the table keeps the whole width while nothing is open; a record opens beside it
+      detail={props.group || props.host ? 400 : undefined}
+      // the list floats "Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state. With a
+      // group or host open there is none: on the phone the record is a page of its own
+      primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
     >
       <Pane.Split>
-        {list()}
+        <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 360, default: 560 } : undefined}>
+          <Canvas label={t().hosts}>
+            <div class="ih" data-open={props.group || props.host ? "" : undefined} style={{ "--ih-app": props.accent }}>
+              <Show when={!emptyMirror()} fallback={empty()}>
+                {band()}
+                {toolbar()}
+                {list()}
+              </Show>
+            </div>
+          </Canvas>
+        </Pane>
         <Show when={props.host}>
           {(open) => (
             <Show when={open().found} fallback={missing(t().hostNotFound)}>

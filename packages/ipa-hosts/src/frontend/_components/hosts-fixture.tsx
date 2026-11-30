@@ -4,9 +4,9 @@ import HostsScreen from "./HostsScreen";
 import { denseGroups, denseUngrouped, worstGroups, worstUngrouped } from "./hosts-fixture-data";
 
 // Invented hosts for render and browser tests: no production data. `worst` carries long names, many MAC addresses and
-// groups, missing fields and five-digit counts; `empty` has nothing mirrored yet.
+// groups, missing fields and five-digit counts; `empty` has nothing mirrored yet; `overdue` missed its syncs.
 
-export type HostsFixtureData = "normal" | "worst" | "empty";
+export type HostsFixtureData = "normal" | "worst" | "empty" | "overdue";
 
 const nav: NavProps = {
   title: "Administration",
@@ -26,23 +26,26 @@ export const HostsFixture = (props: { search: string; data?: HostsFixtureData; n
   const everyHost = [...groups.flatMap((group) => group.hostDetails), ...ungrouped];
   const groupName = params.get("group");
   const fqdn = params.get("host");
+  const filter = params.get("filter");
   return (
     <LocaleProvider locale="de">
       <HostsScreen
         nav={props.nav ?? nav}
-        tab={params.get("tab") === "ungrouped" ? "ungrouped" : "groups"}
         search={params.get("search") ?? ""}
+        filter={filter === "ungrouped" || filter === "nokey" ? filter : null}
+        grouping={params.get("by") === "none" ? "none" : "group"}
         figures={{
-          groups: data === "worst" ? 12_345 : groups.length,
           hostsTotal: data === "worst" ? 123_456 : everyHost.length,
-          ungrouped: data === "worst" ? 24_691 : ungrouped.length,
           ungroupedAll: data === "worst" ? 24_691 : ungrouped.length,
           groupsAll: data === "worst" ? 12_345 : groups.length,
-          // twelve minutes ago, whatever day the picture is made
-          lastSyncedAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+          // twelve minutes ago (three hours for `overdue`), whatever day the picture is made
+          lastSyncedAt: data === "empty" ? null : new Date(Date.now() - (data === "overdue" ? 180 : 12) * 60 * 1000).toISOString(),
+          overdue: data === "overdue",
           withoutKeys: data === "worst" ? 3_210 : everyHost.filter((host) => host.sshFingerprints.length === 0).length,
-          firstWithoutKeys: everyHost.find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+          firstWithoutKeys: [...everyHost].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+          firstUngrouped: [...ungrouped].sort((a, b) => a.fqdn.localeCompare(b.fqdn))[0]?.fqdn ?? null,
         }}
+        cron="*/5 * * * *"
         accent="#7e22ce"
         groups={groups}
         ungrouped={ungrouped}
