@@ -385,7 +385,7 @@
 }
 .cpo-stmt {
   font-weight: 500;
-  color: var(--k2-n900);
+  color: var(--k2-text);
   flex: 1;
   min-width: 0;
 }

@@ -227,7 +227,8 @@ export function createPolicyEditor(props: CodePolicyEditorProps) {
     /** The values of a row: "As default" first for a group, then the three values. */
     columns: (): Cell[] => [...(props.groupId ? (["inherit"] as const) : []), ...VALUES],
     askRows: () => CODE_POLICY_ROW_GROUPS.find((group) => group.key === "grpAsk")?.rows ?? [],
-    groupName: (id: string) => props.groups.find((group) => group.id === id)?.name ?? id,
+    /** The name of a group with its own rules; null for a rule whose group this list does not name. */
+    groupName: (id: string): string | null => props.groups.find((group) => group.id === id)?.name ?? null,
     /** How the folded rows stand, value by value: "Lesen und Nur für die eigene Person: Automatisch · …". */
     foldedSummary: () => {
       const list = new Intl.ListFormat(locale(), { type: "conjunction" });

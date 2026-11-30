@@ -36,7 +36,12 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
     const deviations = () =>
       e.groupId
         ? []
-        : e.draft().rules.filter((rule): rule is CodePolicyRule & { groupId: string } => rule.groupId !== null && rule.row === row);
+        : e
+            .draft()
+            .rules.filter(
+              (rule): rule is CodePolicyRule & { groupId: string } =>
+                rule.groupId !== null && rule.row === row && e.groupName(rule.groupId) !== null,
+            );
     return (
       <div class="cpo-prow">
         <div>

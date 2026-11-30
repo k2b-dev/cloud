@@ -108,52 +108,33 @@ export default function PolicyScreen(props: PolicyScreenProps) {
   const when = (iso: string) => formatDateTime(iso, props.dateConfig);
   const [picking, setPicking] = createSignal(false);
 
-  /** Who changed which row from what to what, newest first (mockup `.ctx` "Zuletzt geändert"). */
-  const recentChanges = (): JSX.Element => {
+  /** Who changed which row from what to what, newest first (mockup `.ctx` "Zuletzt geändert"), as words for each entry. */
+  const recentChanges = () => {
     const presetLabel = (preset: string) =>
       ({ off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom })[preset] ?? preset;
     const value = (cell: CodePolicyValue | null) => (cell ? t().value({ value: cell }) : t().unset);
-    const entries = ok(props.history) ? props.history.items : [];
-    return (
-      <For each={entries} fallback={<p class="cpo-muted">{t().historyEmptySub}</p>}>
-        {(entry) => {
-          // one change reads "Ins Internet (Werkstatt)" with "Automatisch → Nie"; more name the first two and count
-          const steps = [
-            ...(entry.preset
-              ? [{ what: t().presets, how: `${presetLabel(entry.preset.before)} → ${presetLabel(entry.preset.after)}` }]
-              : []),
-            ...entry.changes.map((change) => ({
-              what: t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group }),
-              how: `${value(change.before)} → ${value(change.after)}`,
-            })),
-          ];
-          const what = `${steps
-            .slice(0, 2)
-            .map((step) => step.what)
-            .join(", ")}${steps.length > 2 ? ` ${t().confirmMore({ n: steps.length - 2 })}` : ""}`;
-          const how = steps.length === 1 ? (steps[0]?.how ?? "") : t().changes({ n: steps.length });
-          return (
-            <div class="cpo-hist">
-              <Avatar name={entry.by ?? t().unknownAuthor} decorative />
-              <div class="cpo-b">
-                <div>{what}</div>
-                <div class="cpo-w">{`${entry.by ?? t().unknownAuthor} · ${how}`}</div>
-              </div>
-              <span class="cpo-w">
-                {
-                  // a day of this year, short, as the mockup has it ("29.11.")
-                  new Intl.DateTimeFormat(props.dateConfig.locale, {
-                    day: "2-digit",
-                    month: "2-digit",
-                    timeZone: props.dateConfig.timeZone,
-                  }).format(new Date(entry.at))
-                }
-              </span>
-            </div>
-          );
-        }}
-      </For>
-    );
+    // a day of this year, short, as the mockup has it ("29.11.")
+    const day = new Intl.DateTimeFormat(props.dateConfig.locale, { day: "2-digit", month: "2-digit", timeZone: props.dateConfig.timeZone });
+    return (ok(props.history) ? props.history.items : []).map((entry) => {
+      // one change reads "Ins Internet (Werkstatt)" with "Automatisch → Nie"; more name the first two and count
+      const steps = [
+        ...(entry.preset ? [{ what: t().presets, how: `${presetLabel(entry.preset.before)} → ${presetLabel(entry.preset.after)}` }] : []),
+        ...entry.changes.map((change) => ({
+          what: t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group }),
+          how: `${value(change.before)} → ${value(change.after)}`,
+        })),
+      ];
+      const by = entry.by ?? t().unknownAuthor;
+      return {
+        by,
+        what: `${steps
+          .slice(0, 2)
+          .map((step) => step.what)
+          .join(", ")}${steps.length > 2 ? ` ${t().confirmMore({ n: steps.length - 2 })}` : ""}`,
+        how: `${by} · ${steps.length === 1 ? (steps[0]?.how ?? "") : t().changes({ n: steps.length })}`,
+        day: day.format(new Date(entry.at)),
+      };
+    });
   };
 
   const policyPane = (): JSX.Element => (
@@ -183,7 +164,18 @@ export default function PolicyScreen(props: PolicyScreenProps) {
                     <i class="ti ti-history" aria-hidden="true" />
                     {t().recentChanges}
                   </h2>
-                  {recentChanges()}
+                  <For each={recentChanges()} fallback={<p class="cpo-muted">{t().historyEmptySub}</p>}>
+                    {(entry) => (
+                      <div class="cpo-hist">
+                        <Avatar name={entry.by} decorative />
+                        <div class="cpo-b">
+                          <div>{entry.what}</div>
+                          <div class="cpo-w">{entry.how}</div>
+                        </div>
+                        <span class="cpo-w">{entry.day}</span>
+                      </div>
+                    )}
+                  </For>
                   <p class="cpo-note">
                     <a class="cpo-link" href={codeAreaHref({ sec: "history" })}>
                       {t().history}
