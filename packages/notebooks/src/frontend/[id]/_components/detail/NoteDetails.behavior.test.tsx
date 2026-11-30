@@ -26,15 +26,42 @@ describe("the note details on v2: recovery and pagination", () => {
   let dom: DomTestHarness;
   let answer: (url: URL) => Response | Promise<Response>;
   let requests: URL[];
+  let versionReads: URL[];
+  let answerVersion: (url: URL) => Response | Promise<Response>;
+  let postedComments: Record<string, unknown>[] = [];
   const originalFetch = globalThis.fetch;
   beforeAll(() => {
     dom = createDomTestHarness();
     globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
+      async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://localhost");
         // The comments list reads its own route when a comment changes; it is not what these tests count.
         if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments/page")
-          return Response.json({ items: [], page: 1, perPage: 30, total: 0, hasNext: false });
+          return Response.json({ items: postedComments, page: 1, perPage: 30, total: postedComments.length, hasNext: false });
+        if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments" && init?.method === "POST") {
+          const content = (JSON.parse(String(init.body)) as { content: string }).content;
+          const posted = {
+            id: `posted${postedComments.length}`,
+            notebookId: "Book01",
+            noteId: "Note01",
+            authorUserId: "me",
+            authorDisplayName: "Anna Becker",
+            authorAvatarHash: null,
+            content,
+            createdAt: now,
+            updatedAt: now,
+            canEdit: true,
+            canDelete: true,
+          };
+          postedComments = [posted, ...postedComments];
+          return Response.json(posted, { status: 201 });
+        }
+        // The map reads the text of a day ago once when it opens (direction B's dots); counted on its own.
+        if (/^\/api\/notebooks\/Book01\/notes\/Note0[12]\/version-before$/.test(url.pathname)) {
+          versionReads.push(url);
+          return answerVersion(url);
+        }
+        if (url.pathname === "/api/notebooks/Book01/access/members") return Response.json([]);
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
         expect(["Note01", "Note02"]).toContain(url.searchParams.get("note") ?? "");
@@ -47,7 +74,10 @@ describe("the note details on v2: recovery and pagination", () => {
   beforeEach(() => {
     setSystemTime(new Date(now));
     requests = [];
+    versionReads = [];
+    postedComments = [];
     answer = () => Response.json({ data: [], nextCursor: null });
+    answerVersion = () => Response.json({ version: null });
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -58,7 +88,7 @@ describe("the note details on v2: recovery and pagination", () => {
     dom.cleanup();
   });
 
-  const renderPanel = async (initiallyOpen = true) => {
+  const renderPanel = async (initiallyOpen = true, overrides: Record<string, unknown> = {}) => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: Panel } = await import("./NoteDetails");
     return render(
@@ -94,6 +124,7 @@ describe("the note details on v2: recovery and pagination", () => {
               initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
               dateConfig: { locale: "de", timeZone: "UTC" },
               now: "2026-10-16T19:30:00.000Z",
+              ...overrides,
             });
           },
         }),
@@ -107,7 +138,12 @@ describe("the note details on v2: recovery and pagination", () => {
     [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"], .nb-dsec')].find(
       (item) => item.querySelector("h3")?.firstChild?.textContent?.trim() === title,
     );
-  const rows = () => [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+  // The activity stands under "Mehr zu dieser Notiz" (direction B): the rows open that list when they are asked for.
+  const openMore = () => dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="more"]')?.click();
+  const rows = () => {
+    if (!section("Aktivität")) openMore();
+    return [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+  };
   const lastRow = () => rows().at(-1);
   // The note's own creation closes the timeline: its second line says so.
   const created = () => rows().find((row) => row.querySelector(".k2-row-l2")?.textContent?.trim() === "Notiz erstellt") ?? null;
@@ -117,7 +153,11 @@ describe("the note details on v2: recovery and pagination", () => {
       .filter((row) => row !== created())
       .map((row) => row.querySelector(".k2-row-title")?.textContent?.trim());
   // The last edit and by whom: the meta line in the head.
-  const header = () => dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
+  // The map's head says it; an opened list (the activity under "Mehr") goes back to the map first.
+  const header = () => {
+    dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')?.click();
+    return dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
+  };
   const offlineNotice = () => button("Erneut verbinden") ?? null;
   const pane = () => dom.root.querySelector('[data-k2-part="Pane"]');
 
@@ -176,7 +216,7 @@ describe("the note details on v2: recovery and pagination", () => {
       { id: "termine", text: "Termine", level: 2 },
     ];
     const sendOutline = (items: typeof outline) => window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: items }));
-    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".k2-row") ?? [])];
+    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".nb-tn") ?? [])];
     const elements = () => [dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span'), ...outlineRows()];
     const dispose = await renderPanel();
     try {
@@ -282,7 +322,8 @@ describe("the note details on v2: recovery and pagination", () => {
       // The refresh fails: the rows stay, and Retry reads the newest page again, not an older one.
       failing = true;
       updated();
-      await until(() => Boolean(dom.root.querySelector('[role="alert"]')));
+      // the activity and its failure stand under "Mehr zu dieser Notiz"
+      await until(() => rows().length > 0 && Boolean(dom.root.querySelector('[role="alert"]')));
       expect(authors()).toEqual(["Bob Example"]);
       failing = false;
       editor = { name: "Cleo Example", at: "2026-10-16T19:28:00.000Z" };
@@ -416,6 +457,141 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(button("Weniger anzeigen")).toBeDefined();
       expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "older"]);
       expect(button("Ältere laden")).toBeUndefined();
+    } finally {
+      dispose();
+    }
+  });
+
+  // cloud-dev/notebooks-details-v2 v1, direction B: what the map shows and where the rest of the panel went.
+  test("the map reads the text of a day ago once when it opens and marks the sections changed since; new outlines compare again", async () => {
+    const { extractOutline } = await import("./toc");
+    const yesterday = "# Plan\n## Ziele\nAlt\n## Termine\nMontag";
+    answerVersion = () => Response.json({ version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: yesterday } });
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    const dots = () =>
+      [...(section("Inhalt")?.querySelectorAll(".nb-tn") ?? [])]
+        .filter((row) => row.querySelector(".nb-chg"))
+        .map((row) => row.querySelector(".nb-nm")?.textContent);
+    const legend = () => section("Inhalt")?.querySelector(".nb-tleg-key")?.hasAttribute("data-shown");
+    try {
+      await until(() => dots().length > 0);
+      expect(dots()).toEqual(["Ziele"]);
+      expect(legend()).toBe(true);
+      // one read, for the newest version older than a day before now
+      expect(versionReads.map((url) => url.searchParams.get("before"))).toEqual(["2026-10-15T19:30:00.000Z"]);
+      // the editor sends a new outline after a pause: the comparison runs again here, without a read
+      window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nDienstag") }));
+      await until(() => dots().length === 2);
+      window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: extractOutline(yesterday) }));
+      await until(() => dots().length === 0);
+      expect(legend()).toBe(false);
+      // closing and opening the panel again keeps what it read for this note
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Notizdetails schließen"]')!.click();
+      window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
+      await until(() => Boolean(section("Inhalt")));
+      await Bun.sleep(20);
+      expect(versionReads).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a note without a version from a day ago shows no dots", async () => {
+    const { extractOutline } = await import("./toc");
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    try {
+      await until(() => versionReads.length === 1);
+      await Bun.sleep(20);
+      expect(section("Inhalt")?.querySelector(".nb-chg[title]")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  test("Enter in the short list's field sends the comment, and the list shows it", async () => {
+    const dispose = await renderPanel();
+    try {
+      const field = dom.root.querySelector<HTMLInputElement>('.nb-cfield input[placeholder="Kommentieren …"]')!;
+      field.value = "Rampe 1 ist ab Montag gesperrt.";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await until(() => Boolean(section("Kommentare")?.querySelector(".nb-cm")));
+      expect(section("Kommentare")?.querySelector(".nb-cm p")?.textContent).toBe("Rampe 1 ist ab Montag gesperrt.");
+      expect(field.value).toBe("");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("'Mehr zu dieser Notiz' opens in the panel: who may see it, the properties with the key facts; Back returns to the row", async () => {
+    const dispose = await renderPanel(true, {
+      accessVisible: true,
+      canManageAccess: true,
+      initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false },
+      noteAuthors: { createdBy: { kind: "user", id: "paul", displayName: "Paul Wagner", avatarHash: null }, lastEditedBy: null },
+    });
+    try {
+      openMore();
+      await until(() => Boolean(section("Eigenschaften")));
+      await Bun.sleep(0);
+      // the list's head: its way back has the focus, its name, the note it belongs to
+      const back = dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')!;
+      expect(document.activeElement).toBe(back);
+      expect(dom.root.querySelector(".nb-dhead h2")?.textContent).toBe("Mehr zu dieser Notiz");
+      expect(dom.root.querySelector(".nb-dhead .nb-ometa")?.textContent).toBe("Plan");
+      const properties = section("Eigenschaften")!;
+      expect([...properties.querySelectorAll("dt")].map((term) => term.textContent?.trim())).toEqual([
+        "Erstellt",
+        "Umfang",
+        "Kommentare",
+        "Größe",
+      ]);
+      const values = [...properties.querySelectorAll("dd")].map((value) => value.textContent?.replace(/\s+/g, " ").trim());
+      expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
+      expect(values[2]).toBe("3");
+      expect(properties.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
+      expect(section("Zugriff")).toBeDefined();
+      expect(dom.root.textContent).toContain("Zugriff verwalten");
+      expect(section("Aktivität")).toBeDefined();
+      back.click();
+      await until(() => Boolean(section("Inhalt") ?? dom.root.querySelector(".nb-ix")));
+      await Bun.sleep(0);
+      expect(document.activeElement).toBe(dom.root.querySelector('.nb-ix button[data-view="more"]'));
+    } finally {
+      dispose();
+    }
+  });
+
+  test("attachments open in the panel with kind and size, files before images", async () => {
+    const attachment = (id: string, filename: string, mimeType: string) => ({
+      id,
+      kind: mimeType.startsWith("image/") ? ("image" as const) : ("file" as const),
+      filename,
+      mimeType,
+      sizeBytes: 4_400_000,
+      notebookId: "Book01",
+      createdBy: null,
+      createdAt: "2026-10-13T19:30:00.000Z",
+    });
+    const dispose = await renderPanel(true, {
+      attachments: [
+        attachment("img001", "Rampe.png", "image/png"),
+        attachment("pdf001", "Lieferschein.pdf", "application/pdf"),
+        attachment("xls001", "Bestand.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+      ],
+    });
+    try {
+      const row = dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="attachments"]')!;
+      expect(row.querySelector(".nb-ct")?.textContent).toBe("3");
+      row.click();
+      await until(() => Boolean(section("Anhänge")));
+      const rows = [...section("Anhänge")!.querySelectorAll('[data-k2-part="Row"]')];
+      expect(rows.map((item) => item.querySelector(".k2-row-title")?.textContent)).toEqual([
+        "Lieferschein.pdf",
+        "Bestand.xlsx",
+        "Rampe.png",
+      ]);
+      expect(rows[0]?.querySelector(".k2-row-l2")?.textContent).toBe("PDF · 4,2 MB");
     } finally {
       dispose();
     }

@@ -10,7 +10,6 @@ import { clipboard, files } from "@k2b/stdlib/browser";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import {
   type DetailAccessEntry,
-  type DetailLinkItem,
   type DetailPresencePerson,
   type DetailPresenceState,
   fileKindLabel,
@@ -18,13 +17,12 @@ import {
   useLocale,
 } from "@k2b/ui";
 import {
-  Avatar,
   Button,
   Canvas,
   type Fact,
   Facts,
   Failed,
-  List,
+  Input,
   Loading,
   Menu,
   type MenuEntry,
@@ -52,6 +50,19 @@ import { type Attachment, confirmAndDownload } from "../editor/attachments-clien
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import {
+  CommentsPreview,
+  type Face,
+  FaceMark,
+  type IndexRow,
+  IndexSection,
+  LinkList,
+  type LinkRow,
+  type MapRow,
+  OutlineMap,
+  type PreviewComment,
+  TasksOnly,
+} from "./details-map";
 import { useDuplicateNote } from "./duplicate-note";
 import {
   ACTIVE_HEADING_EVENT,
@@ -87,12 +98,17 @@ import {
   TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "./events";
-import NoteCommentsSection from "./NoteCommentsSection";
+import NoteCommentsSection, { createNoteComments } from "./NoteCommentsSection";
 import { openNotePdfDialog } from "./NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./notebook-assistant-launch";
 import { useSaveAsTemplate } from "./save-as-template";
 import type { TaskProgress } from "./tasks";
-import type { TocItem } from "./toc";
+import { extractOutline, type OutlineItem, type TocItem } from "./toc";
+
+/** An outline entry as the editor and the server send it: with its section's tasks and digest where they know them. */
+type OutlineEntry = TocItem & Partial<Pick<OutlineItem, "tasks" | "digest">>;
+/** What the panel shows: the note's map, or one of the lists it opens in place. */
+type DetailView = "main" | "linkedBy" | "linksTo" | "attachments" | "comments" | "more";
 
 export type NoteDetailsProps = {
   presentationMode?: PresentationMode;
@@ -100,7 +116,7 @@ export type NoteDetailsProps = {
   mode: "edit" | "read";
   initiallyOpen: boolean;
   fullWidth: boolean;
-  tocItems: TocItem[];
+  tocItems: OutlineEntry[];
   taskProgress: TaskProgress;
   /** Attachments referenced from the current note's markdown — initial SSR
    *  hydration. Live updates flow through `ATTACHMENTS_UPDATE_EVENT`. */
@@ -143,7 +159,7 @@ type SoftNavigatedDetail = {
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
-  tocItems: TocItem[];
+  tocItems: OutlineEntry[];
   taskProgress: TaskProgress;
   attachments: Attachment[];
   backlinks: Backlink[];
@@ -171,6 +187,27 @@ const NEWEST_ACTIVITY = 4;
 const ACTIVITY_PAGE_SIZE = 10;
 /** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
 const BACKLINKS_PAGE = 100;
+/** The pause in typing after which the backlinks search asks the server. */
+const SEARCH_PAUSE_MS = 250;
+/** Headings the map shows before "n more headings" (mockup B3); the current one always stands. */
+const OUTLINE_OPEN = 12;
+/** The map's tree goes this many levels below its top level, as before (mockup B3: "bis Ebene 3"). */
+const OUTLINE_DEPTH = 2;
+/** "Changed since yesterday" compares with the newest version older than this. */
+const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
+/** The newest comments the short list shows above its field. */
+const PREVIEW_COMMENTS = 1;
+const PHONE = "not all and (min-width: 768px)";
+/** Initials of a comment's author on one of these, by their id, as the mockup colours faces. */
+const FACE_COLORS = ["#0369a1", "#15803d", "#be185d", "#c2410c", "#6d28d9", "#0f766e"];
+const faceColor = (id: string) => FACE_COLORS[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_COLORS.length];
+/** A comment's text in the short list: its words without Markdown's marks. */
+const plainText = (markdown: string) =>
+  markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~#>|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 const NO_AUTHORS: NoteAuthors = { createdBy: null, lastEditedBy: null };
 const isImage = (attachment: Attachment) => attachmentPreviewKind(attachment) === "image";
 /** Words read per minute for the reading time in the properties. */
@@ -209,7 +246,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const duplicateNote = useDuplicateNote(props.notebookId);
   const saveAsTemplate = useSaveAsTemplate(props.notebookId);
   const [open, setOpen] = createSignal(props.initiallyOpen);
-  const [tocItems, setTocItems] = createSignal<TocItem[]>(props.tocItems);
+  const [tocItems, setTocItems] = createSignal<OutlineEntry[]>(props.tocItems);
+  const [view, setView] = createSignal<DetailView>("main");
+  const [outlineExpanded, setOutlineExpanded] = createSignal(false);
   const [activeHeading, setActiveHeading] = createSignal<string | null>(null);
   const [tasks, setTasks] = createSignal<TaskProgress>(props.taskProgress);
   const [noteId, setNoteId] = createSignal(props.noteId);
@@ -224,29 +263,66 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const [backlinksHasNext, setBacklinksHasNext] = createSignal(props.backlinks.length < props.backlinksTotal);
   const [backlinksLoading, setBacklinksLoading] = createSignal(false);
   const [backlinksFailed, setBacklinksFailed] = createSignal(false);
-  /** The next page of backlinks, appended; a note opened meanwhile keeps its own list and its own loading state. */
-  const loadMoreBacklinks = async () => {
+  /** The search the shown backlinks answer ("" for all of them), what is typed into it, and how many it found. */
+  const [backlinksQuery, setBacklinksQuery] = createSignal("");
+  const [linkSearch, setLinkSearch] = createSignal("");
+  const [backlinksFound, setBacklinksFound] = createSignal(props.backlinksTotal);
+  /** The page asked for last, so Retry asks for it again: a further page, or the first of a new search. */
+  let backlinksAsked = { query: "", page: 2 };
+  let backlinksRequest: AbortController | undefined;
+  /**
+   * One page of backlinks from the server, for a search or for all: page 1 replaces the list, a further page is
+   * appended. A newer request cancels an older one; a note opened meanwhile keeps its own list and its own state.
+   */
+  const loadBacklinks = async (query: string, page: number) => {
     const forNote = noteId();
+    backlinksAsked = { query, page };
+    backlinksRequest?.abort();
+    const request = new AbortController();
+    backlinksRequest = request;
     setBacklinksLoading(true);
     setBacklinksFailed(false);
     try {
-      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get({
-        param: { id: props.notebookId, noteId: forNote },
-        query: { page: String(backlinksNextPage()), per_page: String(BACKLINKS_PAGE) },
-      });
+      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
+        {
+          param: { id: props.notebookId, noteId: forNote },
+          query: { page: String(page), per_page: String(BACKLINKS_PAGE), ...(query ? { q: query } : {}) },
+        },
+        { init: { signal: request.signal } },
+      );
       if (!response.ok) throw new Error(`backlinks ${response.status}`);
-      const page = await response.json();
-      if (noteId() !== forNote) return;
-      setBacklinks((loaded) => [...loaded, ...page.data.filter((next) => !loaded.some((known) => known.noteId === next.noteId))]);
-      setBacklinksTotal(page.pagination.total);
-      setBacklinksHasNext(page.pagination.has_next);
-      setBacklinksNextPage((next) => next + 1);
+      const result = await response.json();
+      if (noteId() !== forNote || request.signal.aborted) return;
+      setBacklinks((loaded) =>
+        page === 1 ? result.data : [...loaded, ...result.data.filter((next) => !loaded.some((known) => known.noteId === next.noteId))],
+      );
+      setBacklinksQuery(query);
+      setBacklinksFound(result.pagination.total);
+      if (!query) setBacklinksTotal(result.pagination.total);
+      setBacklinksHasNext(result.pagination.has_next);
+      setBacklinksNextPage(page + 1);
     } catch {
-      if (noteId() === forNote) setBacklinksFailed(true);
+      if (noteId() === forNote && !request.signal.aborted) setBacklinksFailed(true);
     } finally {
-      if (noteId() === forNote) setBacklinksLoading(false);
+      if (backlinksRequest === request) setBacklinksLoading(false);
     }
   };
+  const loadMoreBacklinks = () => loadBacklinks(backlinksQuery(), backlinksNextPage());
+  const retryBacklinks = () => loadBacklinks(backlinksAsked.query, backlinksAsked.page);
+  // The search asks the server after a pause in typing, never on every key.
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  const searchBacklinks = (value: string) => {
+    setLinkSearch(value);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const query = value.trim();
+      if (query !== backlinksQuery() || backlinksFailed()) void loadBacklinks(query, 1);
+    }, SEARCH_PAUSE_MS);
+  };
+  onCleanup(() => {
+    clearTimeout(searchTimer);
+    backlinksRequest?.abort();
+  });
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   const [createdAt, setCreatedAt] = createSignal(props.createdAt);
   const [updatedAt, setUpdatedAt] = createSignal(props.updatedAt);
@@ -395,15 +471,31 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   const downloadFilename = () => `${(noteTitle() || "note").trim() || "note"}.md`;
 
+  // The panel opens on the note's map, never on a list opened the last time.
   const toggleOpen = () => {
     const next = !open();
+    setView("main");
     setOpen(next);
     setDetailPanelOpen(next);
   };
 
   const closePanel = () => {
+    setView("main");
     setOpen(false);
     setDetailPanelOpen(false);
+  };
+
+  /** The head of the panel, to put the focus on its way back when a list opens in place. */
+  let headElement: HTMLDivElement | undefined;
+  /** A list opens in the panel's place with its way back focused; Back returns the focus to the row that opened it. */
+  const openView = (next: DetailView) => {
+    setView(next);
+    queueMicrotask(() => headElement?.querySelector<HTMLButtonElement>("button")?.focus());
+  };
+  const backToMap = () => {
+    const from = view();
+    setView("main");
+    queueMicrotask(() => document.querySelector<HTMLElement>(`.nb-details [data-view="${from}"]`)?.focus());
   };
 
   // Broadcast open state so the editor toolbar's toggle button can flip its
@@ -535,7 +627,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.addEventListener(DUPLICATE_NOTE_EVENT, onDuplicate);
     onCleanup(() => window.removeEventListener(DUPLICATE_NOTE_EVENT, onDuplicate));
     const onTocUpdate = (event: Event) => {
-      const detail = (event as CustomEvent<TocItem[]>).detail;
+      const detail = (event as CustomEvent<OutlineEntry[]>).detail;
       if (Array.isArray(detail)) setTocItems(detail);
     };
     const onActiveHeading = (event: Event) => {
@@ -610,6 +702,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setBacklinksHasNext(detail.backlinks.length < detail.backlinksTotal);
       setBacklinksLoading(false);
       setBacklinksFailed(false);
+      backlinksRequest?.abort();
+      clearTimeout(searchTimer);
+      setBacklinksQuery("");
+      setLinkSearch("");
+      setBacklinksFound(detail.backlinksTotal);
+      setView("main");
+      setOutlineExpanded(false);
       setRelations(detail.relations);
       setActivityExpanded(false);
       const ids = detail.attachments.map((attachment) => attachment.id);
@@ -780,19 +879,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }),
   );
 
-  const linkItem = (link: Backlink): DetailLinkItem => ({
-    id: `${link.notebookId}:${link.noteId}`,
-    title: link.title || t().untitled,
-    href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
-    trailing: link.notebookId !== props.currentNotebookId ? link.notebookName : undefined,
-  });
-
   const words = () => countWords(contentMd());
   const cloudId = useCloudIdCopy();
   const activityHref = (item: NoteActivityItem): string | undefined =>
     item.action.startsWith("comment.") ? undefined : buildVersionsUrl(props.notebookId, noteId());
   const revealComment = (item: NoteActivityItem) => {
     const commentId = typeof item.metadata.commentId === "string" ? item.metadata.commentId : null;
+    // the whole discussion opens in the panel, where the comment is found and focused
+    setView("comments");
     window.dispatchEvent(
       new CustomEvent(REVEAL_COMMENT_EVENT, { detail: { commentId: item.action === "comment.deleted" ? null : commentId } }),
     );
@@ -842,6 +936,18 @@ export default function NoteDetails(props: NoteDetailsProps) {
         : undefined,
   });
   const moreMenu = (): MenuEntry[] => [
+    // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
+    ...(canEditWithAi()
+      ? [
+          {
+            label: t().editWithAi,
+            icon: "sparkles",
+            disabled: offline() || editWithAi.loading(),
+            onClick: () => void editWithAi.mutate(),
+          },
+          "separator" as const,
+        ]
+      : []),
     // Immediate: on a phone the clipboard and a download accept the request only during the tap.
     { label: t().copyContent, icon: "copy", onClick: copyContent },
     { label: t().downloadAsMarkdown, icon: "download", onClick: downloadContent },
@@ -875,40 +981,36 @@ export default function NoteDetails(props: NoteDetailsProps) {
     }
     return t().presenceAlone;
   };
-  /** Who is here, in one line: the others first, then you; at most three names and the rest as a count. */
-  const presenceNames = () => {
-    const people = presencePeople();
-    if (presenceState() === "loading") return t().hereNow;
-    if (people.length === 0) return t().hereNow;
-    const names = [...people.filter((entry) => !entry.self), ...people.filter((entry) => entry.self)].map((entry) =>
-      entry.self ? t().you : entry.name,
-    );
-    return names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
+  /** The others here, writers first: their faces stand in the head, at most three. */
+  const others = createMemo(() => {
+    const people = presencePeople().filter((entry) => !entry.self);
+    return [...people.filter((entry) => entry.activity === "writing"), ...people.filter((entry) => entry.activity !== "writing")];
+  });
+  /**
+   * Who is here, in one line beside the faces (mockup B: "Jonas schreibt, Mara liest"): up to two of the others by first
+   * name and what they do, more as a count ("7 Personen hier"); alone, offline or without presence, what that means.
+   */
+  const presenceSentence = () => {
+    const state = presenceState();
+    if (state === "loading") return t().hereNow;
+    if (state !== "live") return presenceText();
+    const people = others();
+    if (people.length === 0) return t().presenceAlone;
+    if (people.length > 2) return t().peopleHere({ count: presencePeople().length });
+    return people
+      .map((entry) =>
+        entry.activity === "writing"
+          ? t().presenceWrites({ name: entry.shortName ?? entry.name })
+          : t().presenceReads({ name: entry.shortName ?? entry.name }),
+      )
+      .join(", ");
   };
-  /** Where the others write: "Jana Berger schreibt · Mengen erfassen"; otherwise that they read. */
-  const presenceWriting = () => {
-    const others = presencePeople().filter((entry) => !entry.self);
-    const writing = others.filter((entry) => entry.activity === "writing");
-    return (writing.length > 0 ? writing : others)
-      .slice(0, 2)
-      .map((entry) => `${entry.shortName} ${presenceLine(entry)}`)
-      .join("; ");
-  };
-  const presenceMenu = (): MenuEntry[] =>
-    presenceState() === "unavailable"
-      ? [{ label: t().retry, icon: "refresh", onClick: () => window.dispatchEvent(new CustomEvent(PRESENCE_RETRY_EVENT)) }]
-      : jumpEntries();
-  /** Jumping to where someone writes, one entry per writing person. */
-  const jumpEntries = (): MenuEntry[] =>
-    presencePeople()
-      .filter((entry) => entry.onSelect)
-      .map((entry) => ({
-        label: entry.place ? `${entry.name} · ${entry.place}` : entry.name,
-        icon: "pencil",
-        onClick: () => entry.onSelect?.(),
-      }));
-  const presenceLine = (entry: DetailPresencePerson) =>
-    [entry.activity === "writing" ? t().presenceWriting : t().presenceReading, entry.place, entry.trailing].filter(Boolean).join(" · ");
+  const face = (entry: DetailPresencePerson): Face => ({
+    id: entry.id,
+    name: entry.name,
+    color: entry.color ?? undefined,
+    src: entry.src ?? undefined,
+  });
   const accessPerson = (entry: DetailAccessEntry): Person => ({ name: entry.name, image: entry.src ?? undefined });
   /** The three key facts of the open note, first in its properties: who made it and when, its length, its comments. */
   // One list for the page's life whose labels and values follow the note: typing, saving and presence never draw its
@@ -977,6 +1079,223 @@ export default function NoteDetails(props: NoteDetailsProps) {
       ? "photo"
       : fileIcons.getFileIcon({ name: attachment.filename, type: "file", mimeType: attachment.mimeType }).replace(/^ti-/, "");
   const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
+  /** A heading of the map: on a wide screen the note scrolls there; on the phone the panel closes first (mockup B). */
+  const openHeading = (id: string) => {
+    if (!window.matchMedia(PHONE).matches) return scrollToHeading(id);
+    closePanel();
+    requestAnimationFrame(() => scrollToHeading(id));
+  };
+
+  // ── The note's map (mockup B) ─────────────────────────────────────────
+
+  /** The outline down to its third level (B3: "bis Ebene 3"), deeper headings belong to the one above them. */
+  const mapItems = createMemo(() => {
+    const base = outlineBase();
+    return outline().filter((item) => item.level - base <= OUTLINE_DEPTH);
+  });
+  /** The open part of the map: its first headings, and the current one with the headings above it, never folded away. */
+  const shownItems = createMemo(() => {
+    const items = mapItems();
+    if (outlineExpanded() || items.length <= OUTLINE_OPEN) return items;
+    const keep = new Set(items.slice(0, OUTLINE_OPEN));
+    const current = items.findIndex((item) => item.id === activeHeading());
+    if (current >= OUTLINE_OPEN) {
+      let level = items[current]!.level;
+      keep.add(items[current]!);
+      for (let index = current - 1; index >= 0; index--)
+        if (items[index]!.level < level) {
+          keep.add(items[index]!);
+          level = items[index]!.level;
+        }
+    }
+    return items.filter((item) => keep.has(item));
+  });
+  const hiddenHeadings = () => mapItems().length - shownItems().length;
+
+  /**
+   * "Changed since yesterday": the digests of the note's sections in its newest version older than a day, read once
+   * when the panel opens for a note (one statement, `version-before`); the comparison runs here whenever the editor
+   * sends a new outline after a pause. A note without such a version, or a failed read, shows no dots.
+   */
+  const [baseline, setBaseline] = createSignal<{ noteId: string; digests: Map<string, string> | null } | null>(null);
+  let baselineFor: string | null = null;
+  createEffect(() => {
+    const id = noteId();
+    if (!open() || baselineFor === id) return;
+    baselineFor = id;
+    void (async () => {
+      try {
+        const response = await apiClient[":id"].notes[":noteId"]["version-before"].$get({
+          param: { id: props.notebookId, noteId: id },
+          query: { before: new Date(Date.now() - CHANGED_SINCE_MS).toISOString() },
+        });
+        if (!response.ok) throw new Error(`version-before ${response.status}`);
+        const { version } = await response.json();
+        if (noteId() !== id) return;
+        setBaseline({
+          noteId: id,
+          digests: version ? new Map(extractOutline(version.contentMd).map((item) => [item.id, item.digest])) : null,
+        });
+      } catch {
+        // the dots are a hint, not the note: none now, and the next opening asks again
+        if (baselineFor === id) baselineFor = null;
+      }
+    })();
+  });
+  const changedHeadings = createMemo(() => {
+    const changed = new Set<string>();
+    const base = baseline();
+    if (!base?.digests || base.noteId !== noteId()) return changed;
+    for (const item of mapItems()) if (item.digest !== undefined && base.digests.get(item.id) !== item.digest) changed.add(item.id);
+    return changed;
+  });
+  /** The open part of the map as a tree: each heading under the nearest one above it with a lower level. */
+  const mapRows = createMemo<MapRow[]>(() => {
+    const roots: MapRow[] = [];
+    const stack: { level: number; row: MapRow }[] = [];
+    for (const item of shownItems()) {
+      const row: MapRow = {
+        id: item.id,
+        text: item.text || t().untitled,
+        tasks: item.tasks,
+        changed: changedHeadings().has(item.id),
+        writers: (writersByHeading().get(item.id) ?? []).map(face),
+        children: [],
+      };
+      while (stack.length > 0 && stack.at(-1)!.level >= item.level) stack.pop();
+      (stack.at(-1)?.row.children ?? roots).push(row);
+      stack.push({ level: item.level, row });
+    }
+    return roots;
+  });
+
+  // ── Comments: one list for the short view and the whole one ───────────
+
+  const comments = createNoteComments({
+    get notebookId() {
+      return props.notebookId;
+    },
+    get noteId() {
+      return noteId();
+    },
+    get currentUserId() {
+      return props.currentUserId;
+    },
+    get canWrite() {
+      return props.canWrite;
+    },
+    get initialCommentsPage() {
+      return props.initialCommentsPage;
+    },
+    get dateConfig() {
+      return props.dateConfig;
+    },
+    get offline() {
+      return offline();
+    },
+    onTotal: setCommentTotal,
+  });
+  const previewComments = (): PreviewComment[] =>
+    comments
+      .commentsPage()
+      .items.slice(-PREVIEW_COMMENTS)
+      .reverse()
+      .map((comment) => ({
+        id: comment.id,
+        author: {
+          id: comment.authorUserId ?? comment.id,
+          name: comment.authorDisplayName,
+          color: faceColor(comment.authorUserId ?? comment.authorDisplayName),
+          src: comments.person(comment).image,
+        },
+        name: comment.authorUserId === props.currentUserId ? t().you : comment.authorDisplayName,
+        time: relative(comment.createdAt),
+        text: plainText(comment.content),
+      }));
+  /** The short list's field: Enter sends the comment; the whole list's composer takes longer ones with lines. */
+  const sendFromField = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    void comments.submitDraft();
+  };
+
+  // ── The index and the lists it opens ──────────────────────────────────
+
+  const indexRows = (): IndexRow[] => [
+    {
+      key: "comments",
+      icon: "message-circle",
+      label: t().comments,
+      count: commentTotal() > 0 ? formatCount(commentTotal()) : undefined,
+      onOpen: props.canWrite || commentTotal() > 0 ? () => openView("comments") : undefined,
+      phone: true,
+    },
+    {
+      key: "linkedBy",
+      icon: "arrow-back-up",
+      label: t().linkedBy,
+      count: formatCount(backlinksTotal()),
+      onOpen: backlinksTotal() > 0 ? () => openView("linkedBy") : undefined,
+    },
+    {
+      key: "linksTo",
+      icon: "arrow-forward-up",
+      label: t().linksTo,
+      count: formatCount(relations().outgoing.length),
+      onOpen: relations().outgoing.length > 0 ? () => openView("linksTo") : undefined,
+    },
+    {
+      key: "attachments",
+      icon: "paperclip",
+      label: t().attachments,
+      count: formatCount(visibleAttachments().length),
+      onOpen: visibleAttachments().length > 0 || attachmentMetadata.error() ? () => openView("attachments") : undefined,
+    },
+  ];
+  const moreRow = (): IndexRow => ({
+    key: "more",
+    icon: "info-circle",
+    label: t().moreAboutNote,
+    count: t().moreAboutSummary({ access: props.accessVisible }),
+    onOpen: () => openView("more"),
+  });
+  const linkRow = (link: Backlink, grouped: boolean): LinkRow => ({
+    key: `${link.notebookId}:${link.noteId}`,
+    title: link.title || t().untitled,
+    href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
+    meta: grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName,
+    group: link.notebookName,
+    groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,
+  });
+  /** The open list's head: its name, its count and the note it belongs to. */
+  const viewTitle = () =>
+    ({
+      main: "",
+      linkedBy: t().linkedBy,
+      linksTo: t().linksTo,
+      attachments: t().attachments,
+      comments: t().comments,
+      more: t().moreAboutNote,
+    })[view()];
+  const viewCount = () =>
+    ({
+      main: undefined,
+      linkedBy: formatCount(backlinksTotal()),
+      linksTo: formatCount(relations().outgoing.length),
+      attachments: formatCount(visibleAttachments().length),
+      comments: commentTotal() > 0 ? formatCount(commentTotal()) : undefined,
+      more: undefined,
+    })[view()];
+  /** Loads the next page of backlinks once the end of the list comes into view, as the mockup says. */
+  const watchListEnd = (element: HTMLElement) => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && backlinksHasNext() && !backlinksLoading() && !backlinksFailed())
+        void loadMoreBacklinks();
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  };
 
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
   return (
@@ -992,379 +1311,446 @@ export default function NoteDetails(props: NoteDetailsProps) {
           onNavigate: () => closePanel(),
         }}
         scrollKey="notebook-detail"
-        // The note's tinted object head as in notebooks-v2-mockup v1, screen 2 (note-details.port.css `.nb-dhead`): its
-        // sign, its name as the pane's heading (h2: the note's own title is the page's h1, so no RecordHead here), one
-        // meta line, and the actions. Offline the meta line says so and offers to reconnect beside it; only a
-        // connection that will come back promises to resend, so an ended session leaves this to the editor's own bar.
+        // The note's tinted head as in cloud-dev/notebooks-details-v2 v1, direction B (note-details.port.css
+        // `.nb-dhead`): its sign, its name as the pane's heading (h2: the note's own title is the page's h1), one meta
+        // line, ⋯ and ×, then who is here with "Link kopieren". Offline the meta line says so and offers to reconnect
+        // beside it; only a connection that will come back promises to resend, so an ended session leaves this to the
+        // editor's own bar. A list opened in the panel heads it instead: Back, the list's name and count, the note.
         // The head keeps its height in every state, so nothing below moves.
         head={
           <Canvas label={t().noteKeyFacts}>
-            <div class="nb-dhead">
-              <span class="nb-sign" aria-hidden="true">
-                <i class="ti ti-file-text" />
-              </span>
-              <div class="nb-oname">
-                <h2 title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</h2>
-                <p class="nb-ometa" data-tone={offline() ? "bad" : undefined}>
-                  {/* a cut line shows its whole words under the pointer */}
-                  <span title={metaText()}>{metaText()}</span>
-                  <Show when={offline() && !sync().ended}>
-                    <Button
-                      variant="text"
-                      icon="refresh"
-                      busy={reconnecting()}
-                      disabled={reconnecting()}
-                      title={`${t().offlineTitle}. ${t().offlineDetail}`}
-                      onClick={reconnect}
-                    >
-                      {t().reconnect}
+            <Show
+              when={view() === "main"}
+              fallback={
+                <div class="nb-dhead" ref={headElement}>
+                  <div class="nb-hrow">
+                    <span class="nb-back">
+                      <Button variant="ghost" icon="arrow-left" label={t().back} onClick={backToMap} />
+                    </span>
+                    <div class="nb-oname">
+                      <h2>
+                        {viewTitle()}
+                        <Show when={viewCount()}>
+                          {(count) => (
+                            <>
+                              {" "}
+                              <span class="nb-hct">{count()}</span>
+                            </>
+                          )}
+                        </Show>
+                      </h2>
+                      <p class="nb-ometa">
+                        <span title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</span>
+                      </p>
+                    </div>
+                    <span class="nb-x">
+                      <Button variant="ghost" icon="x" label={t().closeNoteDetails} closes onClick={closePanel} />
+                    </span>
+                  </div>
+                </div>
+              }
+            >
+              <div class="nb-dhead" ref={headElement}>
+                <div class="nb-hrow">
+                  <span class="nb-sign" aria-hidden="true">
+                    <i class="ti ti-file-text" />
+                  </span>
+                  <div class="nb-oname">
+                    <h2 title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</h2>
+                    <p class="nb-ometa" data-tone={offline() ? "bad" : undefined}>
+                      {/* a cut line shows its whole words under the pointer */}
+                      <span title={metaText()}>{metaText()}</span>
+                      <Show when={offline() && !sync().ended}>
+                        <Button
+                          variant="text"
+                          icon="refresh"
+                          busy={reconnecting()}
+                          disabled={reconnecting()}
+                          title={`${t().offlineTitle}. ${t().offlineDetail}`}
+                          onClick={reconnect}
+                        >
+                          {t().reconnect}
+                        </Button>
+                      </Show>
+                    </p>
+                  </div>
+                  <span class="nb-x">
+                    <Menu label={t().moreActions} items={moreMenu()} />
+                    <Button variant="ghost" icon="x" label={t().closeNoteDetails} closes onClick={closePanel} />
+                  </span>
+                </div>
+                {/* Who is here, one row of fixed height whatever happens: faces (a writer's face goes to where they
+                    write), one sentence, and the note's link. People coming and going never move what is below. */}
+                <div class="nb-pres" role="group" aria-label={t().hereNow}>
+                  <span class="nb-faces">
+                    <For each={presenceState() === "live" || presenceState() === "offline" ? others().slice(0, 3) : []}>
+                      {(entry) => (
+                        <Show when={entry.onSelect} fallback={<FaceMark face={face(entry)} size={22} live={presenceState() === "live"} />}>
+                          {(jump) => (
+                            <button type="button" class="nb-face" aria-label={t().jumpTo({ name: entry.name })} onClick={() => jump()()}>
+                              <FaceMark face={face(entry)} size={22} live />
+                            </button>
+                          )}
+                        </Show>
+                      )}
+                    </For>
+                  </span>
+                  <span class="nb-nm" title={presenceSentence()}>
+                    {presenceSentence()}
+                  </span>
+                  <Show when={presenceState() === "unavailable"}>
+                    <Button variant="text" icon="refresh" onClick={() => window.dispatchEvent(new CustomEvent(PRESENCE_RETRY_EVENT))}>
+                      {t().retry}
                     </Button>
                   </Show>
-                </p>
+                  <Button variant="text" icon="link" onClick={copyNoteLink}>
+                    {t().copyNoteLink}
+                  </Button>
+                </div>
               </div>
-              <span class="nb-x">
-                {/* the note's one action stands with the head's actions, so the head stays one block */}
-                <Show when={canEditWithAi()}>
-                  <Button
-                    variant="ghost"
-                    icon="sparkles"
-                    label={t().editWithAi}
-                    busy={editWithAi.loading()}
-                    disabled={offline()}
-                    title={offline() ? t().needsConnection : t().editWithAi}
-                    onClick={() => void editWithAi.mutate()}
-                  />
-                </Show>
-                <Menu label={t().moreActions} items={moreMenu()} />
-                <Button variant="ghost" icon="x" label={t().closeNoteDetails} closes onClick={closePanel} />
-              </span>
-            </div>
+            </Show>
           </Canvas>
         }
       >
-        {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 2: what the note holds and how it is linked, as the
-            mockup draws it, calmer (note-details.port.css: no lines between the rows of a section). The outline comes
-            last, after Tags, at every width: the phone mockup has none, and it must not push tasks and links below
-            the fold (decision 29.11.). Then who may see it, and the sections the mockup does not draw, in v2. */}
-        <Canvas label={t().noteKeyFacts}>
-          <div class="nb-details">
-            <Show when={tasks().total > 0}>
-              <section class="nb-dsec" aria-labelledby="nb-details-tasks">
-                <h3 id="nb-details-tasks">
-                  {t().tasks} <em>{t().tasksDone({ done: tasks().done, total: tasks().total })}</em>
-                </h3>
-                <div
-                  class="nb-prog"
-                  role="progressbar"
-                  aria-label={t().tasks}
-                  aria-valuemin={0}
-                  aria-valuemax={tasks().total}
-                  aria-valuenow={tasks().done}
-                >
-                  <i style={{ width: `${Math.round((tasks().done / Math.max(1, tasks().total)) * 100)}%` }} />
+        {/* Ported from cloud-dev/notebooks-details-v2 v1, direction B "Gliederung als Rückgrat": the outline carries the
+            panel (a note's outline is how people move through it, an approved exception to UI-27's order), then the
+            newest comments with a field, then a short index whose lists open in the panel itself. */}
+        <Switch>
+          <Match when={view() === "main"}>
+            <Show when={outline().length >= 2 || tasks().total > 0}>
+              <Canvas label={t().contents}>
+                <div class="nb-details">
+                  <Show
+                    when={outline().length >= 2}
+                    fallback={
+                      <TasksOnly
+                        title={t().tasks}
+                        tasks={tasks()}
+                        tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })}
+                      />
+                    }
+                  >
+                    <OutlineMap
+                      title={t().contents}
+                      count={outline().length}
+                      tasks={tasks()}
+                      tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })}
+                      rows={mapRows()}
+                      current={activeHeading()}
+                      words={{
+                        tasks: (done, total) => t().tasksDone({ done, total }),
+                        changed: t().changedSinceYesterday,
+                        writes: (names) => t().writesHere({ names }),
+                      }}
+                      onOpen={openHeading}
+                      more={
+                        outlineExpanded() || hiddenHeadings() > 0
+                          ? {
+                              label: outlineExpanded() ? t().showLess : t().moreHeadings({ count: hiddenHeadings() }),
+                              expanded: outlineExpanded(),
+                              onToggle: () => setOutlineExpanded(!outlineExpanded()),
+                            }
+                          : undefined
+                      }
+                      anyChanged={changedHeadings().size > 0}
+                      changes={{ label: t().viewChanges, href: buildVersionsUrl(props.notebookId, noteId()) }}
+                    />
+                  </Show>
                 </div>
-              </section>
+              </Canvas>
             </Show>
-
-            {/* Each direction names itself once in its head; without any link one section says so. */}
-            <Show
-              when={backlinksTotal() > 0 || relations().outgoing.length > 0}
-              fallback={
-                <section class="nb-dsec" aria-labelledby="nb-details-links">
-                  <h3 id="nb-details-links">{t().noteLinks}</h3>
-                  <p class="nb-quiet">{t().noneYet}</p>
-                </section>
-              }
-            >
-              {/* A note linked from many holds one page; the rest load at the section's end, a page at a time (#4417). */}
-              <Show when={backlinksTotal() > 0}>
-                <section class="nb-dsec" aria-labelledby="nb-details-linked-by">
-                  <h3 id="nb-details-linked-by">
-                    {t().linkedBy} <em>{formatCount(backlinksTotal())}</em>
-                  </h3>
-                  <div class="nb-lrows">
-                    <For each={backlinks()}>
-                      {(link) => (
-                        <a class="nb-lrow" href={linkItem(link).href}>
-                          <span class="nb-nm">{linkItem(link).title}</span>
-                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
-                        </a>
-                      )}
-                    </For>
-                  </div>
-                  {/* A failed page keeps the loaded rows and says so with Retry. */}
-                  <Show when={backlinksFailed()}>
-                    <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
-                  </Show>
-                  <Show when={backlinksHasNext() && !backlinksFailed()}>
-                    <div class="nb-secend">
-                      <Button busy={backlinksLoading()} disabled={backlinksLoading()} onClick={() => void loadMoreBacklinks()}>
-                        {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) })}
-                      </Button>
-                    </div>
-                  </Show>
-                </section>
-              </Show>
-              <Show when={relations().outgoing.length > 0}>
-                <section class="nb-dsec" aria-labelledby="nb-details-links-to">
-                  <h3 id="nb-details-links-to">
-                    {t().linksTo} <em>{relations().outgoing.length}</em>
-                  </h3>
-                  <div class="nb-lrows">
-                    <For each={relations().outgoing}>
-                      {(link) => (
-                        <a class="nb-lrow" href={linkItem(link).href}>
-                          <span class="nb-nm">{linkItem(link).title}</span>
-                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
-                        </a>
-                      )}
-                    </For>
-                  </div>
-                </section>
-              </Show>
+            {/* On a wide screen the newest comment and the field; on the phone a row of the index (`.nb-desk`). */}
+            <Show when={props.canWrite || commentTotal() > 0}>
+              <Canvas label={t().comments}>
+                <div class="nb-details nb-desk">
+                  <CommentsPreview
+                    title={t().comments}
+                    total={commentTotal()}
+                    all={commentTotal() > 0 ? { label: t().allComments, onOpen: () => openView("comments") } : undefined}
+                    comments={previewComments()}
+                    state={
+                      <Switch>
+                        <Match when={comments.commentsQuery.error() && comments.commentsPage().items.length === 0}>
+                          <Failed
+                            text={comments.commentsQuery.error()?.message ?? t().loadCommentsFailed}
+                            onRetry={() => void comments.commentsQuery.refresh()}
+                          />
+                        </Match>
+                        <Match when={comments.commentsQuery.loading() && comments.commentsPage().items.length === 0}>
+                          <Loading rows={1} lines={2} />
+                        </Match>
+                        <Match when={comments.commentsPage().items.length === 0}>
+                          <p class="nb-quiet">{t().noneYet}</p>
+                        </Match>
+                      </Switch>
+                    }
+                    field={
+                      props.canWrite ? (
+                        <>
+                          <Input
+                            label={t().writeComment}
+                            placeholder={t().writeCommentPlaceholder}
+                            value={comments.draft()}
+                            disabled={offline() || comments.createMutation.loading()}
+                            onInput={comments.setDraft}
+                            onKeyDown={sendFromField}
+                          />
+                          <Show when={comments.createMutation.error()}>
+                            {(error) => (
+                              <p class="nb-cerr" role="alert">
+                                {error().message}
+                              </p>
+                            )}
+                          </Show>
+                        </>
+                      ) : undefined
+                    }
+                  />
+                </div>
+              </Canvas>
             </Show>
+            <Canvas label={t().noteLinks}>
+              <div class="nb-details">
+                <IndexSection
+                  label={t().noteLinks}
+                  rows={indexRows()}
+                  tagsLabel={t().tags}
+                  tags={
+                    <Show
+                      when={relations().tags.length > 0}
+                      fallback={<span class="nb-quiet">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
+                    >
+                      <span class="nb-chips">
+                        <For each={relations().tags}>
+                          {(tag) => (
+                            <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
+                              {tag}
+                            </a>
+                          )}
+                        </For>
+                      </span>
+                    </Show>
+                  }
+                  more={moreRow()}
+                />
+              </div>
+            </Canvas>
+          </Match>
 
-            <section class="nb-dsec" aria-labelledby="nb-details-tags">
-              <h3 id="nb-details-tags">
-                {t().tags}
-                <Show when={relations().tags.length > 0}>
-                  {" "}
-                  <em>{relations().tags.length}</em>
-                </Show>
-              </h3>
+          <Match when={view() === "comments"}>
+            <NoteCommentsSection
+              notebookId={props.notebookId}
+              noteId={noteId()}
+              currentUserId={props.currentUserId}
+              canWrite={props.canWrite}
+              initialCommentsPage={props.initialCommentsPage}
+              dateConfig={props.dateConfig}
+              offline={offline()}
+              comments={comments}
+            />
+          </Match>
+
+          {/* B2: the notes that link here, in the panel, with a search on the server and a page of 100 at a time. */}
+          <Match when={view() === "linkedBy"}>
+            <Canvas label={t().linkedBy}>
+              <div class="nb-details">
+                <LinkList
+                  label={t().linkedBy}
+                  grouped
+                  search={
+                    <Input
+                      type="search"
+                      icon="search"
+                      label={t().searchBacklinksLabel}
+                      placeholder={t().searchBacklinks({ count: formatCount(backlinksTotal()) })}
+                      value={linkSearch()}
+                      onInput={searchBacklinks}
+                    />
+                  }
+                  rows={backlinks().map((link) => linkRow(link, true))}
+                  end={
+                    <>
+                      <Show when={backlinksQuery() && backlinksFound() === 0 && !backlinksLoading()}>
+                        <p class="nb-quiet nb-none">{t().noBacklinkMatches}</p>
+                      </Show>
+                      {/* A failed page keeps the loaded rows and says so with Retry. */}
+                      <Show when={backlinksFailed()}>
+                        <Failed text={t().backlinksLoadShort} onRetry={() => void retryBacklinks()} />
+                      </Show>
+                      <Show when={backlinksHasNext() && !backlinksFailed()}>
+                        <button
+                          type="button"
+                          class="nb-more"
+                          ref={watchListEnd}
+                          aria-busy={backlinksLoading() ? "true" : undefined}
+                          disabled={backlinksLoading()}
+                          onClick={() => void loadMoreBacklinks()}
+                        >
+                          <i class="ti ti-loader-2" aria-hidden="true" />
+                          {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksFound()) })}
+                        </button>
+                      </Show>
+                    </>
+                  }
+                />
+              </div>
+            </Canvas>
+          </Match>
+
+          <Match when={view() === "linksTo"}>
+            <Canvas label={t().linksTo}>
+              <div class="nb-details">
+                <LinkList label={t().linksTo} grouped={false} rows={relations().outgoing.map((link) => linkRow(link, false))} />
+              </div>
+            </Canvas>
+          </Match>
+
+          <Match when={view() === "attachments"}>
+            <Section title={t().attachments} count={visibleAttachments().length || undefined}>
               <Show
-                when={relations().tags.length > 0}
-                fallback={
-                  <Show when={props.canWrite}>
-                    <p class="nb-quiet">{t().tagsHint}</p>
-                  </Show>
-                }
+                when={!attachmentMetadata.error()}
+                fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
               >
-                <div class="nb-chips">
-                  <For each={relations().tags}>
-                    {(tag) => (
-                      <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                        {tag}
-                      </a>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </section>
-
-            <Show when={outline().length >= 2}>
-              <section class="nb-dsec" aria-labelledby="nb-details-contents">
-                <h3 id="nb-details-contents">
-                  {t().contents} <em>{outline().length}</em>
-                </h3>
-                {/* The note's headings as a tree (#4759): each level steps in, lines join it to the level above. The editor
-                    sends a new outline after each pause in typing; rows keep their elements and take new values. */}
-                <div class="nb-tree">
-                  <List label={t().contents} treeLines>
-                    <Index each={outline()}>
-                      {(item) => (
-                        <Row
-                          lines={[item().text || t().untitled]}
-                          level={Math.min(6, Math.max(1, item().level - outlineBase() + 1)) as 1 | 2 | 3 | 4 | 5 | 6}
-                          current={activeHeading() === item().id}
-                          // who writes here, on the same line: presence never makes a heading's row taller
-                          meta={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ") || undefined}
-                          onOpen={() => scrollToHeading(item().id)}
-                        />
-                      )}
-                    </Index>
-                  </List>
-                </div>
-              </section>
-            </Show>
-          </div>
-        </Canvas>
-
-        {/* Who may see it follows how it is linked, as in the mockup. Read-only for everyone with access of their own;
-            public-link readers never get the list. */}
-        <Show when={props.accessVisible}>
-          <Section
-            title={t().access}
-            summary={t().accessWholeNotebook}
-            actions={
-              props.canManageAccess
-                ? [
-                    {
-                      label: t().manageAccess,
-                      onClick: () =>
-                        window.dispatchEvent(
-                          new CustomEvent<OpenNotebookSettingsEventDetail>(OPEN_NOTEBOOK_SETTINGS_EVENT, { detail: { tab: "access" } }),
-                        ),
-                    },
-                  ]
-                : undefined
-            }
-          >
-            <Switch>
-              <Match when={access().state === "error"}>
-                <Failed text={t().accessLoadFailed} onRetry={() => void loadAccess()} />
-              </Match>
-              <Match when={access().state !== "ready"}>
-                <Loading rows={2} lines={2} />
-              </Match>
-              <Match when={true}>
-                <For each={accessEntries()}>
-                  {(entry) => (
-                    <Row avatar={accessPerson(entry)} lines={[entry.name, entry.detail ? `${entry.role} · ${entry.detail}` : entry.role]} />
+                {/* k2b-ui gap: a Row has no image thumbnail (Mark thumbnail #4208); an image shows its kind's symbol. */}
+                <For each={visibleAttachments()}>
+                  {(attachment) => (
+                    <Menu.Context items={attachmentMenu(attachment)}>
+                      <Row
+                        icon={attachmentIcon(attachment)}
+                        lines={[
+                          attachment.filename,
+                          `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`,
+                        ]}
+                        onOpen={() => openAttachment(props.notebookId, attachment, visibleAttachments())}
+                        end={<Menu label={t().attachmentActions({ filename: attachment.filename })} items={attachmentMenu(attachment)} />}
+                      />
+                    </Menu.Context>
                   )}
                 </For>
-              </Match>
-            </Switch>
-          </Section>
-        </Show>
+              </Show>
+            </Section>
+          </Match>
 
-        <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
-          <Section title={t().attachments} count={visibleAttachments().length || undefined}>
-            <Show
-              when={!attachmentMetadata.error()}
-              fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
-            >
-              {/* k2b-ui gap: a Row has no image thumbnail (Mark thumbnail #4208); an image shows its kind's symbol. */}
-              <For each={visibleAttachments()}>
-                {(attachment) => (
-                  <Menu.Context items={attachmentMenu(attachment)}>
-                    <Row
-                      icon={attachmentIcon(attachment)}
-                      lines={[
-                        attachment.filename,
-                        `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`,
-                      ]}
-                      onOpen={() => openAttachment(props.notebookId, attachment, visibleAttachments())}
-                      end={<Menu label={t().attachmentActions({ filename: attachment.filename })} items={attachmentMenu(attachment)} />}
-                    />
-                  </Menu.Context>
-                )}
-              </For>
-            </Show>
-          </Section>
-        </Show>
-
-        <Show when={namedBlocks().length > 0}>
-          <Section title={t().references} count={namedBlocks().length}>
-            <Index each={namedBlocks()}>
-              {(block) => (
-                <Row
-                  icon={(REFERENCE_ICONS[block().type] ?? "ti-at").replace(/^ti-/, "")}
-                  lines={[`@${block().name}`]}
-                  meta={t().referenceType({ type: block().type })}
-                  onOpen={() => scrollToNamedBlock(block())}
-                />
-              )}
-            </Index>
-          </Section>
-        </Show>
-
-        <NoteCommentsSection
-          notebookId={props.notebookId}
-          noteId={noteId()}
-          currentUserId={props.currentUserId}
-          canWrite={props.canWrite}
-          initialCommentsPage={props.initialCommentsPage}
-          dateConfig={props.dateConfig}
-          offline={offline()}
-          onTotal={setCommentTotal}
-        />
-
-        <Section
-          title={t().hereNow}
-          count={presencePeople().length || undefined}
-          actions={[{ label: t().copyNoteLink, icon: "link", onClick: copyNoteLink }]}
-        >
-          {/* One row whatever happens: people coming and going, or the connection failing, never move what is below. */}
-          <Row
-            icon={presenceState() === "live" ? "users" : presenceState() === "loading" ? "loader-2" : "wifi-off"}
-            // Three lines, each cut with "…": long names never wrap and the row never grows (the marks share the third).
-            lines={[
-              presenceNames(),
-              presenceState() === "live" && presencePeople().length > 1 ? presenceWriting() : presenceText(),
-              // a no-break space keeps the third line as high as when it holds the hint
-              jumpEntries().length > 0 ? t().hereNowHint : "\u00a0",
-            ]}
-            // Marks are always there (also empty), so the row keeps its three-line height when people come and go.
-            marks={
-              <For each={presencePeople().slice(0, 5)}>
-                {(entry) => <Avatar name={entry.name} image={entry.src ?? undefined} color={entry.color ?? undefined} />}
-              </For>
-            }
-            // Always the same "…": the jumps to where people write, or a retry while presence is unavailable; with nothing
-            // to offer it is disabled, so the row keeps its shape.
-            end={
-              <Menu
-                label={t().hereNowHint}
-                icon="map-pin"
-                disabled={presenceMenu().length === 0}
-                items={presenceMenu().length > 0 ? presenceMenu() : [{ label: t().retry, disabled: true }]}
-              />
-            }
-          />
-        </Section>
-
-        <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
-          <Facts items={propertyFacts} />
-        </Section>
-
-        {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
-        <Section
-          title={t().activity}
-          more={
-            !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
-              ? {
-                  label: t().loadOlder,
-                  onClick: () => {
-                    setActivityExpanded(true);
-                    activityRead = "older";
-                    void noteActivity.loadMore();
-                  },
+          {/* "Mehr zu dieser Notiz": who may see it, the named blocks, its properties and its activity, as v2 sections. */}
+          <Match when={view() === "more"}>
+            {/* Read-only for everyone with access of their own; public-link readers never get the list. */}
+            <Show when={props.accessVisible}>
+              <Section
+                title={t().access}
+                summary={t().accessWholeNotebook}
+                actions={
+                  props.canManageAccess
+                    ? [
+                        {
+                          label: t().manageAccess,
+                          onClick: () =>
+                            window.dispatchEvent(
+                              new CustomEvent<OpenNotebookSettingsEventDetail>(OPEN_NOTEBOOK_SETTINGS_EVENT, { detail: { tab: "access" } }),
+                            ),
+                        },
+                      ]
+                    : undefined
                 }
-              : activityExpanded() || hiddenActivity() > 0
-                ? {
-                    label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
-                    onClick: () => setActivityExpanded(!activityExpanded()),
-                  }
-                : undefined
-          }
-        >
-          <Show when={noteActivity.error() && activityItems().length === 0}>
-            <Failed text={t().activityLoadShort} onRetry={retryActivity} />
-          </Show>
-          <Show
-            when={!noteActivity.loading() || activityItems().length > 0 || noteActivity.error()}
-            fallback={<Loading rows={3} lines={2} />}
-          >
-            <For each={visibleActivity()}>
-              {(item) => (
-                <Row
-                  avatar={person(item.actor)}
-                  lines={[
-                    person(item.actor).name,
-                    `${describeNoteActivityEntry(item.action, locale())}${item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : ""}`,
-                  ]}
-                  time={relative(item.lastOccurredAt)}
-                  href={activityHref(item)}
-                  onOpen={activityHref(item) ? undefined : () => revealComment(item)}
-                />
-              )}
-            </For>
-            <Show when={activityComplete()}>
-              <Row
-                avatar={person(authors().createdBy)}
-                lines={[person(authors().createdBy).name, t().createdNote]}
-                time={relative(createdAt())}
-                href={buildVersionsUrl(props.notebookId, noteId())}
-              />
+              >
+                <Switch>
+                  <Match when={access().state === "error"}>
+                    <Failed text={t().accessLoadFailed} onRetry={() => void loadAccess()} />
+                  </Match>
+                  <Match when={access().state !== "ready"}>
+                    <Loading rows={2} lines={2} />
+                  </Match>
+                  <Match when={true}>
+                    <For each={accessEntries()}>
+                      {(entry) => (
+                        <Row
+                          avatar={accessPerson(entry)}
+                          lines={[entry.name, entry.detail ? `${entry.role} · ${entry.detail}` : entry.role]}
+                        />
+                      )}
+                    </For>
+                  </Match>
+                </Switch>
+              </Section>
             </Show>
-          </Show>
-          <Show when={noteActivity.error() && activityItems().length > 0}>
-            <Notice tone="bad" actions={[{ label: t().reload, onClick: retryActivity }]}>
-              {t().activityLoadShort}
-            </Notice>
-          </Show>
-        </Section>
+
+            <Show when={namedBlocks().length > 0}>
+              <Section title={t().references} count={namedBlocks().length}>
+                <Index each={namedBlocks()}>
+                  {(block) => (
+                    <Row
+                      icon={(REFERENCE_ICONS[block().type] ?? "ti-at").replace(/^ti-/, "")}
+                      lines={[`@${block().name}`]}
+                      meta={t().referenceType({ type: block().type })}
+                      onOpen={() => scrollToNamedBlock(block())}
+                    />
+                  )}
+                </Index>
+              </Section>
+            </Show>
+
+            <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
+              <Facts items={propertyFacts} />
+            </Section>
+
+            {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
+            <Section
+              title={t().activity}
+              more={
+                !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
+                  ? {
+                      label: t().loadOlder,
+                      onClick: () => {
+                        setActivityExpanded(true);
+                        activityRead = "older";
+                        void noteActivity.loadMore();
+                      },
+                    }
+                  : activityExpanded() || hiddenActivity() > 0
+                    ? {
+                        label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
+                        onClick: () => setActivityExpanded(!activityExpanded()),
+                      }
+                    : undefined
+              }
+            >
+              <Show when={noteActivity.error() && activityItems().length === 0}>
+                <Failed text={t().activityLoadShort} onRetry={retryActivity} />
+              </Show>
+              <Show
+                when={!noteActivity.loading() || activityItems().length > 0 || noteActivity.error()}
+                fallback={<Loading rows={3} lines={2} />}
+              >
+                <For each={visibleActivity()}>
+                  {(item) => (
+                    <Row
+                      avatar={person(item.actor)}
+                      lines={[
+                        person(item.actor).name,
+                        `${describeNoteActivityEntry(item.action, locale())}${item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : ""}`,
+                      ]}
+                      time={relative(item.lastOccurredAt)}
+                      href={activityHref(item)}
+                      onOpen={activityHref(item) ? undefined : () => revealComment(item)}
+                    />
+                  )}
+                </For>
+                <Show when={activityComplete()}>
+                  <Row
+                    avatar={person(authors().createdBy)}
+                    lines={[person(authors().createdBy).name, t().createdNote]}
+                    time={relative(createdAt())}
+                    href={buildVersionsUrl(props.notebookId, noteId())}
+                  />
+                </Show>
+              </Show>
+              <Show when={noteActivity.error() && activityItems().length > 0}>
+                <Notice tone="bad" actions={[{ label: t().reload, onClick: retryActivity }]}>
+                  {t().activityLoadShort}
+                </Notice>
+              </Show>
+            </Section>
+          </Match>
+        </Switch>
       </Pane>
     </Show>
   );

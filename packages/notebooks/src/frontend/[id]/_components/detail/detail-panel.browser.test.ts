@@ -117,21 +117,10 @@ beforeAll(async () => {
       // further backlinks of the "linked" note, a page at a time, as the API answers (#4417)
       if (path === "/api/notebooks/book01/notes/note01/backlinks") {
         const query = new URL(request.url).searchParams;
-        const page = Number(query.get("page"));
-        const perPage = Number(query.get("per_page"));
-        const first = (page - 1) * perPage + 1;
-        const data = Array.from({ length: Math.max(0, Math.min(perPage, 251 - first)) }, (_, index) => ({
-          noteId: `l${String(first + index).padStart(4, "0")}`,
-          title: `Lieferschein ${first + index}`,
-          notebookId: "book01",
-          notebookName: "Handbuch Logistik",
-          updatedAt: "2026-10-16T19:00:00.000Z",
-        }));
-        return Response.json({
-          data,
-          pagination: { page, per_page: perPage, total: 250, total_pages: Math.ceil(250 / perPage), has_next: page * perPage < 250 },
-        });
+        return Response.json(backlinksPage(Number(query.get("page")), Number(query.get("per_page")), 0, query.get("q") ?? ""));
       }
+      // the text of a day ago: none, unless a test serves one (direction B's dots)
+      if (path === "/api/notebooks/book01/notes/note01/version-before") return Response.json({ version: null });
       if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(path))
         return new Response(
           '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#247b92"/><circle cx="12" cy="9" r="4" fill="#fff"/></svg>',
@@ -210,47 +199,105 @@ const box = async (page: Page, selector: string) =>
       const { x, y, width, height } = element.getBoundingClientRect();
       return { x, y, width, height };
     });
+/** Opens a list of the index in the panel: "linkedBy", "linksTo", "attachments", "comments" or "more". */
+const openList = async (page: Page, view: string) => {
+  await page.locator(`.nb-ix button[data-view="${view}"]:visible, .nb-cmts button[data-view="${view}"]`).first().click();
+  await page.locator('.nb-dhead button[aria-label="Zurück"]').waitFor();
+};
 
-/** The way to more backlinks at the end of the "Verlinkt von" section. */
+/** The way to more backlinks at the end of the opened "Verlinkt von" list. */
 const moreBacklinks = async (page: Page) => {
-  const more = page.locator(section("Verlinkt von")).getByRole("button", { name: /^Weitere Verweise laden/ });
+  const more = page.locator(".nb-links").getByRole("button", { name: /^Weitere Verweise laden/ });
   await more.waitFor();
   return more;
 };
-/** The count in the "Verlinkt von" section's head: every backlink, also those not loaded. */
-const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator("h3 em").textContent();
-const loadedBacklinks = (page: Page) => page.getByText(/^Lieferschein \d+$/).count();
-/** Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes, `shift` moving them. */
-const backlinksPage = (page: number, perPage: number, shift = 0) => {
-  const first = (page - 1) * perPage + 1 - shift;
-  const data = Array.from({ length: Math.max(0, Math.min(perPage, 251 - first)) }, (_, index) => ({
-    noteId: `l${String(first + index).padStart(4, "0")}`,
-    title: `Lieferschein ${first + index}`,
+const loadedBacklinks = (page: Page) => page.locator(".nb-links a.nb-rw").count();
+/**
+ * Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes of one notebook,
+ * `shift` moving them, `q` keeping the titles that contain it.
+ */
+function backlinksPage(page: number, perPage: number, shift = 0, q = "") {
+  const all = Array.from({ length: 250 }, (_, index) => index + 1).filter((number) =>
+    `Lieferschein ${number}`.toLowerCase().includes(q.toLowerCase()),
+  );
+  const first = (page - 1) * perPage - shift;
+  const data = all.slice(Math.max(0, first), Math.max(0, first + perPage)).map((number) => ({
+    noteId: `l${String(number).padStart(4, "0")}`,
+    title: `Lieferschein ${number}`,
     notebookId: "book01",
     notebookName: "Handbuch Logistik",
     updatedAt: "2026-10-16T19:00:00.000Z",
+    notebookTotal: all.length,
   }));
   return {
     data,
-    pagination: { page, per_page: perPage, total: 250, total_pages: Math.ceil(250 / perPage), has_next: page * perPage < 250 },
+    pagination: {
+      page,
+      per_page: perPage,
+      total: all.length,
+      total_pages: Math.ceil(all.length / perPage),
+      has_next: page * perPage < all.length,
+    },
   };
-};
+}
 
-test("a note linked from many counts all its backlinks, holds one page and loads the rest a page at a time", async () => {
+// cloud-dev/notebooks-details-v2 v1, B2: "Verlinkt von" opens in the panel with Zurück, a search and pages of 100.
+test("Verlinkt von opens in the panel, counts all its notes, holds a page and loads the rest a page at a time; Zurück returns", async () => {
   const { page } = await open(1440, false, "linked");
   try {
+    const row = page.locator('.nb-ix button[data-view="linkedBy"]');
+    expect(await row.locator(".nb-ct").textContent()).toBe("250");
+    await openList(page, "linkedBy");
+    // the head names the list and its count over the note's name; the way back has the focus
+    expect(await page.locator(".nb-dhead h2").textContent()).toBe("Verlinkt von 250");
+    expect(await page.locator(".nb-dhead .nb-ometa").textContent()).toBe("Wareneingang");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Zurück");
+    // grouped by notebook, with the group's count
+    expect(await page.locator(".nb-links .nb-grp").allTextContents()).toEqual(["Handbuch Logistik250"]);
     const more = await moreBacklinks(page);
-    // the section counts every backlink, the panel holds the server's first page
-    expect(await linksCount(page)).toBe("250");
     expect(await more.textContent()).toContain("100 von 250");
     expect(await loadedBacklinks(page)).toBe(100);
     await more.click();
     await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
-    // loaded rows show at once
     expect(await loadedBacklinks(page)).toBe(200);
-    await more.click();
+    // the end of the list loads the rest when it comes into view
+    await more.scrollIntoViewIfNeeded();
     await more.waitFor({ state: "detached" });
     expect(await loadedBacklinks(page)).toBe(250);
+    await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
+    await row.waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-view"))).toBe("linkedBy");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the search of Verlinkt von asks the server after a pause in typing and pages its results", async () => {
+  const { page } = await open(1440, false, "linked");
+  const asked: string[] = [];
+  try {
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/backlinks")) asked.push(`${url.searchParams.get("q") ?? ""}:${url.searchParams.get("page")}`);
+    });
+    await openList(page, "linkedBy");
+    const search = page.getByRole("searchbox", { name: "Notizen durchsuchen, die hierher verlinken" });
+    expect(await search.getAttribute("placeholder")).toBe("In 250 Notizen suchen");
+    await search.pressSequentially("1", { delay: 20 });
+    await page.waitForFunction(() => document.querySelector(".nb-links .nb-grp em")?.textContent === "133");
+    // one request for the typed words, not one per key
+    expect(asked).toEqual(["1:1"]);
+    expect(await loadedBacklinks(page)).toBe(100);
+    expect(await page.locator(".nb-links .nb-grp").textContent()).toBe("Handbuch Logistik133");
+    await (await moreBacklinks(page)).click();
+    await page.waitForFunction(() => document.querySelectorAll(".nb-links a.nb-rw").length === 133);
+    expect(asked).toEqual(["1:1", "1:2"]);
+    // nothing found says so; an emptied search shows all again
+    await search.fill("xyz");
+    await page.locator(".nb-links").getByText("Keine Notiz passt.").waitFor();
+    await search.fill("");
+    await page.waitForFunction(() => document.querySelectorAll(".nb-links a.nb-rw").length === 100);
+    expect(asked.at(-1)).toBe(":1");
   } finally {
     await page.close();
   }
@@ -266,6 +313,7 @@ test("a backlink that moves between pages while reading neither repeats nor stop
       asked.push(Number(query.get("page")));
       await route.fulfill({ json: backlinksPage(Number(query.get("page")), Number(query.get("per_page")), 1) });
     });
+    await openList(page, "linkedBy");
     const more = await moreBacklinks(page);
     await more.click();
     await page.waitForFunction(() => document.body.textContent?.includes("199 von 250"));
@@ -275,8 +323,7 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     expect(asked).toEqual([2, 3]);
     // the repeated row (Lieferschein 100) shows once, and every backlink is there
     expect(await loadedBacklinks(page)).toBe(250);
-    expect(await page.getByText("Lieferschein 100", { exact: true }).count()).toBe(1);
-    expect(await linksCount(page)).toBe("250");
+    expect(await page.locator(".nb-links").getByText("Lieferschein 100", { exact: true }).count()).toBe(1);
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();
@@ -292,9 +339,10 @@ test("a backlinks page that fails keeps the loaded ones and says so with Retry",
       if (fail) return route.fulfill({ status: 503, json: { error: { message: "Fixture unavailable" } } });
       await route.fulfill({ json: backlinksPage(Number(query.get("page")), Number(query.get("per_page"))) });
     });
+    await openList(page, "linkedBy");
     const more = await moreBacklinks(page);
     await more.click();
-    const alert = page.locator(section("Verlinkt von")).getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
+    const alert = page.locator(".nb-links").getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
     await alert.waitFor();
     expect(await loadedBacklinks(page)).toBe(100);
     fail = false;
@@ -307,57 +355,187 @@ test("a backlinks page that fails keeps the loaded ones and says so with Retry",
   }
 }, 60_000);
 
-for (const width of [1440, 390]) {
-  test(`${width}: the details are a clean v2 detail pane`, async () => {
-    const { page, release } = await open(width);
-    try {
-      await page.mouse.move(0, 0);
-      const outline = await describeV2Page(page, "#root");
-      expect(outline.includes("Problems (") ? outline : "").toBe("");
-      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
-      expect(layout.problems).toEqual([]);
-      // the tinted head names the note one level below the page (h2), never as a second h1, and axe finds nothing
-      const pane = page.locator('[data-k2-part="Pane"][data-detail]');
-      expect(await pane.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
-      expect(await pane.locator("h1").count()).toBe(0);
-      expect(await axeViolations(page)).toEqual([]);
-      // nothing in the details is wider than the phone
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    } finally {
-      release();
-      await page.close();
+/** The text of the mockup's note a day ago: "Schäden melden" and "Lieferanten mit Zeitfenster" read differently. */
+const mockupYesterday = `# Wareneingang
+
+Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung, bevor sie ins System gebucht wird.
+
+## Ablauf an Rampe 2
+- [x] Lieferschein mit Bestellung abgleichen
+- [x] Ware auf Schäden prüfen, Fotos bei Mängeln
+- [ ] Menge zählen, Abweichung über 2 % melden
+
+### Schäden melden
+Beschädigte Ware geht zurück.
+
+### Einlagern
+Die Ware geht auf den Platz, den das System vorschlägt.
+
+## Lieferanten mit Zeitfenster
+Zeitfenster gibt es noch nicht.
+
+### Sonderfälle an Feiertagen
+Vor Feiertagen gelten die Zeitfenster der Vorwoche.
+
+## Rückfragen
+- [ ] Einkauf zu Rampe 1 fragen`;
+/** Serves yesterday's text to the panel, when `gate` resolves; the number of reads it saw. */
+const serveYesterday = async (page: Page, gate: Promise<void> = Promise.resolve()) => {
+  const reads: string[] = [];
+  await page.route("**/api/notebooks/book01/notes/note01/version-before?*", async (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get("before") ?? "");
+    await gate;
+    if (page.isClosed()) return;
+    await route.fulfill({ json: { version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: mockupYesterday } } });
+  });
+  return reads;
+};
+/** The outline's rows: name, what their slot says, whether they are the current one. */
+const mapRows = (page: Page) =>
+  page.locator(".nb-tree .nb-tn").evaluateAll((rows) =>
+    rows.map((row) => ({
+      name: row.querySelector(".nb-nm")?.textContent,
+      dot: Boolean(row.querySelector(".nb-chg")),
+      faces: [...row.querySelectorAll(".nb-av")].map((face) => face.getAttribute("data-initials")),
+      tasks: row.querySelector(".nb-tk:has(.nb-ring)")?.textContent ?? "",
+      current: row.getAttribute("aria-current") === "location",
+    })),
+  );
+
+test("the outline carries the panel: rings, faces and dots arrive in place, and the current row follows the reading", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
+    const reads = await serveYesterday(page, gate);
+    await page.goto(`${server.url}?state=mockup`);
+    await page.waitForFunction(() => Boolean(window.harness));
+    await settle(page);
+    expect(await page.locator(section("Inhalt")).locator("h3").textContent()).toBe("Inhalt 62 von 4 Aufgaben");
+    const before = await mapRows(page);
+    expect(before.map((row) => `${row.name}|${row.tasks}`)).toEqual([
+      "Ablauf an Rampe 2|2/3",
+      "Schäden melden|",
+      "Einlagern|",
+      "Lieferanten mit Zeitfenster|",
+      "Sonderfälle an Feiertagen|",
+      "Rückfragen|0/1",
+    ]);
+    const below = await box(page, ".nb-cmts");
+    const titles = await page.locator(".nb-tree .nb-nm").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().left));
+    // the text of a day ago arrives after the first picture, read once for the day before now
+    release();
+    await page.locator(".nb-tree .nb-chg").first().waitFor();
+    expect(reads).toEqual(["2026-10-15T19:30:00.000Z"]);
+    await page.evaluate(() => window.harness.presence(2));
+    await page.locator(".nb-tree .nb-av").first().waitFor();
+    const after = await mapRows(page);
+    expect(after.filter((row) => row.dot).map((row) => row.name)).toEqual(["Schäden melden", "Lieferanten mit Zeitfenster"]);
+    expect(after[0]?.faces).toEqual(["JK"]);
+    expect(await page.locator(".nb-tleg-key[data-shown]").count()).toBe(1);
+    // dots, faces and the legend move nothing: not the rows' titles, not what stands below
+    expect(await page.locator(".nb-tree .nb-nm").evaluateAll((names) => names.map((name) => name.getBoundingClientRect().left))).toEqual(
+      titles,
+    );
+    expect((await box(page, ".nb-cmts")).y).toBe(below.y);
+    // the current row is tinted and follows the reading, one at a time
+    for (const id of ["ablauf-an-rampe-2", "lieferanten-mit-zeitfenster", "rckfragen"]) {
+      await page.evaluate((heading) => window.harness.heading(heading), id);
+      const current = (await mapRows(page)).filter((row) => row.current).map((row) => row.name);
+      expect(current).toEqual([
+        { "ablauf-an-rampe-2": "Ablauf an Rampe 2", "lieferanten-mit-zeitfenster": "Lieferanten mit Zeitfenster", rckfragen: "Rückfragen" }[
+          id
+        ],
+      ]);
     }
-  }, 60_000);
+    // the head says who is here beside their faces
+    expect(await page.locator(".nb-pres .nb-nm").textContent()).toBe("Jonas schreibt, Mara liest");
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.close();
+  }
+}, 60_000);
+
+test("390: the details are the phone's page of the map: comments as a row of the index, taller rows, a heading closes and jumps", async () => {
+  const { page, release } = await open(390, false, "mockup");
+  try {
+    // the comments' short list gives way to their row of the index
+    expect(await page.locator(".nb-cmts").isVisible()).toBe(false);
+    const comments = page.locator('.nb-ix button[data-view="comments"]');
+    expect(await comments.isVisible()).toBe(true);
+    expect(await comments.locator(".nb-ct").textContent()).toBe("12");
+    expect((await box(page, ".nb-tree .nb-tn")).height).toBe(40);
+    expect((await box(page, '.nb-ix button[data-view="linkedBy"]')).height).toBe(44);
+    // the row opens the whole discussion in the panel
+    await comments.click();
+    await page.locator(section("Kommentare")).locator('[data-k2-part="Band"]').first().waitFor();
+    await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
+    // a tap on a heading closes the details and the note goes there
+    await page.evaluate(() => {
+      (window as unknown as { jumped: string[] }).jumped = [];
+      document.defaultView?.addEventListener("notebooks.editor.scrollToHeading", (event: Event) =>
+        (window as unknown as { jumped: string[] }).jumped.push((event as CustomEvent<{ id: string }>).detail.id),
+      );
+    });
+    await page.locator(".nb-tree .nb-tn", { hasText: "Rückfragen" }).click();
+    await page.locator('[data-k2-part="Pane"][data-detail]').waitFor({ state: "detached" });
+    await page.waitForFunction(() => (window as unknown as { jumped: string[] }).jumped.length === 1);
+    expect(await page.evaluate(() => (window as unknown as { jumped: string[] }).jumped)).toEqual(["rckfragen"]);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
+
+for (const width of [1440, 390]) {
+  for (const state of ["many", "mockup"]) {
+    test(`${width}, ${state}: the details are a clean v2 detail pane`, async () => {
+      const { page, release } = await open(width, false, state);
+      try {
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => window.harness.presence(2));
+        const outline = await describeV2Page(page, "#root");
+        expect(outline.includes("Problems (") ? outline : "").toBe("");
+        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+        expect(layout.problems).toEqual([]);
+        // the tinted head names the note one level below the page (h2), never as a second h1, and axe finds nothing
+        const pane = page.locator('[data-k2-part="Pane"][data-detail]');
+        expect(await pane.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
+        expect(await pane.locator("h1").count()).toBe(0);
+        expect(await axeViolations(page)).toEqual([]);
+        // a list opened in the panel is as clean
+        await openList(page, "linkedBy");
+        expect(await axeViolations(page)).toEqual([]);
+        // nothing in the details is wider than the phone
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      } finally {
+        release();
+        await page.close();
+      }
+    }, 60_000);
+  }
 
   test(`${width}: people coming, going, and the connection failing never move what is below`, async () => {
     const { page, release } = await open(width);
     try {
-      const below = section("Aufgaben");
+      const below = ".nb-ix";
       await page.evaluate(() => window.harness.presence(0));
       await page.waitForTimeout(50);
       const alone = await box(page, below);
-      const measure = () =>
-        page.evaluate(() =>
-          [...document.querySelectorAll('[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec)')].map(
-            (element) => `${element.querySelector("h3")?.textContent}:${Math.round(element.getBoundingClientRect().height)}`,
-          ),
-        );
-      const before = (await measure()).join(" ");
       for (const step of [() => window.harness.presence(5), () => window.harness.presence(1), () => window.harness.offline(true)]) {
         await page.evaluate(step);
         await page.waitForTimeout(50);
         const now = await box(page, below);
         const heights = await page.evaluate(() =>
-          [
-            ...document.querySelectorAll(
-              '[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec), [data-k2-part="Pane"][data-detail] > div > [data-k2-part="Bar"]',
-            ),
-          ].map(
-            (element) =>
-              `${element.querySelector("h3")?.textContent ?? element.getAttribute("data-k2-part")}:${Math.round(element.getBoundingClientRect().height)}`,
+          [...document.querySelectorAll(".nb-dhead, .nb-dsec")].map(
+            (element) => `${element.querySelector("h3, h2")?.textContent}:${Math.round(element.getBoundingClientRect().height)}`,
           ),
         );
-        expect(Math.abs(now.y - alone.y), `${before} || ${heights.join(" ")}`).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(now.y - alone.y), heights.join(" ")).toBeLessThanOrEqual(0.5);
       }
     } finally {
       release();
@@ -366,9 +544,10 @@ for (const width of [1440, 390]) {
   }, 60_000);
 }
 
-test("access is a read-only list that public-link readers never see", async () => {
+test("access is a read-only list under 'Mehr zu dieser Notiz' that public-link readers never see", async () => {
   const members = await open(1440, false, "readonly");
   try {
+    await openList(members.page, "more");
     const access = members.page.locator(section("Zugriff"));
     await access.getByText("Lager-Team").waitFor();
     expect(await access.getByText("Zugriff verwalten").count()).toBe(0);
@@ -378,6 +557,9 @@ test("access is a read-only list that public-link readers never see", async () =
   }
   const reader = await open(1440, false, "publiclink");
   try {
+    expect(await reader.page.locator('.nb-ix [data-view="more"] .nb-ct').textContent()).toBe("Verlauf");
+    await openList(reader.page, "more");
+    await reader.page.locator(section("Eigenschaften")).waitFor();
     expect(await reader.page.locator(section("Zugriff")).count()).toBe(0);
   } finally {
     reader.release();
@@ -388,6 +570,7 @@ test("access is a read-only list that public-link readers never see", async () =
 test("activity loads after the first picture in its own loading state and keeps what stands above it in place", async () => {
   const { page, release } = await open(1440, true);
   try {
+    await openList(page, "more");
     const activity = page.locator(section("Aktivität"));
     await activity.locator('[data-k2-part="Loading"]').waitFor();
     const above = await box(page, section("Eigenschaften"));
@@ -436,6 +619,8 @@ test("an own comment is edited and deleted from its menu, and the list shows eac
       }
       return route.fulfill({ status: 404 });
     });
+    // the whole discussion opens in the panel from the short list's "Alle anzeigen"
+    await openList(page, "comments");
     const comments = page.locator(section("Kommentare"));
     const own = comments.locator('[data-k2-part="Band"]', { hasText: "Ist fett gesetzt." });
 
