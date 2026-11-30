@@ -62,7 +62,7 @@ and three gold references with what makes them 12/10: [gold](references/gold.md)
 
 - a written brief; **one hero** from real data that answers the screen's question;
 - **identity**: the app's colour where it means something, a sign for every thing;
-- **density** of the gold references: rows 40/44/52, 13 px text, 20 px edge;
+- **density** of the gold references, at the numbers of the look;
 - **every state** drawn: empty, loading in its shape, failed, worst case;
 - **clean and flat**: 1 px lines in two weights, no box in a box, no
   stripe or shadow, colour only for state; **nothing moves**;
@@ -81,7 +81,8 @@ look, elsewhere from primitives). Anything else built without a mockup is a
 or rebuilt screen does not go ready from it. A draft starts from primitives:
 
 1. Find the job in the table below, open its recipe in `recipes/` (code)
-   and `images/` (1440 and 390 px), and read [recipes](references/recipes.md).
+   and `images/`, and read [recipes](references/recipes.md). The recipe
+   images show structure; where they differ from the look, the look wins.
    The same recipes stand live in Fibel (`/en/ui/v2/<topic>`; `read_doc`
    returns each as Markdown with the code).
 2. Copy the recipe, keep its structure, replace the data.

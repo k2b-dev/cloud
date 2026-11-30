@@ -26,6 +26,8 @@
       --k2-app: var(--app);
       --k2-app-ink: color-mix(in srgb, var(--app) 82%, var(--k2-ink-mix));
       --k2-app-tint-mix: color-mix(in srgb, var(--app) 7%, var(--k2-surface));
+      /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
+      --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
       --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
       --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
       --line-soft: var(--k2-line-subtle, color-mix(in srgb, var(--k2-line) 55%, var(--k2-surface)));
@@ -58,9 +60,19 @@
 
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 14px var(--k2-edge) 12px; border-bottom: 1px solid var(--k2-line); }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 14px var(--k2-edge) 10px; }
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
+    .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
+    .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }
+    .spark i { width: 4px; border-radius: 1px; background: var(--app-soft); }
+    .spark i:last-child { background: var(--k2-app-text); }
+    .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    /* the exceptions: one line each, "● N word · who", under the statement */
+    .exc { padding: 0 var(--k2-edge) 10px; border-bottom: 1px solid var(--k2-line); display: grid; gap: 4px; font: var(--k2-t-row); }
+    .exc .st { font: var(--k2-t-row); font-weight: 500; }
+    .exc span:last-child { color: var(--k2-subtle); }
+    .new { margin: 4px 2px 10px; justify-content: center; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--line-soft); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
@@ -113,8 +125,8 @@
     .phonebar { display: none; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
     .phonebar .end { margin-left: auto; display: flex; gap: 16px; color: var(--k2-text-2); }
     .detail-only, .fab { display: none; }
-    body[data-state="detail"] .list-only { display: none; }
-    body[data-state="detail"] .detail-only { display: inline; }
+    body[data-state="detail"] .phonebar .list-only { display: none; }
+    body[data-state="detail"] .phonebar .detail-only { display: inline; }
     /* on the phone the open object's main deed floats; its other deeds sit behind the bar's "…" */
     .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 20px; border-radius: var(--k2-r-round); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
 
@@ -126,11 +138,15 @@
     body[data-state="empty"] .state.empty, body[data-state="failed"] .state.failed { display: block; }
     /* with no list there is no open entry: the detail says what comes instead of showing an old one */
     body:is([data-state="empty"], [data-state="failed"]) .detail > :not(.state) { display: none; }
-    body[data-state="empty"] .detail > .state.empty-detail { display: block; }
+    body[data-state="empty"] .detail > .state.empty-detail, body[data-state="failed"] .detail > .state.failed-detail { display: block; }
     body[data-state="loading"] .row :is(.t, .m, .when, .st) { color: transparent; background: var(--k2-n100); border-radius: 4px; }
     body[data-state="loading"] .row .st::before, body[data-state="loading"] .detail .st::before { visibility: hidden; }
     /* loading: everything that waits for data keeps its shape; the frame and the labels stay */
-    body[data-state="loading"] :is(.hero, .sum b, .sum small, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd) {
+    body:is([data-state="empty"], [data-state="failed"]) .exc { display: none; }
+    body[data-state="failed"] .spark { visibility: hidden; }
+    body:is([data-state="empty"], [data-state="failed"]) .sum { border-bottom: 1px solid var(--k2-line); }
+    body[data-state="loading"] .spark i { background: var(--k2-n100); }
+    body[data-state="loading"] :is(.hero, .sum b, .sum small, .exc .st, .exc span, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd) {
       color: transparent; background: var(--k2-n100); border-radius: 4px; width: fit-content; max-width: 100%; }
     body[data-state="loading"] :is(.facts dd, .sec p, .log p, .kv dd) * { color: transparent; }
     body[data-state="loading"] :is(.ohead .acts, .log .av) { visibility: hidden; }
@@ -145,7 +161,8 @@
       body[data-state="detail"] .detail { display: flex; }
       .facts { gap: 8px 20px; }
       .ohead .acts { display: none; }
-      body[data-state="detail"] .fab { display: inline-flex; }
+      body[data-state="detail"] .fab.detail-only, body:not([data-state="detail"]) .fab.list-only { display: inline-flex; }
+      .list { padding-bottom: 72px; }
       .detail { padding-bottom: 72px; }
     }
     /* from 1680 px the list keeps its width; the detail grows a second column: what it is left, who and what
@@ -159,9 +176,10 @@
 </head>
 <body class="k2-ui">
   <div class="app">
-    <div class="phonebar"><i class="ti ti-menu-2 list-only"></i><i class="ti ti-arrow-left detail-only"></i><span class="list-only">Offen</span><span class="detail-only">Offen</span><span class="end"><i class="ti ti-search list-only"></i><i class="ti ti-plus list-only"></i><i class="ti ti-dots detail-only"></i></span></div>
+    <div class="phonebar"><i class="ti ti-menu-2 list-only"></i><i class="ti ti-arrow-left detail-only"></i><span class="list-only">Offen</span><span class="detail-only">Offen</span><span class="end"><i class="ti ti-search list-only"></i><i class="ti ti-dots detail-only"></i></span></div>
     <nav class="side" aria-label="Anfragen" data-v2="Nav">
       <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen</div>
+      <a class="btn new" href="#" data-v2="Button"><i class="ti ti-plus"></i>Neue Anfrage</a>
       <div class="nav">
         <a href="#" aria-current="page"><i class="ti ti-inbox"></i>Offen<b>38</b></a>
         <a href="#"><i class="ti ti-user"></i>Mir zugewiesen<b>7</b></a>
@@ -178,7 +196,12 @@
     <section class="list" aria-label="Offene Anfragen">
       <div class="sum">
         <span class="hero">6</span>
-        <div><b>brauchen heute eine Antwort</b><small>2 davon seit über 3 Tagen</small></div>
+        <div><b>brauchen heute eine Antwort</b><small>von 38 offen</small></div>
+        <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage: zuletzt 9"><span><i style="height:30%"></i><i style="height:45%"></i><i style="height:35%"></i><i style="height:60%"></i><i style="height:20%"></i><i style="height:15%"></i><i style="height:50%"></i><i style="height:40%"></i><i style="height:55%"></i><i style="height:70%"></i><i style="height:35%"></i><i style="height:25%"></i><i style="height:65%"></i><i style="height:90%"></i></span><small>neu je Tag · 14 Tage</small></span>
+      </div>
+      <div class="exc">
+        <p><span class="st bad">2 seit über 3 Tagen</span> <span>· Nordhaus Logistik, Auental Werke</span></p>
+        <p><span class="st warn">1 Vertrag läuft ab</span> <span>· Lindqvist Metall, Ende Dezember</span></p>
       </div>
       <div class="tools"><span>38 offen · älteste zuerst</span><span class="end">+ Filter</span></div>
       <ul class="rows">
@@ -192,6 +215,7 @@
         <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="t">Zeitfenster Anlieferung Donnerstag</span><span class="when">Fr.</span><span class="m">Oswald Verpackung · Logistik</span><span class="st">neu</span></li>
         <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Wartung Gabelstapler 7 nachholen</span><span class="when">Do.</span><span class="m">Lager & Technik · Technik</span><span class="st">in Arbeit</span></li>
       </ul>
+      <a class="btn primary fab list-only" href="#" data-v2="Button"><i class="ti ti-plus"></i>Neue Anfrage</a>
       <div class="state empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen. Neue erscheinen hier, sobald sie eingehen.</p></div>
       <div class="state failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
     </section>
@@ -224,7 +248,8 @@
       </section>
         </aside>
       </div>
-      <a class="btn primary fab" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
+      <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
+      <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
       <div class="state empty-detail"><i class="ti ti-calendar-event"></i><p>Morgen sind 2 Wartungstermine geplant: Lager 3 um 08:00, Rampe 2 um 10:30.</p></div>
     </article>
   </div>

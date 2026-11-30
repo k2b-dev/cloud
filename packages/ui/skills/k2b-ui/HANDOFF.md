@@ -34,8 +34,9 @@ page first, then the skill.
    for the open detail on the phone). A state sets every number that
    depends on it.
 4. Take the images:
-   `node mockup/shoot.mjs my-screen.html shots --states default,empty,loading,failed,worst,detail`
-   (needs `playwright` with Chromium).
+   `node mockup/shoot.mjs my-screen.html shots --states 01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
+   and `--states 06-detail=detail --widths 390` (needs `playwright` with
+   Chromium).
 5. Run the self-review in `references/gold.md`. Below 12, rework it before
    anyone sees it.
 6. Publish the HTML, the brief and the images where the reviewer can open

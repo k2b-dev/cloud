@@ -17,14 +17,17 @@ miss means it is not ready.
    the screen's question stands first: at the top of the list column, or of
    the page when there is no list (a head that only names the place is left
    out). It comes from data the app really has, with its real trend where
-   one exists; no chart that answers nothing. When its data failed to load
+   one exists (a small chart beside it: about 32 px high in a list column,
+   up to 56 px in a statement across the page); no chart that answers
+   nothing. When its data failed to load
    it says so ("–", "Stand unbekannt"), never an old number.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
    avatar). Grey only where nothing needs a look. Each list shows the shape
    of its data in one column: over time (bars, ticks per day) or as a part
-   of a whole (ticks per item, a meter), never two pictures in a row.
+   of a whole (ticks per item, a meter), never two pictures in a row; in a
+   list row the picture is at most 72 px wide and gives way before the name.
 4. **Density like the references.** The numbers of [the look](look.md)
    (rules 4, 5, 8, 9): the five type steps, a 20 px edge (16 on the phone),
    a table row one line, a list beside its open detail two lines (name,
@@ -34,7 +37,9 @@ miss means it is not ready.
 5. **Every state, drawn.** Empty (says what comes and how), loading (in
    the shape of what comes, no spinners), failed (in place, with one way
    to try again), and the worst case: long names, unbreakable addresses,
-   a thousand rows, huge numbers. Every number on the screen agrees with
+   a thousand rows, huge numbers (a number is never cut: its column takes
+   the width of the largest value it can hold, and the text beside it gives
+   way). Every number on the screen agrees with
    the state (an empty list has no hero of 6), and with no list there is
    no open entry: the detail says what comes next instead.
 6. **Clean and flat.** 1 px lines in two weights: a stronger line between
@@ -44,8 +49,10 @@ miss means it is not ready.
    OK is a grey dot and its word, a problem a coloured dot with its word in
    that colour (a state column in a table is fine as dot and word, a pill in
    every row is not). Only the open row is tinted.
-7. **Nothing moves.** A state change, a loaded image or an open menu never
-   shifts the layout; heads and status rows keep their height.
+7. **Nothing moves.** Within a state nothing jumps: a loaded image, an
+   opened menu or a row's action appearing never shifts the layout, and
+   heads and status rows keep their height. Different data in another state
+   (no exceptions when the list is empty) is not a shift.
 8. **Every width is designed.** 390 is not the desktop squeezed: one pane
    at a time, two-line rows, the main action reachable. 1920 uses the room
    for a second detail column or a context column, never a wider list.
@@ -56,8 +63,8 @@ miss means it is not ready.
 
 Put your 1440 and 390 images next to today's version of the screen (the
 production screen, or the current version of the mockup; for a new screen,
-the closest screen the app has today) and next to the gold references at
-the same width. Answer honestly:
+the closest screen the app has today; with neither, the starter in the same
+state) and next to the gold references at the same width. Answer honestly:
 
 - Is it **visibly clearer** than today's version? Can a person see in three
   seconds what the screen is for and what needs them? If not, it is an MVP:
@@ -70,7 +77,8 @@ the same width. Answer honestly:
 
 ## Gold references
 
-Approved mockups that cleared the bar, at 1440 and 390 px. Copy their
+Approved mockups that cleared the bar, from windows of 1440 and 390 px
+(the note shows its frame without the window's edge). Copy their
 rhythm, not their content. Two things in the mailbox are Mail's own and
 are not copied elsewhere: three-line rows (a message needs sender, subject
 and preview) and the edge on the open row.

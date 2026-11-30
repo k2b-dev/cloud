@@ -68,7 +68,9 @@ A mockup ports mechanically when it already speaks the library's language.
 - **Published for review.** Put it where the reviewer can open and comment
   on every frame: number the frames (`01-list`, `02-detail`) and caption
   each with a title of a few words (at most 60 characters) and at most one
-  sentence (at most 160).
+  sentence (at most 160). Where the gallery reads a `captions.txt`, it is
+  one block per frame, blocks split by a blank line:
+  `01-list: Liste heute` on the first line, the sentence on the second.
 
 Start from the kit beside the skill, not from an empty file:
 
@@ -82,9 +84,11 @@ Start from the kit beside the skill, not from an empty file:
   yet is read with its value as fallback (`var(--k2-t-figure, 600 30px/34px
   var(--k2-font))`).
 - `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
-  default,empty,loading,failed,worst` takes every state at 390, 1024, 1440
-  and 1920 px after `document.fonts.ready`, and warns when a font did not
-  load.
+  01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
+  takes every state at 390, 1024, 1440 and 1920 px after
+  `document.fonts.ready`, named by the frame's number, and warns when Plex
+  or the symbols did not load. A state for one width only takes `--widths`:
+  `--states 06-detail=detail --widths 390`.
 
 Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
