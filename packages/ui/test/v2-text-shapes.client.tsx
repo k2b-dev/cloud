@@ -1,9 +1,10 @@
 import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
-import { Check, Field, Input, Pane, Row, Section, Workspace } from "../src/v2";
+import { Band, Check, Field, Icon, Inline, Input, Pane, Row, Section, Text, Workspace } from "../src/v2";
 
 // Texts of free length in v2 primitives, as an FAQ draws them: a section whose title is a long question, a short one
-// for comparison, a check with a line that says what it does, and a multi-line field that grows with its words.
+// for comparison, a note beside its sign, a check with a line that says what it does, and a multi-line field that
+// grows with its words.
 
 declare global {
   interface Window {
@@ -23,6 +24,13 @@ render(
   () => (
     <Workspace>
       <Pane label="Fragen">
+        {/* a note beside its sign, longer than a phone's line: its words wrap beside the sign */}
+        <Band>
+          <Inline>
+            <Icon name="shield-check" />
+            <Text muted>Dieser Entwurf wartet auf eine Freigabe. Erst danach wird er gesendet, an alle Empfänger zugleich.</Text>
+          </Inline>
+        </Band>
         <Section icon="help" title="Kurz" count={2}>
           <Row lines={["Eine Antwort"]} />
         </Section>
