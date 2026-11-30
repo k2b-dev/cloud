@@ -1,23 +1,46 @@
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import type { BaseLink, BaseView } from "../bases/api";
 
+/** The moment the fixtures are read at: Monday, 30.11.2026, 10:40 in Berlin (the start of the week is today). */
+export const FIXTURE_NOW = "2026-11-30T09:40:00.000Z";
+export const FIXTURE_TIME_ZONE = "Europe/Berlin";
+
+const JONAS = { id: "account:22222222-2222-4222-8222-222222222222", name: "Jonas Weber", kind: "user" } as const;
+const SAMI = { id: "account:55555555-5555-4555-8555-555555555555", name: "Sami Yilmaz", kind: "user" } as const;
+const ANNA = { id: "account:11111111-1111-4111-8111-111111111111", name: "Anna Roth", kind: "user" } as const;
+const CODE = { id: "service_account:66666666-6666-4666-8666-666666666666", name: "Code von Werkstatt", kind: "code" } as const;
+
 /**
- * Stored bases as `GET /api/grids/v2/bases/:id` answers them, for the render and browser tests of the base pages:
- * "Werkstatt" with the six tables of mockup v20, an empty base, and the switcher's list.
+ * Stored bases as `GET /api/grids/v2/bases/:id?since=` answers them, for the render and browser tests of the base
+ * pages: "Werkstatt" with the six tables and three groups of mockup v20 and the figures of the approved home
+ * (w4-grids-home v3), an empty base, and the switcher's list.
  */
 export const WERKSTATT_BASE: BaseView = {
   id: "0f6d3c1e-5b7a-4c2d-9e8f-1a2b3c4d5e6f",
   name: "Werkstatt",
   permission: "admin",
+  schemaVersion: 12,
   createdAt: "2026-11-02T08:00:00.000Z",
-  updatedAt: "2026-11-30T07:40:00.000Z",
+  updatedAt: "2026-11-30T09:28:00.000Z",
   tables: [
-    { name: "auftraege", label: "Aufträge" },
-    { name: "kunden", label: "Kunden" },
-    { name: "rechnungen", label: "Rechnungen" },
-    { name: "zahlungen", label: "Zahlungen" },
-    { name: "ersatzteile", label: "Ersatzteile" },
-    { name: "termine", label: "Termine" },
+    { name: "auftraege", label: "Aufträge", records: 128, createdSince: 14, changedAt: "2026-11-30T09:28:00.000Z", changedBy: JONAS },
+    { name: "kunden", label: "Kunden", records: 342, createdSince: 5, changedAt: "2026-11-29T15:40:00.000Z", changedBy: SAMI },
+    { name: "rechnungen", label: "Rechnungen", records: 214, createdSince: 11, changedAt: "2026-11-30T08:09:00.000Z", changedBy: CODE },
+    { name: "zahlungen", label: "Zahlungen", records: 198, createdSince: 3, changedAt: "2026-11-30T06:00:00.000Z", changedBy: CODE },
+    { name: "ersatzteile", label: "Ersatzteile", records: 642, createdSince: 0, changedAt: "2026-11-29T15:31:00.000Z", changedBy: SAMI },
+    { name: "termine", label: "Termine", records: 56, createdSince: 0, changedAt: null, changedBy: null },
+  ],
+  groups: [
+    { name: "Annahme", tables: ["auftraege", "kunden"] },
+    { name: "Abrechnung", tables: ["rechnungen", "zahlungen"] },
+    { name: "Lager und Planung", tables: ["ersatzteile", "termine"] },
+  ],
+  activity: [
+    { at: "2026-11-30T09:28:00.000Z", by: JONAS, table: "auftraege", record: 418, op: "update" },
+    { at: "2026-11-30T09:00:00.000Z", by: ANNA, table: "auftraege", record: 423, op: "insert" },
+    { at: "2026-11-30T08:09:00.000Z", by: CODE, table: "rechnungen", record: 182, op: "update" },
+    { at: "2026-11-29T15:40:00.000Z", by: SAMI, table: "kunden", record: 342, op: "insert" },
+    { at: "2026-11-29T15:31:00.000Z", by: SAMI, table: "ersatzteile", record: 77, op: "delete" },
   ],
 };
 
@@ -25,9 +48,12 @@ export const EMPTY_BASE: BaseView = {
   id: "7a1c2e3f-4b5d-4e6f-8a9b-0c1d2e3f4a5b",
   name: "Lager",
   permission: "admin",
+  schemaVersion: 1,
   createdAt: "2026-11-30T07:50:00.000Z",
   updatedAt: "2026-11-30T07:50:00.000Z",
   tables: [],
+  groups: [],
+  activity: [],
 };
 
 export const SWITCHER: BaseLink[] = [

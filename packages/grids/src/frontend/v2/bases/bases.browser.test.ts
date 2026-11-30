@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../ui/test/browser";
-import { EMPTY_BASE, WERKSTATT_BASE } from "../_fixtures/bases";
+import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
 import {
   axeViolations,
   buildV2Browser,
@@ -73,7 +73,7 @@ describe("Grids v2 › bases", () => {
     const { context, tab, errors } = await openV2(wide, HOME);
     try {
       expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Werkstatt");
-      expect(await tab.getByText("Base · 6 Tabellen").count()).toBe(1);
+      expect(await tab.getByText("6 Tabellen · 4 Mitglieder").count()).toBe(1);
       const places = tab.getByRole("table", { name: "Tabellen" });
       expect(await places.getByRole("link").allInnerTexts()).toEqual([
         "Aufträge",
@@ -92,11 +92,42 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  test("an empty base says what a table is for", async () => {
+  test("an empty base says what a table is for and makes the first one at the base's version", async () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
     try {
+      const calls = await api(tab, () => ({ json: { id: "geraete", name: "Geräte", schemaVersion: 2 } }));
       expect(await tab.getByRole("heading", { name: "Noch keine Tabelle" }).count()).toBe(1);
-      expect(await tab.getByText("Base · 0 Tabellen").count()).toBe(1);
+      expect(await tab.getByText("0 Tabellen · 4 Mitglieder").count()).toBe(1);
+      await tab.getByRole("button", { name: "Tabelle", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      expect(await dialog.innerText()).toContain("Die Tabelle braucht einen Namen.");
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Geräte");
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).press("Enter");
+      await tab.waitForURL(`${origin}${EMPTY}`);
+      expect(calls).toEqual([
+        { method: "POST", path: `/api/grids/v2/bases/${EMPTY_BASE.id}/tables`, body: { version: 1, name: "Geräte" } },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Neu › Tabelle opens the dialog from the address; a name the base has is said before anything is sent", async () => {
+    const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`);
+    try {
+      const calls = await api(tab, () => ({ status: 409, json: { message: "The fields changed in the meantime.", code: "CONFLICT" } }));
+      const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("kunden");
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      expect(await dialog.innerText()).toContain("In dieser Base gibt es schon eine Tabelle mit diesem Namen.");
+      expect(calls).toEqual([]);
+      // the base changed meanwhile: the server refuses the old version and the dialog says to reload
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Lieferanten");
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      await dialog.getByText("Die Base hat sich inzwischen geändert.", { exact: false }).waitFor();
+      expect(calls.map((call) => call.body)).toEqual([{ version: 12, name: "Lieferanten" }]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -172,15 +203,35 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  test("Zugriff counts the grants in its tab and opens the shared access dialog", async () => {
+  test("Zugriff counts the grants in its tab; the shared access dialog saves through the base API", async () => {
     const { context, tab, errors } = await openV2(wide, ACCESS);
     try {
       const tabs = tab.getByRole("navigation", { name: "Bereiche der Einstellungen" });
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).innerText()).toContain("5");
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).getAttribute("aria-current")).toBe("page");
+      // a changed level goes to the base's access API, and the summary reads the stored list again
+      const calls = await api(tab, (call) =>
+        call.method === "GET"
+          ? { json: WERKSTATT_ACCESS.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: "read" } : entry)) }
+          : {},
+      );
       await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
-      await tab.getByRole("dialog").first().waitFor();
-      expect(await tab.getByRole("dialog").first().innerText()).toContain("Werkstatt");
+      const dialog = tab.getByRole("dialog").first();
+      await dialog.waitFor();
+      expect(await dialog.innerText()).toContain("Werkstatt");
+      await dialog
+        .locator('[data-k2-part="Row"]')
+        .filter({ hasText: "Jonas Weber" })
+        .getByRole("button", { name: /^(Bearbeiten|Ansehen|Verwalten)/ })
+        .click();
+      await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
+      await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
+      expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+        { method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },
+        { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`, body: null },
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

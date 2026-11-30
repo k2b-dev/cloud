@@ -1,5 +1,6 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
+import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { getBase, listBases } from "../../../v2/bases";
@@ -37,15 +38,29 @@ export const entryPage = ssr<AuthContext>(async (c) => {
   );
 });
 
-/** A base's home: its head and its tables. */
+/**
+ * A base's home: its head, its tables with what is new since Monday 00:00 in the viewer's time zone, and the last
+ * changes. Its members are the people, groups and accounts with a grant of their own.
+ */
 export const homePage = ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
-  const base = await getBase(c.req.param("baseId") ?? "", caller);
+  const dateConfig = getDateConfig(c);
+  const now = new Date();
+  const since = dates.startOfWeek(now, dateConfig).toISOString();
+  const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
   if (!base.ok) return ssr.error(c, base.error.status);
-  const bases = await switcherOf(caller);
+  const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
   return () => (
     <Layout c={c} fullWidth ui="v2" title={base.data.name}>
-      <BaseHome base={base.data} bases={bases} />
+      <BaseHome
+        base={base.data}
+        bases={bases}
+        members={members}
+        now={now.toISOString()}
+        timeZone={dateConfig.timeZone ?? "UTC"}
+        create={c.req.query("new") === "table"}
+      />
     </Layout>
   );
 });
