@@ -1,13 +1,18 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { type Action, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, useLocale, Workspace } from "@k2b/ui/v2";
-import type { JSX } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
+import type { BaseLink } from "../bases/api";
+import CreateBaseDialog from "../bases/CreateBaseDialog";
+import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
 
 export type GridsV2FrameProps = {
   base: Base;
+  /** The bases the person may open, for the switcher; without them it offers the open base alone. */
+  bases?: readonly BaseLink[];
   /** The table or page open now, by id; its sidebar entry is the current one. */
   current?: string;
   /** The page's main action; on the phone it floats. */
@@ -39,22 +44,29 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         current: props.current === place.id,
       })),
     })),
-    {
-      label: t().pages,
-      items: props.base.pages.map((page) => ({
-        label: page.name,
-        icon: page.icon,
-        color: page.color,
-        href: v2Paths.page(props.base.id, page.id),
-        current: props.current === page.id,
-      })),
-    },
+    // a base without Code shows no group "Seiten" (mockup v20, part 8)
+    ...(props.base.pages.length === 0
+      ? []
+      : [
+          {
+            label: t().pages,
+            items: props.base.pages.map((page) => ({
+              label: page.name,
+              icon: page.icon,
+              color: page.color,
+              href: v2Paths.page(props.base.id, page.id),
+              current: props.current === page.id,
+            })),
+          },
+        ]),
   ];
   // what can be made in the base: a table, a Code page (slices 4 and 10 wire them)
   const create = (): MenuEntry[] => [
     { label: t().table, icon: "table", href: `${v2Paths.base(props.base.id)}?new=table` },
     { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
   ];
+  const [creating, setCreating] = createSignal(false);
+  const others = () => props.bases ?? [{ id: props.base.id, name: props.base.name }];
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
     <>
@@ -67,15 +79,20 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                 its title and its groups); a drawing of no height of its own, first in the markup (styles/grids-v2-frame.port.css) */}
             <Canvas label={t().switchBase({ name: props.base.name })}>
               <div class="gv-switch">
-                {/* the bases come from the base directory of slice 4; until then the one base of the fixtures */}
                 <Menu
                   items={[
                     {
                       title: t().bases,
                       choice: props.base.id,
                       onChoose: (id: string) => location.assign(v2Paths.base(id)),
-                      items: [{ label: props.base.name, value: props.base.id, icon: props.base.icon }],
+                      items: others().map((base) => ({
+                        label: base.name,
+                        value: base.id,
+                        icon: base.id === props.base.id ? props.base.icon : "database",
+                      })),
                     },
+                    "separator",
+                    { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
                   ]}
                 >
                   <span class="gv-sw">
@@ -105,6 +122,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
       >
         {props.children}
       </Workspace>
+      <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
     </>
   );
 }
