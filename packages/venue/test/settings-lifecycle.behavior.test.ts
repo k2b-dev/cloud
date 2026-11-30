@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { createEffect } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
@@ -11,13 +11,33 @@ import {
   settingsInteractionBlocked,
 } from "../src/frontend/settings-contract";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests. Here it stands
+ * in as the seams it calls on Save, so these tests check what the venue settings do with them: they stay open, read
+ * the settings once afterwards, and report the change when they close.
+ */
+type DialogProps = {
+  updateAccess: (accessId: string, permission: AccessEntry["permission"]) => Promise<void>;
+  revokeAccess: (accessId: string) => Promise<void>;
 };
+type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
+const dialogs: OpenDialog[] = [];
+if (!isServer)
+  mock.module("@k2b/cloud/access/v2", () => ({
+    openAccessDialog: (props: DialogProps) =>
+      new Promise<boolean>((resolve) => {
+        const opened: OpenDialog = {
+          props,
+          open: true,
+          close: (saved) => {
+            opened.open = false;
+            resolve(saved);
+          },
+        };
+        dialogs.push(opened);
+      }),
+  }));
+const accessDialog = () => dialogs.find((opened) => opened.open);
 
 const flush = async () => {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
@@ -247,7 +267,6 @@ describe("Venue settings lifecycle behavior", () => {
     );
     const button = (text: string) =>
       Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const accessDialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
     const waitFor = async (condition: () => boolean, label: string) => {
       for (let attempt = 0; attempt < 200; attempt += 1) {
         if (condition()) return;
@@ -259,15 +278,14 @@ describe("Venue settings lifecycle behavior", () => {
       await waitFor(() => reads === 1 && !!button("Edit access"), "the settings");
       await flush();
       button("Edit access")!.click();
-      await waitFor(() => accessDialog()?.textContent?.includes("Ada Lovelace") === true, "the access dialog");
+      await waitFor(() => accessDialog() !== undefined, "the access dialog");
       // The settings stay open while the access dialog is.
       dom.root.querySelector<HTMLButtonElement>('[aria-label="Close settings"]')!.click();
       expect(closed).toBeUndefined();
-      const row = Array.from(accessDialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes("Ada Lovelace"))!;
-      chooseLevel(row, "Staff");
-      await waitFor(() => accessDialog()?.textContent?.includes("1 change") === true, "one change");
       expect(writes).toEqual([]);
-      button("Save")!.click();
+      // Save gives Ada the level the venue calls Staff
+      await accessDialog()!.props.updateAccess("access-1", "write");
+      accessDialog()!.close(true);
       await waitFor(() => !accessDialog() && reads === 2, "the save and its reload");
       expect(writes).toHaveLength(1);
       reload.resolve(Response.json(payload()));
@@ -281,6 +299,7 @@ describe("Venue settings lifecycle behavior", () => {
       expect(closed).toBe(true);
     } finally {
       dispose();
+      dialogs.length = 0;
       globalThis.fetch = originalFetch;
       setSystemTime();
       dom.cleanup();
@@ -337,8 +356,6 @@ describe("Venue settings lifecycle behavior", () => {
     );
     const button = (text: string) =>
       Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const accessDialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    const row = (name: string) => Array.from(accessDialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes(name))!;
     const waitFor = async (condition: () => boolean, label: string) => {
       for (let attempt = 0; attempt < 200; attempt += 1) {
         if (condition()) return;
@@ -350,14 +367,12 @@ describe("Venue settings lifecycle behavior", () => {
       await waitFor(() => reads === 1 && !!button("Edit access"), "the settings");
       await flush();
       button("Edit access")!.click();
-      await waitFor(() => accessDialog()?.textContent?.includes("Bob Marley") === true, "the access dialog");
-      chooseLevel(row("Ada Lovelace"), "Staff");
-      row("Bob Marley").querySelector<HTMLButtonElement>('button[aria-label="Remove Bob Marley"]')!.click();
-      await waitFor(() => accessDialog()?.textContent?.includes("2 changes") === true, "two changes");
-      button("Save")!.click();
-      await waitFor(() => !!accessDialog()?.querySelector('[role="alert"]'), "the failed removal");
+      await waitFor(() => accessDialog() !== undefined, "the access dialog");
+      // Save changes Ada, then the removal of Bob fails; the person discards the rest
+      await accessDialog()!.props.updateAccess("ada", "write");
+      await expect(accessDialog()!.props.revokeAccess("bob")).rejects.toThrow();
       expect(writes).toEqual(["PATCH ada", "DELETE bob"]);
-      button("Cancel")!.click();
+      accessDialog()!.close(false);
       await waitFor(() => !accessDialog() && reads === 2, "one reload after the dialog");
       // The reload failed: the saved change is reported, and editing waits until the settings are read again.
       await waitFor(() => error.mock.calls.length === 1, "the reload failure");
@@ -369,6 +384,7 @@ describe("Venue settings lifecycle behavior", () => {
       expect(closed).toBe(true);
     } finally {
       dispose();
+      dialogs.length = 0;
       confirm.mockRestore();
       error.mockRestore();
       globalThis.fetch = originalFetch;
