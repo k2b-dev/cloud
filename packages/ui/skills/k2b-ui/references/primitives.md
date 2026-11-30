@@ -750,6 +750,9 @@ height and line. Only the shown words are there for assistive technology.
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
+  `saveLabel` names a save that takes a step first ("Vorschau" for a change
+  checked in a dialog); `onSave` resolves `false` when the person steps
+  back, and the draft stays as it is.
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
