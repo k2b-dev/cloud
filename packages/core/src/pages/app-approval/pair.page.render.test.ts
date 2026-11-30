@@ -23,7 +23,7 @@ const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
 const adminStatus = await import("@k2b/cloud/ssr/admin-status");
 const { defaultRailPreferences } = await import("@k2b/cloud/contracts/rail-preferences");
 
-const person = (id: string, uid: string, displayName: string, roles: string[] = ["user"]): User => ({
+const person = (id: string, uid: string, displayName: string, roles: User["roles"] = ["user"]): User => ({
   id,
   uid,
   roles,
@@ -56,7 +56,9 @@ beforeEach(() => {
       enabled,
       adminPairing: true,
     })),
-    spyOn(services.accounts.users, "get").mockImplementation(async ({ id }) => (id === eva.id ? eva : null) as never),
+    spyOn(services.accounts.users, "get").mockImplementation(
+      async (lookup) => ("id" in lookup && lookup.id === eva.id ? eva : null) as never,
+    ),
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences() as never),
     spyOn(screen.screenPreferences, "get").mockRejectedValue(new Error("not read here")),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
