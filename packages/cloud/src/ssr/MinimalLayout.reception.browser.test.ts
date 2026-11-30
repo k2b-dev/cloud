@@ -224,8 +224,8 @@ describe("MinimalLayout reception", () => {
         const long = await plateTop('<div style="height:420px"></div>');
         expect(long).toBe(short);
         expect(await tab.evaluate(() => document.querySelector(".minimal-reception-task > div")?.getBoundingClientRect().height)).toBe(420);
-        // near where a centred sign-in stands: 15 % of the window's height, 48 to 160 px; 40 px on the phone
-        expect(Math.round(short - 0)).toBe(view < 768 ? 40 : 135);
+        // where the default sign-in form stands when centred: 21 % of the window's height, 48 to 220 px; 40 px on the phone
+        expect(Math.round(short)).toBe(view < 768 ? 40 : 189);
       } finally {
         await tab.close();
       }
