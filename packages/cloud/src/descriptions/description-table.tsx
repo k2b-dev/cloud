@@ -1,5 +1,6 @@
 import { ButtonLink, type DataTableColumn, type DataTableRenderCell, markdownReferenceIcon } from "@k2b/ui";
 import type { JSX } from "solid-js";
+import { externalHost } from "../blocks/external";
 import { cloudResourceHref } from "../contracts/resource-href";
 import { CloudResourceRefSchema } from "../contracts/resource-reference";
 import type { DescriptionJson as JsonValue } from "./json";
@@ -69,16 +70,19 @@ export const descriptionTable = (spec: DescriptionObject, links?: DescriptionRow
     if (ref) return reference(ref, descriptionText(row.cells[col.id]));
     if (col.id !== ROW_LINK_COLUMN) return render(value);
     const href = linked?.hrefs[Number(row.key)];
-    const external = href?.startsWith("https://");
+    // A row that leads outside Cloud names the host instead of a plain Open, so a written address cannot pass as Cloud's.
+    const host = href ? externalHost(href) : undefined;
     return href ? (
       <ButtonLink
         href={href}
-        target={external ? "_blank" : undefined}
-        rel={external ? "noopener noreferrer" : undefined}
+        target={host ? "_blank" : undefined}
+        rel={host ? "noopener noreferrer" : undefined}
+        aria-label={host ? `${linked?.label} (${host})` : undefined}
         variant="ghost"
         size="xs"
       >
-        {linked?.label}
+        {host ?? linked?.label}
+        {host ? <i class="ti ti-arrow-up-right" aria-hidden="true" /> : null}
       </ButtonLink>
     ) : null;
   };
