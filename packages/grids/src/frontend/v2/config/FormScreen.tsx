@@ -76,7 +76,7 @@ export default function FormScreen(props: FormScreenProps) {
             <ConfigHead
               locale={locale()}
               base={props.base}
-              table={{ ...props.config, fields: props.config.fields.length }}
+              table={{ ...props.config, changed: undefined, fields: props.config.fields.length }}
               tab="formular"
               facts={[
                 { label: tv().records, value: number(props.config.records) },

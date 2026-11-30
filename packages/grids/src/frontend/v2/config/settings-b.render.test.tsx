@@ -47,6 +47,9 @@ describe("Konfiguration › Darstellung on the server", () => {
   test("renders the three sections, the chosen fields and the preview", () => {
     const html = display();
     expect(html).toContain("Konfiguration Ersatzteile");
+    // the head names base and schema version only, as v19 part 4 D does
+    expect(html).toContain("Werkstatt · Schema-Version 4<");
+    expect(html).not.toContain("geändert am");
     // the tab's own facts in the head: how many records and views, and the size
     for (const fact of ["Datensätze", "642", "Ansichten", "18,2 MB"]) expect(html).toContain(fact);
     for (const section of ["Datensatz", "Kacheln", "Kalender"]) expect(html).toContain(`>${section}</h2>`);

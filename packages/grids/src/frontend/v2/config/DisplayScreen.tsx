@@ -77,7 +77,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
             <ConfigHead
               locale={locale()}
               base={props.base}
-              table={{ ...props.config, fields: props.config.fields.length }}
+              table={{ ...props.config, changed: undefined, fields: props.config.fields.length }}
               tab="darstellung"
               facts={[
                 { label: tv().records, value: number(props.config.records) },

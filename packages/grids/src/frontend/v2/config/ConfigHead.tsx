@@ -7,7 +7,8 @@ export type ConfigSummary = {
   id: string;
   name: string;
   schemaVersion: number;
-  changed: { at: string; by: string };
+  /** Who changed the schema last; the tabs Darstellung and Formular leave it out (mockup v19, part 4 D/E). */
+  changed?: { at: string; by: string };
   records: number;
   finalised?: number;
   /** Bytes of the table in its base. */
@@ -59,8 +60,8 @@ export default function ConfigHead(props: ConfigHeadProps) {
             {t().configMeta({
               base: props.base.name,
               version: props.table.schemaVersion,
-              at: props.table.changed.at,
-              by: props.table.changed.by,
+              at: props.table.changed?.at,
+              by: props.table.changed?.by,
             })}
           </p>
         </div>
