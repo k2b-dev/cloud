@@ -381,7 +381,7 @@ Cloud's name stands there. A page is at most 128 KiB of HTML.
 ### The frame
 
 Cloud never serves the page as a document of its own origin. It puts the HTML
-into an `iframe` with `srcdoc` and `sandbox="allow-scripts allow-forms allow-modals"`, so
+into an `iframe` with `srcdoc` and `sandbox="allow-scripts allow-forms"`, so
 the page runs in an opaque origin: no Cloud cookie, storage or DOM, no popup,
 and no navigation of the Cloud window. Its policy comes before the page's
 first byte:
@@ -428,7 +428,12 @@ Cloud's root, outside this Code. The Code's root without its slash moves to
   `c.file(body, { name, type })`: the file is saved under its name.
 - `<meta http-equiv="refresh" content="5">` loads the page again after five
   seconds, for example while an export is prepared.
-- `alert()`, `confirm()` and `prompt()` work as everywhere.
+- `confirm()` and `alert()` show Cloud's dialog and notice, which name the
+  page. `confirm()` returns `false` at once; when the viewer agrees, Cloud
+  repeats the click or submit that asked, and then it returns `true`. So ask
+  inside a click or submit handler, as in
+  `<form onsubmit="return confirm('Delete order A1?')">`. `prompt()` returns
+  `null`; ask with a form instead. The browser's own dialogs never open.
 - A link to another `https:` site opens in a new tab after the viewer agrees in
   a Cloud dialog that names the page.
 

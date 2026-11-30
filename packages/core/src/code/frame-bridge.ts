@@ -20,6 +20,8 @@ export const CODE_FRAME_LIMITS = Object.freeze({
   noticesPerMinute: 10,
   /** Far beyond any real page; it only stops a frame from making the Cloud page endless. */
   heightPx: 100_000,
+  /** The characters of a page's `confirm()` question or `alert()` text that Cloud shows. */
+  questionChars: 1000,
   /** Messages a frame may send that fail the contract before Cloud stops listening to it. */
   invalidMessages: 20,
 });
@@ -41,6 +43,10 @@ export const CodeFrameMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("abort"), id }),
   /** A link, a form or `form.submit()`: the answer becomes the frame's next page, or a file to save. */
   z.strictObject({ type: z.literal("navigate"), ...request }),
+  /** The page's `confirm()`: Cloud asks in its own dialog and answers true or false. */
+  z.strictObject({ type: z.literal("confirm"), id, text: z.string().max(CODE_FRAME_LIMITS.questionChars) }),
+  /** The page's `alert()`: a Cloud notice. */
+  z.strictObject({ type: z.literal("alert"), text: z.string().max(CODE_FRAME_LIMITS.questionChars) }),
 ]);
 export type CodeFrameMessage = z.infer<typeof CodeFrameMessageSchema>;
 

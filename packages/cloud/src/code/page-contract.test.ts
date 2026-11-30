@@ -56,5 +56,5 @@ test("the frame has no network, no navigation of its own and no same-origin acce
   expect(directives.get("base-uri")).toBe("'none'");
   // No URL source anywhere: data, blob and the page itself only.
   expect(CODE_FRAME_POLICY).not.toMatch(/https?:|\*|'self'/);
-  expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-modals", "allow-scripts"]);
+  expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-scripts"]);
 });
