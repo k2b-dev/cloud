@@ -7,5 +7,6 @@ export * from "./dropzone";
 export * from "./hotkeys";
 export * from "./localstorage";
 export * from "./mutation";
+export * from "./optimistic";
 export * from "./query";
 export * from "./timed";
