@@ -2,7 +2,9 @@ import { LocaleProvider } from "@k2b/ui";
 import { Empty, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
+import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import HarnessFrame from "./HarnessFrame";
@@ -14,7 +16,10 @@ import HarnessFrame from "./HarnessFrame";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
-const variant = (params.get("variant") ?? "plain") as TransferVariant;
+const variant = params.get("variant") ?? "plain";
+/** The fixture variant of the address, if the screen has it, else its plain state. */
+const pick = <V extends string>(variants: readonly V[]): V => variants.find((entry) => entry === variant) ?? variants[0]!;
+const transfer = pick<TransferVariant>(["plain", "worst"]);
 const screen = location.pathname.split("/").pop() ?? "";
 
 /** The page behind a dialog: the base's sidebar over an empty column. */
@@ -32,7 +37,7 @@ const ExportScreen = () => {
   return (
     <Behind>
       <ExportDialog
-        base={exportFixture(variant)}
+        base={exportFixture(transfer)}
         open={open()}
         onOpenChange={setOpen}
         onDownload={(options) => {
@@ -49,10 +54,10 @@ const ImportScreen = (props: { status: "running" | "ready" | "failed" }) => {
   const [name, setName] = createSignal("Werkstatt (Kopie)");
   const job = () =>
     props.status === "failed"
-      ? importFailedFixture(variant)
+      ? importFailedFixture(transfer)
       : props.status === "ready"
         ? importReadyFixture()
-        : importRunningFixture(variant);
+        : importRunningFixture(transfer);
   return (
     <Behind>
       <ImportDialog
@@ -72,7 +77,38 @@ const ImportScreen = (props: { status: "running" | "ready" | "failed" }) => {
   );
 };
 
+const base = "/app/grids/v2/werkstatt/ersatzteile";
+const TilesPage = () => {
+  const fixture = tilesFixture(pick<TilesVariant>(["plain", "worst", "many", "empty"]));
+  const [state, setState] = createSignal(ersatzteileQuery.parse(params.has("lagerort") ? location.search : fixture.search).state);
+  return (
+    <HarnessFrame current="ersatzteile" primary={{ label: ERSATZTEILE.record, icon: "plus", href: `${base}/neu` }}>
+      <TilesScreen
+        table={ERSATZTEILE}
+        views={ERSATZTEILE.views}
+        view="katalog"
+        paths={{
+          view: (id) => `${base}?ansicht=${id}`,
+          kind: (kind) => `${base}?ansicht=katalog&art=${kind}`,
+          settings: `${base}/konfiguration`,
+          newRecord: `${base}/neu`,
+          newView: `${base}?ansicht=neu`,
+        }}
+        query={ersatzteileQuery}
+        state={state()}
+        viewState={ersatzteileQuery.parse(fixture.search).state}
+        onQueryChange={setState}
+        tiles={fixture.tiles}
+        shown={fixture.shown}
+        more={variant === "many" ? `${base}?nach=96` : undefined}
+        current={fixture.current}
+      />
+    </HarnessFrame>
+  );
+};
+
 const screens: Record<string, () => JSX.Element> = {
+  tiles: () => <TilesPage />,
   export: () => <ExportScreen />,
   "import-running": () => <ImportScreen status="running" />,
   "import-ready": () => <ImportScreen status="ready" />,

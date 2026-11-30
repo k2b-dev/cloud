@@ -3,6 +3,8 @@
 @import "./base-home.port.css";
 @import "./grids-frame.css";
 @import "./grids-transfer.port.css";
+@import "./grids-tiles.port.css";
+@import "./grids-views.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
