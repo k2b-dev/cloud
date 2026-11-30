@@ -242,7 +242,6 @@ export function PublicSectionDialog(
       meta={props.initial ? t().sectionKind({ kind: sectionKindLabel(kind(), t()) }) : undefined}
       submitLabel={props.submitLabel ?? t().addSection}
       open={props.open}
-      wide={kind() === "menu" || kind() === "links"}
       onCancel={() => props.close(false)}
       onSubmit={submit}
       pending={dialog.pending()}

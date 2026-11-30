@@ -46,8 +46,6 @@ export function SaveDialog(props: {
   submitLabel: string;
   /** One quiet line under the title, such as the kind of an edited section. */
   meta?: string;
-  /** A dialog of repeated parts, such as the items of a menu: 720 px instead of 480. */
-  wide?: boolean;
   open?: boolean;
   onSubmit: () => void;
   onCancel: () => void;
@@ -66,7 +64,6 @@ export function SaveDialog(props: {
       title={props.title}
       mark={{ icon: props.icon }}
       meta={props.meta}
-      wide={props.wide}
       open={props.open ?? true}
       dismissible={!props.pending}
       onOpenChange={(open) => {

@@ -418,7 +418,7 @@ describe("Venue on v2", () => {
         await settled(schedulePage.tab);
         await shoot(schedulePage.tab, `signup-free-${width}`);
         const start = await dialog.getByRole("textbox", { name: "Beginn" }).inputValue();
-        await dialog.getByRole("button", { name: "4 h", exact: true }).click();
+        await dialog.getByRole("button", { name: "4h", exact: true }).click();
         const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
         expect((hours(await dialog.getByRole("textbox", { name: "Ende" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
         expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
