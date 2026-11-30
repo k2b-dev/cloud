@@ -185,7 +185,11 @@ const measure = async (view: View, query: string, options: Options = {}) => {
           const column = document.querySelector(".minimal-reception-col")!.getBoundingClientRect();
           return Array.from(document.querySelectorAll(".minimal-reception-col :is(a, button, input, label, h1, [role=tab])"))
             .filter((element) => {
-              const box = element.getBoundingClientRect();
+              // the words where there are words (a text button's hit area may reach past them), else the box
+              const words = document.createRange();
+              words.selectNodeContents(element);
+              const text = element.textContent?.trim() ? words.getBoundingClientRect() : undefined;
+              const box = text && text.width > 0 ? text : element.getBoundingClientRect();
               return box.width > 0 && (box.left < column.left - 0.5 || box.right > column.right + 0.5);
             })
             .map((element) => element.textContent?.trim() || element.tagName.toLowerCase());

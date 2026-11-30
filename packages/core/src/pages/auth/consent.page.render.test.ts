@@ -63,11 +63,13 @@ test("the consent page renders the pending document version in a stable attribut
   expect(html).toContain(pendingUser.id);
 });
 
-test("the consent page is a v2 visitor page in one column, without v1 or Tailwind markup", async () => {
+test("the consent page stands in the Empfang column, without v1 or Tailwind markup", async () => {
   const app = new Hono().get("/auth/continue", ...handler);
   const html = await (await withCoreStylesheet(() => app.request("https://cloud.example.test/auth/continue"))).text();
-  expect(html).toMatch(/<main class="minimal-layout-main" data-measure="task"/);
-  expect(html).toMatch(/<h1 class="k2-record-name"[^>]*>Before you start<\/h1>/);
+  expect(html).toMatch(/<main class="minimal-layout-main ?" data-reception="form"/);
+  expect(html).toMatch(/<h1 id="core-visit-title" class="cv-title">Before you start<\/h1>/);
+  // each document to agree to opens in a new tab
+  expect(html).toContain('<a class="cv-row" href="/legal/terms" target="_blank" rel="noopener">');
   expect(html).toContain('data-k2-part="Check"');
   expect(html).not.toMatch(/k2b-button|k2b-checkbox|bg-zinc|standalone-card|rounded-2xl/);
 });

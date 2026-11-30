@@ -301,7 +301,7 @@
 /* on paper a legal text stands alone: the plate and the footer of the frame stay on screen */
 @media print {
   .minimal-reception-plate,
-  .minimal-layout-footer[data-reception] {
+  .minimal-layout-footer[data-ui="v2"][data-reception] {
     display: none;
   }
 }

@@ -79,7 +79,7 @@ test("FreeIPA opens with the password and the name from the link, one link away 
   expect(password.html).toContain("Sign in with your FreeIPA password.");
   expect(password.alternative).toEqual([
     "/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app",
-    "Use the app instead",
+    "With the app",
   ]);
 
   const app = await page(new URL(password.alternative![0]!, "https://cloud.example.test").search);

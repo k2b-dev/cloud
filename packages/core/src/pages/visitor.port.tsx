@@ -58,7 +58,10 @@ export const VisitAction = (props: { children: JSX.Element }) => <div class="cv-
 /** The other ways in under the form: "oder" between two lines, then the ways side by side in equal parts. */
 export const VisitAlternatives = (props: { or: string; children: JSX.Element }) => (
   <>
-    <div class="cv-or">{props.or}</div>
+    {/* a drawn divider around the word, not a line between parts */}
+    <div class="cv-or" data-k2-figure="">
+      {props.or}
+    </div>
     <div class="cv-alts">{props.children}</div>
   </>
 );
