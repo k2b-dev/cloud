@@ -2,7 +2,6 @@ import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import {
-  Bar,
   Button,
   Chip,
   Choice,
@@ -95,35 +94,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
   };
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      primary={create}
-      head={
-        <Bar
-          start={<Text type="body">{t().metrics}</Text>}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchMetricsLabel}
-                placeholder={t().searchMetrics}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="primary" icon="plus" floats onClick={() => setCreating(true)}>
-                {t().newToken}
-              </Button>
-            </>
-          }
-        />
-      }
-    >
+    <AdminWorkspace nav={props.nav}>
       <Pane
         label={t().metrics}
         scrollKey="gateway-ops-metrics"
@@ -138,6 +109,27 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             <StatusRow
               lead={t().metricsCount({ count: String(props.metrics.length), total: props.metricsTotal })}
               facts={[{ value: props.generatedAt }]}
+              // head rule: the admin bar names the place; the search and the new token end the status row
+              filters={
+                <>
+                  <Input
+                    type="search"
+                    icon="search"
+                    label={t().searchMetricsLabel}
+                    placeholder={t().searchMetrics}
+                    value={props.state.search ?? ""}
+                    onKeyDown={(event) => {
+                      if (event.isComposing) return;
+                      const input = event.currentTarget as HTMLInputElement;
+                      if (event.key === "Enter") search(input.value);
+                      if (event.key === "Escape" && input.value) search("");
+                    }}
+                  />
+                  <Button variant="text" icon="plus" onClick={() => setCreating(true)}>
+                    {t().newToken}
+                  </Button>
+                </>
+              }
             />
           </>
         }

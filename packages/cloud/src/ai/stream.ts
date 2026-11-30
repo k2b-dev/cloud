@@ -186,7 +186,7 @@ const turnSnapshotFromActive = (active: NonNullable<Awaited<ReturnType<typeof ai
     .map(publicAiTurnBlock)
     .map((block) =>
       block.kind === "tool" && block.status === "completed" && !block.isError
-        ? { ...block, view: capabilityResultView(block.result) ?? undefined }
+        ? { ...block, view: capabilityResultView(block.result, block.name) ?? undefined }
         : block,
     ),
   modelId: active.turn.modelId,
