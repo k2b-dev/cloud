@@ -1,7 +1,8 @@
 import type { RsqlClient, RsqlResult } from "@k2b/rsql";
 import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
-const unwrap = <T>(result: RsqlResult<T>, fallback: string): T => {
+/** An rsql result as data, or a GridsDbError: rules raised by generated triggers keep their Grids code. */
+export const unwrap = <T>(result: RsqlResult<T>, fallback: string): T => {
   if (result.ok) return result.data;
   const { error, message, statement_index } = result.error;
   // Rules raised by generated triggers keep their Grids code; transport failures keep rsql's.
