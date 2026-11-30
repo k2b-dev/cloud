@@ -97,6 +97,8 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   if (!name.ok) return name;
   const principal = creatorPrincipal(caller);
   if (!principal) return fail(err.forbidden("This credential cannot create bases."));
+  // Creating writes a namespace and a lasting grant: a key whose scopes allow only reading creates nothing.
+  if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Creating a base needs a credential that may write."));
   const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
     const [row] = await tx<{ id: string }[]>`
       INSERT INTO grids.v2_bases (name, created_by) VALUES (${name.data}, ${userFromActor(caller.actor)?.id ?? null}) RETURNING id`;

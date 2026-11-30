@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
+import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -176,5 +176,58 @@ describe("Grids v2 base directory", () => {
     await expect((await host.open(first.backup!)).query("SELECT 1")).rejects.toThrow();
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     await expect((await host.open(second.backup!)).query("SELECT 1")).rejects.toThrow();
+  });
+
+  baseTest("a key that may only read creates no base; someone whose account expired grants nothing", async () => {
+    const id = testUuid();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${id}::uuid, 'Grids v2 key', 'standalone')`;
+    const account: ServiceAccount = ServiceAccountSchema.parse({
+      id,
+      name: "Grids v2 key",
+      kind: "standalone",
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: new Date().toISOString(),
+    });
+    const key = (scopes: string[]): BaseCaller => ({
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes },
+      accessSubject: { type: "service_account", serviceAccountId: id },
+    });
+    const before = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`;
+    const readOnly = await createBase({ name: "Nur lesen" }, key(["read"]));
+    expect(readOnly.ok ? 200 : readOnly.error.status).toBe(403);
+    expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n).toBe(before[0]!.n);
+    const writing = await createBase({ name: "Schreiben" }, key(["read", "write"]));
+    if (!writing.ok) throw new Error(writing.error.message);
+    created.push(writing.data.id);
+
+    // Ben manages a base; once his account has expired, the grant he tries is refused.
+    const base = await createBase({ name: "Ablauf" }, anna.caller);
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const manager = await grantBaseAccess({
+      baseId: base.data.id,
+      principal: { type: "user", userId: ben.user.id },
+      permission: "admin",
+      caller: anna.caller,
+    });
+    if (!manager.ok) throw new Error(manager.error.message);
+    await sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${ben.user.id}::uuid`;
+    try {
+      const late = await grantBaseAccess({
+        baseId: base.data.id,
+        principal: { type: "authenticated" },
+        permission: "read",
+        caller: ben.caller,
+      });
+      expect(late.ok ? 200 : late.error.status).toBe(403);
+      expect((await listBaseAccess(base.data.id)).some((entry) => entry.principal.type === "authenticated")).toBe(false);
+    } finally {
+      await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${ben.user.id}::uuid`;
+    }
   });
 });
