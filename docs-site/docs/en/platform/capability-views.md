@@ -31,11 +31,13 @@ sees it.
 There is no third contract field. The search preview calls the reader of the
 active hit, so the reader's permission check applies.
 
-Views are how apps show results. Gustav's own reports stay as they are: in
-code mode, `cloud.view.stats`, `cloud.view.table`, and `cloud.view.chart`
-write views that `present` shows, and the `chart` tool draws charts. A `Chart`
-block uses the same chart renderer as these, and key figures and tables use the
-same `@k2b/ui` parts.
+Views are how apps show results, and Gustav uses the same blocks for his own:
+the `show` tool, the `chart` and `card` tools, and `cloud.view(blocks)` in a
+code run, which `present` shows. Cloud checks them with the same validator in
+the result place, without data bindings, app images or a `then` on a `Choice`;
+the answer to Gustav's choice comes back to him as the person's message
+([Tools and approvals](/en/docs/ai/tools-and-approvals)). Agent-written HTML
+never appears in the conversation: it belongs to Code pages.
 
 ## Return a view
 

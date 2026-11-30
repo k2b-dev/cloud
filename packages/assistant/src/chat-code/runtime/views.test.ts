@@ -1,14 +1,27 @@
 import { expect, test } from "bun:test";
 import { checkCloudAiView, cloudAiViewSummary } from "@k2b/cloud/ai/browser";
+import { BLOCK_LIMITS, bindView, blocksSummary, validateBlocks } from "@k2b/cloud/blocks";
 import { createCloud } from "./cloud";
-import { createViews, normalizeChartDates } from "./views";
+import { createViews, HISTOGRAM_MAX_BINS, normalizeChartDates, ViewRefSchema } from "./views";
 
+/**
+ * The server for these tests: a block view is checked as Gustav's chat views are (`checkGustavView`), an explorer by
+ * its own reader. A single Chart block is recorded as its description, so the conversions read as charts.
+ */
 function fixture(timeZone = "UTC") {
   const specs: unknown[] = [];
+  const views: unknown[] = [];
   const view = createViews(
     async (method, args) => {
       expect(method).toBe("view.save");
-      const spec = args[0];
+      const spec = args[0] as { version?: number; blocks?: { kind: string; description?: Record<string, unknown> }[] };
+      if (spec.version === 1) {
+        views.push(spec);
+        const [block] = spec.blocks ?? [];
+        specs.push(spec.blocks?.length === 1 && block?.kind === "Chart" ? { view: "chart", ...block.description } : spec);
+        const blocks = validateBlocks(bindView(spec, {}).blocks, "result", { appId: "assistant", appPrefixes: [] });
+        return { path: "/views/test-12345678.view.json", summary: blocksSummary(blocks) };
+      }
       specs.push(spec);
       const checked = checkCloudAiView(spec);
       if ("issues" in checked) throw new Error(checked.issues.join("; "));
@@ -17,8 +30,111 @@ function fixture(timeZone = "UTC") {
     { locale: "en-US", timeZone },
     true,
   );
-  return { view, specs };
+  return { view, specs, views };
 }
+
+test("cloud.view saves one block or a list as one block view; Dates become the run's wall clock", async () => {
+  const { view, views } = fixture("Europe/Berlin");
+  const ref = await view({
+    kind: "Detail",
+    title: "Rechnung",
+    items: [
+      { label: "Fällig", value: new Date("2026-01-01T23:00:00Z") },
+      { label: "Bezahlt", value: new Date("2026-01-02T08:15:00Z") },
+      { label: "Betrag", value: 120, format: { style: "currency", currency: "EUR" } },
+    ],
+  });
+  expect(views[0]).toEqual({
+    version: 1,
+    blocks: [
+      {
+        kind: "Detail",
+        title: "Rechnung",
+        items: [
+          { label: "Fällig", value: "2026-01-02" },
+          { label: "Bezahlt", value: "2026-01-02T09:15:00" },
+          { label: "Betrag", value: 120, format: { style: "currency", currency: "EUR" } },
+        ],
+      },
+    ],
+  });
+  expect(ViewRefSchema.parse(ref)).toEqual({ path: "/views/test-12345678.view.json", summary: expect.any(String) });
+  await view([
+    { kind: "Stats", items: [{ label: "Offen", value: 3, icon: "ti ti-receipt" }] },
+    { kind: "Table", title: "Rows", columns: [{ path: ["n"], label: "N", type: "number" }], rows: [{ n: 1 }] },
+  ]);
+  expect((views[1] as { blocks: unknown[] }).blocks).toHaveLength(2);
+});
+
+test("cloud.view rejects what is no block before RPC, and the server's check names what to change", async () => {
+  const { view, views } = fixture();
+  await expect(view([])).rejects.toMatchObject({ code: "invalid", message: "blocks: Expected at least one block." });
+  await expect(view(["text"])).rejects.toMatchObject({ code: "invalid", message: "blocks[0]: Expected an object." });
+  expect(views).toEqual([]);
+  // A Code page form has no place in the chat; the fixture's server rejects it as Cloud does.
+  await expect(
+    view({ kind: "Form", title: "F", action: "/x", fields: [{ name: "a", label: "A", type: "text" }], submit: "Go" }),
+  ).rejects.toThrow("blocks_host");
+});
+
+test("cloud.view.chart saves one Chart block with the converted description", async () => {
+  const { view, views } = fixture();
+  await view.chart({ kind: "bar", title: "Counts", rows: [{ label: "A", n: 1 }], x: "label", y: "n" });
+  expect(views[0]).toEqual({
+    version: 1,
+    blocks: [{ kind: "Chart", description: { kind: "bar", title: "Counts", data: [{ label: "A", value: 1 }] } }],
+  });
+});
+
+test("the removed view forms name the blocks that replace them, before any RPC", async () => {
+  const { view, specs } = fixture();
+  const removed = view as unknown as Record<"group" | "table" | "stats" | "details", (spec: unknown) => Promise<unknown>>;
+  for (const [name, kind] of [
+    ["group", "Section"],
+    ["table", "Table"],
+    ["stats", "Stats"],
+    ["details", "Detail"],
+  ] as const)
+    await expect(removed[name]({ title: "x" })).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining(`cloud.view.${name} is gone; use await cloud.view([{ kind: "${kind}"`),
+    });
+  expect(specs).toEqual([]);
+});
+
+test("a histogram keeps within the values one Chart block holds", async () => {
+  expect(HISTOGRAM_MAX_BINS).toBe(BLOCK_LIMITS.chartValues);
+  const { view } = fixture();
+  const rows = [{ n: 1 }, { n: 2 }];
+  // The block's own limit passes: 480 bins draw.
+  await view.chart({
+    kind: "histogram",
+    title: "H",
+    rows: Array.from({ length: 1_000 }, (_, n) => ({ n })),
+    value: "n",
+    bins: HISTOGRAM_MAX_BINS,
+  });
+  await expect(view.chart({ kind: "histogram", title: "H", rows, value: "n", bins: HISTOGRAM_MAX_BINS + 1 })).rejects.toMatchObject({
+    code: "invalid",
+    message: `bins: Use a bin count from 1 to ${HISTOGRAM_MAX_BINS}.`,
+  });
+});
+
+test("HTML app createCloud rejects every view call before RPC", async () => {
+  let calls = 0;
+  const cloud = createCloud(
+    async () => {
+      calls++;
+    },
+    { locale: "en", timeZone: "UTC", user: null },
+  );
+  for (const method of [cloud.view, cloud.view.chart, cloud.view.explorer])
+    await expect(method({} as never)).rejects.toMatchObject({
+      code: "unavailable",
+      message: "cloud.view works in code_run scripts; an app draws charts with cloud.chart().",
+    });
+  expect(calls).toBe(0);
+});
 
 test.each(["bar", "pie", "donut"])("converts %s rows and skips null y", async (kind) => {
   const { view, specs } = fixture();
@@ -274,107 +390,6 @@ test("histogram rejects invalid or incomplete edges and bin counts", async () =>
       code: "invalid",
     });
 });
-test("table infers first-seen columns, normalizes dates, undefined and footer", async () => {
-  const { view, specs } = fixture("Europe/Berlin");
-  await view.table({
-    title: "Rows",
-    rows: [
-      { n: 1, time: new Date("2026-01-01T00:00:00Z"), label: "A" },
-      { n: 2, time: undefined, later: "B" },
-    ],
-    footer: { n: 3 },
-  });
-  expect(specs[0]).toMatchObject({
-    columns: [
-      { id: "n", type: "number" },
-      { id: "time", type: "datetime" },
-      { id: "label", type: "text" },
-      { id: "later", type: "text" },
-    ],
-    rows: [
-      { n: 1, time: "2026-01-01T01:00:00", label: "A", later: null },
-      { n: 2, time: null, label: null, later: "B" },
-    ],
-    footer: { n: 3, time: null, label: null, later: null },
-  });
-});
-test("table infers empty columns from footer cells and validates on the server", async () => {
-  const { view, specs } = fixture();
-  await view.table({ title: "t", columns: ["name", "n"], rows: [], footer: { name: "Total", n: 0 } });
-  expect(specs[0]).toMatchObject({
-    columns: [
-      { id: "name", type: "text" },
-      { id: "n", type: "number" },
-    ],
-    rows: [],
-    footer: { name: "Total", n: 0 },
-  });
-});
-test("table infers all-null columns as text with or without a text footer", async () => {
-  const { view, specs } = fixture();
-  for (const footer of [{ name: "Total" }, undefined])
-    await view.table({ title: "t", columns: ["name"], rows: [{ name: null }, {}], ...(footer ? { footer } : {}) });
-  for (const spec of specs) expect(spec).toMatchObject({ columns: [{ id: "name", type: "text" }], rows: [{ name: null }, { name: null }] });
-});
-test("table keeps only listed columns and passes format and sort", async () => {
-  const { view, specs } = fixture();
-  await view.table({
-    title: "Rows",
-    rows: [{ n: 1, discarded: {} }],
-    columns: [{ id: "n", format: { style: "currency", currency: "EUR" } }],
-    sort: { column: "n", direction: "desc" },
-  });
-  expect(specs[0]).toMatchObject({
-    rows: [{ n: 1 }],
-    columns: [{ id: "n", type: "number", format: { style: "currency", currency: "EUR" } }],
-    sort: { column: "n", direction: "desc" },
-  });
-});
-test("table passes search, groups and column priorities to the reader", async () => {
-  const { view, specs } = fixture();
-  const saved = await view.table({
-    title: "Campaigns",
-    rows: [{ name: "Weekly letter", status: "Delivered", sent: 46720 }],
-    columns: ["name", "status", { id: "sent", priority: 3 }],
-    search: true,
-    groupBy: [{ id: "status", label: "Status" }],
-  });
-  expect(specs[0]).toMatchObject({
-    columns: [
-      { id: "name", type: "text" },
-      { id: "status", type: "text" },
-      { id: "sent", type: "number", priority: 3 },
-    ],
-    search: true,
-    groupBy: [{ id: "status", label: "Status" }],
-  });
-  expect(saved).toMatchObject({ search: true, grouped: true });
-});
-test("row conversion ignores inherited properties for missing columns", async () => {
-  const { view, specs } = fixture();
-  await view.table({ title: "Missing", columns: ["toString", "constructor"], rows: [{}], footer: {} });
-  expect(specs[0]).toMatchObject({ rows: [{ toString: null, constructor: null }], footer: { toString: null, constructor: null } });
-  await view.chart({
-    kind: "bar",
-    title: "Own cells",
-    rows: [{ label: "Missing" }, { label: "Own", toString: 1 }],
-    x: "label",
-    y: "toString",
-  });
-  expect(specs[1]).toMatchObject({ data: [{ label: "Own", value: 1 }] });
-  const row = Object.fromEntries([["__proto__", "Own cell"]]);
-  await view.table({ title: "Own cells", columns: ["__proto__"], rows: [row] });
-  expect(specs[2]).toMatchObject({ rows: [row] });
-});
-test.each([true, {}, [], Infinity, NaN])("table rejects unsupported cells with column and row: %j", async (cell) => {
-  const { view } = fixture();
-  await expect(view.table({ title: "Rows", rows: [{ price: cell }] })).rejects.toMatchObject({
-    code: "invalid",
-    message: expect.stringContaining(
-      "rows[0].price: Unsupported cell; convert it to text or a number, or use a Cloud reference {type, id, title?}.",
-    ),
-  });
-});
 test("conversion errors name chart row and column, gauge cannot use rows", async () => {
   const { view } = fixture();
   await expect(view.chart({ kind: "bar", title: "Rows", rows: [{ name: "A", n: "1" }], x: "name", y: "n" })).rejects.toMatchObject({
@@ -387,71 +402,6 @@ test("conversion errors name chart row and column, gauge cannot use rows", async
     message: "y: Choose one value column.",
   });
 });
-test("HTML app createCloud rejects every view method before RPC", async () => {
-  let calls = 0;
-  const cloud = createCloud(
-    async () => {
-      calls++;
-    },
-    { locale: "en", timeZone: "UTC", user: null },
-  );
-  for (const method of [cloud.view.chart, cloud.view.table, cloud.view.group, cloud.view.stats, cloud.view.details, cloud.view.explorer])
-    await expect(method({})).rejects.toMatchObject({
-      code: "unavailable",
-      message: "cloud.view.* works in code_run scripts; an app draws charts with cloud.chart().",
-    });
-  expect(calls).toBe(0);
-});
-
-test("a Date in a date column keeps the calendar day of the run's time zone", async () => {
-  const { view, specs } = fixture("Europe/Berlin");
-  await view.table({
-    title: "Days",
-    columns: [{ id: "day", type: "date" }, "at"],
-    rows: [{ day: new Date("2026-01-01T23:30:00Z"), at: new Date("2026-01-01T23:30:00Z") }],
-    footer: { day: new Date("2026-01-02T00:00:00Z") },
-  });
-  expect(specs[0]).toMatchObject({
-    rows: [{ day: "2026-01-02", at: "2026-01-02T00:30:00" }],
-    footer: { day: "2026-01-02" },
-  });
-});
-
-test("groups combine canonical and convenience charts in one save with summary defaults", async () => {
-  const { view, specs } = fixture();
-  const ref = await view.group({
-    title: "Measures",
-    subtitle: "Source",
-    layout: "grid",
-    charts: [
-      { kind: "bar", title: "Count", rows: [{ label: "A", n: 1 }], x: "label", y: "n" },
-      { kind: "stat", title: "Total", value: 42 },
-    ],
-  });
-  expect(specs).toEqual([
-    {
-      view: "group",
-      title: "Measures",
-      subtitle: "Source",
-      layout: "grid",
-      charts: [
-        { kind: "bar", title: "Count", data: [{ label: "A", value: 1 }] },
-        { kind: "stat", title: "Total", value: 42 },
-      ],
-    },
-  ]);
-  expect(ref).toMatchObject({
-    view: "group",
-    linkX: false,
-    layout: "grid",
-    charts: [
-      { kind: "bar", title: "Count" },
-      { kind: "stat", title: "Total" },
-    ],
-  });
-  expect(ref).not.toHaveProperty("value");
-});
-
 test("new convenience forms preserve first-seen labels and skip null observations", async () => {
   const { view, specs } = fixture();
   await view.chart({
@@ -484,36 +434,6 @@ test("new convenience forms preserve first-seen labels and skip null observation
   });
 });
 
-test("groups name nested conversion and canonical validation paths", async () => {
-  const { view, specs } = fixture();
-  const first = { kind: "stat", title: "Total", value: 1 };
-  await expect(
-    view.group({
-      title: "G",
-      charts: [
-        first,
-        {
-          kind: "bar",
-          title: "B",
-          rows: [
-            { name: "A", price: 1 },
-            { name: "B", price: "bad" },
-          ],
-          x: "name",
-          y: "price",
-        },
-      ],
-    }),
-  ).rejects.toMatchObject({
-    code: "invalid",
-    message: "charts[1].rows[1].price: Expected a finite number; convert it to text or a number.",
-  });
-  expect(specs).toEqual([]);
-  // Canonical charts pass through unchanged; the server (this fixture) validates them and names their path.
-  await expect(view.group({ title: "G", charts: [first, { kind: "stat", title: "S", value: "bad" }] })).rejects.toThrow("charts[1].value:");
-  expect(specs).toEqual([{ view: "group", title: "G", charts: [first, { kind: "stat", title: "S", value: "bad" }] }]);
-});
-
 test.each(["line", "scatter"])(
   "%s midnight Dates use calendar days across the whole chart, references use wall-clock time",
   async (kind) => {
@@ -537,49 +457,6 @@ test.each(["line", "scatter"])(
         },
       ],
       references: [{ axis: "x", value: "2026-01-03T12:30:00" }],
-    });
-    await view.group({
-      title: "G",
-      linkX: true,
-      charts: [
-        { kind: "line", title: "Dates", series: [{ data: dates.map((x, y) => ({ x, y })) }] },
-        {
-          kind: "line",
-          title: "Times",
-          series: [
-            {
-              data: [
-                { x: dates[0], y: 0 },
-                { x: new Date("2026-01-01T23:15:00Z"), y: 1 },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    expect(specs[1]).toMatchObject({
-      charts: [
-        {
-          series: [
-            {
-              data: [
-                { x: "2026-01-01", y: 0 },
-                { x: "2026-01-02", y: 1 },
-              ],
-            },
-          ],
-        },
-        {
-          series: [
-            {
-              data: [
-                { x: "2026-01-01T00:00:00", y: 0 },
-                { x: "2026-01-02T00:15:00", y: 1 },
-              ],
-            },
-          ],
-        },
-      ],
     });
   },
 );
@@ -644,127 +521,6 @@ test("app mode converts Date and ISO offset variants for points and references",
   });
 });
 
-test("stats retain numbers and return height summaries through ViewRefSchema", async () => {
-  const { view, specs } = fixture();
-  const items = [
-    {
-      label: "Revenue",
-      value: 1234.5,
-      format: { style: "currency", currency: "EUR" },
-      sub: "Month",
-      delta: 12,
-      better: "up",
-      sparkline: [1200, 1234.5],
-    },
-    { label: "State", value: "OK" },
-  ];
-  const result = await view.stats({ title: "Overview", items });
-  expect(specs[0]).toEqual({ view: "stats", title: "Overview", items });
-  expect(result).toEqual({
-    path: "/views/test-12345678.view.json",
-    view: "stats",
-    title: "Overview",
-    items: [
-      { label: "Revenue", sparkline: true, sub: true, delta: true },
-      { label: "State", sparkline: false, sub: false, delta: false },
-    ],
-  });
-  await expect(view.stats({ title: "Date", items: [{ label: "Date", value: new Date() }] })).rejects.toMatchObject({
-    code: "invalid",
-    message: "items[0].value: A stats value cannot be a Date; format it as text or use cloud.view.details.",
-  });
-  expect(specs).toHaveLength(1);
-});
-
-test("details infer every type, normalize dates in the run time zone and strip reference metadata", async () => {
-  const { view, specs } = fixture("Europe/Berlin");
-  const result = await view.details({
-    title: "Record",
-    items: [
-      { label: "Amount", value: 12, format: { decimals: 2 } },
-      { label: "Text", value: "2026-01-02" },
-      { label: "Time", value: new Date("2026-01-01T23:30:00Z") },
-      { label: "Day", type: "date", value: new Date("2026-01-01T23:30:00Z") },
-      {
-        label: "Object",
-        value: {
-          type: "spaces.item",
-          id: "task-1",
-          title: "Task",
-          href: "/task",
-          links: [{ href: "/task" }],
-          preview: "Preview",
-          icon: "task",
-        },
-      },
-      { label: "Null", value: null },
-      { label: "Missing" },
-      { label: "Id", type: "ref", value: { type: "spaces.item", id: "task-2", title: 12 } },
-    ],
-  });
-  expect(specs[0]).toEqual({
-    view: "details",
-    title: "Record",
-    items: [
-      { label: "Amount", type: "number", value: 12, format: { decimals: 2 } },
-      { label: "Text", type: "text", value: "2026-01-02" },
-      { label: "Time", type: "datetime", value: "2026-01-02T00:30:00" },
-      { label: "Day", type: "date", value: "2026-01-02" },
-      { label: "Object", type: "ref", value: { type: "spaces.item", id: "task-1", title: "Task" } },
-      { label: "Null", type: "text", value: null },
-      { label: "Missing", type: "text", value: null },
-      { label: "Id", type: "ref", value: { type: "spaces.item", id: "task-2" } },
-    ],
-  });
-  // The summary sizes the record by label and text length, in English, without its values.
-  expect(result).toEqual({
-    path: "/views/test-12345678.view.json",
-    view: "details",
-    title: "Record",
-    items: 8,
-    fields: [
-      { label: "Amount", ref: false, chars: "12.00".length },
-      { label: "Text", ref: false, chars: "2026-01-02".length },
-      { label: "Time", ref: false, chars: "Jan 2, 2026, 12:30:00\u202fAM".length },
-      { label: "Day", ref: false, chars: "Jan 2, 2026".length },
-      { label: "Object", ref: true, chars: "Task".length },
-      { label: "Null", ref: false, chars: 0 },
-      { label: "Missing", ref: false, chars: 0 },
-      // A reference without its title reserves what an unreadable one shows; the reader's title replaces it when the
-      // file is read, and a reference's length never decides whether the record still matches.
-      { label: "Id", ref: true, chars: "Not available".length },
-    ],
-  });
-});
-
-test("table infers ref including footer and accepts explicit ref while stripping URLs", async () => {
-  const { view, specs } = fixture();
-  const value = { type: "spaces.item", id: "task-1", title: "Task", href: "/task", links: [{ href: "/task" }] };
-  for (const columns of [["task"], [{ id: "task", type: "ref" }]]) {
-    await view.table({ title: "Tasks", columns, rows: [{ task: value }, { task: null }], footer: { task: value } });
-  }
-  await view.table({ title: "Footer", columns: ["task"], rows: [{}], footer: { task: value } });
-  for (const spec of specs)
-    expect(spec).toMatchObject({
-      columns: [{ id: "task", type: "ref" }],
-      footer: { task: { type: "spaces.item", id: "task-1", title: "Task" } },
-    });
-  expect(specs[0]).toMatchObject({ rows: [{ task: { type: "spaces.item", id: "task-1", title: "Task" } }, { task: null }] });
-  await expect(view.table({ title: "Mixed", rows: [{ task: value }, { task: "text" }] })).rejects.toThrow(
-    "Expected text, a number or null.",
-  );
-});
-
-test.each([{}, [], true, Infinity, NaN, Object.create({ type: "spaces.item", id: "task" })])(
-  "details reject unsupported cells: %j",
-  async (value) => {
-    const { view } = fixture();
-    await expect(view.details({ title: "Record", items: [{ label: "Value", value }] })).rejects.toMatchObject({
-      code: "invalid",
-      message: "items[0].value: Unsupported cell; convert it to text or a number, or use a Cloud reference {type, id, title?}.",
-    });
-  },
-);
 test("explorer shares table conversion and returns its control summary", async () => {
   const { view, specs } = fixture("Europe/Berlin");
   const ref = await view.explorer({
