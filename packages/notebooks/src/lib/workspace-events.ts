@@ -19,6 +19,8 @@ type NotebookWorkspaceNoteRef = {
   id: string;
   shortId: string;
   historyIncomplete?: boolean;
+  /** The note's symbol or cover changed: an open page reads its look again. */
+  appearance?: boolean;
 };
 
 export type NotebookWorkspaceInvalidationScope = "notebook" | "tree" | "tags" | "references" | "permissions" | "templates";
@@ -145,7 +147,16 @@ export const toPublicWorkspaceEvent = (
       return { v: 1, type: event.type, notebookId };
     case "note.created":
     case "note.updated":
-      return { v: 1, type: event.type, notebookId, note: { id: event.note.shortId, historyIncomplete: event.note.historyIncomplete } };
+      return {
+        v: 1,
+        type: event.type,
+        notebookId,
+        note: {
+          id: event.note.shortId,
+          historyIncomplete: event.note.historyIncomplete,
+          ...(event.note.appearance ? { appearance: true } : {}),
+        },
+      };
     case "note.deleted":
       return { v: 1, type: event.type, notebookId, noteId: event.shortId };
     case "note.favorite.changed":

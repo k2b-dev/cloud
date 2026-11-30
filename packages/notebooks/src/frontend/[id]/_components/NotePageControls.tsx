@@ -2,12 +2,16 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
 import { buildNoteUrl, buildVersionsUrl } from "../../params";
 import { notebookWorkspaceMessages } from "../messages";
 import { bookMessages } from "./book/messages";
 import { commentMessages } from "./comments/messages";
 import { DETAIL_PANEL_STATE_EVENT, DETAIL_PANEL_TOGGLE_EVENT, PRESENCE_EVENT } from "./detail/events";
+import { noteLookMessages } from "./look/messages";
+import { NoteSymbolGlyph } from "./look/NoteLook";
+import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import { PageFaces } from "./NotePageFaces";
 import NoteViewMenu from "./NoteViewMenu";
 
@@ -22,6 +26,8 @@ export type NotePageProps = {
   initialDetailsOpen: boolean;
   fullWidth: boolean;
   initialRich: boolean;
+  /** The note's symbol and cover: in Write the phone's sheet offers to change them (look/NoteLook.tsx). */
+  look?: () => NoteLook;
 };
 
 /** The note's open comments and how to open them; only the editor knows them. */
@@ -132,7 +138,11 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const views = useViews(props);
   const t = views.t;
   const locale = useLocale();
+  const look = () => noteLookMessages.resolve([locale()]).t;
   let button: HTMLButtonElement | undefined;
+  // the sheet closes first; the picker then opens over the note, and the focus comes back to this button
+  const openLook = (picker: LookPicker) =>
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(NOTE_LOOK_OPEN_EVENT, { detail: { picker } })));
   const items = (): DropdownItem[] => [
     {
       sectionLabel: t().view,
@@ -148,6 +158,23 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
     ...(props.writing?.() ?? []),
     {
       items: [
+        // the phone has no pointer over the title: the sheet offers the note's symbol and cover (cloud-dev/notebooks-editor-pill v4, 5g)
+        ...(props.look && props.mode === "edit" && props.canEdit
+          ? [
+              {
+                label: look().symbol,
+                icon: "ti ti-mood-smile",
+                trailing: props.look().icon ? <NoteSymbolGlyph icon={props.look().icon} /> : undefined,
+                action: () => openLook("symbol"),
+              },
+              {
+                label: look().cover,
+                icon: "ti ti-photo",
+                trailing: props.look().cover ? (props.look().cover?.kind === "image" ? look().image : look().colour) : undefined,
+                action: () => openLook("cover"),
+              },
+            ]
+          : []),
         ...(props.hasDetails ? [{ label: t().details, icon: "ti ti-layout-sidebar-right", action: toggleDetails }] : []),
         ...(props.comments
           ? [

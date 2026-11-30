@@ -1,6 +1,8 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
+import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
+import { parseNoteIcon } from "../lib/note-appearance";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
 import * as attachments from "./attachments";
 import { notebookMapState } from "./maps";
@@ -31,7 +33,33 @@ export const loadBookNote = async (params: {
     pages: params.pages ?? new Map(),
   });
   // Do not return a collaboration snapshot or raw notebook data to the Book surface.
-  return { note, document };
+  return { note, document: { ...document, html: bookLookHtml(note, params.notebookShortId) + document.html } };
+};
+
+/**
+ * The page's symbol and cover above its title, as the note shows them for readers (note-look.port.css), in the server's
+ * HTML so Book needs no script for them. The symbol is decoration next to the title; the cover image too.
+ */
+export const bookLookHtml = (note: Pick<notes.Note, "icon" | "cover">, notebookShortId: string): string => {
+  const symbol = parseNoteIcon(note.icon);
+  const cover = note.cover;
+  if (!symbol && !cover) return "";
+  const attr = highlight.escape;
+  const coverHtml = !cover
+    ? ""
+    : `<div class="nb-cover-wrap"><div class="nb-cover" data-kind="${attr(cover.kind)}"${
+        cover.kind === "image" ? "" : ` data-value="${attr(cover.value)}"`
+      }>${
+        cover.kind === "image"
+          ? `<img class="nb-cover-img" alt="" src="/api/notebooks/${encodeURIComponent(notebookShortId)}/attachments/${encodeURIComponent(cover.value)}/content?v=1">`
+          : ""
+      }</div></div>`;
+  const symbolHtml = !symbol
+    ? ""
+    : `<div class="nb-look-col"><span class="nb-pageicon" data-kind="${symbol.kind}" aria-hidden="true">${
+        symbol.kind === "emoji" ? `<span class="nb-emoji">${attr(symbol.emoji)}</span>` : `<i class="ti ti-${attr(symbol.name)}"></i>`
+      }</span></div>`;
+  return `<div class="nb-look" data-book=""${cover ? ' data-cover=""' : ""}${symbol ? ' data-symbol=""' : ""}>${coverHtml}${symbolHtml}</div>`;
 };
 
 /** Query results for the reading subject, keyed by the query's one-based source line. */

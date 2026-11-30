@@ -136,6 +136,25 @@ export const migrate = async (): Promise<void> => {
     END $$
   `.simple();
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_short_id ON notebooks.notes(short_id)`.simple();
+  // A note's look (lib/note-appearance.ts): its symbol (`emoji:<one emoji>` or `ti:<Tabler name>`) and its cover, a
+  // kind with its value (a palette key, or an attachment's short ID for an image). Kind and value come together.
+  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS icon TEXT`.simple();
+  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS cover_kind TEXT`.simple();
+  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS cover_value TEXT`.simple();
+  await sql`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'notes_cover_chk' AND conrelid = 'notebooks.notes'::regclass
+      ) THEN
+        ALTER TABLE notebooks.notes
+        ADD CONSTRAINT notes_cover_chk CHECK (
+          (cover_kind IS NULL AND cover_value IS NULL)
+          OR (cover_kind IN ('color', 'gradient', 'image') AND cover_value IS NOT NULL)
+        );
+      END IF;
+    END $$
+  `.simple();
 
   await sql`
     CREATE INDEX IF NOT EXISTS idx_notes_notebook_id

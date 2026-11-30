@@ -4,6 +4,7 @@ import { dates } from "@k2b/stdlib";
 import { type AppWorkspaceNavTreeMove, createNavigation, type DropdownItem, type NavigationItem, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
+import { noteEmoji } from "../../../../lib/note-appearance";
 import { mayDeleteOrLockNotes } from "../../../../lib/note-delete-permission";
 import { parseSidebarFilter, type SidebarFilter, withSidebarFilter } from "../../../../lib/sidebar-filter";
 import type { SidebarListNote, SidebarNote, SidebarTreeSort } from "../../../../lib/sidebar-tree";
@@ -280,7 +281,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   };
   const noteEntry = (node: SidebarNote, level: SidebarNote[] | null, description?: string): NavigationItem => ({
     id: `note:${node.id}`,
-    label: titleOf(node) || t().untitled,
+    // the phone menu takes words only: a note's emoji leads its title, where its row has no icon
+    label: [isHomepage(node) || node.lockedAt ? null : noteEmoji(node.icon), titleOf(node) || t().untitled].filter(Boolean).join(" "),
     description,
     icon: isHomepage(node) ? "ti ti-home" : node.lockedAt ? "ti ti-lock" : noteIcon(node, null),
     iconLabel: isHomepage(node) ? t().homepage : undefined,

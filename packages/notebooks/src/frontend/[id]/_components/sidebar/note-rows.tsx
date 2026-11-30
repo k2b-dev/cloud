@@ -3,12 +3,20 @@ import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
 import { notebookWorkspaceMessages } from "../../messages";
 
-/** A note's title in a sidebar row, with its lock right after the text. `title` may run ahead of the saved one. */
-export function NoteRowLabel(props: { note: SidebarNote; title?: string }) {
+/**
+ * A note's title in a sidebar row, with its lock right after the text. `title` may run ahead of the saved one. A note
+ * whose symbol is an emoji shows it first, in the place of the row's icon, which the row then leaves out.
+ */
+export function NoteRowLabel(props: { note: SidebarNote; title?: string; emoji?: string | null }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <span class="flex min-w-0 items-center gap-1.5">
+      <Show when={props.emoji}>
+        <span class="nb-row-emoji" aria-hidden="true">
+          {props.emoji}
+        </span>
+      </Show>
       <span class="k2b-truncate-fade">{(props.title ?? props.note.title) || t().untitled}</span>
       <Show when={props.note.lockedAt}>
         <i class="ti ti-lock shrink-0 text-xs text-amber-500" role="img" aria-label={t().locked} title={t().locked} />

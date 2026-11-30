@@ -34,6 +34,8 @@ export const toPublicNote = (note: Note, notebookId: string, parentId: string | 
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,
   lockedAt: note.lockedAt,
+  icon: note.icon ?? null,
+  cover: note.cover ?? null,
 });
 
 export const toPublicAttachment = (attachment: Attachment, notebookId: string) => ({

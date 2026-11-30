@@ -23,6 +23,7 @@ import type { SidebarNote } from "../../../lib/sidebar-tree";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
 import { buildNoteUrl } from "../../params";
+import { NoteSymbolGlyph } from "../_components/look/NoteLook";
 import NotebookSidebarBody from "../_components/sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
@@ -295,7 +296,9 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                                 <td>
                                   <span class="nb-cellnm">
                                     <span class="nb-mark" data-locked={note.lockedAt ? "" : undefined} aria-hidden="true">
-                                      <i class={`ti ${note.lockedAt ? "ti-lock" : "ti-file-text"}`} />
+                                      <Show when={!note.lockedAt} fallback={<i class="ti ti-lock" />}>
+                                        <NoteSymbolGlyph icon={note.icon} fallback="ti ti-file-text" />
+                                      </Show>
                                     </span>
                                     <a class="nb-t" href={noteHref(note)}>
                                       {note.title}
@@ -367,7 +370,9 @@ export default function NotesListScreen(props: NotesListScreenProps) {
                           {(note) => (
                             <div class="nb-prow">
                               <span class="nb-mark" data-locked={note.lockedAt ? "" : undefined} aria-hidden="true">
-                                <i class={`ti ${note.lockedAt ? "ti-lock" : "ti-file-text"}`} />
+                                <Show when={!note.lockedAt} fallback={<i class="ti ti-lock" />}>
+                                  <NoteSymbolGlyph icon={note.icon} fallback="ti ti-file-text" />
+                                </Show>
                               </span>
                               <span class="nb-pmain">
                                 <a class="nb-t" href={noteHref(note)}>

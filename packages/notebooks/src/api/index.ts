@@ -52,6 +52,7 @@ import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
+import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "@/lib/note-delete-permission";
 import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
 import { PAGE_TEMPLATE_LIMIT, PAGE_TEMPLATE_NAME_MAX_LENGTH } from "@/lib/page-templates";
@@ -66,6 +67,7 @@ import {
   NoteTableActionRequestSchema,
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
+import { isTablerName } from "@/lib/tabler-signs";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
@@ -160,7 +162,40 @@ const NoteSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lockedAt: z.string().nullable(),
+  icon: z.string().nullable().describe("The note's symbol: `emoji:<one emoji>` or `ti:<Tabler sign name>`"),
+  cover: z
+    .object({ kind: z.enum(["color", "gradient", "image"]), value: z.string() })
+    .nullable()
+    .describe("The note's cover: a palette colour or gradient by key, or an image attachment by its ID"),
 });
+
+const NoteIconSchema = z
+  .string()
+  .max(NOTE_ICON_MAX_LENGTH)
+  .refine((icon) => {
+    const symbol = parseNoteIcon(icon);
+    return symbol?.kind === "emoji" ? isSingleEmoji(symbol.emoji) : symbol?.kind === "sign" ? isTablerName(symbol.name) : false;
+  }, "A symbol is `emoji:` with one emoji or `ti:` with a Tabler sign name Cloud ships");
+
+const NoteCoverSchema = z
+  .object({
+    kind: z.enum(["color", "gradient", "image"]),
+    value: z
+      .string()
+      .min(1)
+      .max(64)
+      .describe("Palette key (color: gray; gradient: app, sky, green, rose, violet, amber, night) or attachment ID"),
+  })
+  .refine(isNoteCover, "Unknown cover colour or gradient, or no attachment ID");
+
+const NoteAppearanceSchema = z
+  .object({
+    icon: NoteIconSchema.nullable().optional().describe("The symbol; null removes it"),
+    cover: NoteCoverSchema.nullable()
+      .optional()
+      .describe("The cover; null removes it. An image must be an image attachment of the notebook"),
+  })
+  .refine((change) => change.icon !== undefined || change.cover !== undefined, "Set icon, cover or both");
 
 const NoteWithContentSchema = NoteSchema.extend({
   yjsSnapshot: z.string().nullable().describe("Base64-encoded Yjs snapshot"),
@@ -289,6 +324,7 @@ const SidebarNoteSchema = z
     createdAt: z.string(),
     updatedAt: z.string(),
     lockedAt: z.string().nullable(),
+    icon: z.string().nullable().describe("The note's symbol: `emoji:<one emoji>` or `ti:<Tabler sign name>`"),
   })
   .meta({ id: "SidebarNote" });
 
@@ -491,6 +527,7 @@ const GraphNodeSchema = z.object({
   parentId: ResourceShortIdSchema.nullable(),
   position: z.number().int(),
   updatedAt: z.string(),
+  icon: z.string().nullable().describe("The note's symbol: `emoji:<one emoji>` or `ti:<Tabler sign name>`"),
 });
 
 const GraphEdgeSchema = z.object({
@@ -2977,6 +3014,39 @@ const app = new Hono<AuthContext>()
         return respond(c, fail({ code: locked.code, message: messages(c).noteLockAdminOnly, status: locked.status }));
       }
       return respond(c, toPublicNoteResult(Promise.resolve(locked), notebook!.shortId, getLocale(c)));
+    },
+  )
+
+  // Set a note's symbol and cover
+  .patch(
+    "/:id/notes/:noteId/appearance",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Set note symbol and cover",
+      description:
+        "Set the symbol and the cover shown above a note's title. Omitted fields stay, `null` removes one. Requires the permission that edits the note's content; a locked note refuses the change. A cover image must be an image attachment of the notebook; once that attachment is deleted the note reads without a cover.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(NoteSchema, "Note with its new look"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid symbol or cover, or the cover image is no image attachment of this notebook"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied, or the note is locked"),
+        404: jsonResponse(ErrorResponseSchema, "Note not found"),
+      },
+    }),
+    v("json", NoteAppearanceSchema),
+    async (c) => {
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      if (error) return error;
+      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      if (!noteCheck.ok) return respond(c, noteCheck);
+      return respond(
+        c,
+        toPublicNoteResult(
+          notebooksService.note.setAppearance({ id: noteCheck.data.id, change: c.req.valid("json") }),
+          notebook!.shortId,
+          getLocale(c),
+        ),
+      );
     },
   )
 

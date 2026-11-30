@@ -374,6 +374,8 @@ async function loadSelectedNote(params: {
         createdAt: book.note.createdAt,
         updatedAt: book.note.updatedAt,
         createdBy: book.note.createdBy,
+        icon: book.note.icon,
+        cover: book.note.cover,
       },
       routeState: null,
       tocItems: [],
@@ -397,6 +399,8 @@ async function loadSelectedNote(params: {
         createdAt: note.createdAt,
         updatedAt: note.updatedAt,
         createdBy: note.createdBy,
+        icon: note.icon,
+        cover: note.cover,
         parentId: null,
         contentMd: null,
       },
@@ -424,6 +428,8 @@ async function loadSelectedNote(params: {
       createdAt: noteMeta.createdAt,
       updatedAt: noteMeta.updatedAt,
       createdBy: noteMeta.createdBy,
+      icon: noteMeta.icon,
+      cover: noteMeta.cover,
     };
     return {
       internalNoteId: noteMeta.id,

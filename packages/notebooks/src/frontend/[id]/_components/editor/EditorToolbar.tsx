@@ -24,6 +24,8 @@ import {
 
 type Props = {
   connected: boolean;
+  /** Edits have not reached the server yet: after 2 s while connected the pill says "Saving …" until they have. */
+  unsent?: boolean;
   /** The note's shared editor state; the toolbar formats its view. */
   editor: EditorHandle;
   notebookId: string;
@@ -54,6 +56,9 @@ type Props = {
  * The scroller's scroll padding beside the floating pills: the caret keeps clear of the fades and of the pills at the
  * bottom edge (`--notebook-pill-room`, set on `.notebook-editor-frame[data-notebook-pills]`).
  */
+/** How long edits stay unsent before the pill says "Saving …"; a normal save is quicker and shows nothing. */
+export const SAVING_SHOWS_AFTER_MS = 2_000;
+
 export const pillScrollPadding = "var(--scroll-fade-top, 0px) calc(var(--scroll-fade-bottom, 0px) + var(--notebook-pill-room, 0px))";
 
 /** Formatting shortcuts; headings match the physical digit keys like the @k2b/ui MarkdownEditor and the list keys. */
@@ -152,6 +157,16 @@ export default function EditorToolbar(props: Props) {
       return;
     }
     disconnectedTimer = setTimeout(() => setShowDisconnected(true), 1_000);
+  });
+  // A quiet "Saving …" only when edits stay on their way for a while: a normal save never shows a word.
+  const [showSaving, setShowSaving] = createSignal(false);
+  createEffect(() => {
+    if (!props.connected || !props.unsent) {
+      setShowSaving(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowSaving(true), SAVING_SHOWS_AFTER_MS);
+    onCleanup(() => clearTimeout(timer));
   });
 
   // The pill's width decides which tools it shows: the open details make the note narrower, a phone shows the bar
@@ -474,6 +489,11 @@ export default function EditorToolbar(props: Props) {
               <span class="nb-pill-status" role="status">
                 <i class="ti ti-wifi-off" aria-hidden="true" />
                 {t().reconnecting}
+              </span>
+            </Show>
+            <Show when={showSaving() && !showDisconnected()}>
+              <span class="nb-pill-status" data-tone="quiet" role="status">
+                {t().saving}
               </span>
             </Show>
             <Show when={page()}>
