@@ -411,6 +411,10 @@
   .mail-rp .facts > div {
     min-width: 0;
   }
+  /* the state comes first and stays whole; the facts after it end with "…" (break-ui) */
+  .mail-rp .facts > div:first-child {
+    flex-shrink: 0;
+  }
   .mail-rp .facts dd {
     overflow: hidden;
     text-overflow: ellipsis;

@@ -1180,6 +1180,11 @@ describe("Mail on the v2 pilot", () => {
               return rect.left >= 0 && rect.right <= window.innerWidth;
             }),
             to: box(".mail-rp .msg .addr").right <= window.innerWidth,
+            // the state is the first fact and is never cut
+            stateWhole: (() => {
+              const state = document.querySelector<HTMLElement>(".mail-rp.ohead .facts > div:first-child dd")!;
+              return state.scrollWidth <= state.clientWidth;
+            })(),
           };
         });
         expect({ width, ...measured }).toEqual({
@@ -1191,6 +1196,7 @@ describe("Mail on the v2 pilot", () => {
           factsInside: true,
           files: Array.from({ length: 12 }, () => true),
           to: true,
+          stateWhole: true,
         });
         expect(errors).toEqual([]);
       } finally {
