@@ -2,6 +2,7 @@
 // Code page would get. Grids stores files; this recipe creates them.
 import { einvoice, type Invoice } from "@k2b/stdlib/finance";
 import { validateInvoiceXml } from "@k2b/stdlib/finance/validate";
+import { einvoiceLines } from "./automation-vat";
 import { GridsDbError } from "./exec";
 import { cents, dec } from "./fixtures";
 import type { Actor, GridsBase } from "./grids";
@@ -18,7 +19,6 @@ export type IssueDeps = {
   payment: Invoice["payment"];
 };
 
-type Line = { description: string; qty: number; unit_price: number; vat_rate: number; net: number };
 const format = "zugferd-2.5-en16931" as const;
 
 export async function issueInvoice(deps: IssueDeps, id: number): Promise<{ number: string; attempts: number }> {
@@ -51,14 +51,8 @@ export async function issueInvoice(deps: IssueDeps, id: number): Promise<{ numbe
       },
       buyerReference: (record.order_ref as string | null) ?? number,
       payment: deps.payment,
-      lines: (record.lines as Line[]).map((l, i) => ({
-        id: String(i + 1),
-        name: l.description,
-        quantity: dec(l.qty, 3),
-        unitPrice: dec(l.unit_price, 4),
-        unitCode: "C62" as const,
-        taxRate: dec(l.vat_rate, 2),
-      })),
+      // The same lines as the automation "USt berechnen"; this page recomputes, it never trusts the draft's values.
+      lines: einvoiceLines(record),
     };
     const calc = einvoice.calculate(invoice.lines);
     if (!calc.ok) throw new GridsDbError(calc.error.message, "einvoice");

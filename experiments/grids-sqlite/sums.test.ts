@@ -92,8 +92,8 @@ for (const host of hosts()) {
       // A list row whose net is not round(qty × price), even when the sum matches it.
       const lines = JSON.stringify([{ description: "x", qty: 1000, unit_price: 10000, vat_rate: 1900, net: 101 }]);
       expect(await raw(`UPDATE invoice SET lines = '${lines}', net_total = 101`)).toBe("list_lines");
-      // Table rule: Brutto = Netto + USt once both are set.
-      expect(await raw("UPDATE invoice SET vat_total = 0, gross_total = net_total + 1")).toBe("check");
+      // Table rule: Brutto = Netto + USt holds for final records; a draft may lag behind (proof.test.ts covers finalising).
+      expect(await raw("UPDATE invoice SET vat_total = 0, gross_total = net_total + 1")).toBe("ok");
       // int64 overflow in SQLite turns into REAL; the guard refuses the write instead of storing a wrong number.
       const huge = JSON.stringify([{ description: "x", qty: 9_000_000_000_000, unit_price: 9_000_000_000_000, vat_rate: 1900, net: 0 }]);
       expect(await raw(`UPDATE invoice SET lines = '${huge}', net_total = 0`)).toBe("list_lines");

@@ -5,7 +5,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 
 export type Actor = { id: string };
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 // Stamps come from the transaction context, never from parameters.
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -119,9 +119,11 @@ export class GridsBase {
     const current = await this.get(table, id);
     if (!current) throw new GridsDbError("not found", "not_found");
     const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
+    const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
-    const cols = Object.keys(row).filter((c) => c !== seq);
+    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
+    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
     const set = cols.map((c) => `${q(c)} = ?`);
     const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
     let where = "id = ?";

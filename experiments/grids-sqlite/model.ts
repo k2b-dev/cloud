@@ -135,7 +135,8 @@ export const invoicesSchema: BaseSchema = {
         finalise: { sequenceField: "number", requires: ["vat_total", "gross_total", "pdf", "einvoice"] },
         reversal: { negate: ["net_total", "vat_total", "gross_total"], invert: { list: "lines", column: "qty" } },
         checks: [
-          { name: "gross", sql: "gross_total IS NULL OR gross_total = net_total + vat_total", message: "Brutto ist Netto plus USt." },
+          // A draft may briefly carry USt/Brutto for older lines until the automation runs again; a final record never.
+          { name: "gross", sql: "state = 'draft' OR gross_total = net_total + vat_total", message: "Brutto ist Netto plus USt." },
           {
             name: "reversal_kind",
             sql: "(kind = 'reversal') = (reverses_id IS NOT NULL)",

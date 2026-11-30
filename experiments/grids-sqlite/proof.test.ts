@@ -68,10 +68,17 @@ for (const host of hosts()) {
           [id],
         ),
       ).toBe("sum");
-      // Same-row rule (CHECK): gross = net + VAT.
+      // Same-row rule (CHECK): a final record has gross = net + VAT. A draft may lag behind its lines
+      // until the "USt berechnen" automation runs again (see automation.test.ts).
       expect(
         await raw(
           `UPDATE invoice SET vat_total = 4055, gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          [id],
+        ),
+      ).toBe("ok");
+      expect(
+        await raw(
+          `UPDATE invoice SET pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00001', finalised_by = 'account:anna', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("check");
