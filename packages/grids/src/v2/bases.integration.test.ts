@@ -73,7 +73,7 @@ describe("Grids v2 base directory", () => {
     const base = await createBase({ name: "  Werkstatt  " }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);
     created.push(base.data.id);
-    expect([base.data.name, base.data.permission, base.data.tables]).toEqual(["Werkstatt", "admin", []]);
+    expect([base.data.name, base.data.permission, base.data.tables, base.data.schemaVersion]).toEqual(["Werkstatt", "admin", [], 1]);
     const mine = await listBases(anna.caller);
     expect(mine.ok && mine.data.some((b) => b.id === base.data.id)).toBe(true);
     const theirs = await listBases(ben.caller);
@@ -163,7 +163,8 @@ describe("Grids v2 base directory", () => {
       if (!result.ok) throw new Error(result.error.message);
       return result.data;
     };
-    let version = 1;
+    // An empty base names its schema version, so its first table can be added.
+    let version = created.data.schemaVersion;
     const add = async (name: string, recordName?: string) => {
       const table = must(await addTable(id, { version, name, recordName }, anna.caller));
       version = table.schemaVersion;
