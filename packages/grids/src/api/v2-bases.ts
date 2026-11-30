@@ -1,4 +1,4 @@
-import { AccessEntrySchema, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
+import { AccessEntrySchema, CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, getLocale, jsonResponse, respond } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -6,7 +6,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
-import { createBase, deleteBase, getBase, listBases, renameBase } from "../v2/bases";
+import { BASE_ICON, createBase, deleteBase, getBase, listBases, updateBase } from "../v2/bases";
 import { setGroups } from "../v2/tables";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
@@ -25,6 +25,8 @@ const GroupSchema = z.object({
 const BaseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  icon: z.string(),
+  color: z.enum(CAPABILITY_RESOURCE_COLORS),
   permission: Level,
   schemaVersion: z.number(),
   createdAt: z.string(),
@@ -51,9 +53,18 @@ const BaseSchema = z.object({
     }),
   ),
 });
-const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, updatedAt: true }));
+const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, icon: true, color: true, updatedAt: true }));
 const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
+/** Name, icon and colour of a base; each is optional, one is needed. */
+const IdentitySchema = z
+  .object({
+    name: z.string().min(1).max(200).optional(),
+    icon: z.string().regex(BASE_ICON).max(40).optional(),
+    color: z.enum(CAPABILITY_RESOURCE_COLORS).optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.icon !== undefined || value.color !== undefined, "Name a change.");
 const Id = z.object({ id: z.string().uuid() });
 const AccessId = z.object({ id: z.string().uuid(), accessId: z.string().uuid() });
 const errors = {
@@ -114,15 +125,15 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Rename a base (Manage)",
+      summary: "Change a base's name, icon or colour (Manage)",
       responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
     }),
     v("param", Id),
-    v("json", NameSchema),
+    v("json", IdentitySchema),
     async (c) =>
       respond(
         c,
-        await renameBase(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+        await updateBase(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       ),
   )
   .delete(
