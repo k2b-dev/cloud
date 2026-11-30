@@ -1210,7 +1210,8 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(shape.trackHeight).toBe(shape.weeksHeight);
       expect(shape.columns).toHaveLength(7);
 
-      await page.setViewportSize({ width: 1440, height: 640 });
+      // Six rows at their least height of 5rem.
+      await page.setViewportSize({ width: 1440, height: 560 });
       await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
         return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn;
