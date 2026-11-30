@@ -166,12 +166,35 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     post({ type: "navigate", url, method, contentType: "application/x-www-form-urlencoded", body });
   const fields = (form, submitter) =>
     new URLSearchParams([...new FormData(form, submitter ?? undefined)].filter(([, value]) => typeof value === "string")).toString();
+  const formRequest = (form, submitter) => ({
+    method: (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase(),
+    action: submitter?.getAttribute("formaction") || form.getAttribute("action") || "",
+    body: fields(form, submitter),
+  });
+  // What a click or submit would send, as text: a confirmed yes holds only for exactly this request.
+  const requestOf = (type, target, submitter) => {
+    if (type === "submit" && target instanceof HTMLFormElement) return JSON.stringify(["form", formRequest(target, submitter)]);
+    const element = target instanceof Element ? target : null;
+    const button = element?.closest("button, input");
+    if (button?.form && (button.type === "submit" || button.type === "image"))
+      return JSON.stringify(["form", formRequest(button.form, button)]);
+    const link = element?.closest("a[href]");
+    return JSON.stringify(link ? ["link", link.getAttribute("href")] : ["element"]);
+  };
+  // Set while Cloud repeats an approved click or submit; what it finally sends must be what the viewer approved.
+  let approved = null;
+  const unapproved = request => {
+    if (!approved?.used || approved.request === request) return false;
+    approved.used = false;
+    post({ type: "unconfirmed" });
+    return true;
+  };
   const send = (form, submitter) => {
-    const method = (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
-    const action = submitter?.getAttribute("formaction") || form.getAttribute("action") || "";
-    if (method === "post") return navigate(action, "POST", fields(form, submitter));
+    const { method, action, body } = formRequest(form, submitter);
+    if (unapproved(JSON.stringify(["form", { method, action, body }]))) return;
+    if (method === "post") return navigate(action, "POST", body);
     // A GET form replaces the action's query with its fields, as a browser does.
-    return navigate(action.split(/[?#]/)[0] + "?" + fields(form, submitter));
+    return navigate(action.split(/[?#]/)[0] + "?" + body);
   };
   // A link opens its own route in the frame, or another site behind Cloud's question; a fragment stays in the page.
   addEventListener("click", event => {
@@ -180,6 +203,7 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     const href = link?.getAttribute("href");
     if (!href || href.startsWith("#")) return;
     event.preventDefault();
+    if (unapproved(JSON.stringify(["link", href]))) return;
     navigate(href);
   });
   // A form submits after the browser validated it, as on any page; the answer becomes the next page.
@@ -192,7 +216,6 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
   // the browser's own dialogs stay closed in the frame. confirm() cannot wait for that answer, so it returns false at
   // once. When the visitor agrees, Cloud repeats the click or submit that asked, and then confirm() returns true.
   let activation = null;
-  let approved = null;
   const remember = event => {
     const current = { type: event.type, target: event.target, submitter: event.submitter ?? null };
     activation = current;
@@ -209,14 +232,22 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
   Object.defineProperty(window, "confirm", {
     value: function (value) {
       const question = text(value);
-      if (approved && activation && approved.target === activation.target && approved.question === question) {
-        approved = null;
+      const current = activation && requestOf(activation.type, activation.target, activation.submitter);
+      if (approved && !approved.used && activation && approved.target === activation.target && approved.question === question) {
+        if (approved.request !== current) {
+          approved = null;
+          post({ type: "unconfirmed" });
+          return false;
+        }
+        approved.used = true;
         return true;
       }
-      const asked = activation;
+      const asked = activation && { ...activation, request: current };
       ask("confirm", { text: question }).then(agreed => {
         if (agreed !== true || !asked) return;
-        approved = { target: asked.target, question };
+        // The page changed what it would send while Cloud asked: the yes was for something else.
+        if (requestOf(asked.type, asked.target, asked.submitter) !== asked.request) return post({ type: "unconfirmed" });
+        approved = { target: asked.target, question, request: asked.request, used: false };
         try { repeat(asked); } finally { approved = null; }
       }, () => {});
       return false;

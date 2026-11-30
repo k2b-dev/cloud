@@ -16,7 +16,7 @@ app.use(async (c, next) => {
 });
 
 // Quote text and prevent spreadsheet programs from interpreting it as a formula.
-const cell = (value: string) => `"${(/^[\s]*[=+@-]/.test(value) ? "'" : "") + value.replaceAll('"', '""')}"`;
+const cell = (value: string) => `"${(/^[\s\uFEFF]*[=+\-@\t\r]/u.test(value) ? "'" : "") + value.replaceAll('"', '""')}"`;
 
 async function* inventoryCsv() {
   yield "\uFEFFID;Name;Quantity\r\n";

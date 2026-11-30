@@ -45,6 +45,8 @@ export const CodeFrameMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("navigate"), ...request }),
   /** The page's `confirm()`: Cloud asks in its own dialog and answers true or false. */
   z.strictObject({ type: z.literal("confirm"), id, text: z.string().max(CODE_FRAME_LIMITS.questionChars) }),
+  /** The page changed what a confirmed click or submit sends: Cloud sends nothing and says so. */
+  z.strictObject({ type: z.literal("unconfirmed") }),
   /** The page's `alert()`: a Cloud notice. */
   z.strictObject({ type: z.literal("alert"), text: z.string().max(CODE_FRAME_LIMITS.questionChars) }),
 ]);
