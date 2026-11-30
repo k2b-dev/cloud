@@ -2,7 +2,8 @@ import { For, type JSX, Show } from "solid-js";
 import type { V2Words } from "../messages";
 
 /** A setting of the editor: its label on the left, its control (a v2 control made by the screen) on the right. */
-export type EditorRow = { label: string; control: JSX.Element };
+/** A row of the editor: its label and its control, or (read only, `text`) its value as words the label names. */
+export type EditorRow = { label: string; control: JSX.Element; text?: boolean };
 
 export type FieldEditorViewProps = {
   t: V2Words;
@@ -19,6 +20,8 @@ export type FieldEditorViewProps = {
     open?: string;
     onOpen: (id: string) => void;
     add: JSX.Element;
+    /** Read only: the columns keep their places without a grip. */
+    readOnly?: boolean;
   };
   /** The open computed column of a list: its settings and the example with real rows. */
   column?: { name: string; rows: EditorRow[]; examples: { a: string; b: string; exact: string; rounded: string }[] };
@@ -26,10 +29,11 @@ export type FieldEditorViewProps = {
 
 const Row = (props: EditorRow) => (
   <div class="gv-ef">
-    <span class="gv-ef-l" aria-hidden="true">
+    {/* a control names itself; a value as text is named by the label */}
+    <span class="gv-ef-l" aria-hidden={props.text ? undefined : "true"}>
       {props.label}
     </span>
-    {props.control}
+    {props.text ? <span class="gv-ef-v">{props.control}</span> : props.control}
   </div>
 );
 
@@ -69,7 +73,9 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
                   {(entry) => (
                     <tr data-on={entry.id === columns().open ? "" : undefined}>
                       <td>
-                        <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        <Show when={!columns().readOnly}>
+                          <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        </Show>
                       </td>
                       <td>
                         <button

@@ -29,6 +29,8 @@ export type ConfigHeadProps = {
   facts?: { label: string; value: string; icon?: string }[];
   /** The deeds at the end of the tabs' row, such as "Versionen" and "+ Feld"; on the phone they leave the row. */
   actions?: JSX.Element;
+  /** The reader may not manage the base: "Nur lesen" at the end of the tabs' row, on the phone too. */
+  readOnly?: boolean;
 };
 
 const sizeText = (bytes: number, locale: string) =>
@@ -118,6 +120,13 @@ export default function ConfigHead(props: ConfigHeadProps) {
             )}
           </For>
         </nav>
+        <Show when={props.readOnly}>
+          <span class="gv-ro-tag" title={t().readOnlyHint}>
+            <i class="ti ti-eye" aria-hidden="true" />
+            {t().readOnly}
+            <span class="gv-sr"> · {t().readOnlyHint}</span>
+          </span>
+        </Show>
         <Show when={props.actions}>
           <span class="gv-tabs-end">{props.actions}</span>
         </Show>

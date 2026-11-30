@@ -32,7 +32,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
       {known === "felder" ? (
-        <FieldsScreen base={frame} config={config} field={c.req.query("field") || undefined} />
+        <FieldsScreen base={frame} config={config} field={c.req.query("field") || undefined} readOnly={base.data.permission !== "admin"} />
       ) : (
         <ConfigPending base={frame} config={config} tab={known satisfies ConfigTab} />
       )}

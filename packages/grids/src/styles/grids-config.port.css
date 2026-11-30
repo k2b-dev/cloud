@@ -168,6 +168,23 @@
   gap: 6px;
   align-items: center;
 }
+/* read only (`ConfigHead readOnly`): a quiet sign at the end of the tabs, before the deeds that remain */
+.gv-ro-tag {
+  margin-left: auto;
+  padding-bottom: 10px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--k2-muted);
+  white-space: nowrap;
+}
+.gv-ro-tag > i {
+  font-size: 15px;
+}
+.gv-ro-tag + .gv-tabs-end {
+  margin-left: 16px;
+}
 
 /* ---------- the list of fields beside the open field's editor (.tset, .flist) ---------- */
 .gv-tset {
@@ -315,6 +332,13 @@
 .gv-ef-l {
   font-size: 12.5px;
   color: var(--k2-n600);
+}
+/* read only: a value as text, on the line of a control's text */
+.gv-ef-v {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
 }
 .gv-suffix {
   color: var(--k2-n500);

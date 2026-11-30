@@ -21,6 +21,8 @@ export type FieldsScreenProps = {
   field?: string;
   /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
   store?: FieldsStore;
+  /** The person may read the base but not manage it: the same screen with nothing to change (`FieldEditor readOnly`). */
+  readOnly?: boolean;
   /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
   examples?: Record<string, [string, string][]>;
 };
@@ -175,7 +177,11 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   };
 
   return (
-    <GridsV2Frame base={props.base} current={props.config.id} primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}>
+    <GridsV2Frame
+      base={props.base}
+      current={props.config.id}
+      primary={props.readOnly ? undefined : { label: t().field, icon: "plus", items: typeEntries(add) }}
+    >
       <Pane label={t().configTitle({ table: props.config.name })} scrollKey="grids-config-felder">
         <Canvas label={t().configTitle({ table: props.config.name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
@@ -194,14 +200,17 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 rules: props.config.rules,
               }}
               tab="felder"
+              readOnly={props.readOnly}
               actions={
                 <>
                   <Button icon="history" onClick={() => setShowVersions(true)}>
                     {t().versions}
                   </Button>
-                  <Menu variant="primary" icon="plus" items={typeEntries(add)}>
-                    {t().field}
-                  </Menu>
+                  <Show when={!props.readOnly}>
+                    <Menu variant="primary" icon="plus" items={typeEntries(add)}>
+                      {t().field}
+                    </Menu>
+                  </Show>
                 </>
               }
             />
@@ -214,17 +223,21 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                   href={href}
                   onOpen={(field, event) => go(field, event)}
                   over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
-                  sortable={(element, field) => {
-                    sortable.droppable(element, () => ({ id: field, meta: field }));
-                    sortable.draggable(element, () => ({
-                      id: field,
-                      meta: field,
-                      keyboard: true,
-                      focusable: false,
-                      handleSelector: ".gv-grip",
-                      touchAction: "none",
-                    }));
-                  }}
+                  sortable={
+                    props.readOnly
+                      ? undefined
+                      : (element, field) => {
+                          sortable.droppable(element, () => ({ id: field, meta: field }));
+                          sortable.draggable(element, () => ({
+                            id: field,
+                            meta: field,
+                            keyboard: true,
+                            focusable: false,
+                            handleSelector: ".gv-grip",
+                            touchAction: "none",
+                          }));
+                        }
+                  }
                 />
               </div>
               <Show when={openField()}>
@@ -239,6 +252,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                     onDelete={() => void remove(field())}
                     closeHref={href()}
                     onClose={(event) => go(undefined, event)}
+                    readOnly={props.readOnly}
                   />
                 )}
               </Show>
@@ -270,9 +284,11 @@ export default function FieldsScreen(props: FieldsScreenProps) {
           onOpenChange={setShowVersions}
           table={props.config.name}
           versions={versions()}
-          onRestore={(made) => void restore(made)}
+          onRestore={props.readOnly ? undefined : (made) => void restore(made)}
         />
-        <UnsavedBar draft={draft} onSave={onSave} saveLabel={t().preview} />
+        <Show when={!props.readOnly}>
+          <UnsavedBar draft={draft} onSave={onSave} saveLabel={t().preview} />
+        </Show>
       </Pane>
     </GridsV2Frame>
   );
