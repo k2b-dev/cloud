@@ -291,29 +291,40 @@ milliseconds. Past it, the swap gives up and loads the document, so a hanging
 request never leaves the old page pending. Without `timeout` there is no
 limit.
 
-`installPageSwap({ prefetch: true })` loads a link's page before the click.
-A prefetch starts when the mouse pointer or keyboard focus rests on a link for
-80 ms, and at once when a mouse, pen, or finger presses it. The click then
-swaps the prefetched page without a second request; every check above still
-runs on it. Nav keeps at most 4 prefetched pages, each for at most 10 seconds,
-and uses each one once. Only one prefetch loads at a time, so a newer intent
-cancels an unfinished one.
+`installPageSwap({ prefetch: true })` starts a link's request when a mouse,
+pen, or finger presses it, instead of at the click that follows. The press
+lasts about 100 ms with a mouse and longer with a finger, and the server works
+during that time. Only the click of that press uses the answer, at most 2
+seconds later. A newer press, a cancelled touch (a scroll), or a drag drops
+it. The swap runs every check above on the answer.
 
-Nav prefetches only links that it would swap, and never:
+Hover and keyboard focus fetch nothing. A page fetched on intent would show
+what the server allowed seconds earlier, under the session that was current
+then, without a check at the click.
 
-- the page that is already shown;
-- links inside an element with `data-nav-prefetch="off"`, and `Link`s with
-  an `onNavigate` handler, because the island owns their click;
+Nav starts an early request only for links that it would swap, and never:
+
+- for the page that is already shown;
+- for links inside an element with `data-nav-prefetch="off"`, and `Link`s
+  with an `onNavigate` handler, because the island owns their click;
 - on data saver or 2G connections.
 
-A request that may change server state drops every prefetched page when it
-starts and again when it ends: a `fetch()` or `XMLHttpRequest` with a method
-other than GET, HEAD, or OPTIONS, and a form submission. A page prefetched
-before a save is therefore never shown after it. A prefetch sends the header
-`Purpose: prefetch`. Servers can count prefetches with it. A route that must
-not do work for a mere intent answers a prefetch with an error status; the
-click then loads the document. Give an in-scope link whose GET request changes
-something `data-nav-prefetch="off"`, or better make that change a POST.
+A state change drops the early request, also when the click has already taken
+it and it is still loading. The swap then fetches the page again. These count
+as state changes:
+
+- a `fetch()` or `XMLHttpRequest` with a method other than GET, HEAD, or
+  OPTIONS, when it starts and when it ends;
+- a form submission;
+- a page restored from the back-forward cache;
+- `announceSessionChange()` in any tab of the origin.
+
+Call `announceSessionChange()` right before and after a sign-in, sign-out, or
+account switch. An early request sends the header `Purpose: prefetch`, so
+servers can count early requests. A route that must not do work before the
+click answers it with an error status; the click then loads the document. Give
+an in-scope link whose GET request changes something `data-nav-prefetch="off"`,
+or better make that change a POST.
 
 Right before such a document load, `window` receives `ssr:nav-fallback` with
 `detail: { reason, url, status? }`. `reason` is a stable code: `network`,
@@ -382,11 +393,13 @@ It replaces the header, banners, warnings, page trail, main content, footer,
 and the page's shell data and Help ids. Regular and full-page layouts can
 swap between each other.
 
-Cloud prefetches the links that swap, as described for
-[`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages). An unused
-prefetch costs the server one page render. In these apps `refreshCurrentPath()`
-is the [soft refresh](#swap-server-rendered-pages): show a change with it
-instead of a page swap of the current URL.
+Cloud starts the request of a swapping link when it is pressed, as described
+for [`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages), and
+announces every sign-out with `announceSessionChange()`. A press without a
+click, such as a touch that becomes a scroll, costs the server one page render.
+In these apps `refreshCurrentPath()` is the
+[soft refresh](#swap-server-rendered-pages): show a change with it instead of a
+page swap of the current URL.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of

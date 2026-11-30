@@ -1,3 +1,4 @@
+import { announceSessionChange } from "@k2b/ssr/nav";
 import { apiClient } from "../clients/core";
 import { IDLE_SIGN_OUT_STORAGE_KEY, type IdleSignOutRecord } from "./idle-sign-out";
 
@@ -23,7 +24,10 @@ export const signOutBrowserSession = async (userId: string | undefined, errorMes
   } catch {
     cleanupFailed = true;
   }
+  // Every tab drops the page requests it started under this session, before and after the sign-out.
+  announceSessionChange();
   const response = await apiClient.auth.logout.$post({}, { headers: { "x-cloud-logout-user": userId ?? "none" } });
+  announceSessionChange();
   // Close the interval between the first local fence and credential revocation:
   // a tab that authenticated during it must not retain or recreate device data.
   if (response.ok && userId) {
