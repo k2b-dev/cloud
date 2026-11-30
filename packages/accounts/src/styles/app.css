@@ -2,5 +2,10 @@
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "../frontend/overview/overview.port.css";
+@import "../frontend/groups/detail/group-record.port.css";
+@import "../frontend/activity/activity.port.css";
+@import "../frontend/users/detail/record.port.css";
+@import "../frontend/users/new/new-user.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
