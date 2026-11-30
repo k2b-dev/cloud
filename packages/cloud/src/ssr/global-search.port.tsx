@@ -775,8 +775,14 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             <Show when={s.noMatches()}>
               <div class="gs-empty" role="status">
                 <i class="ti ti-search-off" aria-hidden="true" />
-                <h3>{s.unknownTags().length ? t().unsupportedTags : tt().noMatchesFor({ query: s.textQuery() })}</h3>
-                <Show when={!s.unknownTags().length}>
+                <h3>
+                  {s.commandMode()
+                    ? tt().noActions
+                    : s.unknownTags().length
+                      ? t().unsupportedTags
+                      : tt().noMatchesFor({ query: s.textQuery() })}
+                </h3>
+                <Show when={!s.unknownTags().length && !s.commandMode()}>
                   <p>{s.scope() ? tt().scopeFoundNothing({ scope: s.scopeLabel() ?? s.scope()!.label }) : tt().tryAnother}</p>
                 </Show>
                 <Show when={s.scope()}>

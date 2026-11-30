@@ -140,7 +140,8 @@ beforeAll(async () => {
       );
     },
   });
-  browser = await launchBrowser();
+  // the empty search offers the apps' Commands, so this file serves the capability catalog itself
+  browser = await launchBrowser({ serveShellCatalog: true });
 }, 60_000);
 afterAll(async () => {
   await browser?.close();
