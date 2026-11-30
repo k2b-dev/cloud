@@ -6,7 +6,8 @@ import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl }
 // browser: the settings stand label-left with their control beside them, every change applies at once and the preview
 // follows it, the form's fields keep their visibility and order, and the v2 rules and axe hold at 1920, 1440 and 390.
 
-beforeAll(start, launchHookMs);
+// GRIDS_V2_SHOTS=<dir> keeps a picture of each view
+beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
 const display = "/app/grids/v2/werkstatt/ersatzteile/konfiguration/darstellung";
