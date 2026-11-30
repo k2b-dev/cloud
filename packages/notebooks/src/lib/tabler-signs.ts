@@ -9,7 +9,7 @@ let names: readonly string[] | undefined;
 let known: ReadonlySet<string> | undefined;
 
 export const tablerNames = (): readonly string[] => {
-  names ??= TABLER_NAMES_TEXT.split(" ");
+  names ??= TABLER_NAMES_TEXT.split("_");
   return names;
 };
 

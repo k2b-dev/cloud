@@ -9,7 +9,7 @@
    - symbol 64 px (48 px on the phone), emoji 52 px (40), sign tile radius 16 with a 36 px sign, 12 px below it (8);
    - with a cover the symbol lifts 34 px (26) over its lower edge, a sign tile ringed 4 px in the surface colour;
    - cover band 200 px (120 px on the phone); its buttons 28 px, 10 px inside, 20 px from the right, 14 px from the bottom;
-   - picker 352 px, radius 12; tabs row 40 px; body 10/12/12 px inside; grid cells 34 px with 2 px between them;
+   - picker 352 px, radius 12, the v2 float shadow; tabs row 40 px; body 10/12/12 px inside; grid cells 34 px with 2 px between them;
      swatches 44 px in four columns, thumbnails 58 px in three, 8 px apart; upload 36 px with a dashed edge;
    - cover colours: the gradients of the mockup's swatches (sky, green, rose, violet, amber, night) have no token. */
 
@@ -194,7 +194,6 @@
   border: 0;
   border-radius: 8px;
   background: rgb(255 255 255 / 0.92);
-  box-shadow: 0 1px 2px rgb(9 9 11 / 0.12);
   color: var(--k2-n800);
   font: var(--k2-t-meta);
   font-size: 12.5px;
@@ -243,7 +242,7 @@
   border: 1px solid var(--k2-line);
   border-radius: 12px;
   background: var(--k2-surface);
-  box-shadow: 0 12px 32px rgb(9 9 11 / 0.14), 0 1px 3px rgb(9 9 11 / 0.06);
+  box-shadow: var(--k2-float);
   color: var(--k2-n950);
   text-align: left;
 }

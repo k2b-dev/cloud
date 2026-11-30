@@ -61,7 +61,7 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
       if (noteId() === forNote) publish({ icon: note.icon, cover: note.cover });
     } catch {
       if (noteId() === forNote) publish(before);
-      toast.error(t().saveFailed);
+      toast.error(t().saveFailed, { title: t().saveFailedTitle });
     }
   };
 

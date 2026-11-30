@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 setDefaultTimeout(30_000);
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -113,6 +113,7 @@ const open = async (look: Look, options: { reader?: boolean; device?: BrowserCon
   // the pointer rests at the page's bottom corner, away from the look
   const viewport = page.viewportSize()!;
   if (!options.device?.hasTouch) await page.mouse.move(viewport.width - 4, viewport.height - 4);
+  await settled(page);
   return { page, sent, close: () => context.close() };
 };
 
@@ -135,16 +136,19 @@ test("the offers keep their row invisible at rest and show over the title or wit
     expect(await opacity(page, ".nb-offers")).toBe(0);
     expect((await box(page, ".nb-offers")).height).toBe(28);
     // the pointer over the title shows both offers in their row; the title stays where it was
-    await page.locator("[data-title]").hover();
+    await hoverInPlace(page.locator("[data-title]"));
+    await settled(page);
     expect(await opacity(page, ".nb-offers")).toBe(1);
     expect(await page.locator(".nb-offer").allTextContents()).toEqual(["Symbol hinzufügen", "Titelbild hinzufügen"]);
     expect(await box(page, "[data-title]")).toEqual(title);
-    await page.locator(".nb-offer").first().hover();
+    await hoverInPlace(page.locator(".nb-offer").first());
     await shoot(page, "build-offers-1440");
     // away from it they hide again; the keyboard shows them as well
     await page.mouse.move(1400, 780);
+    await settled(page);
     expect(await opacity(page, ".nb-offers")).toBe(0);
     await page.keyboard.press("Tab");
+    await settled(page);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Symbol hinzufügen");
     expect(await opacity(page, ".nb-offers")).toBe(1);
     expect(await box(page, "[data-title]")).toEqual(title);
@@ -166,15 +170,18 @@ test("the cover's buttons show only on hover or with the focus inside it, over t
     await shoot(page, "build-look-rest-1440");
     expect(await opacity(page, ".nb-cover-act")).toBe(0);
     const title = await box(page, "[data-title]");
-    await page.locator(".nb-cover").hover();
+    await hoverInPlace(page.locator(".nb-cover"));
+    await settled(page);
     expect(await opacity(page, ".nb-cover-act")).toBe(1);
     expect(await page.locator(".nb-cover-act button").allTextContents()).toEqual(["Titelbild ändern", "Entfernen"]);
     expect(await box(page, "[data-title]")).toEqual(title);
     await shoot(page, "build-look-1440");
     await page.mouse.move(700, 700);
+    await settled(page);
     expect(await opacity(page, ".nb-cover-act")).toBe(0);
     // keyboard: the first button takes the focus and both show
     await page.keyboard.press("Tab");
+    await settled(page);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Titelbild ändern");
     expect(await opacity(page, ".nb-cover-act")).toBe(1);
     // Remove takes the cover away, without a request beyond the one change
@@ -186,7 +193,7 @@ test("the cover's buttons show only on hover or with the focus inside it, over t
 test("the sign picker works by keyboard: search, arrows, Enter; Escape closes and the focus goes back", async () => {
   const { page, sent, close } = await open({ icon: null, cover: null });
   try {
-    await page.locator("[data-title]").hover();
+    await hoverInPlace(page.locator("[data-title]"));
     await page.getByRole("button", { name: "Symbol hinzufügen" }).click();
     const dialog = page.getByRole("dialog", { name: "Symbol wählen" });
     await dialog.waitFor();
@@ -199,8 +206,10 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await page.keyboard.press("ArrowRight");
     const active = await search.getAttribute("aria-activedescendant");
     expect(await page.locator(`[id="${active}"]`).getAttribute("data-name")).toBe("truck-loading");
+    const answered = page.waitForResponse("**/appearance");
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "detached" });
+    await answered;
     expect(sent).toEqual([{ icon: "ti:truck-loading" }]);
     // the offer it came from is gone with the new symbol; the focus is on the symbol, which opens the picker again
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Symbol ändern");
@@ -217,12 +226,12 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
 test("the cover picker offers the colours, the note's images and an upload; arrows move between the colours", async () => {
   const { page, sent, close } = await open({ icon: "emoji:📦", cover: null });
   try {
-    await page.locator("[data-title]").hover();
+    await hoverInPlace(page.locator("[data-title]"));
     await page.getByRole("button", { name: "Titelbild hinzufügen" }).click();
     const dialog = page.getByRole("dialog", { name: "Titelbild wählen" });
     await dialog.waitFor();
     expect(await dialog.locator(".nb-swatch").count()).toBe(8);
-    expect(await dialog.getByRole("button", { name: "Bild hochladen" }).isVisible()).toBe(true);
+    await dialog.getByRole("button", { name: "Bild hochladen" }).waitFor({ state: "visible" });
     // the focus starts on the first colour and the arrows walk the grid
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Ton der App");
     await page.keyboard.press("ArrowRight");
@@ -235,8 +244,10 @@ test("the cover picker offers the colours, the note's images and an upload; arro
     await dialog.waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Titelbild hinzufügen");
     await page.getByRole("button", { name: "Titelbild hinzufügen" }).click();
+    const answered = page.waitForResponse("**/appearance");
     await dialog.locator(".nb-swatch").first().click();
     await dialog.waitFor({ state: "detached" });
+    await answered;
     expect(sent).toEqual([{ cover: { kind: "gradient", value: "app" } }]);
     expect(await page.locator('.nb-cover[data-value="app"]').count()).toBe(1);
   } finally {
@@ -263,7 +274,7 @@ test("on the phone the band is lower, the symbol smaller, and the offers and the
   try {
     expect((await box(page, ".nb-cover")).height).toBe(120);
     expect((await box(page, ".nb-pageicon")).width).toBe(48);
-    expect(await page.locator(".nb-cover-act").isVisible()).toBe(false);
+    await page.locator(".nb-cover-act").waitFor({ state: "hidden" });
     await shoot(page, "build-look-390");
   } finally {
     await close();

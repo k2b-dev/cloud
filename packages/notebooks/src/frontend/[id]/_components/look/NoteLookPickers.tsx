@@ -1,6 +1,5 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { EmojiPicker, useLocale } from "@k2b/ui";
-import { Button, Input, Tabs } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { COVER_SWATCHES, emojiIcon, type NoteCover, parseNoteIcon, signIcon } from "../../../../lib/note-appearance";
 import { searchTablerNames } from "../../../../lib/tabler-signs";
@@ -8,6 +7,7 @@ import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
 import { MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadFile } from "../editor/attachments-client";
 import { noteLookMessages } from "./messages";
 import { type LookPicker, type NoteLookStore, recentSymbols } from "./note-look";
+import { PickerRemove, PickerSearch, PickerTabs } from "./picker-controls";
 
 export type LookPickersProps = {
   store: NoteLookStore;
@@ -123,19 +123,12 @@ function SignGrid(props: { current: string | null; recent: readonly string[]; on
   return (
     <div class="nb-signs">
       <div class="nb-pick-search">
-        <Input
-          type="search"
-          icon="search"
+        <PickerSearch
           label={t().search}
-          placeholder={t().search}
           value={query()}
-          spellcheck={false}
-          autocapitalize="off"
+          listId={`${id}-list`}
           ref={(element) => {
-            input = element as HTMLInputElement;
-            input.setAttribute("role", "combobox");
-            input.setAttribute("aria-controls", `${id}-list`);
-            input.setAttribute("aria-expanded", "true");
+            input = element;
           }}
           onInput={(value) => {
             setQuery(value);
@@ -314,15 +307,13 @@ export default function NoteLookPickers(props: LookPickersProps) {
       }}
     >
       <div class="nb-pick-tabs">
-        <Tabs
+        <PickerTabs
           items={props.picker === "symbol" ? symbolTabs() : coverTabs()}
           label={props.picker === "symbol" ? t().chooseSymbol : t().chooseCover}
         />
         <Show when={props.picker === "symbol" ? look().icon : look().cover}>
           <span class="nb-pick-rm">
-            <Button variant="ghost" onClick={remove}>
-              {t().remove}
-            </Button>
+            <PickerRemove label={t().remove} onClick={remove} />
           </span>
         </Show>
       </div>
