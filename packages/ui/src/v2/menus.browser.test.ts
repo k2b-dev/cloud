@@ -735,16 +735,16 @@ test("a tab that hides hands its focus to the menu tab, and a menu tab that goes
   await withPage(async (page) => {
     const focused = () => page.evaluate(() => document.activeElement?.textContent?.replace(/\s+/g, "") ?? "");
     const areas = page.getByRole("navigation", { name: "Bereiche" });
-    await areas.getByRole("button", { name: "Reklamationen" }).focus();
+    await areas.getByRole("button", { name: "Reklamationen, Retouren und Garantie" }).focus();
     await settled(page);
-    expect(await focused()).toBe("Reklamationen");
+    expect(await focused()).toBe("Reklamationen,RetourenundGarantie");
     await page.setViewportSize({ width: 390, height: 900 });
     await settled(page);
     expect(await focused()).toMatch(/^Mehr\+\d+$/);
     await page.setViewportSize({ width: 1440, height: 900 });
     await settled(page);
     expect(await areas.getByRole("button", { name: /Mehr/ }).count()).toBe(0);
-    expect(await focused()).toBe("Reklamationen");
+    expect(await focused()).toBe("Reklamationen,RetourenundGarantie");
     // the views have a menu tab of their own that always stands
     const views = page.getByRole("navigation", { name: "Ansichten" });
     await views.getByRole("link", { name: /Wartet auf Material/ }).focus();
@@ -753,6 +753,51 @@ test("a tab that hides hands its focus to the menu tab, and a menu tab that goes
     await page.setViewportSize({ width: 390, height: 900 });
     await settled(page);
     expect(await focused()).toMatch(/^Weitere\+\d+$/);
+  });
+});
+
+// Review of #4210, with #4621's tabs: the last place is the only one in "Mehr"; picked from there by keyboard it
+// becomes the open tab and stands on the line whole, after the tabs before it that leave it room. The tabs it passes
+// join "Mehr", or "Mehr" goes when nothing hides any more; either way the focus stays in the tabs, never on the page.
+test("a place picked from 'Mehr' stands on the line, and the focus stays in the tabs", async () => {
+  await withPage(async (page) => {
+    const areas = page.getByRole("navigation", { name: "Bereiche" });
+    const hidden = () => areas.locator(".k2-tab[data-overflow]").allTextContents();
+    // the widest window in which a place hides (by halving: at 1440 all show, at 390 some hide)
+    const hides = async (width: number) => {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      return (await hidden()).length > 0;
+    };
+    let [wide, narrow] = [1440, 390];
+    while (wide - narrow > 4) {
+      const middle = Math.round((wide + narrow) / 2);
+      if (await hides(middle)) narrow = middle;
+      else wide = middle;
+    }
+    await hides(narrow);
+    expect((await hidden()).map((text) => text.trim())).toEqual(["Reklamationen, Retouren und Garantie"]);
+    await areas.getByRole("button", { name: /Mehr/ }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator(menu).waitFor();
+    await page.getByRole("menuitem", { name: "Reklamationen, Retouren und Garantie" }).focus();
+    await page.keyboard.press("Enter");
+    await closed(page, menu);
+    await settled(page);
+    expect(await deeds(page)).toContain("area:reklamationen, retouren und garantie");
+    const held = await page.evaluate(() => {
+      const nav = document.querySelector('nav[aria-label="Bereiche"]')!;
+      const open = nav.querySelector<HTMLElement>('.k2-tabs > .k2-tab[aria-current="page"]');
+      const row = nav.querySelector(".k2-tabs")!.getBoundingClientRect();
+      const box = open?.getBoundingClientRect();
+      return {
+        open: open?.textContent?.replace(/\s+/g, ""),
+        onLine: !!box && !open?.hasAttribute("data-overflow") && box.top >= row.top - 0.5 && box.right <= row.right + 0.5,
+        whole: !!open && open.scrollWidth <= open.clientWidth + 0.5,
+        focusInTabs: nav.contains(document.activeElement),
+      };
+    });
+    expect(held).toEqual({ open: "Reklamationen,RetourenundGarantie", onLine: true, whole: true, focusInTabs: true });
   });
 });
 

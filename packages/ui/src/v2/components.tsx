@@ -595,6 +595,8 @@ export const Tabs = (props: TabsProps) => {
     });
     watchAll();
     parts.observe(row, { childList: true });
+    // Another tab becoming the open one changes no size: the place of the open tab is measured again for it.
+    createEffect(on(() => plain().findIndex((tab) => tab.current), later, { defer: true }));
     onCleanup(() => {
       cancelAnimationFrame(frame);
       sizes.disconnect();
@@ -821,7 +823,7 @@ export const Path = (props: PathProps) => {
 export type StatusFact = {
   /** Words before the value, such as "Summe". */
   before?: string;
-  /** The value itself, in 600. */
+  /** The value itself, in 600; a number is written in the language of the page (12.847). */
   value?: string | number;
   /** Words after the value, such as "überfällig". */
   after?: string;
@@ -888,6 +890,9 @@ const holdsContent = (resolved: ChildrenReturn) =>
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
+  const locale = useLocale();
+  // a count is said in the reader's language: 12.847 in German, 12,847 in English
+  const said = (value: string | number) => (typeof value === "number" ? value.toLocaleString(locale()) : value);
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
   // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
@@ -950,7 +955,7 @@ export const StatusRow = (props: StatusRowProps) => {
                         {fact.before ?? ""}
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
-                          <b>{fact.value}</b>
+                          <b>{said(fact.value!)}</b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}
                       </span>
@@ -1050,38 +1055,76 @@ export type NoticeProps = NoticeBase &
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
-/** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
-export const Notice = (props: NoticeProps) => (
-  <div
-    class="k2-notice"
-    data-k2-part="Notice"
-    data-tone={props.tone}
-    data-title={props.title ? "" : undefined}
-    data-inset={props.inset ? "" : undefined}
-    data-bare={props.icon === false ? "" : undefined}
-    role={props.tone === "bad" ? "alert" : "note"}
-  >
-    <Show when={props.icon !== false}>
-      <Icon name={props.icon || toneIcon[props.tone]} />
-    </Show>
-    <Show when={props.title}>
-      <span class="k2-notice-title">
-        {props.title}
-        <Show when={props.meta}>
-          {" "}
-          <span class="k2-notice-meta">· {props.meta}</span>
-        </Show>
+/** The tones whose long text shows its first lines and "Show more" (the stylesheet: a summary 4, a note 8). */
+const clampedTones: ReadonlySet<NoticeProps["tone"]> = new Set(["ai", "note"]);
+
+/**
+ * A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. A person's note
+ * and an AI summary keep their line breaks; a long one shows its first lines (a summary 4, a note 8) and "Show more"
+ * over the end of the last one, so nothing moves when the page comes alive.
+ */
+export const Notice = (props: NoticeProps) => {
+  const t = useUiMessages();
+  const clamped = () => clampedTones.has(props.tone);
+  const [long, setLong] = createSignal(false);
+  const [open, setOpen] = createSignal(false);
+  let text: HTMLSpanElement | undefined;
+  onMount(() => {
+    if (!text || !clamped() || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      if (text && !open()) setLong(text.scrollHeight > text.clientHeight + 1);
+    };
+    // its box keeps the height of its lines while new words come in (a summary that grows): what it holds is watched too
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(text);
+    const words = new MutationObserver(measure);
+    words.observe(text, { childList: true, subtree: true, characterData: true });
+    measure();
+    onCleanup(() => {
+      sizes.disconnect();
+      words.disconnect();
+    });
+  });
+  return (
+    <div
+      class="k2-notice"
+      data-k2-part="Notice"
+      data-tone={props.tone}
+      data-title={props.title ? "" : undefined}
+      data-inset={props.inset ? "" : undefined}
+      data-bare={props.icon === false ? "" : undefined}
+      data-open={open() ? "" : undefined}
+      role={props.tone === "bad" ? "alert" : "note"}
+    >
+      <Show when={props.icon !== false}>
+        <Icon name={props.icon || toneIcon[props.tone]} />
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-notice-title">
+          {props.title}
+          <Show when={props.meta}>
+            {" "}
+            <span class="k2-notice-meta">· {props.meta}</span>
+          </Show>
+        </span>
+      </Show>
+      <span class="k2-notice-text" ref={text}>
+        {props.children}
       </span>
-    </Show>
-    <span class="k2-notice-text">{props.children}</span>
-    <Show when={props.actions?.length || props.primary}>
-      <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
-        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+      <Show when={long()}>
+        <button type="button" class="k2-notice-more" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
+          {open() ? t().showLess : t().showMore}
+        </button>
+      </Show>
+      <Show when={props.actions?.length || props.primary}>
+        <span class="k2-notice-end">
+          <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
+          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // ── Digest ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1445,7 +1488,8 @@ const RecordLine = (props: RecordHeadProps) => (
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>
       {(id) => (
-        <span class="k2-record-id">
+        // an identifier without room is cut, then leaves as a whole (`data-k2-leaves`, the layout measure's word for it)
+        <span class="k2-record-id" data-k2-leaves="">
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>

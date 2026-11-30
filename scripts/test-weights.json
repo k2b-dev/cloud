@@ -646,6 +646,7 @@
     "@k2b/ui src/v2/tree.browser.test.ts": 34,
     "@k2b/ui src/v2/unsaved-bar.browser.test.ts": 8.7,
     "@k2b/ui src/v2/workspace-drawer.browser.test.ts": 14.7,
+    "@k2b/ui src/v2/worst-case.browser.test.ts": 10.4,
     "@k2b/ui src/widgets/dashboard-frame-parity.browser.test.ts": 3.1,
     "@k2b/ui src/widgets/dashboard-frame.browser.test.ts": 4.9,
     "@k2b/ui src/widgets/dashboard-grid.browser.test.ts": 5.5,
