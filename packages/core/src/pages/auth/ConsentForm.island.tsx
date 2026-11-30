@@ -1,18 +1,42 @@
 import { signOutBrowserSession } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Mark, Notice } from "@k2b/ui/v2";
+import { Button, Check, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
-import { VisitAction, VisitDocs, VisitGap, VisitQuiet, VisitTask } from "../visitor.port";
+import { VisitAction, VisitChangedDocs, VisitDocs, VisitGap, VisitMark, VisitQuiet, VisitTask } from "../visitor.port";
 import { authMessages } from "./messages";
 
-/** A document to agree to: which one, where it opens, and its quiet line (how long it reads, or where it lives). */
-export type ConsentDocument = { kind: "terms" | "privacy"; href: string; meta: string };
+/**
+ * A document to agree to: which one, where it opens, and its quiet line (when it was last changed, how long it reads,
+ * or where it lives). After a change since the visitor agreed, `change` says when and what is new, and an unchanged
+ * document reads `unchanged`.
+ */
+export type ConsentDocument = {
+  kind: "terms" | "privacy";
+  href: string;
+  meta: string;
+  unchanged: string;
+  change?: { when: string; meta: string; points: readonly string[] };
+};
 
-const documentMark = { terms: { icon: "file-text", color: "#2563eb" }, privacy: { icon: "shield-lock", color: "#0d9488" } } as const;
+// the documents' colours of the mockup: the blue and the teal ink
+const documentMark = {
+  terms: { icon: "file-text", color: "var(--k2-blue-ink)" },
+  privacy: { icon: "shield-lock", color: "#0f766e" },
+} as const;
 
-/** The first-use consent: the documents to read, one box to agree, and the way out that signs out. */
-export default function ConsentForm(props: { userId: string; version: string; redirectTo: string; documents: readonly ConsentDocument[] }) {
+/**
+ * The consent: the documents to read, one box to agree, and the way out that signs out. At first use it asks for
+ * both documents; once they changed since the visitor agreed (`changedSince`, the day they did), it shows what is new
+ * and asks only for the changed ones.
+ */
+export default function ConsentForm(props: {
+  userId: string;
+  version: string;
+  redirectTo: string;
+  documents: readonly ConsentDocument[];
+  changedSince?: string;
+}) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [accepted, setAccepted] = createSignal(false);
@@ -52,8 +76,16 @@ export default function ConsentForm(props: { userId: string; version: string; re
   };
   // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
   const formId = createUniqueId();
+  const changed = () => (props.changedSince ? props.documents.filter((document) => document.change) : []);
+  // which of the documents changed, for the words of the title, the sentence and the box
+  const which = () => (changed().length > 1 ? "both" : (changed()[0]?.kind ?? "terms"));
+  const name = (kind: ConsentDocument["kind"]) => (kind === "terms" ? t().terms : t().privacy);
+  const mark = (kind: ConsentDocument["kind"]) => <VisitMark icon={documentMark[kind].icon} color={documentMark[kind].color} />;
   return (
-    <VisitTask title={t().consentTitle} lede={t().consentDescription}>
+    <VisitTask
+      title={changed().length ? t().consentChangedTitle({ which: which() }) : t().consentTitle}
+      lede={changed().length ? t().consentChangedLede({ which: which(), date: props.changedSince ?? "" }) : t().consentDescription}
+    >
       {/* The nightly, release and Chat smokes read the pending version from this attribute. */}
       <form
         id={formId}
@@ -64,20 +96,45 @@ export default function ConsentForm(props: { userId: string; version: string; re
           void submit(true);
         }}
       />
-      <VisitDocs
-        docs={props.documents.map((document) => ({
-          mark: <Mark icon={documentMark[document.kind].icon} color={documentMark[document.kind].color} />,
-          name: document.kind === "terms" ? t().terms : t().privacy,
-          meta: document.meta,
-          href: document.href,
-        }))}
-      />
+      <Show
+        when={changed().length}
+        fallback={
+          <VisitDocs
+            docs={props.documents.map((document) => ({
+              mark: mark(document.kind),
+              name: name(document.kind),
+              meta: document.meta,
+              href: document.href,
+            }))}
+          />
+        }
+      >
+        <VisitChangedDocs
+          changed={changed().map((document) => ({
+            icon: documentMark[document.kind].icon,
+            color: documentMark[document.kind].color,
+            name: name(document.kind),
+            when: document.change?.when ?? "",
+            meta: document.change?.meta ?? "",
+            intro: t().consentNew,
+            points: document.change?.points ?? [],
+            read: { label: document.kind === "terms" ? t().consentReadTerms : t().consentReadPrivacy, href: document.href },
+          }))}
+          unchanged={props.documents
+            .filter((document) => !document.change)
+            .map((document) => ({ mark: mark(document.kind), name: name(document.kind), meta: document.unchanged, href: document.href }))}
+        />
+      </Show>
       <VisitGap small>
         <Check
           checked={accepted()}
           onChange={setAccepted}
           disabled={busy() || stale()}
-          label={`${t().termsPrefix} ${t().terms} ${t().consentPrivacyJoin} ${t().privacy}${t().consentPrivacyEnd}`}
+          label={
+            changed().length
+              ? t().consentChangedCheck({ which: which() })
+              : `${t().termsPrefix} ${t().terms} ${t().consentPrivacyJoin} ${t().privacy}${t().consentPrivacyEnd}`
+          }
         />
       </VisitGap>
       <Show when={error()}>

@@ -80,11 +80,12 @@ beforeEach(() => {
     ),
     spyOn(auth.session, "getToken").mockReturnValue(null),
     spyOn(services.legalConsent, "pending").mockResolvedValue({ user: pendingUser, sid: "consent-session", authEpoch: 0 }),
-    spyOn(services.legalConsent, "documents").mockResolvedValue({
+    spyOn(services.legalConsent, "review").mockResolvedValue({
       documents: [
-        { kind: "terms", mode: "local", value: "Terms" },
-        { kind: "privacy", mode: "local", value: "Privacy" },
+        { kind: "terms", mode: "local", value: "Terms", updatedAt: null, changed: false, changes: [] },
+        { kind: "privacy", mode: "local", value: "Privacy", updatedAt: null, changed: false, changes: [] },
       ],
+      acceptedAt: null,
       version: "a".repeat(64),
     }),
   );
