@@ -2,7 +2,8 @@
 
 `datev.masterData` writes/reads Debitoren/Kreditoren 700, category 16/5
 (254 columns); `datev.accountLabels` writes/reads Kontenbeschriftungen 20/3
-(4 columns, `de-DE`). Each has `validateHeader(unknown)`, `validate(unknown)`,
+(4 columns, writes `de-DE`, reads `de-DE`/`en-GB`/`en-EN`). Each has
+`validateHeader(unknown)`, `validate(unknown)`,
 `serialize({ header, rows })` and `parse(Uint8Array)`. Writers revalidate and
 return `FinanceResult<{ bytes, rowCount }>` (UTF-8 BOM/CRLF). Namespace selects
 category/version; headers contain consultant/client, fiscalYearStart,
@@ -12,6 +13,9 @@ exactly `accountLength + 1` digits; explicit row `accountType` is `debtor` (1–
 or `creditor` (7–9). Optional `recipientType` is `"0"`, `"1"`, `"2"`.
 `DatevMasterDataHeader` is the shared write header for both namespaces;
 `DatevParsedHeader` is their shared read header, where createdAt is optional.
+DATEV carries no timestamp time zone: a read createdAt preserves the digits in
+UTC-shaped syntax and is not reliably UTC. Parsed account-label rows have type
+`DatevParsedAccountLabel`; the writer's `DatevAccountLabel` allows only `de-DE`.
 
 `parse` returns `{ header, rows, issues, encoding }` directly. It accepts EXTF
 and DTVF, UTF-8 with BOM or BOM-less CP1252/ISO-8859-1; encoding reports
@@ -26,8 +30,13 @@ installed finance exports.
 
 Reading preserves name/recipient-type mismatches and header-label punctuation
 stored by DATEV; writers keep their stricter rules. International postal codes
-accept up to 10 text characters. Empty data lines are skipped without changing
-physical issue line numbers. BOM-less valid multi-byte UTF-8 produces a line-1
+accept up to 10 text characters. This deliberately deviates from DATEV's digits-only
+postal-code expression; verify international codes on the first real import.
+Writers require `euCountry` and `vatId` together or neither; readers preserve
+partial pairs. Callers enforce name and country requirements for each recipient
+type or country. Populated header period fields 15/16 produce one nonfatal
+line-1 issue and are ignored; writers leave them empty. Empty data lines are
+skipped while retaining physical issue line numbers. BOM-less valid multi-byte UTF-8 produces a line-1
 encoding issue with no rows; confirm the source encoding and convert to UTF-8 with BOM.
 
 All DATEV CSV writers accept optional `chartOfAccounts` for header field 27:

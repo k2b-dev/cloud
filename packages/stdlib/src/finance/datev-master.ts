@@ -4,8 +4,7 @@ import { type FinanceIssue, type FinanceResult, validate } from "./common";
 import { type DatevEncoding, decodeDatev, encodeDatev, quoted, readDatevLine, writeDatevHeader } from "./datev-csv";
 import { accountLabelColumns, masterDataColumns } from "./datev-master-columns";
 import {
-  type DatevAccountLabel,
-  DatevAccountLabelSchema,
+  DatevAccountLabelReadSchema,
   type DatevAccountLabelsBatch,
   DatevAccountLabelsBatchSchema,
   type DatevMasterDataBatch,
@@ -14,6 +13,7 @@ import {
   DatevMasterDataHeaderSchema,
   DatevMasterDataReadRowSchema,
   type DatevMasterDataRow,
+  type DatevParsedAccountLabel,
   type DatevParsedHeader,
   DatevParsedHeaderSchema,
   labelAccountIssue,
@@ -106,14 +106,14 @@ const masterFormat: Format<DatevMasterDataRow> = {
   }),
 };
 
-const labelFormat: Format<DatevAccountLabel> = {
+const labelFormat: Format<DatevParsedAccountLabel> = {
   category: "20",
   name: "Kontenbeschriftungen",
   version: "3",
   columns: accountLabelColumns,
   mappedColumns: [0, 1, 2, 3],
   headingAliases: { 1: "Kontenbeschriftung", 2: "Sprach-ID" },
-  schema: DatevAccountLabelSchema,
+  schema: DatevAccountLabelReadSchema,
   accountIssue: labelAccountIssue,
   fieldAt: (column) => (column === 1 ? "account" : (labelTextFields.find(([index]) => index === column - 1)?.[1] ?? "row")),
   toCells: (row) => [row.account, quoted(row.label), quoted(row.languageId), row.longLabel === undefined ? "" : quoted(row.longLabel)],
@@ -175,8 +175,6 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
     [2, "category", [format.category]],
     [3, "name", [format.name]],
     [4, "formatVersion", [format.version]],
-    [14, "periodStart", [""]],
-    [15, "periodEnd", [""]],
   ] as const) {
     if (!expected.some((value) => value === header[index]))
       report(1, field, `Expected ${expected.map((value) => JSON.stringify(value)).join(" or ")}.`, ["header", field], index + 1);
@@ -216,6 +214,14 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
   if (invalidLines.has(2)) report(2, "encoding", "Invalid UTF-8 sequence.", ["columns"]);
   if (result.issues.length || !checkedHeader.ok) return result;
   result.header = checkedHeader.data;
+
+  // Header fields 15/16 must be empty for master data, but third-party exports populate them.
+  // Ignore these irrelevant dates on read and report one nonfatal diagnostic; writers leave them empty.
+  // https://developer.datev.de/de/file-formats/details/datev-format/format-description/header
+  if (header[14] || header[15]) {
+    const field = header[14] ? "periodStart" : "periodEnd";
+    report(1, field, "Header period dates are ignored for master data and account labels.", ["header", field], header[14] ? 15 : 16);
+  }
 
   for (let index = 2; index < lines.length; index++) {
     if (lines[index] === "") continue;
@@ -257,11 +263,11 @@ export const masterData = {
   parse: (bytes: Uint8Array): DatevParsedFile<DatevMasterDataRow> => parse(bytes, masterFormat),
 };
 
-/** Category 20/3, German account labels. */
+/** Category 20/3. Writes German labels; reads German and both DATEV English language IDs. */
 export const accountLabels = {
   validateHeader: (input: unknown): FinanceResult<DatevMasterDataHeader> => validate(DatevMasterDataHeaderSchema, input),
   validate: (input: unknown): FinanceResult<DatevAccountLabelsBatch> => validate(DatevAccountLabelsBatchSchema, input),
   serialize: (input: DatevAccountLabelsBatch): FinanceResult<DatevMasterDataFile> =>
     serialize(input, DatevAccountLabelsBatchSchema, labelFormat),
-  parse: (bytes: Uint8Array): DatevParsedFile<DatevAccountLabel> => parse(bytes, labelFormat),
+  parse: (bytes: Uint8Array): DatevParsedFile<DatevParsedAccountLabel> => parse(bytes, labelFormat),
 };

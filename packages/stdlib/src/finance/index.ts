@@ -29,6 +29,7 @@ export type {
   DatevMasterDataBatch,
   DatevMasterDataHeader,
   DatevMasterDataRow,
+  DatevParsedAccountLabel,
   DatevParsedHeader,
 } from "./datev-master-contracts";
 export { type DatevXmlFile, type DatevXmlFileDocument, datevXml } from "./datev-xml";

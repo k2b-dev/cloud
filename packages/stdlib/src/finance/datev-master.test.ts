@@ -67,6 +67,76 @@ function cp1252(value: string): Uint8Array {
 }
 
 describe("DATEV master data 16/5 and account labels 20/3", () => {
+  test("ignores populated header period fields with one warning and retains all rows", () => {
+    for (const [api, original] of [
+      [datev.masterData, csv()],
+      [datev.accountLabels, text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n")],
+    ] as const) {
+      const expected = api.parse(bytes(original.join("\r\n")));
+      for (const [start, end] of [
+        ["20260101", "20261231"],
+        ["20260101", ""],
+        ["", "20261231"],
+      ] as const) {
+        const lines = [...original];
+        const fields = lines[0]!.split(";");
+        fields[14] = start;
+        fields[15] = end;
+        lines[0] = fields.join(";");
+        const parsed = api.parse(bytes(lines.join("\r\n")));
+        expect(parsed.header).toEqual(expected.header);
+        expect(parsed.rows).toEqual(expected.rows);
+        expect(parsed.issues).toHaveLength(1);
+        expect(parsed.issues[0]).toMatchObject({ line: 1, field: start ? "periodStart" : "periodEnd" });
+        expect(parsed.issues[0]!.message).toContain("ignored");
+        // A warning must not mask a separate fatal header error.
+        fields[2] = "99";
+        lines[0] = fields.join(";");
+        expect(api.parse(bytes(lines.join("\r\n"))).header).toBeNull();
+      }
+    }
+  });
+
+  test("requires EU country and VAT ID together on write while preserving partial pairs on read", () => {
+    for (const missing of ["euCountry", "vatId"] as const) {
+      const batch = master();
+      delete batch.rows[0]![missing];
+      const checked = datev.masterData.validate(batch);
+      expect(checked.ok).toBe(false);
+      if (!checked.ok) expect(checked.error.issues).toContainEqual(expect.objectContaining({ path: ["rows", 0, missing] }));
+      expect(datev.masterData.serialize(batch).ok).toBe(false);
+      const lines = csv();
+      lines[2] = lines[2]!.replace(
+        missing === "euCountry" ? ';"DE";"123456789";' : ';"123456789";',
+        missing === "euCountry" ? ';;"123456789";' : ";;",
+      );
+      const parsed = datev.masterData.parse(bytes(lines.join("\r\n")));
+      expect(parsed.rows).toEqual(batch.rows);
+      expect(parsed.issues).toEqual([]);
+    }
+    const batch = master();
+    delete batch.rows[0]!.euCountry;
+    delete batch.rows[0]!.vatId;
+    expect(datev.masterData.serialize(batch).ok).toBe(true);
+  });
+
+  test("accepts both DATEV English language IDs on read while writing German only", () => {
+    for (const languageId of ["en-GB", "en-EN"] as const) {
+      const batch = labels();
+      const input = { ...batch, rows: [{ ...batch.rows[0]!, languageId }] };
+      expect(datev.accountLabels.validate(input).ok).toBe(false);
+      const lines = text(unwrap(datev.accountLabels.serialize(batch)).bytes).split("\r\n");
+      lines[2] = lines[2]!.replace('"de-DE"', `"${languageId}"`);
+      const parsed = datev.accountLabels.parse(bytes(lines.join("\r\n")));
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.rows).toEqual([{ ...batch.rows[0]!, languageId }, batch.rows[1]!]);
+      const reexport = datev.accountLabels.validate({ header: parsed.header, rows: parsed.rows });
+      expect(reexport.ok).toBe(false);
+      Reflect.set(batch.rows[0]!, "languageId", languageId);
+      expect(datev.accountLabels.serialize(batch).ok).toBe(false);
+    }
+  });
+
   test("accepts international postal codes on write and read without dropping the row", () => {
     for (const postalCode of ["SW1A 1AA", "1012 AB", "00-950", "K1A 0B1", "1234567890"]) {
       const batch = master();
@@ -282,8 +352,6 @@ describe("DATEV master data 16/5 and account labels 20/3", () => {
         [13, "04", "accountLength"],
         [12, "20260230", "fiscalYearStart"],
         [5, "20260230123456789", "createdAt"],
-        [14, "20260101", "periodStart"],
-        [15, "20261231", "periodEnd"],
       ] as const) {
         const changed = [...original];
         const fields = changed[0]!.split(";");
@@ -357,7 +425,7 @@ describe("DATEV master data 16/5 and account labels 20/3", () => {
       ["firstName", 30, { recipientType: "1" }],
       ["unspecifiedName", 50, { recipientType: "0" }],
       ["shortName", 15, {}],
-      ["vatId", 13, {}],
+      ["vatId", 13, { euCountry: "DE" }],
       ["street", 36, {}],
       ["city", 30, {}],
       ["email", 60, {}],

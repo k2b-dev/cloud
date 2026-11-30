@@ -248,6 +248,8 @@ Both writers reject empty batches, unknown fields, controls and unpaired
 surrogates.
 DATEV header timestamps carry no time zone: the reader preserves their digits
 in the UTC-shaped `createdAt` string without recovering the exporter's zone.
+A read `createdAt` is therefore not reliably UTC; do not treat it as an instant
+without confirming the exporter's time zone.
 
 The supported master-data fields are:
 
@@ -259,7 +261,7 @@ The supported master-data fields are:
 | `unspecifiedName` | 6 | 50 characters, recipient type `"0"` |
 | `recipientType` | 7 | `"0"` unspecified, `"1"` person, `"2"` company; omitted uses DATEV's company default |
 | `shortName` | 8 | 15 characters |
-| `euCountry`, `vatId` | 9, 10 | Two uppercase country letters (including EL/XI); VAT ID without country prefix, up to 13 characters |
+| `euCountry`, `vatId` | 9, 10 | Write both or neither: two uppercase country letters (including EL/XI); VAT ID without country prefix, up to 13 characters |
 | `street`, `postalCode`, `city`, `country` | 16, 18, 19, 20 | 36 characters, up to 10 characters (including international postal codes), 30 characters, two uppercase country letters |
 | `email`, `iban` | 33, 45 | 60 and 34 characters; syntax/checksum and ownership are not checked |
 | `customerNumber`, `taxNumber` | 99, 100 | 15 and 20 characters |
@@ -270,6 +272,13 @@ optional for partial updates. On write, supplied nonempty names must match the
 recipient type. Reading preserves mismatching names already stored by DATEV;
 resolve them before re-exporting. Account type is inferred from the first digit
 when parsing.
+The writer does not enforce name or country requirements per recipient type or
+country; callers must check those requirements.
+Reading preserves incomplete `euCountry`/`vatId` pairs; supply the missing part
+or remove both before writing.
+Accepting international postal codes deliberately deviates from DATEV field 18's
+digits-only expression in the [Debitoren/Kreditoren table](https://developer.datev.de/de/file-formats/details/datev-format/format-description/debitorskreditors).
+Verify these postal codes on the first real import into DATEV Rechnungswesen.
 Empty optional cells are omitted from parsed rows. Other columns are ignored
 on read and left empty on write: parsing returns the supported field projection,
 not a lossless representation of all 254 fields. Applications must preserve
@@ -278,7 +287,11 @@ the original bytes when they need unsupported bank, payment or reminder fields.
 Account labels require `account`, `label` (up to 40 characters), and
 `languageId: "de-DE"`; `longLabel` is optional (up to 300 characters).
 Accounts preserve leading zeros and accept 1 through `accountLength + 1`
-digits, excluding all-zero accounts. Other language IDs are unsupported.
+digits, excluding all-zero accounts.
+Reading additionally accepts `en-GB` and `en-EN`: DATEV's description uses the
+former while its expression uses the latter. Parsed label rows have type
+`DatevParsedAccountLabel`; validate them before re-exporting with the German-only writer.
+Other language IDs are unsupported.
 
 Readers recognize UTF-8 **with BOM**; BOM-less input uses Windows-1252, which
 also handles the shared ISO-8859-1 repertoire. These two legacy encodings cannot
@@ -294,6 +307,9 @@ positions with either official spelling; reordered columns fail. Unmapped
 column labels are not compared.
 
 An invalid header or heading shape returns `header: null`, no rows, and issues.
+Populated header fields 15/16 (`Datum von/bis`) are ignored with one line-1
+issue; the valid header and all valid rows are retained. Writers leave these
+fields empty, as required for master data and account labels.
 Once that boundary passes, a bad row is omitted and following rows continue.
 Each issue includes a one-based physical `line` and a `field`; `path` retains
 the zero-based source row index, including rejected rows. When present,
