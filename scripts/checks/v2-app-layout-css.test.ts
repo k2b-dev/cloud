@@ -139,7 +139,10 @@ test("red: an app stylesheet that restyles v2; green: its own classes and the ca
 const tree = async (files: Record<string, string>) => {
   const root = await mkdtemp(join(tmpdir(), "v2-app-layout-css-"));
   try {
-    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["packages/mail", "packages/ui"] } }));
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ workspaces: { packages: ["packages/mail", "packages/spaces", "packages/ui"] } }),
+    );
     for (const [name, source] of Object.entries(files)) {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), source);
@@ -184,5 +187,123 @@ test("red: a local barrel that re-exports v2 makes a v2 screen; green: a module 
   ).toEqual([
     ["packages/mail/src/A.tsx", 2, "class on <p> in a v2 screen"],
     ["packages/mail/src/B.tsx", 2, "class on <b> in a v2 screen"],
+  ]);
+});
+
+// The MOCKUP-PORT standard: a row component that draws the mockup's markup and uses v2 controls in it, as W3's Spaces
+// list row does. It is named `*.port.tsx` (beside its `*.port.css`), its root carries `data-port`, and its screen places
+// every use of it inside a Canvas.
+const itemRow = [
+  'import { Avatar, Button, Menu } from "@k2b/ui/v2";',
+  'import { Show } from "solid-js";',
+  "export default function ItemRow(props: { title: string; late: boolean; people: { name: string }[] }) {",
+  "  return (",
+  '    <div class="sl-it" classList={{ "sl-late": props.late }} data-port="">',
+  '      <span class="sl-t">{props.title}</span>',
+  "      <Show when={props.people.length}>",
+  "        <Avatar.Stack people={props.people} />",
+  "      </Show>",
+  '      <span class="sl-acts">',
+  '        <Button icon="player-play">Dran</Button>',
+  '        <Menu label="Mehr" items={[]} />',
+  "      </span>",
+  "    </div>",
+  "  );",
+  "}",
+].join("\n");
+
+test("green: a port component draws its own markup with classes beside v2 controls, and its screen places it in a Canvas", async () => {
+  expect(
+    await tree({
+      "packages/spaces/src/list/ItemRow.port.tsx": itemRow,
+      "packages/spaces/src/list/List.tsx": [
+        'import { Canvas, Pane } from "@k2b/ui/v2";',
+        'import { For } from "solid-js";',
+        'import ItemRow from "./ItemRow.port";',
+        "export const List = (props: { items: { title: string }[] }) => (",
+        '  <Pane label="Liste">',
+        '    <Canvas label="Liste">',
+        "      <For each={props.items}>{(item) => <ItemRow title={item.title} late={false} people={[]} />}</For>",
+        "    </Canvas>",
+        "  </Pane>",
+        ");",
+      ].join("\n"),
+    }),
+  ).toEqual([]);
+});
+
+test("red: the same row without the .port.tsx name, a port used outside a Canvas, a port root without data-port, style and a class on a v2 part", async () => {
+  expect(
+    await tree({
+      "packages/spaces/src/list/ItemRow.tsx": itemRow,
+      "packages/spaces/src/list/ItemRow.port.tsx": itemRow,
+      "packages/spaces/src/list/Outside.tsx": [
+        'import { Pane } from "@k2b/ui/v2";',
+        'import ItemRow from "./ItemRow.port";',
+        'export const Outside = () => <Pane label="Liste"><ItemRow title="a" late={false} people={[]} /></Pane>;',
+      ].join("\n"),
+      "packages/spaces/src/list/Plain.tsx": [
+        'import ItemRow from "./ItemRow.port.tsx";',
+        'export const Plain = () => <section><ItemRow title="a" late={false} people={[]} /></section>;',
+      ].join("\n"),
+      "packages/spaces/src/list/Bad.port.tsx": [
+        'import { Button } from "@k2b/ui/v2";',
+        "export const Bad = () => (",
+        '  <div class="sl-bad" style={{ color: "red" }}>',
+        '    <Button class="big">Los</Button>',
+        "  </div>",
+        ");",
+      ].join("\n"),
+    }),
+  ).toEqual([
+    ["packages/spaces/src/list/Bad.port.tsx", 3, "<div> is the root of the port component Bad without data-port"],
+    ["packages/spaces/src/list/Bad.port.tsx", 3, "style on <div> in a port component"],
+    ["packages/spaces/src/list/Bad.port.tsx", 4, "class on <Button> in a port component restyles a v2 part"],
+    ["packages/spaces/src/list/ItemRow.tsx", 10, "class on <span> in a v2 screen"],
+    ["packages/spaces/src/list/ItemRow.tsx", 5, "class on <div> in a v2 screen"],
+    ["packages/spaces/src/list/ItemRow.tsx", 5, "classList on <div> in a v2 screen"],
+    ["packages/spaces/src/list/ItemRow.tsx", 6, "class on <span> in a v2 screen"],
+    ["packages/spaces/src/list/Outside.tsx", 3, "<ItemRow> comes from the port ItemRow.port.tsx and stands outside a Canvas"],
+    ["packages/spaces/src/list/Plain.tsx", 2, "<ItemRow> comes from the port ItemRow.port.tsx and stands outside a Canvas"],
+  ]);
+});
+
+test("ports nest: Canvas → a port → a port passes, an island in the chain is a port too; a port placed by a plain file outside a Canvas fails", async () => {
+  const section = [
+    'import { Menu } from "@k2b/ui/v2";',
+    "export const PortSection = (props: { title: string }) => (",
+    '  <section class="sp-sec" data-port="">',
+    '    <h2 class="sp-h">{props.title}</h2>',
+    '    <Menu label="Mehr" items={[]} />',
+    "  </section>",
+    ");",
+  ].join("\n");
+  expect(
+    await tree({
+      "packages/spaces/src/settings/section.port.tsx": section,
+      "packages/spaces/src/settings/body.port.tsx": [
+        'import { PortSection } from "./section.port";',
+        'export const PortBody = () => <div class="sp-body" data-port=""><PortSection title="Status" /></div>;',
+      ].join("\n"),
+      "packages/spaces/src/settings/Settings.port.island.tsx": [
+        'import { Button } from "@k2b/ui/v2";',
+        'import { PortBody } from "./body.port";',
+        "export default function Settings() {",
+        '  return <div class="sp-set" data-port=""><PortBody /><Button>Speichern</Button></div>;',
+        "}",
+      ].join("\n"),
+      "packages/spaces/src/settings/page.tsx": [
+        'import { Canvas, Pane } from "@k2b/ui/v2";',
+        'import Settings from "./Settings.port.island";',
+        'export const Page = () => <Pane label="Einstellungen"><Canvas label="Einstellungen"><Settings /></Canvas></Pane>;',
+      ].join("\n"),
+      "packages/spaces/src/settings/Loose.tsx": [
+        'import { Pane } from "@k2b/ui/v2";',
+        'import { PortSection } from "./section.port";',
+        'export const Loose = () => <Pane label="x"><PortSection title="Status" /></Pane>;',
+      ].join("\n"),
+    }),
+  ).toEqual([
+    ["packages/spaces/src/settings/Loose.tsx", 3, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
   ]);
 });
