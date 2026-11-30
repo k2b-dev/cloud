@@ -36,10 +36,10 @@ export const WERKSTATT_BASE: BaseView = {
     { name: "Lager und Planung", tables: ["ersatzteile", "termine"] },
   ],
   activity: [
-    { at: "2026-11-30T09:28:00.000Z", by: JONAS, table: "auftraege", record: 418, op: "update" },
-    { at: "2026-11-30T09:00:00.000Z", by: ANNA, table: "auftraege", record: 423, op: "insert" },
-    { at: "2026-11-30T08:09:00.000Z", by: CODE, table: "rechnungen", record: 182, op: "update" },
-    { at: "2026-11-29T15:40:00.000Z", by: SAMI, table: "kunden", record: 342, op: "insert" },
+    { at: "2026-11-30T09:28:00.000Z", by: JONAS, table: "auftraege", record: 418, op: "update", title: "A-0418 Inspektion, Licht hinten" },
+    { at: "2026-11-30T09:00:00.000Z", by: ANNA, table: "auftraege", record: 423, op: "insert", title: "A-0423 Kinderrad, Klingel" },
+    { at: "2026-11-30T08:09:00.000Z", by: CODE, table: "rechnungen", record: 182, op: "update", title: "RE-2026-0182" },
+    { at: "2026-11-29T15:40:00.000Z", by: SAMI, table: "kunden", record: 342, op: "insert", title: "Haus Bergmann" },
     { at: "2026-11-29T15:31:00.000Z", by: SAMI, table: "ersatzteile", record: 77, op: "delete" },
   ],
 };

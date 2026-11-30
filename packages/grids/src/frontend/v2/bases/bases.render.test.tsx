@@ -38,7 +38,7 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).toContain("Jonas Weber");
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Zuletzt geändert");
-    expect(html).toMatch(/Anna Roth<\/b> hat <a[^>]*>Datensatz 423<\/a> angelegt/);
+    expect(html).toMatch(/Anna Roth<\/b> hat <a[^>]*>A-0423 Kinderrad, Klingel<\/a> angelegt/);
     // a deleted record is named, not linked
     expect(html).toContain("Datensatz 77 gelöscht");
     expect(html).not.toContain('data-k2-part="Loading"');
