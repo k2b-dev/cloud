@@ -3,6 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Face, Icon } from "./marks";
+import { ActionMenu } from "./menu";
 import type { Action, OnNavigate, Person } from "./types";
 
 type ButtonBase = {
@@ -180,35 +181,51 @@ export const ActionButton = (props: {
   about?: string;
 }) => (
   <Show
-    when={props.iconOnly && props.action.icon}
+    when={!props.action.items}
+    // further choices: the action opens them as its menu, with its words or, in a tight place, its symbol alone
     fallback={
-      <Button
+      <ActionMenu
         variant={props.variant}
         icon={props.action.icon}
-        forward={props.action.forward}
-        title={props.titled ? props.action.label : undefined}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
+        label={props.action.label}
         disabled={props.action.disabled}
+        items={props.action.items ?? []}
       >
-        {props.action.label}
-      </Button>
+        {props.iconOnly && props.action.icon ? undefined : props.action.label}
+      </ActionMenu>
     }
   >
-    {(icon) => (
-      <Button
-        variant={props.variant}
-        icon={icon()}
-        label={props.action.label}
-        about={props.about}
-        href={props.action.href}
-        onNavigate={props.action.onNavigate}
-        onClick={() => props.action.onClick?.()}
-        disabled={props.action.disabled}
-      />
-    )}
+    <Show
+      when={props.iconOnly && props.action.icon}
+      fallback={
+        <Button
+          variant={props.variant}
+          icon={props.action.icon}
+          forward={props.action.forward}
+          title={props.titled ? props.action.label : undefined}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        >
+          {props.action.label}
+        </Button>
+      }
+    >
+      {(icon) => (
+        <Button
+          variant={props.variant}
+          icon={icon()}
+          label={props.action.label}
+          about={props.about}
+          href={props.action.href}
+          onNavigate={props.action.onNavigate}
+          onClick={() => props.action.onClick?.()}
+          disabled={props.action.disabled}
+        />
+      )}
+    </Show>
   </Show>
 );
 

@@ -5,15 +5,25 @@ import type { Finding, Rule } from "./rule";
 
 /**
  * Postgres takes the table lock of `ADD COLUMN IF NOT EXISTS` (ACCESS EXCLUSIVE) and `CREATE INDEX IF NOT EXISTS`
- * (SHARE) before it checks whether the object exists. At startup such a statement waits behind a dump, an index build
- * or a long transaction, and every query of the table queues behind it. Migrations use `addColumns` and
- * `createIndexes` from `packages/cloud/src/services/migration-ddl.ts`, which read the catalog first and bound the wait.
+ * (SHARE) before it checks whether the object exists, and so it does for `DROP COLUMN/CONSTRAINT IF EXISTS` and for a
+ * column's `SET/DROP NOT NULL` or `TYPE` that changes nothing. At startup such a statement waits behind a dump, an index
+ * build or a long transaction, and every query of the table queues behind it. Migrations use `addColumns` and
+ * `createIndexes` from `packages/cloud/src/services/migration-ddl.ts`, which read the catalog first and bound the wait,
+ * and run other changes in `withTableLock` behind a catalog check.
  */
 const HELPER = "packages/cloud/src/services/migration-ddl.ts";
 export const BASELINE = "scripts/checks/startup-ddl-locks.baseline";
 /** Migration sources: TypeScript and the plain SQL scripts that migrations run. */
 export const FILES = /\.(?:ts|tsx|sql)$/;
-const STATEMENT = /ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS|CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS/gi;
+const STATEMENT =
+  /ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS|CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS|DROP\s+(?:COLUMN|CONSTRAINT)\s+IF\s+EXISTS/gi;
+/**
+ * A column change has no IF NOT EXISTS form to tell it apart, so it counts wherever an SQL template starts with ALTER
+ * TABLE, also behind a condition in code. In a DO block that checks the catalog first, or in a statement built as a plain
+ * string, it does not count.
+ */
+const UNGATED_ALTER = /(?:\b(?:sql|tx|db)|\.unsafe\()\s*`(\s*ALTER\s+TABLE\b[^`]*)`/gi;
+const COLUMN_CHANGE = /ALTER\s+COLUMN\s+\w+\s+(?:(?:SET|DROP)\s+NOT\s+NULL|(?:SET\s+DATA\s+)?TYPE\b)/gi;
 const header = [
   "# Startup DDL that locks a table even when nothing changes, per file: <count> <file>.",
   "# A file may only lose statements: move them to addColumns/createIndexes (@k2b/cloud/services/migration-ddl).",
@@ -21,8 +31,15 @@ const header = [
 ];
 
 /** Lines of every unconditional locking DDL statement in one source. */
-export const lockingStatements = (source: string): number[] =>
-  [...source.matchAll(STATEMENT)].map((match) => source.slice(0, match.index).split("\n").length);
+export const lockingStatements = (source: string): number[] => {
+  const lineAt = (index: number) => source.slice(0, index).split("\n").length;
+  const lines = [...source.matchAll(STATEMENT)].map((match) => lineAt(match.index));
+  for (const template of source.matchAll(UNGATED_ALTER)) {
+    const start = template.index + template[0].indexOf(template[1]!);
+    for (const change of template[1]!.matchAll(COLUMN_CHANGE)) lines.push(lineAt(start + change.index));
+  }
+  return lines.sort((a, b) => a - b);
+};
 
 const readBaseline = (path: string): Map<string, number> => {
   const baseline = new Map<string, number>();
@@ -50,7 +67,7 @@ const writeBaseline = (path: string, baseline: ReadonlyMap<string, number>) =>
 
 export const rule: Rule = {
   name: "startup-ddl-locks",
-  description: "Startup migrations add columns and indexes through the catalog-first helpers, not IF NOT EXISTS DDL",
+  description: "Startup migrations change tables through the catalog-first helpers, not DDL that locks on every start",
   run: async ({ workspaceRoot, fix }) => {
     const packages = join(workspaceRoot, "packages");
     if (!isDirectory(packages)) return [];
@@ -74,7 +91,7 @@ export const rule: Rule = {
         findings.push({
           file,
           line: lines[allowed],
-          message: `${lines.length} IF NOT EXISTS column or index statements, ${allowed} allowed; use addColumns or createIndexes from @k2b/cloud/services/migration-ddl`,
+          message: `${lines.length} statements that lock the table on every start, ${allowed} allowed; use addColumns, createIndexes or a catalog check with withTableLock from @k2b/cloud/services/migration-ddl`,
         });
       }
     }
