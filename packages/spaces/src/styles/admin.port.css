@@ -1,7 +1,7 @@
 /* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/notebooks-v2-mockup v1, screen 5 (Administration ›
    Notizbücher), the approved administration list: the same list and open record for Spaces. Values map to @k2b/ui v2
    tokens where one exists. Mockup numbers without a token: the header row 34 px, the row 44 px (phone 58 px), the
-   column widths 148 / 88 / 132 / 140 px, the list beside an open Space 760 px (the 30-day changes drop below 700 px,
+   column widths 148 / 88 / 132 / 140 px, the list beside an open Space 760 px (the 30-day changes and the descriptions drop below 700 px,
    the open items below 640 px, the phone form below 520 px), the open Space's head padding 14/16/14/20 px and its tint
    (the Space's own colour 6 % on the surface, as the mockup tints in the app colour), the facts' label column 130 px, the section padding 16/14 px, the list rows 36 px.
    Scope: `.sp-admin`, inside the screen's Canvas; it reads tokens and never names a v2 class. */
@@ -363,6 +363,10 @@
   }
   .sp-ad-th > :nth-child(4),
   .sp-ad-row > :nth-child(4) {
+    display: none;
+  }
+  /* a cut description says nothing; it stands whole in the open Space's head */
+  .sp-ad-desc {
     display: none;
   }
 }

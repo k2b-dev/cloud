@@ -22,33 +22,33 @@ const readErrorMessage = async (response: Pick<Response, "json">, fallback: stri
  * Loads the Space's access as stored now and opens its dialog. Resolves once the dialog opens, so the menu that asked
  * closes; a failure to load (also of the network) rejects, and the caller says so in a toast.
  */
-export const openSpaceAccess = async (target: AdminSpaceTarget, locale: string, signal: AbortSignal) => {
+export const openSpaceAccess = async (props: AdminSpaceTarget, locale: string, signal: AbortSignal) => {
   const t = spacesAdminMessages.resolve([locale]).t;
   const m = spaceMessages.resolve([locale]).t;
-  const response = await apiClient.admin[":id"].access.$get({ param: { id: target.spaceId } }, { init: { signal } });
+  const response = await apiClient.admin[":id"].access.$get({ param: { id: props.spaceId } }, { init: { signal } });
   if (!response.ok) throw new Error(t.loadPermissionsFailed);
   const initialEntries = (await response.json()) as AccessEntry[];
   // The page may have changed while the list loaded; never open the dialog over another page.
   if (signal.aborted) return;
   void openAccessDialog({
-    target: { type: "spaces.space", id: target.spaceId },
-    resourceName: target.spaceName,
+    target: { type: "spaces.space", id: props.spaceId },
+    resourceName: props.spaceName,
     subtitle: m.accessDialogSubtitle,
     initialEntries,
     grantAccess: async (principal, permission) => {
-      const response = await apiClient.admin[":id"].access.$post({ param: { id: target.spaceId }, json: { principal, permission } });
+      const response = await apiClient.admin[":id"].access.$post({ param: { id: props.spaceId }, json: { principal, permission } });
       if (!response.ok) throw new Error(await readErrorMessage(response, m.adminGrantAccessFailed));
       return (await response.json()) as AccessEntry;
     },
     updateAccess: async (accessId, permission) => {
       const response = await apiClient.admin[":id"].access[":accessId"].$patch({
-        param: { id: target.spaceId, accessId },
+        param: { id: props.spaceId, accessId },
         json: { permission },
       });
       if (!response.ok) throw new Error(await readErrorMessage(response, m.adminUpdateAccessFailed));
     },
     revokeAccess: async (accessId) => {
-      const response = await apiClient.admin[":id"].access[":accessId"].$delete({ param: { id: target.spaceId, accessId } });
+      const response = await apiClient.admin[":id"].access[":accessId"].$delete({ param: { id: props.spaceId, accessId } });
       if (!response.ok) throw new Error(await readErrorMessage(response, m.adminRevokeAccessFailed));
     },
   }).then((changed) => {
