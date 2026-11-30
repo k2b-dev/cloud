@@ -22,6 +22,7 @@ type SharedSwap = typeof globalThis & {
     /** The departing scroll a history helper captured before the island changed the page, for the next push. */
     departure?: ScrollSnapshot;
     refresh?: () => Promise<RefreshOutcome> | undefined;
+    deferred?: { stop: () => void };
   };
 };
 
@@ -30,6 +31,8 @@ export const cancelPageSwap = (): void => {
   const shared: SharedSwap = globalThis;
   shared[swapKey]?.stopRestore?.();
   shared[swapKey]?.active?.abort();
+  // A refresh waiting for unsaved work must not start after the person went on.
+  shared[swapKey]?.deferred?.stop();
 };
 
 /**

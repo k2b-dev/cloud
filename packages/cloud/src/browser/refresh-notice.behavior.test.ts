@@ -46,6 +46,10 @@ test("the notice's action tries the refresh again", async () => {
     expect(action).toBeDefined();
     action!.click();
     expect(refresh).toHaveBeenCalledTimes(1);
+    // The notice leaves with its action; the next deferral shows exactly one again.
+    expect(shown()).toBe(false);
+    send("ssr:nav-refresh-deferred");
+    expect(notices().length).toBe(1);
   } finally {
     refresh.mockRestore();
   }

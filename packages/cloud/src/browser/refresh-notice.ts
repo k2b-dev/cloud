@@ -20,7 +20,9 @@ export const installRefreshNotice = (text: () => NoticeText): (() => void) => {
       action: {
         label: action,
         onClick: () => {
+          const shown = notice;
           notice = undefined;
+          shown?.dismiss();
           void refreshCurrentPath();
         },
       },

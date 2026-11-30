@@ -43,6 +43,10 @@ export const registerLeaveCheck = (check: (event: BeforeLeaveEvent) => void, uns
   return dispose;
 };
 
+/** The islands that guard their input with protectUnsavedInput(): their `dirty()` decides what is unsaved there. */
+export const guardedIslands = (): HTMLElement[] =>
+  [...(shared[vetoKey] ?? [])].flatMap(({ element, unsaved }) => (unsaved && element ? [element] : []));
+
 /** The islands whose protectUnsavedInput() input is unsaved now. A failing check counts as unsaved. */
 export const unsavedIslands = (): HTMLElement[] =>
   [...(shared[vetoKey] ?? [])].flatMap(({ element, unsaved }) => {

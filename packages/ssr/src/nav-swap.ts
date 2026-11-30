@@ -2,8 +2,8 @@ import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMou
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
-import { allowsLeave, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
-import { captureTypedFields, composingField, composingIn, typedField } from "./typed-fields";
+import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
+import { composingField, composingIn, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -173,6 +173,8 @@ const patchHistory = (): HistoryWrites => {
     const state = shared[swapKey];
     if (!state || state.document !== document) return writes.push.call(history, value, ...args);
     state.writes++;
+    // An island moved to another entry: a refresh waiting for unsaved work belongs to the one it left.
+    state.deferred?.stop();
     const departing = currentEntry(state);
     // The island may already show shorter content; a helper's earlier capture is the departing position.
     const snapshot = captureShownScroll(state, state.departure);
@@ -881,6 +883,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
     state.stopRestore();
     abort(state);
     state.started++;
+    // A newer navigation ends a refresh that waits for unsaved work; a refresh replaces it with its own.
+    state.deferred?.stop();
   }
   if (!requested) {
     loadDocument(href, options);
@@ -1055,7 +1059,17 @@ const place = (parent: Node, node: Node, before: Node | null): void => {
 };
 /** What the person would lose with this node: text typed and not saved, a guarded draft, an unfinished character. */
 const holdsWork = (node: Node): boolean =>
-  node instanceof Element && (typedField(node) || captureTypedFields(node).length > 0 || holdsUnsavedInput(node) || composingIn(node));
+  node instanceof Element && (typedFields(node).length > 0 || holdsUnsavedInput(node) || composingIn(node));
+/**
+ * Text fields in `node` (itself included) with text the person typed that differs from the server's. Fields inside an
+ * island with protectUnsavedInput() are left to its `dirty()`: a saved draft that stays in its field is no work.
+ */
+const typedFields = (node: Element): Element[] => {
+  const guarded = guardedIslands();
+  return [...(node.matches("input,textarea") ? [node] : []), ...node.querySelectorAll("input,textarea")].filter(
+    (field) => typedField(field) && !guarded.some((island) => island.contains(field)),
+  );
+};
 /**
  * Work in `node` that no keyed record inside it owns: only its place tells which record it belongs to, so moving it or
  * changing the server text around it could hand it to another record.
@@ -1066,9 +1080,8 @@ const holdsLooseWork = (node: Node): boolean => {
     const record = element.closest("[data-key]");
     return node.contains(element) && (!record || !node.contains(record));
   };
-  const fields = [...(node.matches("input,textarea") ? [node] : []), ...node.querySelectorAll("input,textarea")];
   const composing = composingField();
-  return fields.some((field) => typedField(field) && loose(field)) || unsavedIslands().some(loose) || (!!composing && loose(composing));
+  return typedFields(node).some(loose) || unsavedIslands().some(loose) || (!!composing && loose(composing));
 };
 /** Siblings that share a key cannot be told apart: such a parent matches by place only. */
 const duplicateKeys = (parent: Node): boolean => {
@@ -1181,7 +1194,8 @@ const deferRefresh = (state: SwapState, context: NonNullable<ReturnType<typeof s
   let soon: ReturnType<typeof setTimeout> | undefined;
   const check = (): void => {
     if (shared[swapKey] !== state || !context.root.isConnected) return stop();
-    if (!ready()) return;
+    // A pending swap is newer than this refresh: wait, never abort it.
+    if (state.active || !ready()) return;
     stop();
     void state.refresh();
   };

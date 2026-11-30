@@ -29,6 +29,7 @@ if (!isServer) {
     ...navigation,
     refreshCurrentPath: async () => {
       refreshes++;
+      return "refreshed" as const;
     },
   }));
 }

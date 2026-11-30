@@ -286,8 +286,14 @@ A deferred refresh leaves the column as it is. `window` receives
 `ssr:nav-refresh-deferred` with `detail: { root }`, also when keyed islands kept
 their older data. Nav then refreshes again by itself once the work no longer
 stands in the way: it checks the fetched page once a second and right after the
-person leaves a field, changes a value, or finishes a composition. A
-navigation or another refresh ends the wait. The soft refresh asks nobody.
+person leaves a field, changes a value, or finishes a composition. It never
+starts while a swap is pending, and any navigation the person starts, another
+refresh, or a history write ends the wait. The soft refresh asks nobody.
+
+Inside an island with `protectUnsavedInput()`, its `dirty()` decides what is
+unsaved: a saved draft that stays in its field is no work. Elsewhere a field
+counts as work while its text differs from the server's markup, so guard every
+editor whose saved text stays in place.
 
 `refreshCurrentPath()` resolves with how it ended: `"refreshed"`,
 `"deferred"`, or `"loaded"` (a document load, a swap after a redirect, or a

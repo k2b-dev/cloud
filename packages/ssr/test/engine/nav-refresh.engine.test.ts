@@ -70,8 +70,10 @@ const islands = {
     import { protectUnsavedInput } from NAV;
     export default function Guarded(props) {
       const [draft, setDraft] = createSignal("");
-      protectUnsavedInput({ dirty: () => draft() !== "", confirm: () => { document.documentElement.dataset.asked = "yes"; return false; } });
-      return <section><p id="guarded">r{props.revision}</p><input id="draft" aria-label="Draft" onInput={(event) => setDraft(event.currentTarget.value)} /></section>;
+      const [saved, setSaved] = createSignal("");
+      protectUnsavedInput({ dirty: () => draft() !== saved(), confirm: () => { document.documentElement.dataset.asked = "yes"; return false; } });
+      return <section><p id="guarded">r{props.revision}</p><input id="draft" aria-label="Draft" onInput={(event) => setDraft(event.currentTarget.value)} />
+        <button id="save-draft" onClick={() => setSaved(draft())}>save</button></section>;
     }`,
 };
 beforeAll(async () => {
@@ -86,7 +88,7 @@ beforeAll(async () => {
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/_ssr/"))
         return new Response(Bun.file(join(root, "_ssr", url.pathname.split("/").at(-1)!)), {
@@ -94,6 +96,8 @@ beforeAll(async () => {
         });
       if (url.pathname === "/favicon.ico") return new Response(null, { status: 404 });
       requests.push(`${request.headers.get("sec-fetch-dest") === "document" ? "document" : "fetch"} ${url.pathname}`);
+      // A page that answers late, so a newer navigation is still pending when a waiting refresh could start.
+      if (url.pathname === "/app/other") await Bun.sleep(400);
       if (failing && request.headers.get("sec-fetch-dest") !== "document") return new Response("broken", { status: 500 });
       return new Response(html(url.pathname), { headers: { "content-type": "text/html" } });
     },
@@ -437,6 +441,49 @@ test(`${browserName}: a deferred refresh runs by itself once the blocking work i
     await page.locator("#static-field").focus();
     await page.waitForFunction(() => document.querySelector("#static")?.textContent === "revision 1");
     expect(await page.locator("#guarded").textContent()).toBe("r1");
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a saved draft that stays in its field does not hold the refresh back`, async () => {
+  keyed = false;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#draft").pressSequentially("kept text");
+    await page.click("#save-draft");
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("refreshed");
+    expect(await page.locator("#guarded").textContent()).toBe("r1");
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a waiting refresh never takes over from a navigation the person started`, async () => {
+  keyed = false;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#changing-field").pressSequentially("typed");
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    // The work ends without an event, then the person leaves for another page that answers late.
+    await page.evaluate(() => {
+      document.querySelector<HTMLInputElement>("#changing-field")!.value = "";
+    });
+    requests = [];
+    await page.click("#leave");
+    await page.waitForFunction(() => document.title === "/app/other r1");
+    // WebKit blurs the field on the press, so the refresh may start first; the person's navigation still wins.
+    expect(requests.at(-1)).toBe("fetch /app/other");
+    expect(requests.filter((request) => request !== "fetch /app/list")).toEqual(["fetch /app/other"]);
+    expect(await page.evaluate(() => location.pathname)).toBe("/app/other");
   } finally {
     await context.close();
   }

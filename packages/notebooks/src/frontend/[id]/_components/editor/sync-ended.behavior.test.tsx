@@ -21,7 +21,7 @@ import {
   type SyncStateEventDetail,
 } from "../detail/events";
 
-const refreshCurrentPath = mock(() => {});
+const refreshCurrentPath = mock(async () => "refreshed" as const);
 const load = async () => {
   const dom = createDomTestHarness();
   try {
