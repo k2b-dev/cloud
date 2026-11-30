@@ -587,6 +587,9 @@ export const Row = (props: RowProps) => {
       // the box stands over the person or the mark, in their place, so the row's text never moves when it shows
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
+      // its lead holds something (a box, a person, a mark, a symbol, the unread dot or a badge): the stylesheet asks this,
+      // never a `:has()` of the lead's children, which WebKit would check again for every element a page inserts
+      data-lead={props.select || props.avatar || props.mark || props.icon || props.unread || props.badge ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}

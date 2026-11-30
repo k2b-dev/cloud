@@ -1,0 +1,6 @@
+### A has selector about any element made WebKit restyle every inserted node
+
+- **What happened:** The style-cost test of the shipped v2.css in WebKit rose from 2.6 to 4.1 times the plain sheet (limit 5), and large v2 pages spent several times as long in style and layout (#4561). The shipped sheet took 431 ms where the plain one took 105 ms for 20 redraws of 300 nodes.
+- **Root cause:** Thirteen rules asked a `:has()` whose argument ended in `*` or a bare `:not(…)`: whether a row's lead holds anything (`:has(> .k2-row-lead > *)`), and whether a head bar's end holds anything but its search (`:not(:has(> .k2-bar-end > :not(…)))`). Such an argument can be about any element, so WebKit checks it again for every element a page inserts. The island transform doubles each way through a wrapper. Dropping all 82 `:has()` rules took the shipped time from 431 to 100 ms; these thirteen were the largest share.
+- **Error class:** A `:has()` whose subject names nothing turns every DOM insertion into a check of that rule.
+- **Guard:** `Row` (and the digest and activity entries) set `data-lead` when the lead holds something, and the head-bar rules ask about `[data-k2-part]:not(…)`. A test in `v2-css.test.ts` fails on any `:has()` of v2.css whose argument ends in `*` or a bare `:not(…)`. `island-css-cost.browser.test.ts` now measures 3.3 (shipped 247 ms, plain 74 ms).

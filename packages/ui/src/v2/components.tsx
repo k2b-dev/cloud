@@ -1178,6 +1178,7 @@ export const Digest = (props: DigestProps) => {
                 class="k2-row"
                 data-k2-part="Digest.Entry"
                 data-activity=""
+                data-lead=""
                 data-lines="2"
                 data-open={entry.href !== undefined ? "" : undefined}
                 role="listitem"
@@ -1204,6 +1205,7 @@ export const Digest = (props: DigestProps) => {
                 class="k2-row"
                 data-k2-part="Digest.Entry"
                 data-digest=""
+                data-lead=""
                 data-open={entry.href !== undefined ? "" : undefined}
                 role="listitem"
                 style={custom({ "--k2-c": entry.color })}

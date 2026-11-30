@@ -143,6 +143,48 @@ const namespaceProblems = (selectorText: string): string[] => {
   return problems;
 };
 
+// A `:has()` whose argument ends in `*` or a bare `:not(…)` can be about any element, so WebKit checks it again for
+// every element a page inserts (an SVG of 300 nodes, a long list): thirteen such rules of the head bar and the lead of
+// a row cost more than 40 % of the shipped sheet's style time (#4561). Name the subject: a part, a class, an attribute
+// that the primitive sets (`Row`'s `data-lead`, `[data-k2-part]`).
+const looseHas = (selectorText: string): string[] => {
+  const problems: string[] = [];
+  selectorParser((selectors) => {
+    selectors.walkPseudos((pseudo) => {
+      if (pseudo.value !== ":has") return;
+      for (const argument of pseudo.nodes) {
+        let last = -1;
+        argument.nodes.forEach((node, index) => {
+          if (node.type === "combinator") last = index;
+        });
+        const subject = argument.nodes.slice(last + 1);
+        const named = subject.some(
+          (node) =>
+            node.type === "class" ||
+            node.type === "attribute" ||
+            node.type === "id" ||
+            (node.type === "tag" && node.value !== "*") ||
+            (node.type === "pseudo" && node.value !== ":not"),
+        );
+        if (!named) problems.push(`${argument.toString().trim()} in ${selectorText}`);
+      }
+    });
+  }).processSync(selectorText);
+  return problems;
+};
+
+test("no :has() of v2.css asks about any element: its argument ends in a named subject", () => {
+  expect(looseHas(".k2-ui .k2-row:has(> .k2-row-lead > *)")).toHaveLength(1);
+  expect(looseHas(".k2-ui .k2-bar:not(:has(> .k2-bar-end > :not(.k2-input)))")).toHaveLength(1);
+  expect(looseHas(".k2-ui .k2-bar:not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input)))")).toEqual([]);
+  expect(looseHas(".k2-ui .k2-thumb:has(:focus-visible)")).toEqual([]);
+  const problems: string[] = [];
+  root.walkRules((rule: Rule) => {
+    problems.push(...looseHas(rule.selector));
+  });
+  expect(problems).toEqual([]);
+});
+
 test("the namespace guard catches a tag beside a primitive and a tag after a pseudo-class argument", () => {
   expect(namespaceProblems(".k2-ui .k2-table th")).toEqual([]);
   expect(namespaceProblems(".k2-ui .k2-sh > .k2-stile + h3")).toEqual([]);
