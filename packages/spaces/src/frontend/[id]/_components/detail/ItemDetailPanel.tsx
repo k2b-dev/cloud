@@ -3,7 +3,7 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import type { AccessMember } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { mutation as mutations, query } from "@k2b/stdlib/solid";
+import { mutation as mutations, optimistic, query } from "@k2b/stdlib/solid";
 import {
   announce,
   Button,
@@ -447,7 +447,14 @@ export default function ItemDetailPanel(props: Props) {
     if (claim && props.item.id === itemId) await updateMutation.mutate({ ...delta, ...claim });
   };
 
-  type CompleteIntent = { itemId: string; completed: boolean } & ClaimFields;
+  /**
+   * Done and reopen show at once; the server's answer replaces the shown time, and a refusal puts the state back
+   * with its reason and a retry.
+   */
+  const completion = optimistic.create<SpaceItem>({
+    key: (item) => item.id,
+    onError: (error, failure) => retryToast(error.message, t.retry, () => void failure.retry()),
+  });
   /**
    * Someone else's claim is taken over after one confirmation; declining changes nothing. The answer belongs to the
    * item the question named, so a panel that shows another item by then sends nothing.
@@ -456,22 +463,16 @@ export default function ItemDetailPanel(props: Props) {
     const itemId = props.item.id;
     const completed = !isCompleted();
     const claim = await resolveCompletionClaim(props.item.claim, props.currentUserId, completed, t);
-    if (claim && props.item.id === itemId) await completeMutation.mutate({ itemId, completed, ...claim });
-  };
-  const completeMutation = mutations.create<boolean, CompleteIntent, { intent: CompleteIntent }>({
-    onBefore: (intent) => ({ intent }),
-    mutation: async (intent) => {
-      await setItemCompleted({ spaceId: props.spaceId, ...intent }, t.updateItemFailed);
-      return intent.completed;
-    },
-    // The button shows the new state, but it was busy while saving and a shortcut never focused it, so a screen
-    // reader is told.
-    onSuccess: (completed) => {
-      announce(completed ? t.itemCompleted : t.itemReopened);
+    if (!claim || props.item.id !== itemId) return;
+    // A shortcut never focuses the button, so a screen reader is told what changed.
+    announce(completed ? t.itemCompleted : t.itemReopened);
+    // The success path lives in the action, so a retry from the error toast reconciles like the first try.
+    completion.change(itemId, { completedAt: completed ? new Date().toISOString() : null }, async () => {
+      const saved = await setItemCompleted({ spaceId: props.spaceId, itemId, completed, ...claim }, t.updateItemFailed);
       reconcileAfterWrite();
-    },
-    onError: (err, context) => retryToast(err.message, t.retry, () => context && completeMutation.mutate(context.intent)),
-  });
+      return { completedAt: saved.completedAt };
+    });
+  };
 
   const claimMutation = mutations.create<string | null, "claim" | "release" | "take-over">({
     mutation: async (kind) => {
@@ -640,7 +641,6 @@ export default function ItemDetailPanel(props: Props) {
     estimateEdit.loading() ||
     priorityEdit.loading() ||
     tagsEdit.loading() ||
-    completeMutation.loading() ||
     duplicateMutation.loading() ||
     deleteMutation.loading() ||
     transferMutation.loading() ||
@@ -648,7 +648,7 @@ export default function ItemDetailPanel(props: Props) {
     removeBlocker.loading();
 
   const isEvent = () => Boolean(props.item.startsAt && props.item.endsAt);
-  const isCompleted = () => !!props.item.completedAt;
+  const isCompleted = () => !!completion.item(props.item).completedAt;
   const completionBlocked = () => !isCompleted() && activeBlockerCount() > 0;
   createEffect(() => {
     if (!canEditItem() || isLoading()) return;
@@ -1100,15 +1100,7 @@ export default function ItemDetailPanel(props: Props) {
                     data-blocked={completionBlocked() ? "" : undefined}
                   >
                     <i
-                      class={`ti ${
-                        completeMutation.loading()
-                          ? "ti-loader-2 animate-spin"
-                          : isCompleted()
-                            ? "ti-arrow-back-up"
-                            : completionBlocked()
-                              ? "ti-lock"
-                              : "ti-circle-check"
-                      }`}
+                      class={`ti ${isCompleted() ? "ti-arrow-back-up" : completionBlocked() ? "ti-lock" : "ti-circle-check"}`}
                       aria-hidden="true"
                     />
                     {/* The state badge above names the blockers; the button keeps its own name and says why it waits. */}
