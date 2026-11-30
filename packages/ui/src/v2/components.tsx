@@ -43,6 +43,12 @@ import { useWorkspaceMessages } from "./workspace-messages";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /**
+   * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
+   * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
+   * what is seen) and takes the place of the words and the count as the entry's name.
+   */
+  spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
   /** The open one. */
@@ -281,6 +287,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
+    aria-label={props.item.spokenLabel}
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
@@ -315,6 +322,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         class="k2-ni"
         data-k2-part="Nav.Item"
         data-fold=""
+        aria-label={props.item.spokenLabel}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
