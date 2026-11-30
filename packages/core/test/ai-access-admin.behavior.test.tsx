@@ -1,15 +1,39 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
-import { delegateEvents, isServer } from "solid-js/web";
+import type { JSX } from "solid-js";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests, including the
+ * handle lookup and the level menus. Here it stands in as its props and the seams it calls on Save, so these tests
+ * check what the AI administration gives it (target, the Skill's projects) and what the page does with a save.
+ */
+type DialogProps = {
+  target?: { type: string; id: string };
+  initialEntries?: AccessEntry[];
+  extraSections?: JSX.Element;
+  grantAccess: (principal: AccessEntry["principal"], permission: "read" | "write" | "admin") => Promise<AccessEntry>;
+  updateAccess: (accessId: string, permission: "read" | "write" | "admin") => Promise<void>;
+  revokeAccess: (accessId: string) => Promise<void>;
 };
+type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
+const dialogs: OpenDialog[] = [];
+if (!isServer)
+  mock.module("@k2b/cloud/access/v2", () => ({
+    openAccessDialog: (props: DialogProps) =>
+      new Promise<boolean>((resolve) => {
+        const opened: OpenDialog = {
+          props,
+          open: true,
+          close: (saved) => {
+            opened.open = false;
+            resolve(saved);
+          },
+        };
+        dialogs.push(opened);
+      }),
+  }));
 
 const entry = (id: string, name: string, permission: AccessEntry["permission"]): AccessEntry => ({
   id: `00000000-0000-4000-8000-00000000000${id}`,
@@ -158,9 +182,6 @@ describe("AI administration access", () => {
     dom.document.documentElement.lang = "en";
     installPopoverApi(dom);
     delegateEvents(["click", "input"], dom.document);
-    const { prompts } = await import("@k2b/ui");
-    // The v1 access dialog asks before it drops unsaved changes; the person agrees.
-    const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
     const { openProjectAccess, openSkillAccess } = await import("../src/pages/admin/ai/content-access");
     // The screen's deed: its "Permissions" button opens the dialog and reads the page again when this resolves true.
     const leave = new AbortController();
@@ -173,57 +194,36 @@ describe("AI administration access", () => {
       failure = error;
       return false;
     });
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    /** By accessible name: a button with a short label on phones keeps its full name. */
-    const button = (text: string) =>
-      Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find(
-        (item) => item.getAttribute("aria-label") === text || item.textContent?.trim() === text,
-      );
+    const dialog = () => dialogs.find((opened) => opened.open);
+    /** What the dialog shows below its list, the Skill's projects, rendered as the dialog would. */
+    const extras = dom.document.createElement("div");
+    dom.root.append(extras);
+    let disposeExtras = () => {};
     cleanup = async () => {
-      if (dialog()) {
-        button("Cancel")?.click();
-        await until(() => !dialog());
-      }
+      disposeExtras();
+      dialog()?.close(false);
       leave.abort();
       await saved;
-      confirm.mockRestore();
+      dialogs.length = 0;
       dom.cleanup();
     };
-    if (options.waitForDialog !== false) await until(() => dialog()?.textContent?.includes("Lea Schmitt") === true);
-    const row = (name: string) => Array.from(dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes(name))!;
-    return { dom, dialog, button, row, saved, failure: () => failure, leave: () => leave.abort() };
+    if (options.waitForDialog !== false) {
+      await until(() => dialog() !== undefined);
+      disposeExtras = render(() => dialog()!.props.extraSections, extras);
+    }
+    return { dom, dialog, extras, saved, failure: () => failure, leave: () => leave.abort() };
   };
 
   for (const kind of ["skill", "project"] as const) {
     test(`${kind} finds by Kennung, adds a service-account row and saves its UUID`, async () => {
       const ui = await setup(kind);
-      ui.button("Add service account")!.click();
-      const input = ui.dialog()!.querySelector<HTMLInputElement>('input[aria-label="Handle of the service account"]')!;
-      // A name is never looked up; Enter says that no service account has this handle.
-      input.value = "Code von Werkstatt";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-      await until(() => ui.dialog()?.textContent?.includes("No service account with this handle") === true);
-      // A complete handle is looked up as it is typed; its hit below the field adds the row.
-      input.value = handle;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      const hit = () =>
-        Array.from(ui.dialog()!.querySelectorAll<HTMLButtonElement>("li button")).find((item) =>
-          item.textContent?.includes("Code von Werkstatt"),
-        );
-      await until(() => !!hit());
-      hit()!.click();
-      await until(() => ui.dialog()?.textContent?.includes("1 change") === true);
-      expect(ui.row("Code von Werkstatt").textContent).toContain("Service account");
-      expect(ui.dialog()!.textContent).toContain("Whoever edits the code acts with this right.");
-      ui.row("Code von Werkstatt").querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-      expect(
-        Array.from(ui.row("Code von Werkstatt").querySelectorAll('[role="radio"]')).some((node) => node.textContent?.includes("Manage")),
-      ).toBe(false);
-      ui.row("Code von Werkstatt").querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-      expect(calls).toEqual([`lookup core.ai.${kind} ${kind}-1 ${handle}`]);
-      ui.button("Save")!.click();
-      await until(() => !ui.dialog());
+      // the dialog looks handles up against this resource; Core checks Manage there
+      expect(ui.dialog()!.props.target).toEqual({ type: `core.ai.${kind}`, id: `${kind}-1` });
+      expect(ui.dialog()!.props.initialEntries?.map((item) => item.id)).toEqual([mia.id, lea.id]);
+      expect(calls).toEqual([]);
+      // Save adds the account the handle found, at Edit, by its UUID
+      await ui.dialog()!.props.grantAccess({ type: "service_account", serviceAccountId: codeAccountId }, "write");
+      ui.dialog()!.close(true);
       expect(await ui.saved).toBe(true);
       expect(calls.at(-1)).toBe(
         `${kind} POST ${JSON.stringify({ principal: { type: "service_account", serviceAccountId: codeAccountId }, permission: "write" })}`,
@@ -233,14 +233,11 @@ describe("AI administration access", () => {
 
   test("a Skill's dialog names the projects that include it and saves a change on Save", async () => {
     const ui = await setup("skill");
-    expect(ui.dialog()!.textContent).toContain("Access through projects");
-    expect(ui.dialog()!.textContent).toContain("Support desk");
-    const row = Array.from(ui.dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes("Lea Schmitt"))!;
-    chooseLevel(row, "Edit");
-    await until(() => ui.dialog()?.textContent?.includes("1 change") === true);
+    await until(() => ui.extras.textContent?.includes("Support desk") === true);
+    expect(ui.extras.textContent).toContain("Access through projects");
     expect(calls).toEqual([]);
-    ui.button("Save")!.click();
-    await until(() => !ui.dialog());
+    await ui.dialog()!.props.updateAccess(lea.id, "write");
+    ui.dialog()!.close(true);
     expect(calls).toEqual(["skill PATCH 2 write"]);
     expect(await ui.saved).toBe(true);
   });
@@ -250,29 +247,26 @@ describe("AI administration access", () => {
     state.projectsFail = true;
     const held = state.projectsHeld;
     const ui = await setup("skill");
-    expect(ui.dialog()!.textContent).toContain("Loading the projects that include this Skill");
+    // the dialog is open while the projects still load
+    expect(ui.dialog()).toBeDefined();
+    expect(ui.extras.textContent).not.toContain("Support desk");
     held.resolve();
-    await until(() => ui.dialog()?.textContent?.includes("Could not load the projects that include this Skill.") === true);
+    await until(() => ui.extras.textContent?.includes("Could not load the projects that include this Skill.") === true);
     state.projectsHeld = null;
     state.projectsFail = false;
-    Array.from(ui.dialog()!.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Retry")!
-      .click();
-    await until(() => ui.dialog()?.textContent?.includes("Support desk") === true);
+    ui.extras.querySelector<HTMLButtonElement>("button")!.click();
+    await until(() => ui.extras.textContent?.includes("Support desk") === true);
   });
 
   test("a save that fails halfway and is discarded still refreshes the page", async () => {
     state.entries = [mia, lea, ben];
     state.deleteFails = true;
     const ui = await setup("skill");
-    chooseLevel(ui.row("Lea Schmitt"), "Edit");
-    ui.row("Ben Albers").querySelector<HTMLButtonElement>('button[aria-label="Remove Ben Albers"]')!.click();
-    await until(() => ui.dialog()?.textContent?.includes("2 changes") === true);
-    ui.button("Save")!.click();
-    await until(() => !!ui.dialog()?.querySelector('[role="alert"]'));
+    await ui.dialog()!.props.updateAccess(lea.id, "write");
+    await expect(ui.dialog()!.props.revokeAccess(ben.id)).rejects.toThrow();
     expect(calls).toEqual(["skill PATCH 2 write", "skill DELETE 3"]);
-    ui.button("Cancel")!.click();
-    await until(() => !ui.dialog());
+    // the person discards the rest; the dialog closes without a full save
+    ui.dialog()!.close(false);
     expect(await ui.saved).toBe(true);
   });
 
@@ -284,14 +278,13 @@ describe("AI administration access", () => {
     held.resolve();
     expect(await ui.saved).toBe(false);
     await Bun.sleep(30);
-    expect(ui.dialog()).toBeNull();
+    expect(ui.dialog()).toBeUndefined();
     expect(ui.failure()).toBeNull();
   });
 
   test("a Project's dialog refreshes nothing when it closes unchanged", async () => {
     const ui = await setup("project");
-    ui.button("Cancel")!.click();
-    await until(() => !ui.dialog());
+    ui.dialog()!.close(false);
     expect(await ui.saved).toBe(false);
     expect(calls).toEqual([]);
   });
