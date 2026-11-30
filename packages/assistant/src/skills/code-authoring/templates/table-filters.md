@@ -71,8 +71,8 @@ app.get("/", async c => {
 
 app.get("/open-tasks.csv", async c => {
   const { rows } = await openTasks((c.req.query("q") ?? "").trim().slice(0, 100));
-  // A cell a spreadsheet would read as a formula starts with an apostrophe.
-  const cell = (value: string) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+  // A cell a spreadsheet would read as a formula starts with an apostrophe, also after spaces, tabs or a BOM.
+  const cell = (value: string) => `"${(/^[\s\uFEFF]*[=+\-@\t\r]/u.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
   const csv = ["Task,Created", ...rows.map(row => `${cell(row.title)},${row.created}`)].join("\r\n");
   return c.file(csv, { name: "open-tasks.csv", type: "text/csv" });
 });
