@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Button, Mark, pageAccent } from "@k2b/ui/v2";
+import { Button, Icon, pageAccent } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import { servedStylesheets } from "../_internal/page-stylesheets";
 import { registeredCoreRoutes } from "../_internal/runtime-watcher";
@@ -75,6 +75,10 @@ const OLDER_CORE = {
   page: "display:flex;flex-direction:column;min-height:100dvh",
   // the v2 content paints its own surface, in both themes: the older body has v1's
   main: "display:flex;flex:1 1 auto;min-height:0;min-width:0;background:var(--k2-surface)",
+  // a place's plate in the Empfang frame, plain: its name, its line and its action above the content
+  column: "display:flex;flex-direction:column;flex:1 1 auto;min-width:0",
+  plate: "display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:16px",
+  name: "margin:0;font-size:20px;font-weight:600",
 };
 
 export default function MinimalLayout(props: MinimalLayoutProps) {
@@ -112,9 +116,12 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
       {...(accent ? { "data-k2-accent": "", style: accent } : {})}
     >
       <div class="minimal-reception-col">
-        <header class="minimal-reception-plate">
+        <header class="minimal-reception-plate" data-action={plate?.action ? "" : undefined}>
           {plate ? (
-            <Mark icon={plate.mark.icon ?? "building"} image={plate.mark.image} color={plate.mark.color} />
+            // the place's sign as a strong tile in its colour, the size of the house's logo: it carries who this is
+            <span class="minimal-reception-mark" aria-hidden="true">
+              {plate.mark.image ? <img src={plate.mark.image} alt="" /> : <Icon name={plate.mark.icon ?? "building"} />}
+            </span>
           ) : (
             <img class="minimal-reception-logo" src="/branding/logo" alt="" />
           )}
@@ -143,7 +150,19 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
       </main>
     ) : (
       <main class="k2-ui minimal-layout-main" style={kiosk ? `${OLDER_CORE.main};height:100dvh` : OLDER_CORE.main}>
-        {props.children}
+        {plate ? (
+          // beside an older Core, whose sheet lacks the frame, a place still says who it is and keeps its one action
+          <div style={OLDER_CORE.column}>
+            <header style={OLDER_CORE.plate}>
+              <p style={OLDER_CORE.name}>{plate.name}</p>
+              {plate.meta ? <p style="margin:0">{plate.meta}</p> : null}
+              {plate.action ? <a href={plate.action.href}>{plate.action.label}</a> : null}
+            </header>
+            {props.children}
+          </div>
+        ) : (
+          props.children
+        )}
       </main>
     );
 
@@ -188,7 +207,12 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
             data-reception={v2Sheet && props.reception ? "" : undefined}
           >
             {/* a place's own plate stands on top; the house that runs the door is named here, quietly */}
-            {v2Sheet && plate ? <span class="minimal-reception-operator">{operator}</span> : null}
+            {v2Sheet && plate ? (
+              <span class="minimal-reception-operator">
+                <img src="/branding/logo" alt="" />
+                {operator}
+              </span>
+            ) : null}
             {legalLinks.length > 0 && (
               <nav class="minimal-layout-footer__links" aria-label={t.legalLinks}>
                 {legalLinks.map((link) => (
