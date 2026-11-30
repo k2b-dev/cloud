@@ -395,17 +395,48 @@ and no navigation of the Cloud window. Its policy comes before the page's
 first byte:
 
 ```text
-default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
-img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none';
+default-src 'none'; script-src 'unsafe-inline' <kit>; style-src 'unsafe-inline' <kit> <fonts.css>;
+img-src data: blob:; font-src data: <fonts>; media-src data: blob:; connect-src 'none';
 form-action 'none'; frame-src 'none'; worker-src 'none'; object-src 'none';
 manifest-src 'none'; base-uri 'none'
 ```
+
+`<kit>`, `<fonts.css>` and `<fonts>` are `/public/code-kit/`,
+`/public/fonts.css` and `/public/fonts/` of the public Cloud origin.
 
 The page reaches no network. Images are `data:` URLs or inline SVG. The Cloud
 page around the frame sends `frame-src 'self'`, so the frame cannot navigate
 itself to another site either. The gateway's `frame-ancestors 'self'` keeps
 every Cloud page out of the frame. Data enters and leaves only through the
 `cloud` bridge, which calls this Code's own routes as the viewer.
+
+### The kit
+
+Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
+root, light and dark, IBM Plex Sans and a dozen classes. Free `<style>` is
+allowed; use the tokens, such as `var(--k2-text)`, `var(--k2-muted)`,
+`var(--k2-line)` and `var(--k2-surface)`, so the page follows the theme.
+
+| Class | Use |
+| --- | --- |
+| `page`, `page narrow` | The page's column, wide or at the reading measure |
+| `muted` | A quiet line |
+| `section` | A topic with an `h2`; a line parts it from the one before |
+| `grid` | Parts side by side while each keeps 280 px |
+| `stats`, `stat` | Key figures: `<div class="stat"><span>Label</span><strong>12</strong><small>Note</small></div>` |
+| `table`, `num`, `scroll` | A data table, right-aligned numbers, a wrapper that scrolls sideways |
+| `btn`, `btn primary`, `btn danger` | Buttons and link buttons |
+| `field`, `error`, `row` | A label around a field, the error under it, fields or buttons in one line |
+| `badge`, `notice` | A short state and a message, with `data-tone="ok"`, `warn`, `bad` or `info` |
+| `chart` | What `cloud.chart` draws into |
+
+Pure functions of `@k2b/stdlib` load as ES modules, for example
+`import { moneyParse } from "@k2b/stdlib"` or `@k2b/stdlib/finance` in a
+`<script type="module">`. Anything that needs the network or a secret stays on
+the server, behind an own route. Core serves the kit below
+`/public/code-kit/` with content-hashed names, and the frame's policy allows
+exactly that path, `/public/fonts.css` and `/public/fonts/` of the public Cloud
+origin (`app.url`).
 
 ### The cloud bridge
 

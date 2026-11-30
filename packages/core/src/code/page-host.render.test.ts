@@ -78,6 +78,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     .route(
       "/",
       createCodeHostingRoutes({
+        kit: async () => null,
         version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
         request: async () => ({ kind: "html", status: 200, body, reads: [] }),
       }),
@@ -117,6 +118,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
       .route(
         "/",
         createCodeHostingRoutes({
+          kit: async () => null,
           version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
           request: async () => ({
             kind: "html",
@@ -245,6 +247,7 @@ describe("Code pages in the Cloud layout", () => {
       .route(
         "/",
         createCodeHostingRoutes({
+          kit: async () => null,
           version: async () => {
             if (options.fails) throw new CodeRequestError(options.fails.code, options.fails.status);
             return {

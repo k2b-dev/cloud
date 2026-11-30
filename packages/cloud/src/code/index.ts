@@ -83,7 +83,9 @@ export {
   CODE_PAGE_HTML_BYTES,
   type CodeChartDescription,
   CodeChartDescriptionSchema,
+  type CodeFrameKit,
   codeFrameDocument,
+  codeFramePolicy,
   codePageTakesInput,
   codePageTitle,
 } from "./page-contract";

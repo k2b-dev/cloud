@@ -204,6 +204,7 @@ export const app = defineApp({
     "/public/v2.css",
     "/public/logo.svg",
     "/public/core",
+    "/public/code-kit",
   ],
 });
 

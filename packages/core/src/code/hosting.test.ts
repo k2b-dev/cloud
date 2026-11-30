@@ -92,6 +92,7 @@ function hosting(
   router.route(
     "/",
     createCodeHostingRoutes({
+      kit: async () => null,
       version: async () => ({
         versionId: "version",
         manifest,
@@ -462,6 +463,7 @@ test("a cancelled request stops waiting on a dependency before dispatch", async 
   router.route(
     "/",
     createCodeHostingRoutes({
+      kit: async () => null,
       version: () => {
         entered();
         return new Promise(() => {});

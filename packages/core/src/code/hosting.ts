@@ -14,6 +14,7 @@ import { readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
+import { codeFrameKit } from "./frame-kit";
 import { admitCodePage, isCodePageNavigation } from "./page-admission";
 import { codePageLabel } from "./page-provenance";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
@@ -110,6 +111,8 @@ export function createCodeHostingRoutes(
     request: typeof requestCodeRoute;
     /** Tests replace the read check (G1); production always uses `checkCodeRouteReads`. */
     checkReads?: typeof checkCodeRouteReads;
+    /** The kit files for the frame; production reads this build's (`codeFrameKit`). */
+    kit?: typeof codeFrameKit;
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
@@ -216,7 +219,8 @@ export function createCodeHostingRoutes(
         if (response.kind === "html") {
           const cloudName = c.get("settings")?.app?.name || "Cloud";
           const theme = readThemeFromCookieHeader(c.req.header("Cookie"));
-          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme });
+          const kit = await waitCodeRequest((deps.kit ?? codeFrameKit)(), signal);
+          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme, kit });
           const title = codePageTitle(response.body) ?? cloudName;
           const takesInput = codePageTakesInput(response.body);
           // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code

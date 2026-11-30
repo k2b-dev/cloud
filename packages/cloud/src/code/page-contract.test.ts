@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { CODE_FRAME_POLICY, CODE_FRAME_SANDBOX, codeFrameDocument, codePageTakesInput, codePageTitle } from "./page-contract";
+import {
+  CODE_FRAME_POLICY,
+  CODE_FRAME_SANDBOX,
+  codeFrameDocument,
+  codeFramePolicy,
+  codePageTakesInput,
+  codePageTitle,
+} from "./page-contract";
 
 test("the title outside the frame is the page's own <title>, decoded and bounded, or null", () => {
   expect(codePageTitle("<title>Orders &amp; returns</title><h1>x</h1>")).toBe("Orders & returns");
@@ -40,4 +47,36 @@ test("the frame has no network, no navigation of its own and no same-origin acce
   // No URL source anywhere: data, blob and the page itself only.
   expect(CODE_FRAME_POLICY).not.toMatch(/https?:|\*|'self'/);
   expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-scripts"]);
+});
+
+test("with the kit, the frame may load exactly Cloud's kit path and typeface, nothing else of the origin", () => {
+  const origin = "https://cloud.example";
+  const kit = {
+    origin,
+    css: `${origin}/public/code-kit/kit-1.css`,
+    stdlib: `${origin}/public/code-kit/stdlib-1.js`,
+    finance: `${origin}/public/code-kit/stdlib-finance-1.js`,
+    chart: `${origin}/public/code-kit/chart-1.js`,
+  };
+  const policy = codeFramePolicy(origin);
+  expect(policy).toContain(`script-src 'unsafe-inline' ${origin}/public/code-kit/;`);
+  expect(policy).toContain(`style-src 'unsafe-inline' ${origin}/public/code-kit/ ${origin}/public/fonts.css;`);
+  expect(policy).toContain(`font-src data: ${origin}/public/fonts/;`);
+  expect(policy).toContain("connect-src 'none'");
+  expect(policy).not.toMatch(/'self'|\*| https:\/\/cloud\.example[;\s]/);
+  const document = codeFrameDocument({ body: "<p>Hi</p>", locale: "en", theme: "light", kit });
+  expect(document).toContain(`<link rel="stylesheet" href="${kit.css}">`);
+  expect(document).toContain(`"@k2b/stdlib":"${kit.stdlib}"`);
+  expect(document).toContain(`data-kit-chart="${kit.chart}"`);
+  expect(document.indexOf(policy)).toBeLessThan(document.indexOf(kit.css));
+  // A kit whose files leave its path, or whose origin is no origin, is not loaded at all.
+  for (const wrong of [
+    { ...kit, chart: "https://evil.example/public/code-kit/chart.js" },
+    { ...kit, css: `${origin}/api/secret` },
+    { ...kit, origin: `${origin}/path` },
+    { ...kit, origin: "javascript:alert(1)" },
+  ])
+    expect(codeFrameDocument({ body: "", locale: "en", theme: "light", kit: wrong })).toBe(
+      codeFrameDocument({ body: "", locale: "en", theme: "light" }),
+    );
 });

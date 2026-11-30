@@ -175,7 +175,11 @@ databaseSuite()("Code page label card and page reports", () => {
           })
           .route(
             "/",
-            createCodeHostingRoutes({ version: codeRequestVersion, request: async () => ({ kind: "html", status: 200, body, reads: [] }) }),
+            createCodeHostingRoutes({
+              kit: async () => null,
+              version: codeRequestVersion,
+              request: async () => ({ kind: "html", status: 200, body, reads: [] }),
+            }),
           );
         let status = 0;
         const statements = await meter.during(async () => {

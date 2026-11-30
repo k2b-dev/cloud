@@ -104,6 +104,7 @@ follow the viewer's light or dark theme and work at phone width:
 | `notice` | A message box with a `data-tone` |
 | `btn` | A button or link button; `btn primary`, `btn danger` |
 | `field` | A label around a field: `<label class="field"><span>Name</span><input name="name"></label>` |
+| `error` | The error under a field, beside `aria-invalid="true"` on the field |
 | `row` | Buttons or fields in one line that wraps |
 
 Free `<style>` is allowed. Use the kit's custom properties, such as
@@ -179,7 +180,7 @@ Scripts in the page use the global `cloud`:
 | `cloud.toast(text, { tone? })` | A short notice that Cloud draws outside the page |
 | `await cloud.confirm(text, { confirm?, tone? })` | Asks in a Cloud dialog; `true` when the viewer agrees |
 | `cloud.download(rows, "csv" \| "json", name)` | Saves rows as a file |
-| `cloud.chart(element, spec)` | Draws a chart from a `CodeChartDescription` |
+| `await cloud.chart(element, spec)` | Draws a chart from a `CodeChartDescription` with its title; pass the spec with `inlineJson` |
 | `cloud.on(eventType, callback)` | Calls back after a platform event, such as `mail.message.received`; returns a function that stops it |
 | `cloud.locale`, `cloud.theme` | The viewer's language and `"light"` or `"dark"` |
 

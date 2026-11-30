@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { codeFrameDocument } from "@k2b/cloud/code";
+import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
 import type { Browser, Frame, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -15,14 +15,18 @@ const root = mkdtempSync(join(tmpdir(), "core-code-page-frame-browser-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: CodePageHost } = await import("./PageHost");
+const { buildCodeKitAssets } = await import("../../scripts/code-kit-assets");
+const publicDir = join(root, "public");
 const codeId = "c_frame";
 const csrf = "session-bound";
 
 type Seen = { method: string; path: string; csrf: string | null; marker: string | null; body: string };
 const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] as string[] };
+/** The kit as hosting names it, from the files this test built. */
+let kit: CodeFrameKit;
 const frameAnswer = (body: string) =>
   Response.json(
-    { document: codeFrameDocument({ body, locale: "en", theme: "light" }), title: titleOf(body), takesInput: true, csrf },
+    { document: codeFrameDocument({ body, locale: "en", theme: "light", kit }), title: titleOf(body), takesInput: true, csrf },
     { headers: { "X-Code-Page": "frame" } },
   );
 
@@ -36,7 +40,7 @@ const hostDocument = (body: string) => {
   const title = titleOf(body);
   const html = renderToString(() =>
     createComponent(CodePageHost, {
-      document: codeFrameDocument({ body, locale: "en", theme: "light" }),
+      document: codeFrameDocument({ body, locale: "en", theme: "light", kit }),
       title,
       takesInput: true,
       codeId,
@@ -92,6 +96,7 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the bridge");
   script = await bundle.outputs[0]!.text();
+  const files = await buildCodeKitAssets(publicDir);
   internet = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -106,6 +111,12 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/client.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
+      // The kit and the typeface, as Core's static files answer them: public, with CORS for the opaque frame.
+      if (url.pathname.startsWith("/public/")) {
+        const file = Bun.file(join(root, url.pathname));
+        if (!(await file.exists())) return new Response("", { status: 404 });
+        return new Response(file, { headers: { "Access-Control-Allow-Origin": "*", "Content-Type": file.type } });
+      }
       const path = url.pathname.slice(`/code/${codeId}`.length) || "/";
       state.seen.push({
         method: request.method,
@@ -123,6 +134,9 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": "frame-src 'self'" } });
     },
   });
+  const origin = `http://127.0.0.1:${server.port}`;
+  const url = (file: string) => `${origin}/public/code-kit/${file}`;
+  kit = { origin, css: url(files.css), stdlib: url(files.stdlib), finance: url(files.finance), chart: url(files.chart) };
   browser = await launchBrowser();
 }, 120_000);
 afterAll(async () => {
@@ -334,3 +348,34 @@ test("a refused form request is said outside the frame, never silently", async (
     await page.close();
   }
 }, 20_000);
+
+test("the kit styles the page on v2 tokens in both themes, and the page imports stdlib and draws charts", async () => {
+  const { page, frame } = await open(
+    `<title>Kit</title><main class="page"><h1>Kit</h1><button class="btn primary" id="primary">Save</button>
+      <span class="badge" data-tone="ok" id="badge">Paid</span><div id="chart"></div><p id="out"></p></main>
+      <script type="module">
+        import { i18n } from "@k2b/stdlib";
+        await cloud.chart(document.getElementById("chart"), { kind: "bar", title: "Orders", data: [{ label: "A", value: 3 }, { label: "B", value: 5 }] });
+        document.getElementById("out").textContent = typeof i18n.define;
+      </script>`,
+  );
+  try {
+    await frame().waitForFunction(() => document.getElementById("out")?.textContent === "function");
+    const look = () =>
+      frame().evaluate(() => ({
+        primary: getComputedStyle(document.getElementById("primary")!).backgroundColor,
+        badge: getComputedStyle(document.getElementById("badge")!).color,
+        surface: getComputedStyle(document.body).backgroundColor,
+        font: getComputedStyle(document.body).fontFamily,
+      }));
+    expect(await look()).toMatchObject({ primary: "rgb(37, 99, 235)", badge: "rgb(4, 120, 87)", surface: "rgb(255, 255, 255)" });
+    expect((await look()).font).toContain("IBM Plex Sans");
+    expect(await frame().locator("#chart svg[role=img]").count()).toBe(1);
+    expect(await frame().textContent("#chart h3")).toBe("Orders");
+    await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+    await frame().waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(17, 21, 27)");
+    expect((await look()).badge).toBe("rgb(110, 231, 183)");
+  } finally {
+    await page.close();
+  }
+}, 30_000);

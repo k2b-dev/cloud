@@ -15,24 +15,37 @@ const TITLE_MAX = 200;
 export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms";
 
 /**
- * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
- * the page itself, so data enters and leaves only through the bridge of the Cloud page around it.
+ * The kit Cloud loads into a page's frame: its stylesheet, the `@k2b/stdlib` modules the page may import, and the
+ * chart drawing `cloud.chart` loads on first use, all as absolute URLs below `<origin>/public/code-kit/`.
  */
-export const CODE_FRAME_POLICY = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
-  "img-src data: blob:",
-  "font-src data:",
-  "media-src data: blob:",
-  "connect-src 'none'",
-  "form-action 'none'",
-  "frame-src 'none'",
-  "worker-src 'none'",
-  "object-src 'none'",
-  "manifest-src 'none'",
-  "base-uri 'none'",
-].join("; ");
+export type CodeFrameKit = { origin: string; css: string; stdlib: string; finance: string; chart: string };
+const KIT_PATH = "/public/code-kit/";
+
+/**
+ * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
+ * the page itself and, with the kit, Cloud's kit files and typeface, so data enters and leaves only through the
+ * bridge of the Cloud page around it.
+ */
+export function codeFramePolicy(origin: string | null): string {
+  const kit = origin ? ` ${origin}${KIT_PATH}` : "";
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline'${kit}`,
+    `style-src 'unsafe-inline'${kit}${origin ? ` ${origin}/public/fonts.css` : ""}`,
+    "img-src data: blob:",
+    `font-src data:${origin ? ` ${origin}/public/fonts/` : ""}`,
+    "media-src data: blob:",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "manifest-src 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
+/** The frame's policy without the kit. */
+export const CODE_FRAME_POLICY = codeFramePolicy(null);
 
 /**
  * The policy of the Cloud page that hosts the frame. `frame-src` also governs where the frame may navigate itself,
@@ -62,16 +75,34 @@ export function codePageTitle(body: string): string | null {
  */
 export const codePageTakesInput = (body: string): boolean => /<(?:form|input|textarea|select|script)\b|contenteditable/i.test(body);
 
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+/** A kit only with URLs below its origin's kit path: a wrong setting loads nothing rather than something else. */
+const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null => {
+  if (!kit || !URL.canParse(kit.origin) || new URL(kit.origin).origin !== kit.origin || !/^https?:$/.test(new URL(kit.origin).protocol))
+    return null;
+  const files = [kit.css, kit.stdlib, kit.finance, kit.chart];
+  return files.every((file) => file.startsWith(`${kit.origin}${KIT_PATH}`) && URL.canParse(file)) ? kit : null;
+};
+
 /**
- * The document inside the frame: Cloud's head first, so its policy holds before any byte of the page, then the
- * `cloud` bridge, then the page's HTML as its body. A second policy in the page can only narrow the first.
+ * The document inside the frame: Cloud's head first, so its policy holds before any byte of the page, then the kit
+ * and the `cloud` bridge, then the page's HTML as its body. A second policy in the page can only narrow the first.
  */
-export function codeFrameDocument(input: { body: string; locale: string; theme: "light" | "dark" }): string {
+export function codeFrameDocument(input: { body: string; locale: string; theme: "light" | "dark"; kit?: CodeFrameKit | null }): string {
   const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
+  const kit = checkedKit(input.kit);
+  const imports = kit
+    ? JSON.stringify({ imports: { "@k2b/stdlib": kit.stdlib, "@k2b/stdlib/finance": kit.finance } }).replaceAll("<", "\\u003c")
+    : "";
   return (
-    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
-    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CODE_FRAME_POLICY}">` +
+    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"` +
+    `${kit ? ` data-kit-chart="${attribute(kit.chart)}"` : ""}><head>` +
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null)}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
+    (kit
+      ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">` +
+        `<script type="importmap">${imports}</script>`
+      : "") +
     `<script>${CODE_FRAME_CLIENT}</script></head><body>${input.body}</body></html>`
   );
 }

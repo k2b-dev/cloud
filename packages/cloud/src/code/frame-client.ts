@@ -103,6 +103,13 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     toast: (message, options = {}) => post({ type: "toast", text: text(message), tone: text(options.tone ?? "info") }),
     confirm: (message, options = {}) => ask("confirm", { text: text(message), confirm: text(options.confirm ?? ""), tone: text(options.tone ?? "info") }),
     download: (rows, format = "csv", name = "export") => post({ type: "download", rows, format: text(format), name: text(name) }),
+    /** Draws a chart description into an element with Cloud's chart renderer, loaded on first use. */
+    async chart(element, spec) {
+      if (!(element instanceof Element)) throw failure("cloud_chart_element");
+      if (!root.dataset.kitChart) throw failure("cloud_chart_unavailable");
+      (await import(root.dataset.kitChart)).draw(element, spec, root.lang);
+      measure();
+    },
     on(eventType, callback) {
       const type = text(eventType);
       if (typeof callback !== "function") throw failure("cloud_on_callback");
