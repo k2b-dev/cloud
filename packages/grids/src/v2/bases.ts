@@ -1,6 +1,8 @@
 import { sql } from "@k2b/cloud";
+import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { createAccess, deleteAccess, hasPermission, type PermissionLevel, type Principal, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
@@ -13,6 +15,9 @@ import { PlatformHost } from "./platform-store";
 export type V2Base = {
   id: string;
   name: string;
+  /** A Tabler icon name and a colour of the card palette; new bases start with `database` in blue. */
+  icon: string;
+  color: BaseColor;
   permission: Exclude<PermissionLevel, "none">;
   /** The base's schema version; every change to tables, fields or groups names it. */
   schemaVersion: number;
@@ -53,7 +58,17 @@ const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
 const ACTIVITY = 5;
-export type V2BaseListItem = Pick<V2Base, "id" | "name" | "updatedAt">;
+export type V2BaseListItem = Pick<V2Base, "id" | "name" | "icon" | "color" | "updatedAt">;
+
+/** The colours a base may have: the palette of `@k2b/ui` cards. */
+export const BASE_COLORS = CAPABILITY_RESOURCE_COLORS;
+export type BaseColor = (typeof BASE_COLORS)[number];
+/**
+ * The icons a base may have: Cloud's icon catalogue (`@k2b/cloud/shared`), by Tabler name. Only these are
+ * stored, so a base's icon always draws and never stands as an empty box (#4560).
+ */
+const BASE_ICONS: ReadonlySet<string> = new Set(icons.ICON_OPTIONS.map((option) => option.id.replace(/^ti ti-/, "")));
+export const isBaseIcon = (name: string) => BASE_ICONS.has(name);
 
 /** Default page and the platform's pagination cap. */
 const PAGE = 100;
@@ -86,8 +101,8 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
   const after = opts.after
     ? sql`AND (b.created_at, b.id) > (SELECT created_at, id FROM grids.v2_bases WHERE id = ${opts.after}::uuid)`
     : sql``;
-  const rows = await sql<{ id: string; name: string; updated_at: Date }[]>`
-    SELECT b.id, b.name, b.updated_at, b.created_at
+  const rows = await sql<{ id: string; name: string; icon: string; color: BaseColor; updated_at: Date }[]>`
+    SELECT b.id, b.name, b.icon, b.color, b.updated_at, b.created_at
     FROM grids.v2_bases b
     WHERE EXISTS (
       SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id = ba.access_id
@@ -96,14 +111,14 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
     ORDER BY b.created_at, b.id
     LIMIT ${limit}
   `;
-  return ok(rows.map((row) => ({ id: row.id, name: row.name, updatedAt: row.updated_at.toISOString() })));
+  return ok(rows.map((row) => ({ id: row.id, name: row.name, icon: row.icon, color: row.color, updatedAt: row.updated_at.toISOString() })));
 };
 
 /** One base with the caller's permission and its tables; Read is required. */
 export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string } = {}): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const [row] = await sql<{ id: string; name: string; created_at: Date; updated_at: Date }[]>`
-    SELECT id, name, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  const [row] = await sql<{ id: string; name: string; icon: string; color: BaseColor; created_at: Date; updated_at: Date }[]>`
+    SELECT id, name, icon, color, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
   // Without read the base does not exist for the caller.
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
@@ -117,6 +132,8 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
   return ok({
     id: row.id,
     name: row.name,
+    icon: row.icon,
+    color: row.color,
     permission,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -227,16 +244,38 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
 };
 
 /** Rename a base; Manage is required. */
-export const renameBase = async (id: string, input: { name: string }, caller: BaseCaller): Promise<Result<V2Base>> => {
+/** Change a base's name, icon or colour; Manage is required, and the change is audited. */
+export const updateBase = async (
+  id: string,
+  input: { name?: string; icon?: string; color?: BaseColor },
+  caller: BaseCaller,
+): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const name = cleanName(input.name);
-  if (!name.ok) return name;
+  const name = input.name === undefined ? undefined : cleanName(input.name);
+  if (name && !name.ok) return name;
+  if (input.icon !== undefined && !isBaseIcon(input.icon)) return fail(err.badInput("An icon comes from Cloud's icon catalogue."));
+  if (input.color !== undefined && !BASE_COLORS.includes(input.color)) return fail(err.badInput("Unknown colour."));
   const changed = await sql.begin(async (tx): Promise<Result<void>> => {
     const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
     const permission = row ? await basePermission(id, caller, tx) : "none";
     if (!row || permission === "none") return fail(err.notFound("Base"));
-    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Renaming a base needs Manage."));
-    await tx`UPDATE grids.v2_bases SET name = ${name.data}, updated_at = now() WHERE id = ${id}::uuid`;
+    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Changing a base needs Manage."));
+    await tx`UPDATE grids.v2_bases SET
+      name = coalesce(${name?.data ?? null}, name),
+      icon = coalesce(${input.icon ?? null}, icon),
+      color = coalesce(${input.color ?? null}, color),
+      updated_at = now()
+      WHERE id = ${id}::uuid`;
+    await audit.record(
+      {
+        action: "grids.v2_base.update",
+        outcome: "allowed",
+        actor: { userId: userFromActor(caller.actor)?.id },
+        target: { type: "grids_v2_base", id },
+        metadata: { name: name?.data, icon: input.icon, color: input.color },
+      },
+      tx,
+    );
     return ok();
   });
   return changed.ok ? getBase(id, caller) : changed;
