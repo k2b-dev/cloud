@@ -32,7 +32,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Text
 
-Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size.
+Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
 
@@ -50,9 +50,15 @@ Values with their labels; `mono` and `copy` make a key, a token or an ID easy to
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…".
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
 
 <Props of="Tiles Tile" />
+
+### Preview
+
+The large picture of the open thing at the top of its detail, 4:3; its symbol stands while the picture loads, fails or is missing.
+
+<Props of="Preview" />
 
 ### Canvas
 

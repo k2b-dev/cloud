@@ -224,6 +224,31 @@ test("a Workspace brings the page's live region in its server markup: a status a
   expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
 });
 
+// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
+// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
+test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+  const { Nav } = await import("./components");
+  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
+  const page = (collapsible: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        collapsible,
+        get sidebar() {
+          return [nav("Chat"), nav("Mehr")];
+        },
+        children: createComponent(Pane, { label: "Liste", children: "" }),
+      }),
+    );
+  const away = page(true);
+  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
+  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
+  expect(away).toMatch(/data-collapse-in-nav/);
+  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
+  const stays = page(false);
+  expect(stays).not.toContain("k2-nav-away");
+  expect(stays).not.toContain("data-collapse-in-nav");
+});
+
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
   const { Failed } = await import("./failed");
   const { Button } = await import("./button");
@@ -434,7 +459,18 @@ test("a heat sends every day of its 53 weeks, today marked, in the server's mark
 // symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
 test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
   const { RecordHead } = await import("./components");
-  const place = renderToString(() =>
+  const { InBarStart } = await import("./bar-fold");
+  // the identity in the start of a head Bar (as a pane's own head a RecordHead is the tinted block, object-head tests)
+  const inBar = (render: () => JSX.Element) =>
+    renderToString(() =>
+      createComponent(InBarStart.Provider, {
+        value: true,
+        get children() {
+          return render();
+        },
+      }),
+    );
+  const place = inBar(() =>
     createComponent(RecordHead, {
       name: "Stadtteilcafé Lindenhof",
       mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
@@ -448,16 +484,37 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
   expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
   expect(place).not.toContain("k2-av");
-  const person = renderToString(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  const person = inBar(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
   // a name that may take a second line on the phone says so in the server's markup; one line is the default
   expect(person).not.toContain("data-wrap");
-  const wrapped = renderToString(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
   expect(person).not.toContain("k2-record-strut");
   expect(mark).toContain('data-record=""');
+});
+
+// A person on a button is the `Avatar` the page passes in, in the symbol's place; the button's label names it.
+test("a button with a person draws the avatar it was given in place of its symbol, as decoration", async () => {
+  const { Button } = await import("./button");
+  const { Avatar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(Button, {
+      variant: "ghost",
+      icon: "user",
+      label: "Zugewiesen an Mira Solberg",
+      get avatar() {
+        return createComponent(Avatar, { name: "Mira Solberg", decorative: true });
+      },
+    }),
+  );
+  expect(markup).toContain('aria-label="Zugewiesen an Mira Solberg"');
+  expect(markup).toMatch(/class="k2-av"[^>]*aria-hidden="true"/);
+  expect(markup).toContain(">MS<");
+  // the person takes the symbol's place
+  expect(markup).not.toContain("ti-user");
 });

@@ -2,6 +2,7 @@ import { chartNumberFormatSchema, chartSchema } from "@k2b/editor/chart-schema";
 import { z } from "zod";
 import { CODE_REQUEST_LIMITS } from "../code/request-limits";
 import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from "../contracts/capability-limits";
+import { CloudResourceReferenceSchema } from "../contracts/resource-reference";
 
 /** Initial SSR rendering budget. The tree takes at most half of the response envelope. */
 export const BLOCK_LIMITS = Object.freeze({
@@ -15,6 +16,12 @@ export const BLOCK_LIMITS = Object.freeze({
   details: 100,
   stats: 6,
   trend: 60,
+  // Charts take the measured contract of Gustav's chart renderer (CLOUD_AI_CHART_MAX_*): 8 series of 480 values, 3,840
+  // marks; a daily series over a year fits. An explorer holds as many rows as its charts can draw marks.
+  chartSeries: 8,
+  chartValues: 480,
+  chartMarks: 3840,
+  explorerViews: 6,
 });
 const text = z.string().max(BLOCK_LIMITS.bytes);
 const contentText = z.string().max(CAPABILITY_MAX_REVIEW_CONTENT_BYTES);
@@ -54,9 +61,9 @@ export const CodePageFieldSchema = z
   });
 /** Use the current portable chart description. Its owner moves from editor to ui/charts with the chart lane. */
 export const CodeChartDescriptionSchema = chartSchema({
-  maxSeries: 8,
-  maxValues: BLOCK_LIMITS.rows,
-  maxMarks: BLOCK_LIMITS.rows * 8,
+  maxSeries: BLOCK_LIMITS.chartSeries,
+  maxValues: BLOCK_LIMITS.chartValues,
+  maxMarks: BLOCK_LIMITS.chartMarks,
 });
 export type CodeChartDescription = z.infer<typeof CodeChartDescriptionSchema>;
 /** A Tabler icon class such as `ti ti-package`; a name only, never markup. */
@@ -70,6 +77,98 @@ const height = z.enum(["sm", "md", "lg"]).optional();
 /** Titles and labels as the shared description panels hold them. */
 const panelTitle = z.string().min(1).max(160).regex(/\S/);
 export const blockShortLabel = z.string().min(1).max(80).regex(/\S/);
+const formField = { name: fieldName, label, required: z.boolean().optional(), hint: label.optional() };
+export const ViewFormFieldSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...formField,
+      kind: z.literal("text"),
+      /** Use the shared matcher. Never pass this raw to HTML input.pattern: its v-flag semantics differ. */
+      pattern: z.string().max(200).optional(),
+      /** String lengths count UTF-16 code units, as HTML maxlength does. */
+      minLength: z.number().int().min(0).max(200).optional(),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(200).optional(),
+      placeholder: label.optional(),
+      value: z.string().max(200).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("multiline"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("markdown"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("number"),
+      min: z.number().finite().optional(),
+      max: z.number().finite().optional(),
+      step: z.number().finite().positive().optional(),
+      unit: blockShortLabel.optional(),
+      value: z.number().finite().optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("choice"),
+      mode: z.enum(["one", "many"]),
+      options: z
+        .array(z.strictObject({ value: text, label }))
+        .min(1)
+        .max(BLOCK_LIMITS.rows),
+      value: z.union([text, z.array(text).max(BLOCK_LIMITS.rows)]).optional(),
+    }),
+  ])
+  .superRefine((field, ctx) => {
+    if (field.kind === "text" && (field.minLength ?? 0) > (field.maxLength ?? 200))
+      ctx.addIssue({ code: "custom", path: ["minLength"], message: "Minimum length exceeds maximum length" });
+    if (field.kind === "number" && field.min !== undefined && field.max !== undefined && field.min > field.max)
+      ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
+    if (field.kind === "choice" && new Set(field.options.map((option) => option.value)).size !== field.options.length)
+      ctx.addIssue({ code: "custom", path: ["options"], message: "Option values must be unique" });
+  });
+export type ViewFormField = z.infer<typeof ViewFormFieldSchema>;
+export const ViewFormSchema = z
+  .strictObject({
+    kind: z.literal("Form"),
+    id: fieldName,
+    title: label,
+    description: text.optional(),
+    fields: z.array(ViewFormFieldSchema).min(1).max(BLOCK_LIMITS.fields),
+    submit: label,
+    then: z.union([
+      z.strictObject({
+        query: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.query\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+      z.strictObject({
+        action: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.action\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+    ]),
+    input: z.record(fieldName, z.unknown()).optional(),
+  })
+  .superRefine((form, ctx) => {
+    const names = new Set<string>();
+    for (const [index, field] of form.fields.entries()) {
+      if (names.has(field.name)) ctx.addIssue({ code: "custom", path: ["fields", index, "name"], message: "Duplicate field name" });
+      names.add(field.name);
+      if (form.input && Object.hasOwn(form.input, field.name))
+        ctx.addIssue({ code: "custom", path: ["input", field.name], message: "Fixed input overlaps a form field" });
+    }
+  });
+export type ViewForm = z.infer<typeof ViewFormSchema>;
 /** A table's number format; units belong in the column label, as the shared tables show them. */
 const tableFormat = z
   .strictObject({
@@ -231,13 +330,16 @@ const table = pageLeaf.options[2].extend({
         .extend({
           key: fieldName.optional(),
           path: BlockPathSchema.optional(),
-          type: z.enum(["text", "number", "date", "datetime", "status", "bar", "amount", "flow", "delta"]).optional(),
+          /** `ref`: a Cloud object `{ type, id, title? }`, shown by its name for the reader and opened through Cloud. */
+          type: z.enum(["text", "number", "date", "datetime", "status", "bar", "amount", "flow", "delta", "ref"]).optional(),
         })
         .refine((column) => (column.key !== undefined) !== (column.path !== undefined), "A column names exactly one key or path"),
     )
     .min(1)
     .max(BLOCK_LIMITS.columns),
   rows: collection,
+  /** One more row under the rows, such as their sum; its cells follow the columns' paths and never sort with the rows. */
+  footer: z.record(z.string(), z.unknown()).optional(),
   rowId: BlockPathSchema.optional(),
   rowHref: BlockPathSchema.optional(),
 });
@@ -302,6 +404,52 @@ const draft = z.strictObject({
     .min(1)
     .max(BLOCK_LIMITS.fields),
 });
+/** A column id of an explorer: free text as Gustav writes it, never a prototype key. */
+const explorerId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((value) => !["__proto__", "constructor", "prototype"].includes(value));
+/** A Cloud object in a reference cell: its type and id, and the title it carries for the reader. */
+export const BlockReferenceSchema = CloudResourceReferenceSchema.pick({ type: true, id: true, title: true });
+const explorerCell = z.union([text, z.number().finite(), z.null(), BlockReferenceSchema]);
+const explorerAxes = { id: explorerId, label: blockShortLabel, x: explorerId };
+const explorerYs = z.union([explorerId, z.array(explorerId).min(1).max(BLOCK_LIMITS.chartSeries)]);
+/**
+ * One dataset, several charts of it and the table of the rows shown, with an optional filter (a column whose values
+ * the reader shows or hides), a step (a column the reader steps through, such as the year) and a comparison of two
+ * steps. Rows are objects keyed by column id; their checks live in `./explorer`.
+ */
+const explorer = z.strictObject({
+  kind: z.literal("Explorer"),
+  title: panelTitle,
+  subtitle: z.string().min(1).max(300).optional(),
+  columns: z
+    .array(
+      z.strictObject({
+        id: explorerId,
+        label: blockShortLabel.optional(),
+        type: z.enum(["text", "number", "date", "datetime", "ref"]),
+        format: numberFormat.optional(),
+      }),
+    )
+    .min(1)
+    .max(BLOCK_LIMITS.columns),
+  rows: z.array(z.record(z.string(), explorerCell)).max(BLOCK_LIMITS.chartMarks),
+  views: z
+    .array(
+      z.discriminatedUnion("kind", [
+        z.strictObject({ ...explorerAxes, kind: z.literal("bar"), y: explorerId }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("line"), y: explorerYs, series: explorerId.optional() }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("scatter"), y: explorerYs, series: explorerId.optional() }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("heatmap"), y: explorerId, value: explorerId }),
+      ]),
+    )
+    .min(1)
+    .max(BLOCK_LIMITS.explorerViews),
+  controls: z.strictObject({ filter: explorerId.optional(), step: explorerId.optional(), compare: z.boolean().optional() }).optional(),
+});
 const sharedLeaves = [
   pageLeaf.options[0].extend({ text: contentText }),
   pageLeaf.options[1],
@@ -317,7 +465,19 @@ const image = z.strictObject({
   ratio: z.number().finite().positive().optional(),
   caption: contentText.optional(),
 });
-const boundLeaf = z.union([...sharedLeaves, table, detail, pageLeaf.options[5], pageLeaf.options[6], cards, image, choice, draft]);
+const boundLeaf = z.union([
+  ...sharedLeaves,
+  ViewFormSchema,
+  table,
+  detail,
+  pageLeaf.options[5],
+  pageLeaf.options[6],
+  cards,
+  explorer,
+  image,
+  choice,
+  draft,
+]);
 type BlockSection = {
   kind: "Section";
   title: string;
@@ -355,10 +515,12 @@ type Bindable<T> = T extends readonly (infer V)[]
 export type BindableChartDescription = Bindable<CodeChartDescription>;
 const inputLeaf = z.union([
   ...sharedLeaves,
+  ViewFormSchema,
   table.extend({ rows: z.union([table.shape.rows, BlockBindingSchema]) }),
   detail.extend({ items: z.union([detail.shape.items, BlockBindingSchema]) }),
   pageLeaf.options[6].extend({ items: z.union([pageLeaf.options[6].shape.items, BlockBindingSchema]) }),
   cards.extend({ items: z.union([collection, BlockBindingSchema]) }),
+  explorer.extend({ rows: z.union([explorer.shape.rows, BlockBindingSchema]) }),
   image,
   choice.extend({ options: z.union([choice.shape.options, BlockBindingSchema]) }),
   draft,

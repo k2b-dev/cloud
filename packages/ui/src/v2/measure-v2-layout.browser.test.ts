@@ -68,7 +68,7 @@ describe("v2.css in a browser", () => {
     [390, textEdge.phone],
   ] as const)
     test(
-      `${width} px: four type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
+      `${width} px: the type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
       async () => {
         const page = await open(
           `${Object.keys(typeRoles)
@@ -450,6 +450,35 @@ describe("measureV2Layout", () => {
     TEST_TIMEOUT,
   );
 
+  test(
+    "green: a danger zone in a section keeps the line between its deeds; red: the same line on a plain part of the section",
+    async () => {
+      const zone = (part: string) =>
+        columns(
+          `<section class="k2-sec" data-k2-part="Section"><div class="k2-sh"><h3>Gefahrenzone</h3></div>` +
+            `<div ${part} style="margin:0 var(--k2-edge);border:1px solid var(--k2-line);border-radius:var(--k2-r-control)">` +
+            '<div class="row" style="border-bottom:0">Space löschen</div>' +
+            '<div class="row" style="border-top:var(--k2-hairline);border-bottom:0">Archivieren</div>' +
+            "</div></section>",
+        );
+      const kept = await open(zone('data-k2-part="DangerZone"'));
+      try {
+        expect((await measureV2Layout(kept)).inside).toEqual([]);
+      } finally {
+        await kept.close();
+      }
+      const loose = await open(zone('data-probe="loose"'));
+      try {
+        expect((await measureV2Layout(loose)).inside).toEqual([
+          expect.stringMatching(/^line inside section\.k2-sec: div\.row border-top at y \d+ separates parts of one thing/),
+        ]);
+      } finally {
+        await loose.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
   // A control with too little room for its label, and the lines of v2 rows: a row of three lines cuts each line with
   // "…" (its stylesheet does); `line` overrides that the way a broken rule would.
   const cutPage = (room: string, line: string) =>
@@ -458,7 +487,9 @@ describe("measureV2Layout", () => {
         `<div class="k2-row" data-lines="3"><span class="k2-row-l1">Holzwerk Brandt</span><span class="k2-row-l2">Angebot</span>` +
         `<span class="k2-row-l3" data-probe="preview" style="max-width:120px;${line}">Guten Tag Frau Solberg, die Platten können wir liefern</span></div>` +
         // The title of a two-line row may wrap: it is what the row is about.
-        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>`,
+        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>` +
+        // A long name a part of the button shortens on purpose with "…", as a base switcher does: the part's own clip.
+        `<div class="row"><button type="button" class="k2-btn" data-k2-part="Button" aria-label="Base wechseln, aktuell Ersatzteilverwaltung" style="width:140px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ersatzteilverwaltung-und-Reparaturdokumentation</span></button></div>`,
     );
 
   test(
@@ -536,7 +567,7 @@ describe("measureV2Layout", () => {
     async () => {
       const page = await open(
         columns(
-          '<div class="row" style="display:flex;flex-wrap:wrap;gap:8px"><span style="display:contents;overflow:hidden"><span class="k2-chip">Wartet auf Antwort</span><span class="k2-chip">Angebot</span></span></div>',
+          '<div class="row" style="display:flex;flex-wrap:wrap;gap:8px"><span style="display:contents;overflow:hidden"><span class="k2-chip"><span class="k2-chip-text">Wartet auf Antwort</span></span><span class="k2-chip"><span class="k2-chip-text">Angebot</span></span></span></div>',
         ),
         { width: 390 },
       );
@@ -650,6 +681,104 @@ describe("measureV2Layout", () => {
         const page = await open(body);
         try {
           expect((await measureV2Layout(page)).heads).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Two lines 8 px apart read as one doubled line: a Bar at the end of a Section drew its line above the Section's own
+  // (Spaces' "Blocked by", Valentin 28.11.), and the double rule saw only lines at most 1 px apart.
+  test(
+    "red: two dividers 8 px apart over the same width",
+    async () => {
+      const page = await open(
+        columns(
+          '<div data-probe="upper" style="height:40px;border-bottom:var(--k2-hairline)"></div><div data-probe="lower" style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect(result.near).toEqual([
+          expect.stringMatching(
+            /^near lines: \[data-probe="upper"\] border-bottom at y [\d.]+ and \[data-probe="lower"\] border-bottom at y [\d.]+ are 8 px apart over [\d.]+ px; one of them owns the edge$/,
+          ),
+        ]);
+        expect(result.problems).toContain(result.near[0] ?? "");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: dividers 16 px apart, a frame near a divider, and a short line beside a long one",
+    async () => {
+      const page = await open(
+        columns(
+          '<div style="height:40px;border-bottom:var(--k2-hairline)"></div><div style="height:16px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="margin:4px 20px;height:40px;border:var(--k2-hairline)"></div><div style="height:4px;border-bottom:var(--k2-hairline)"></div>' +
+            '<div style="height:20px"></div><div style="width:40px;height:8px;border-bottom:var(--k2-hairline)"></div><div style="height:8px;border-bottom:var(--k2-hairline)"></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).near).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // v2's own parts: a Section owns one line, as a Band does; a Bar, a notice in it draw none, and a notice that ends
+  // a Band or a Section meets its line (Chat's info, Valentin 28.11.: the filters on the line, the strip under the notice).
+  const section = (content: string) =>
+    `<section class="k2-sec" data-k2-part="Section" aria-label="Blocked by"><div class="k2-sh"><h3>Blocked by</h3></div>${content}</section>`;
+  const addBar =
+    '<div class="k2-bar"><div class="k2-bar-start"></div><div class="k2-bar-end"><button type="button" class="k2-btn" data-variant="secondary">Task</button></div></div>';
+  const notice =
+    '<div class="k2-notice" data-k2-part="Notice" data-tone="warn" data-probe="notice"><span class="k2-notice-text">Your browser blocks notifications.</span></div>';
+
+  test(
+    "green: a Section that ends with a Bar, and one with a Bar of filters before its rows, draw one line each",
+    async () => {
+      const page = await open(
+        columns(
+          section(`<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 1</div>${addBar}`) +
+            section(`${addBar}<div class="k2-row" data-k2-part="Row" style="padding:8px var(--k2-edge)">Task 2</div>`),
+        ),
+      );
+      try {
+        const result = await measureV2Layout(page);
+        expect({ near: result.near, inside: result.inside }).toEqual({ near: [], inside: [] });
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a notice that ends a Band or a Section meets its line",
+    async () => {
+      for (const body of [
+        `<section class="k2-band" data-k2-part="Band" data-probe="owner"><span class="k2-text k2-t-body">Notifications</span>${notice}</section>`,
+        section(`<span class="k2-text k2-t-body">Notifications</span>${notice}`).replace(
+          'class="k2-sec"',
+          'class="k2-sec" data-probe="owner"',
+        ),
+      ]) {
+        const page = await open(columns(body));
+        try {
+          const gap = await page.evaluate(() => {
+            const owner = document.querySelector('[data-probe="owner"]')!.getBoundingClientRect();
+            const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
+            return Math.round((owner.bottom - 1 - box.bottom) * 100) / 100;
+          });
+          expect(gap).toBe(0);
         } finally {
           await page.close();
         }

@@ -27,6 +27,7 @@ Everything above the page keeps these rules:
 - A short task that belongs to the page behind it: invite a person, save as a template.
 - A few fields; the page stays where it was when it closes.
 - On the phone the same dialog is a sheet.
+- A dialog about one thing carries that thing's sign and one line of facts in its head (`mark`, `meta`): "Werkstatt exportieren" with the base's sign, "Neue Base aus einer Datei" with the file's name and size.
 
 ### A page of its own
 
@@ -40,7 +41,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Dialog
 
-The one dialog: 480 px in the middle of the window, a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies.
+The one dialog: 480 px in the middle of the window (720 px with `wide`, for a list, a table or settings in sections), a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies.
 
 <Props of="Dialog" />
 

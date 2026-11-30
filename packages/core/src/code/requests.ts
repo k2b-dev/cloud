@@ -48,7 +48,8 @@ export async function codeRequestVersion(
     COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name FROM code.codes c
     JOIN code.versions v ON v.id=c.active_version_id
     LEFT JOIN auth.users u ON u.id=c.owner_user_id
-    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person') AND c.state='active'`;
+    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person') AND c.state='active'
+      AND NOT EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=v.id)`;
   const parsed = CodeCheckedVersionManifestSchema.safeParse(row?.manifest);
   const owner = row && codeRowOwner(row);
   if (!row || !parsed.success || !owner) throw new CodeRequestError("code_route_not_found", 404);
