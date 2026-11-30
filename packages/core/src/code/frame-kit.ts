@@ -3,13 +3,13 @@ import type { CodeFrameKit } from "@k2b/cloud/code";
 import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 
-const ManifestSchema = z.strictObject({ css: z.string(), stdlib: z.string(), finance: z.string(), chart: z.string() });
+const ManifestSchema = z.strictObject({ css: z.string() });
 let manifest: Promise<z.infer<typeof ManifestSchema> | null> | undefined;
 let warned = false;
 
 /**
  * The kit files of this Core build (`scripts/code-kit-assets.ts`), read once: their names change only with a build.
- * Without them a page still works, unstyled and without stdlib or charts, and the log says why.
+ * Without them a page still works, unstyled, and the log says why.
  */
 const readManifest = () =>
   (manifest ??= Bun.file(resolve(process.cwd(), "public/code-kit/manifest.json"))
@@ -31,5 +31,5 @@ export async function codeFrameKit(origin: string): Promise<CodeFrameKit | null>
   const files = await readManifest();
   if (!files) return null;
   const url = (file: string) => `${origin}/public/code-kit/${encodeURIComponent(file)}`;
-  return { origin, css: url(files.css), stdlib: url(files.stdlib), finance: url(files.finance), chart: url(files.chart) };
+  return { origin, css: url(files.css) };
 }

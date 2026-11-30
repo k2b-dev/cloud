@@ -33,6 +33,16 @@ export type CodeRouteRequest = z.infer<typeof CodeRouteRequestSchema>;
  */
 export const CodeRouteResponseSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("html"), status: z.literal(200), body: z.string() }).strict(),
+  /** A file to save, its bytes base64 in the run's envelope; Core always answers it as an attachment. */
+  z
+    .object({
+      kind: z.literal("file"),
+      status: z.literal(200),
+      name: z.string().min(1).max(200),
+      type: z.string().min(1).max(200),
+      body: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    })
+    .strict(),
   z.object({ kind: z.enum(["json", "text"]), status: z.number().int().min(200).max(599), body: z.string() }).strict(),
   z
     .object({

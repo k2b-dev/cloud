@@ -44,6 +44,34 @@ function layoutFindings(styles: { text: string; target?: string }[]): CodePageFi
   return findings;
 }
 
+const VOID_ELEMENTS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
+
+/**
+ * How deep the page's elements nest, read in one pass over the text before any DOM is built, the contents of
+ * `<template>` included. Text inside raw-text elements, comments and declarations do not count.
+ */
+export function codePageDepth(body: string): number {
+  let depth = 0;
+  let deepest = 0;
+  const tag = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<\/([a-zA-Z][\w-]*)[^>]*>|<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  for (let match = tag.exec(body); match; match = tag.exec(body)) {
+    if (match[1]) {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    const name = match[2]?.toLowerCase();
+    if (!name) continue;
+    if (VOID_ELEMENTS.has(name) || match[3]?.trimEnd().endsWith("/")) continue;
+    deepest = Math.max(deepest, ++depth);
+    if (RAW_TEXT.has(name)) {
+      const close = body.toLowerCase().indexOf(`</${name}`, tag.lastIndex);
+      tag.lastIndex = close < 0 ? body.length : close;
+    }
+  }
+  return deepest;
+}
+
 /**
  * Cloud's quality gate for one Code page: the page as the frame holds it, read by a DOM without layout and without
  * running any of the page's scripts, then axe's accessibility rules that need no layout, and checks for what breaks
@@ -60,6 +88,14 @@ export async function analyzeCodePage(body: string): Promise<CodePageFinding[]> 
       code: "page_too_large_to_check",
       severity: "warning",
       message: `The page has ${tags} elements; the gate checks pages of up to ${CODE_PAGE_GATE_LIMITS.elements}. Page through long lists instead.`,
+    });
+    return findings;
+  }
+  if (codePageDepth(body) > CODE_PAGE_GATE_LIMITS.depth) {
+    findings.push({
+      code: "page_too_deep_to_check",
+      severity: "warning",
+      message: `The page nests elements deeper than ${CODE_PAGE_GATE_LIMITS.depth} levels; the gate checks flatter pages.`,
     });
     return findings;
   }
