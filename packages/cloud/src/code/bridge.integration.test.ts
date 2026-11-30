@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } f
 import { Readable } from "node:stream";
 import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import * as decision from "@k2b/cloud/ai";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import type { Provider } from "@k2b/nessi";
 import { err } from "@k2b/stdlib";
 import { createSync, type Sync } from "@k2b/sync";
@@ -19,7 +20,6 @@ import { createCodeBridgeHost, readCodeOwnOrigins } from "../../../core/src/code
 import { codeChatBudgetMessages } from "../../../core/src/code/chat-budget-messages";
 import { codeDatabaseNamespace, deleteCodeDatabase, dispatchCodeDatabase, readCodeDatabaseUsage } from "../../../core/src/code/database";
 import type { CodeDatabaseClient } from "../../../core/src/code/database-client";
-import { codeDatabaseSettings } from "../../../core/src/code/database-settings";
 import { createCodeRunnerRoutes } from "../../../core/src/code/runner-routes";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { codeBundleHash, codeSourceHash } from "../../../core/src/code/store";
@@ -234,11 +234,11 @@ suiteFor(
     export: async () => new Response(new Uint8Array(4096)),
     remove: async () => {},
   };
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
   const dbValues = {
-    "core.code.rsql_url": "http://rsql.test",
-    "core.code.rsql_api_token": "fixture-rsql-token",
-    "core.code.rsql_allowed_targets": ["rsql.test"],
+    "rsql.url": "http://rsql.test",
+    "rsql.api_token": "fixture-rsql-token",
+    "rsql.allowed_targets": ["rsql.test"],
   };
 
   let targetFailure: CapabilityError | null = null;
@@ -464,10 +464,10 @@ suiteFor(
               ? aiBudget
               : CODE_SETTINGS[name].default,
     );
-    dbSettingsSpy = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof dbValues>(key: K) => ({
-      value: dbConfigured ? dbValues[key] : { ...dbValues, "core.code.rsql_url": "" }[key],
-      stored: "readable" as const,
-    }));
+    dbSettingsSpy = spyOn(rsqlConnection, "readRsqlConfig").mockImplementation(async () => {
+      if (!dbConfigured) throw new rsqlConnection.RsqlTransportError("rsql_unavailable");
+      return { url: dbValues["rsql.url"], token: dbValues["rsql.api_token"], allowedTargets: dbValues["rsql.allowed_targets"] };
+    });
     aiSettingsSpy = spyOn(decision, "readAiSettingsState").mockResolvedValue(
       aiSettingsFixture({
         profiles: [aiModelFixture({ id: "clef", pricing: { inputPerMillion: 1, outputPerMillion: 2 } })],

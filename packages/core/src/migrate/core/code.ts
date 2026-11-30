@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { migrateCodeRsqlNamespaces } from "@k2b/cloud/services/rsql-migration";
 import type { SQL } from "bun";
 import { migrateCodeActivity } from "./code-activity";
 import { migrateUnusedCodeDatabases } from "./code-unused-databases";
@@ -239,6 +240,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`CREATE OR REPLACE TRIGGER record_pause_time BEFORE UPDATE ON code.codes
       FOR EACH ROW EXECUTE FUNCTION code.record_pause_time()`.simple();
     await migrateUnusedCodeDatabases(tx);
+    await migrateCodeRsqlNamespaces(tx);
     await migrateCodeActivity(tx);
   });
 };

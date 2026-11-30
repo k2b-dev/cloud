@@ -902,9 +902,10 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 `database` grants are unavailable in runner chat scripts. Use application
 capabilities for data access.
 
-Lasting Code can use its own lazy database. Configure RSQL 1.1.0 through Core's
-`core.code.rsql_url`, secret `core.code.rsql_api_token` and
-`core.code.rsql_allowed_targets` settings. No environment variable is needed.
+Lasting Code can use its own lazy database through the shared application
+connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+`rsql.allowed_targets`. Existing Code connection settings migrate automatically;
+see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
@@ -1020,8 +1021,8 @@ server.
 Administrators can allow internal administrator-configured endpoints with the settings
 `gateway.webhook_allowed_targets` owned by Gateway operations (default empty,
 public targets only),
-`core.code.rsql_allowed_targets` owned by Core (default `rsql`, for the
-Code database URL; edit under **Administration → Code → Limits**), and
+the platform-owned `rsql.allowed_targets` (default `rsql`, for all application
+database connections; edit under **Administration → Code → Limits**), and
 `outgoing_mail.allowed_targets` owned by the platform (default empty, covering both SMTP
 and bounce IMAP). Administrators edit them under **Observability → Health
 check** and under

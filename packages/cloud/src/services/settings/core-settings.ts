@@ -1,4 +1,5 @@
 import { env } from "../../config/env";
+import { RSQL_SETTINGS } from "../../config/rsql";
 import { DEFAULT_WORKFLOW_AI_BUDGET, validateWorkflowAiBudget } from "../../config/workflow-ai";
 import { GEO_MAX_CREDITS, GEO_MAX_RPS } from "../../contracts/geo-admin";
 import { DEFAULT_TRUSTED_PROXIES, validateNetworkAllowlist, validateTrustedProxies } from "./validation";
@@ -32,6 +33,7 @@ const IPA_ACCOUNT_TRANSITION_OPTIONS = [
 ] as const;
 
 export const CORE_SETTINGS = {
+  ...RSQL_SETTINGS,
   "outgoing_mail.allowed_targets": {
     kind: "string_list",
     default: [],

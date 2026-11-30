@@ -19,6 +19,40 @@ For the services and optional integrations needed by each app, start with
 Cloud validates settings when it reads them. Values stored in Postgres are
 encrypted with `APP_SECRET`.
 
+## Shared application databases
+
+Applications and Code now use one installation-wide RSQL connection:
+`rsql.url`, secret `rsql.api_token` and `rsql.allowed_targets` (default
+`["rsql"]`). Configure it in **Administration → Code → Limits → Application
+database connection**, or with `cld admin settings set`. For the token, use
+`--from <file|->`; never put credentials in command arguments. No Cloud
+environment variable is introduced. The current image and client pin remains
+RSQL 1.1.0; the Grids engine upgrade separately raises it to 1.2.0.
+
+Upgrade all Core replicas and the platform together before deploying apps that
+consume the [application database API](/en/docs/platform/application-databases).
+The migration retires the old setting names; older Core replicas cannot read
+the migrated connection.
+Core automatically moves the three `core.code.rsql_*` settings, including
+encrypted tokens, to `rsql.*`. Existing Code database names, server placement,
+queued deletions, data, per-Code/owner quotas and `code_db_*` errors remain
+unchanged. Versions of one Code still share its database. No export, import or
+operator action is needed for a normal upgrade.
+
+An unreadable old value stays unreadable after migration; restore the correct
+`APP_SECRET` or explicitly replace it. If any `rsql.*` setting already exists,
+the migration preserves that connection and does not combine it with old
+credentials or targets. Complete that connection manually and retain the old
+rows until the conflict is resolved. An intentional later reset never restores
+the old values on restart.
+
+Keep RSQL private and retain its token and original server while databases
+exist. Changing the URL does not move databases: the platform refuses an
+existing placement on another URL. Keep the platform's `rsql` schema alongside
+Core's Code mapping tables in Postgres backups, and back up the RSQL data or
+namespace exports as well. Apps that never use a database continue without
+RSQL; an unavailable database does not prevent Code's usage page from opening.
+
 ## AI conversation read responses
 
 Conversation read APIs and SSE updates now return empty thinking text. Thinking

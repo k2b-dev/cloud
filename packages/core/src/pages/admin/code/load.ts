@@ -73,7 +73,7 @@ export async function loadCodeArea(input: {
     limits:
       sec === "limits"
         ? await attempt(async () => {
-            const entries = await buildEntries("core", locale);
+            const entries = (await Promise.all([buildEntries("core", locale), buildEntries("rsql", locale)])).flat();
             return limitKeys.flatMap((key) => entries.filter((entry) => entry.key === key));
           })
         : null,

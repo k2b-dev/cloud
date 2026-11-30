@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
@@ -9,7 +10,6 @@ import { readCodeDatabaseUsage, readCodeDetails } from "./database";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import type { CodeDatabaseClient } from "./database-client";
 import { exportCodeDatabase } from "./database-export";
-import { codeDatabaseSettings } from "./database-settings";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 
 const fixed = new Date("2026-11-11T12:00:00.000Z");
@@ -44,7 +44,7 @@ const context = (id: string): CodeContext => {
 databaseSuite()("Code database owner capacity and export", () => {
   let database: Awaited<ReturnType<typeof useFreshDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
-  let configuration: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let configuration: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
   let ordinal = 0;
   const exported: string[] = [];
   let ownerLimit = 1048576000;
@@ -87,14 +87,15 @@ databaseSuite()("Code database owner capacity and export", () => {
       key === "core.code.database_owner_bytes" ? ownerLimit : CODE_SETTINGS[key].default,
     );
     const values = {
-      "core.code.rsql_url": "http://rsql.test",
-      "core.code.rsql_api_token": "fixture-token",
-      "core.code.rsql_allowed_targets": ["rsql.test"],
+      "rsql.url": "http://rsql.test",
+      "rsql.api_token": "fixture-token",
+      "rsql.allowed_targets": ["rsql.test"],
     };
-    configuration = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof values>(key: K) => ({
-      value: values[key],
-      stored: "readable" as const,
-    }));
+    configuration = spyOn(rsqlConnection, "readRsqlConfig").mockResolvedValue({
+      url: values["rsql.url"],
+      token: values["rsql.api_token"],
+      allowedTargets: values["rsql.allowed_targets"],
+    });
   });
   beforeEach(async () => {
     await sql`DELETE FROM code.codes`;

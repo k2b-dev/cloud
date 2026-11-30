@@ -3,6 +3,7 @@ import { type CodeBridgeCall, CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS, type CodeDatabaseRequest } from "@k2b/cloud/code";
 import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
 import { canRepairAppAccess } from "@k2b/cloud/services";
+import { readRsqlConfig } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
 import { type CodeContext, codePerson } from "./access";
 import { authorizeCodeCall } from "./bridge";
@@ -10,19 +11,13 @@ import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import { createCodeDatabaseClient } from "./database-client";
 import { readDatabaseDeadline } from "./database-deadline";
-import { codeDatabaseSettings } from "./database-settings";
 import { codeSettings } from "./settings";
 import { readCode } from "./store";
 
 export const codeDatabaseNamespace = (codeId: string) => `code_${CodeIdSchema.parse(codeId)}`;
 export async function readCodeDatabaseConfig() {
   try {
-    const url = await codeDatabaseSettings.read("core.code.rsql_url");
-    const token = await codeDatabaseSettings.read("core.code.rsql_api_token");
-    const targets = await codeDatabaseSettings.read("core.code.rsql_allowed_targets");
-    if ([url, token, targets].some((state) => state.stored === "unreadable") || !url.value || !token.value)
-      throw new CodeBridgeRefusal("code_db_unavailable", 503);
-    return { url: new URL(url.value).toString().replace(/\/+$/, ""), token: token.value, allowedTargets: targets.value };
+    return await readRsqlConfig();
   } catch {
     throw new CodeBridgeRefusal("code_db_unavailable", 503);
   }

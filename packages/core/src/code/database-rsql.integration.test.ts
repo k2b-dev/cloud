@@ -1,14 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { sql } from "@k2b/cloud";
+import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
+import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../cloud/src/_internal/process-identity";
 import { type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
 
-suiteFor("rsql")("Code database adapter against released RSQL", () => {
+suiteFor("database", "rsql")("Code database adapter against released RSQL", () => {
   let client: CodeDatabaseClient;
+  let database: Awaited<ReturnType<typeof useFreshDatabase>>;
   const first = `code_test_${crypto.randomUUID().replaceAll("-", "")}`;
   const second = `${first}_other`;
   const deleted = `${first}_deleted`;
   const quota = 104857600;
   beforeAll(async () => {
+    database = await useFreshDatabase("code_rsql");
+    clearProcessApplicationId();
+    bindProcessApplicationId("core");
+    await sql.begin(migrateRsqlSchema);
     const url = new URL(requireInfraUrl("rsql"));
     client = createCodeDatabaseClient({
       url: url.toString(),
@@ -19,10 +27,16 @@ suiteFor("rsql")("Code database adapter against released RSQL", () => {
     await client.create(second, quota, 15000);
   });
   afterAll(async () => {
-    if (!client) return;
-    await client.remove(first);
-    await client.remove(second);
-    await client.remove(deleted);
+    try {
+      if (client) {
+        await client.remove(first);
+        await client.remove(second);
+        await client.remove(deleted);
+      }
+    } finally {
+      clearProcessApplicationId();
+      await database?.drop();
+    }
   });
 
   test("bound writes, injection input and an atomic batch retain only the intended rows", async () => {

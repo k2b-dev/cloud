@@ -1,12 +1,18 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS } from "@k2b/cloud/code";
+import * as placement from "../../../cloud/src/services/rsql-namespace";
 import { codeRsqlResult, createCodeDatabaseClient } from "./database-client";
+
+let owner: ReturnType<typeof spyOn>;
+let namespace: ReturnType<typeof spyOn>;
 
 let server: ReturnType<typeof Bun.serve>;
 let reply = () => Response.json({ data: [{ value: "bound" }] });
 const requests: Array<{ path: string; body: unknown; authorization: string | null }> = [];
 beforeAll(() => {
+  owner = spyOn(placement, "rsqlApplicationId").mockReturnValue("core");
+  namespace = spyOn(placement, "resolveRsqlNamespace").mockImplementation(async (_app, objectId) => objectId);
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -21,6 +27,8 @@ beforeAll(() => {
   });
 });
 afterAll(async () => {
+  owner?.mockRestore();
+  namespace?.mockRestore();
   await server?.stop(true);
 });
 const client = (signal?: AbortSignal) =>
@@ -110,4 +118,9 @@ test("SQLite export streams beyond the bridge JSON limit with a separate byte bu
 test("export error responses retain the ordinary JSON byte limit", async () => {
   reply = () => new Response("x".repeat(CODE_DATABASE_LIMITS.resultBytes + 1), { status: 500 });
   await expect(client().export("code_c_first", 1073741824)).rejects.toMatchObject({ code: "code_db_limit" });
+});
+
+test("an oversized SQLite export retains the existing export-specific error", async () => {
+  reply = () => new Response(new Uint8Array(2), { headers: { "content-length": "2" } });
+  await expect(client().export("code_c_first", 1)).rejects.toThrow("code_db_export_limit");
 });
