@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { WEBHOOK_SECRET_PREFIX } from "../../webhook-signing";
 
 // The service pages of Observability on v2, from invented fixtures: each keeps the v2 layout rules at desktop, tablet
 // and phone width, and the deeds that change data (dead letters, manual runs, diagnostics access) ask, send once and
@@ -299,7 +300,7 @@ describe("the service pages of Observability on v2", () => {
   }, 60_000);
 
   test("a new alert shows its signing secret once, then opens as itself", async () => {
-    const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+    const secret = `${WEBHOOK_SECRET_PREFIX}MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`;
     const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=new", {
       api: (route, url) => {
         if (route.request().method() === "POST" && url.pathname.endsWith("/health/webhooks"))
@@ -341,7 +342,7 @@ describe("the service pages of Observability on v2", () => {
   }, 60_000);
 
   test("renewing the secret asks first, shows the new one once and names the overlap", async () => {
-    const secret = "whsec_bmV1ZXMtZ2VoZWltbmlzLWZ1ZXItZGVuLXRlc3Q=";
+    const secret = `${WEBHOOK_SECRET_PREFIX}bmV1ZXMtZ2VoZWltbmlzLWZ1ZXItZGVuLXRlc3Q=`;
     const posts: string[] = [];
     const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft", {
       api: (route, url) => {

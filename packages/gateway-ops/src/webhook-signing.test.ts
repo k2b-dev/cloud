@@ -4,7 +4,7 @@ import { generateWebhookSecret, signWebhook, WEBHOOK_SECRET_PREFIX, webhookSigna
 // The symmetric test vector of the Standard Webhooks reference libraries
 // (standard-webhooks/standard-webhooks, libraries/go/webhook_test.go, and the other language libraries).
 const vector = {
-  secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+  secret: `${WEBHOOK_SECRET_PREFIX}MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`,
   id: "msg_p5jXN8AQM9LWM0D4loKWxJek",
   timestamp: 1614265330,
   body: '{"test": 2432232314}',
