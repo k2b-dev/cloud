@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { sql } from "@k2b/cloud";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
 import { migrate as migratePulse } from "./migrate";
 
@@ -45,6 +46,13 @@ const seedOld = async (ledger: boolean) => {
     await sql`CREATE TABLE pulse.schema_migrations(version INT PRIMARY KEY,name TEXT NOT NULL UNIQUE,applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`.simple();
     await sql`INSERT INTO pulse.schema_migrations(version,name) VALUES(1,'baseline'),(2,'base_stores')`;
   } else await sql`CREATE TABLE pulse.installation(installed_at TIMESTAMPTZ)`.simple();
+};
+const activityIndexBuildWaiting = async () => {
+  for (;;) {
+    const [build] = await sql`SELECT pid FROM pg_catalog.pg_stat_progress_create_index WHERE relid = to_regclass('pulse.base_activity')`;
+    if (build) return;
+    await Bun.sleep(25);
+  }
 };
 const removeOverviewMigration = async () => {
   await sql`DELETE FROM pulse.schema_migrations WHERE version=5`;
@@ -141,6 +149,34 @@ suiteFor("database")("#9 disposable Pulse ClickHouse baseline", () => {
       },
       30000,
     );
+  databaseTest(
+    "a second start returns while the first start's list index build waits for a writer, and the build ends with it",
+    async () => {
+      await sql`DROP INDEX pulse.idx_pulse_base_activity_source`.simple();
+      const before = await sql`SELECT * FROM pulse.schema_migrations ORDER BY version`;
+      const writer = await sql.reserve();
+      try {
+        await writer`BEGIN`.simple();
+        // A live writer of the table: the concurrent build waits for it before it builds.
+        await writer`LOCK TABLE pulse.base_activity IN ROW EXCLUSIVE MODE`.simple();
+        await migrate();
+        await activityIndexBuildWaiting();
+        // Another replica, or a restart while the build runs (#4871): nothing changes, so the start takes no lock that
+        // the build holds or waits for, and returns.
+        await migrate();
+        expect(await sql`SELECT * FROM pulse.schema_migrations ORDER BY version`).toEqual(before);
+        await writer`COMMIT`.simple();
+      } finally {
+        await writer`ROLLBACK`.simple();
+        writer.release();
+      }
+      expect(await settleBackgroundIndexBuilds(10_000)).toBe(true);
+      const [index] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_catalog.pg_index
+      WHERE indexrelid = to_regclass('pulse.idx_pulse_base_activity_source')`;
+      expect(index?.valid).toBe(true);
+    },
+    30000,
+  );
   databaseTest("migration 4 upgrades an existing baseline once under concurrent startup", async () => {
     await removeOverviewMigration();
     await sql`DELETE FROM pulse.schema_migrations WHERE version=4`;

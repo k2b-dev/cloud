@@ -40,7 +40,7 @@
  *   CLOUD_TEST_S3_ACCESS_KEY_ID / CLOUD_TEST_S3_SECRET_ACCESS_KEY / CLOUD_TEST_S3_REGION
  *   CLOUD_TEST_RSQL_URL       http://host:8081
  */
-import { afterAll, afterEach, beforeAll, describe, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from "bun:test";
 import { S3Client, SQL } from "bun";
 import {
   applyTestRuntimeEnv,
@@ -371,6 +371,19 @@ try {
   }, 15_000);
 } catch {
   // Loaded by a script outside `bun test`; the template builder settles its builds itself.
+}
+
+// A build holds its table until it ends and waits for every older transaction, so DDL of the next test on that table
+// (a fixture that drops a schema) deadlocks with it (#4871). Each test starts once the builds of earlier ones ended.
+try {
+  beforeEach(async () => {
+    if (ownedDatabases.size === 0) return;
+    const { settleBackgroundIndexBuilds } = await import("../../packages/cloud/src/services/concurrent-index");
+    if (!(await settleBackgroundIndexBuilds(10_000)))
+      throw new Error("Index builds that earlier tests started still run after 10 s; this test would race them for their tables");
+  }, 15_000);
+} catch {
+  // Loaded by a script outside `bun test`, which runs no tests.
 }
 
 /** Marks a private database of this process, so work an aborted test leaves running there ends after each test. */

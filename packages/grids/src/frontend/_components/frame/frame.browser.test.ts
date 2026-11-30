@@ -915,3 +915,110 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
     }
   }, 60_000);
 });
+
+describe("the sidebar of a base with 1,000 tables stays bounded", () => {
+  const nav = (tab: Page) => tab.locator("[data-k2-part=Nav]");
+  const tables = (tab: Page) => nav(tab).getByRole("link", { name: /^Tabelle \d+ / });
+
+  test("each group shows its first 12 places and a quiet “N weitere”; the sidebar's size stays one screen's", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
+    try {
+      expect(await tables(tab).count()).toBe(12);
+      expect(
+        await nav(tab)
+          .getByRole("link", { name: /^Tabelle 12 / })
+          .getAttribute("href"),
+      ).toBe("/app/grids/Bas001/table/T00011");
+      const more = nav(tab).getByRole("button", { name: "988 weitere" });
+      expect(await more.count()).toBe(1);
+      // Übersicht, 12 tables and “988 weitere”, the form, the app, and Auswertung's queries, documents and 2 workflows
+      expect(await nav(tab).locator("[data-k2-part='Nav.Item']").count()).toBe(20);
+      // the sidebar held 4,048 elements with every table (1,000 tables, 29.11.); bounded it holds about a hundred
+      const sidebar = await tab.evaluate(() => document.querySelector(".k2-ws-side")?.querySelectorAll("*").length ?? 0);
+      console.info(`grids sidebar huge: ${sidebar} elements`);
+      expect(sidebar).toBeGreaterThan(0);
+      expect(sidebar).toBeLessThan(200);
+      // the rest stays one step away: “Alle Ressourcen” in the base switcher lists every place
+      await tab.getByRole("button", { name: "Base wechseln, aktuell Werkstatt" }).click();
+      expect(await tab.getByRole("menu").getByRole("menuitem", { name: "Alle Ressourcen" }).getAttribute("href")).toBe(
+        "/app/grids/Bas001?tab=resources",
+      );
+      await tab.keyboard.press("Escape");
+      await shoot(tab, "grids-sidebar-huge-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the open place shows even beyond the limit, after the first 12", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001/query?open=T00500", "huge");
+    try {
+      const current = nav(tab).locator("[aria-current=page]");
+      expect(await current.count()).toBe(1);
+      expect(await current.getAttribute("href")).toBe("/app/grids/Bas001/table/T00500");
+      expect(await tables(tab).count()).toBe(13);
+      // the open table stands right after the first 12, before “987 weitere”
+      expect((await tables(tab).allTextContents())[12]).toStartWith("Tabelle 501");
+      expect(await nav(tab).getByRole("button", { name: "987 weitere" }).count()).toBe(1);
+      // one page more: the next 100 stand in place, and the open table still follows the places shown
+      await nav(tab).getByRole("button", { name: "987 weitere" }).click();
+      await nav(tab).getByRole("button", { name: "887 weitere" }).waitFor();
+      expect(await tables(tab).count()).toBe(113);
+      expect((await tables(tab).allTextContents())[112]).toStartWith("Tabelle 501");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("“N weitere” shows the next 100 in place, by keyboard and by pointer, and the focus lands on the first new place", async () => {
+    // the bare frame of the base (its sidebar of 1,000 tables over an empty screen): the home's own big table is #4775's
+    const frame = "/app/grids/Bas001/query";
+    const focusOn = (tab: Page, href: string) =>
+      tab.waitForFunction((wanted) => document.activeElement?.getAttribute("href") === wanted, href);
+    for (const by of ["keyboard", "pointer"] as const) {
+      const { context, tab, errors } = await open(wide, frame, "huge");
+      try {
+        const address = tab.url();
+        const more = nav(tab).getByRole("button", { name: "988 weitere" });
+        if (by === "keyboard") {
+          await more.focus();
+          await tab.keyboard.press("Enter");
+        } else await more.click();
+        // the next page stands in place, and the rest stays bounded behind a new "N weitere"
+        await nav(tab).getByRole("button", { name: "888 weitere" }).waitFor();
+        expect(await tables(tab).count()).toBe(112);
+        // no new address and no request: the catalog the page holds already lists every table
+        expect(tab.url()).toBe(address);
+        await focusOn(tab, "/app/grids/Bas001/table/T00012");
+        if (by === "keyboard") {
+          // the walk goes on from there
+          await tab.keyboard.press("Tab");
+          await focusOn(tab, "/app/grids/Bas001/table/T00013");
+        } else await shoot(tab, "grids-sidebar-huge-expanded-light-1440");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the phone's menu gets the same bounded places", async () => {
+    const { context, tab, errors } = await open(phone, "/app/grids/Bas001", "huge");
+    try {
+      await tab.waitForFunction(() => !!(window as unknown as ShellWindow).__cloudWorkspaceNavigation);
+      const section = () =>
+        tab.evaluate(() => {
+          const items = (window as unknown as ShellWindow).__cloudWorkspaceNavigation?.navigation.items() ?? [];
+          const group = items.find((item) => item.label === "Tabellen");
+          return { count: group?.children?.length, last: group?.children?.at(-1)?.label };
+        });
+      expect(await section()).toEqual({ count: 13, last: "988 weitere" });
+      await shoot(tab, "grids-sidebar-huge-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

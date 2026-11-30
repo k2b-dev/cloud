@@ -7,6 +7,7 @@
 @import "./grids-views.port.css";
 @import "./grids-table.port.css";
 @import "./grids-record.port.css";
+@import "./grids-transfer.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

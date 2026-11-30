@@ -23,6 +23,7 @@ let deleted: string | undefined;
 const removed = () => deleted;
 let searches = 0;
 let searchFailure = false;
+let settingsSaved: unknown;
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -56,7 +57,8 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const css = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!css.success) throw new AggregateError(css.logs, "Weather styles failed");
-  const styles = await css.outputs[0]!.text();
+  // the admin screen's own stylesheet, as the app's styles bring it
+  const styles = (await css.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../styles/admin.port.css")).text());
   // the Tabler font, so the screenshots show the symbols
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -82,6 +84,10 @@ beforeAll(async () => {
         deleted = url.pathname.split("/").at(-1);
         return new Response(null, { status: 204 });
       }
+      if (url.pathname === "/api/weather/admin/settings" && request.method === "PUT") {
+        settingsSaved = await request.json();
+        return Response.json({ ok: true });
+      }
       if (url.pathname === "/api/weather/locations" && request.method === "POST") {
         posted = await request.json();
         return Response.json({ id: "abc123" }, { status: 201 });
@@ -101,11 +107,41 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
-test("the administrator's settings link the place search", async () => {
-  const page = await browser.newPage();
+for (const width of [1440, 390])
+  test(`the administrator's settings link the place search and save a change with the floating bar at ${width}px`, async () => {
+    const phone = width < 600;
+    const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
+    try {
+      const errors = pageErrors(page);
+      settingsSaved = undefined;
+      await page.goto(`${server.url.href}?settings`);
+      await settled(page);
+      expect(await page.getByRole("link", { name: "Ortssuche einrichten", exact: true }).getAttribute("href")).toBe("/admin/base/places");
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      // nothing changed: no bar; a change brings it with the count, and Save sends only the changed value, as a number
+      expect(await page.getByRole("button", { name: "Speichern", exact: true }).count()).toBe(0);
+      await page.getByRole("spinbutton", { name: "Vorhersage wiederverwenden" }).fill("15");
+      await page.getByRole("button", { name: "Speichern", exact: true }).click();
+      await page.getByRole("button", { name: "Speichern", exact: true }).waitFor({ state: "detached" });
+      expect(settingsSaved).toEqual({ "weather.cache_minutes": 15 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("a stored value the app cannot read says so, and saving it replaces it explicitly", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
-    await page.goto(`${server.url.href}?settings`);
-    expect(await page.getByRole("link", { name: "Ortssuche", exact: true }).getAttribute("href")).toBe("/admin/base/places");
+    settingsSaved = undefined;
+    await page.goto(`${server.url.href}?settings&unreadable`);
+    await settled(page);
+    await page.getByText("Der gespeicherte Wert ist hier nicht lesbar. Speichern ersetzt ihn.").waitFor();
+    await page.getByRole("textbox", { name: "Längengrad" }).fill("9.987608");
+    await page.getByRole("button", { name: "Speichern", exact: true }).click();
+    await page.getByRole("button", { name: "Speichern", exact: true }).waitFor({ state: "detached" });
+    expect(settingsSaved).toEqual({ updates: { "weather.default_lon": "9.987608" }, replaceUnreadable: ["weather.default_lon"] });
   } finally {
     await page.close();
   }
