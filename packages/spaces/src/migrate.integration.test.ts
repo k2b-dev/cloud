@@ -7,8 +7,9 @@ import { migrate } from "./migrate";
 
 const database = testInfra.database ? await useMigratedDatabase("spaces_migrate") : undefined;
 afterAll(async () => {
+  if (!database) return;
   await sql.close();
-  await database?.drop();
+  await database.drop();
 });
 
 /** The Spaces schema as the catalog reports it: live columns, constraints with their definitions, and indexes. */
