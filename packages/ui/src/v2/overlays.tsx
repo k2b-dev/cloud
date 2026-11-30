@@ -238,6 +238,24 @@ export type ConfirmOptions = {
 };
 
 /**
+ * Where a v2 overlay that brings its own host mounts (a dialog opened from code, `confirm`): inside the topmost open
+ * modal `<dialog>` when there is one, else at the end of the page. A modal dialog makes everything outside it inert, so
+ * a dialog opened from one, such as from an app's v1 settings dialog, would take no input and no clicks; inside it, it
+ * stands over the modal's content and keeps its focus. The overlays render in place, so the host decides.
+ */
+export const overlayParent = (): Element => {
+  const modal = [...document.querySelectorAll("dialog[open]")].filter((dialog) => {
+    try {
+      return dialog.matches(":modal");
+    } catch {
+      // an engine without `:modal` has no inert outside either
+      return false;
+    }
+  });
+  return modal.at(-1) ?? document.body;
+};
+
+/**
  * Asks before something happens that cannot be taken back, and resolves `true` when the person agrees:
  * `if (await Dialog.confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen" })) discard()`. An alert dialog in
  * the shape of `Dialog`, without a close button: Escape and the other button answer no, focus starts on the other
@@ -246,14 +264,16 @@ export type ConfirmOptions = {
  * answered. A question whose dialog leaves the page while it asks is answered no.
  */
 export const confirm = (options: ConfirmOptions): Promise<boolean> => {
-  const page = pageAnswer();
+  const parent = overlayParent();
+  // a page's Workspace lies outside an open modal dialog, where it takes no input; the question then comes inside it
+  const page = parent === document.body ? pageAnswer() : undefined;
   if (page) return page(options);
   // no Workspace answers: a dialog of its own, in a v2 scope of its own, for as long as the question is open
   const question = createQuestion<ConfirmOptions>();
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
-  document.body.append(host);
+  parent.append(host);
   const stop = render(() => <ConfirmSurface question={question} />, host);
   return question.ask(options).finally(() => {
     stop();

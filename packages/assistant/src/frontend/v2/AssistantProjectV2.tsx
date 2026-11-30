@@ -1,14 +1,21 @@
 import { Link } from "@k2b/ssr/nav";
 import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, Failed, Menu, Pane } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { Canvas, createDraft, Failed, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
+import {
+  type AssistantProjectSettingsSeed,
+  createProjectSettings,
+  type ProjectFields,
+  saveProjectFields,
+} from "../AssistantProjectSettingsDialog";
 import type { ProjectParts } from "../AssistantProjectView";
 import { assistantConversationHref } from "../assistant-navigation";
 import { fileKind } from "../chat-sidebar-model";
 import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
 import { ProjectChatState } from "./port-parts";
+import { ProjectSettingsBody } from "./project-settings-port";
 
 /** Files the side column lists before "Show all files" opens the Context view. */
 const SIDE_FILES = 5;
@@ -30,10 +37,42 @@ const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: str
  * and the files. Context shows everything the Project holds (Skills, knowledge, images, files, references), so no way
  * of v1's column is lost. State and deeds are the Project view's (`ProjectParts`). Styles: `styles/project.port.css`.
  */
-export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => void }) {
+export default function AssistantProjectV2(
+  p: ProjectParts & {
+    newChat?: () => void;
+    /** The view "Einstellungen" is open (`?settings=1`): its seed, where a save returns, and the way to another view. */
+    settingsOf?: { initial?: AssistantProjectSettingsSeed | null; onDone: () => void; onLeave: () => void } | null;
+  },
+) {
   const locale = useLocale();
   const t = () => assistantV2Messages.resolve([locale()]).t;
   const [view, setView] = createSignal<"chats" | "context">("chats");
+  // The settings' state (models, who has access) and the draft of the Project's fields, while that view is open.
+  // Made once per opening: a later read of the page (its seed, the Project) never resets what the person typed.
+  const openSettings = () => {
+    const open = p.settingsOf;
+    if (!open) return null;
+    const project = p.props.project;
+    return {
+      state: createProjectSettings({ project, close: open.onDone, initial: open.initial }),
+      draft: createDraft<ProjectFields>({
+        name: project.name,
+        description: project.description,
+        instructions: project.instructions,
+        defaultModel: project.defaultModel ?? null,
+      }),
+    };
+  };
+  const settingsOpen = createMemo(() => Boolean(p.settingsOf));
+  const settings = createMemo(() => {
+    if (!settingsOpen()) return null;
+    return untrack(() => openSettings());
+  });
+  /** Another view of the Project: from its settings, the address leaves `?settings=1` first. */
+  const show = (next: "chats" | "context") => {
+    if (p.settingsOf) p.settingsOf.onLeave();
+    setView(next);
+  };
   let composer: HTMLDivElement | undefined;
   const project = () => p.props.project;
   const canWrite = () => project().permission !== "read";
@@ -50,7 +89,7 @@ export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => v
 
   return (
     <>
-      <Pane label={project().name}>
+      <Pane label={settings() ? p.text("Project settings") : project().name}>
         <Canvas label={project().name} height="fill">
           <div class="gp">
             <header class="gp-ohead">
@@ -82,11 +121,15 @@ export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => v
                 </dl>
               </div>
               <nav class="gp-tabs" aria-label={t().projectViews}>
-                <button type="button" aria-current={view() === "chats" ? "page" : undefined} onClick={() => setView("chats")}>
+                <button type="button" aria-current={!settings() && view() === "chats" ? "page" : undefined} onClick={() => show("chats")}>
                   <i class="ti ti-messages" aria-hidden="true" />
                   {t().projectChats} <em>{p.chatTotal().toLocaleString(locale())}</em>
                 </button>
-                <button type="button" aria-current={view() === "context" ? "page" : undefined} onClick={() => setView("context")}>
+                <button
+                  type="button"
+                  aria-current={!settings() && view() === "context" ? "page" : undefined}
+                  onClick={() => show("context")}
+                >
                   <i class="ti ti-files" aria-hidden="true" />
                   {t().projectContext}
                   <Show when={contextCount() !== undefined}>
@@ -95,7 +138,7 @@ export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => v
                   </Show>
                 </button>
                 <Show when={project().permission === "admin"}>
-                  <button type="button" onClick={p.settings}>
+                  <button type="button" aria-current={settings() ? "page" : undefined} onClick={() => settings() || p.settings()}>
                     <i class="ti ti-settings" aria-hidden="true" />
                     {t().projectSettingsTab}
                   </button>
@@ -109,19 +152,28 @@ export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => v
               </nav>
             </header>
 
-            <Show
-              when={view() === "chats"}
-              fallback={
-                <div ref={p.setContextPanel} class="gp-context">
-                  <Show when={canWrite()}>
-                    <FileDropTarget
-                      for={p.contextPanel()}
-                      label={p.text("Drop to add to the Project")}
-                      onDrop={(files) => void p.uploadFiles(files)}
-                    />
-                  </Show>
-                  {p.contextSections()}
+            <Show when={settings()}>
+              {(open) => (
+                <div class="gp-body gp-body--settings">
+                  <ProjectSettingsBody project={project()} draft={open().draft} settings={open().state} />
                 </div>
+              )}
+            </Show>
+            <Show
+              when={!settings() && view() === "chats"}
+              fallback={
+                <Show when={!settings()}>
+                  <div ref={p.setContextPanel} class="gp-context">
+                    <Show when={canWrite()}>
+                      <FileDropTarget
+                        for={p.contextPanel()}
+                        label={p.text("Drop to add to the Project")}
+                        onDrop={(files) => void p.uploadFiles(files)}
+                      />
+                    </Show>
+                    {p.contextSections()}
+                  </div>
+                </Show>
               }
             >
               <div class="gp-split">
@@ -263,6 +315,20 @@ export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => v
             </Show>
           </div>
         </Canvas>
+        {/* The settings' changes: Cloud's bar at the pane's end saves them and returns to the Project. */}
+        <Show when={project().permission !== "read" ? settings() : null}>
+          {(open) => (
+            <UnsavedBar
+              draft={open().draft}
+              onSave={async (fields) => {
+                if (!fields.name.trim()) throw new Error(t().settingsNameRequired);
+                await saveProjectFields(project().id, fields, p.text("Failed to save Project"));
+                p.settingsOf?.onDone();
+                return fields;
+              }}
+            />
+          )}
+        </Show>
       </Pane>
       {p.lightboxView()}
     </>

@@ -61,6 +61,12 @@ type LayoutProps = {
   context?: { scope?: CloudResourceRef } | false;
   fullPage?: boolean /** Keep the shell viewport-bound and suppress its footer. */;
   fullWidth?: boolean /** Delegate scrolling and clipping to the page's work surface. */;
+  /**
+   * `false`: the page's content stands on the page background itself, without the content card (on the phone the card
+   * under the title row); for a page of tiles that are cards of their own, such as the start page. Pair it with
+   * `Workspace plain` on a v2 page.
+   */
+  surface?: false;
   /** Hide the panel slot on this page (sign-in, print, presentation, public pages). */
   panel?: false;
   focusMode?: boolean /** Render only the app canvas and content for dedicated editors or pop-out windows. */;
@@ -457,6 +463,7 @@ export default function Layout(props: LayoutProps) {
         data-app-base={currentRoute?.prefix}
         data-page-trail-title-only={titleOnly ? "" : undefined}
         data-layout-full-page={fullPage ? "true" : undefined}
+        data-layout-plain={props.surface === false ? "" : undefined}
         data-layout-authenticated={showRail ? "true" : undefined}
         data-shell-focus={shellFocus ? "true" : undefined}
         data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}

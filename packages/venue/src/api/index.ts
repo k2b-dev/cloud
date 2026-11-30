@@ -65,6 +65,7 @@ import {
 } from "../contracts";
 import { venueMessages } from "../messages";
 import { venueService } from "../service";
+import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
 import { formatVenueDateTime } from "../time-format";
 
@@ -145,34 +146,6 @@ const readVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c,
 const writeVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c, id, "write");
 const adminVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c, id, "admin");
 
-const listVenueApiKeys = async (venueId: string): Promise<VenueApiKey[]> => {
-  const [keys, accessEntries] = await Promise.all([
-    serviceAccountCredentials.listOverview({
-      pagination: { page: 1, perPage: 500 },
-      filter: {
-        serviceAccountKind: "resource_bound",
-        credentialStatus: "active",
-        appId: VENUE_APP_ID,
-        resourceType: VENUE_RESOURCE_TYPE,
-        resourceId: venueId,
-      },
-    }),
-    venueService.access.list(venueId),
-  ]);
-
-  const permissionByServiceAccountId = new Map(
-    accessEntries
-      .filter((entry) => entry.principal.type === "service_account")
-      .map((entry) => [(entry.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId, entry.permission]),
-  );
-
-  return keys.items.map((item) => {
-    const permission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
-  });
-};
-
 const root = new Hono<AuthContext>().onError((error, c) => {
   if (error instanceof ImageMetadataError)
     return respond(c, { ok: false, error: venueMessages.resolve([getLocale(c)]).t.malformedImage, status: 422, code: error.code });
@@ -210,7 +183,23 @@ export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
       grow: size === "small",
     },
   ];
-  if (size !== "small")
+  // today's shifts with their staff, where the venue plans people for them: the question "is every shift covered?"
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(new Date());
+  const hour = (iso: string) =>
+    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: venue.timezone }).format(new Date(iso));
+  const todaySlots = dashboard.slots.filter((slot) => slot.date === today && slot.minPeople > 0);
+  const short = todaySlots.find((slot) => slot.missingPeople > 0);
+  if (size !== "small" && todaySlots.length > 0)
+    blocks.splice(0, blocks.length, {
+      kind: "list",
+      items: todaySlots.slice(0, size === "large" ? 6 : 3).map((slot) => ({
+        label: slot.template.title,
+        meta: `${hour(slot.startsAt)}–${hour(slot.endsAt)}`,
+        units: { filled: Math.min(slot.assignedCount, slot.minPeople, 24), total: Math.min(slot.minPeople, 24) },
+        href: `/app/venue/${publicVenue!.id}`,
+      })),
+    });
+  else if (size !== "small")
     blocks.push({
       kind: "stat",
       label: t.widgetOpenRegistrations,
@@ -236,6 +225,7 @@ export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
     );
   const response: WidgetResponse = {
     title: venue.name,
+    ...(short ? { headline: t.widgetShiftShort({ shift: short.template.title, count: short.missingPeople }) } : {}),
     icon: venue.icon || "ti ti-building-carousel",
     href: `/app/venue/${publicVenue!.id}`,
     meta: status?.statusLabel ?? t.widgetVenue,
@@ -442,25 +432,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await readVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const isAdmin = venue.data.permission === "admin";
-      const [openingRules, overrides, templates, accessEntries, apiKeys] = await Promise.all([
-        venueService.openingRules.list(venue.data.id),
-        venueService.overrides.list(venue.data.id),
-        venueService.templates.list(venue.data.id),
-        isAdmin ? venueService.access.list(venue.data.id, venue.data.permission) : Promise.resolve([]),
-        isAdmin ? listVenueApiKeys(venue.data.id) : Promise.resolve([]),
-      ]);
-      return respond(
-        c,
-        ok({
-          venue: (await venueService.publicResources.projectVenues([venue.data]))[0]!,
-          openingRules: await venueService.publicResources.projectOpeningRules(openingRules),
-          overrides: await venueService.publicResources.projectOverrides(overrides),
-          templates: await venueService.publicResources.projectTemplates(templates),
-          accessEntries,
-          apiKeys,
-        }),
-      );
+      return respond(c, ok(await loadVenueSettingsContext(venue.data)));
     },
   )
   .get(
