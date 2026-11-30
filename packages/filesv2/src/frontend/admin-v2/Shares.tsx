@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -180,10 +180,20 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                       <span class="fa-trunc">{storageName(share)}</span>
                     </td>
                     <td class="fa-hide-det">
-                      <span class="fa-trunc">{share.createdBy}</span>
+                      <div class="fa-cell">
+                        <Show
+                          when={share.createdByKind}
+                          fallback={<Avatar name={share.createdBy} decorative />}
+                        >
+                          <span class="fa-sign" data-kind="bot" aria-hidden="true">
+                            <Icon name="robot" />
+                          </span>
+                        </Show>
+                        <span class="fa-trunc">{share.createdBy}</span>
+                      </div>
                     </td>
                     <td data-num="">{f.count(share.accessCount)}</td>
-                    <td class="fa-muted fa-tab fa-hide-det">{share.lastAccessedAt ? f.when(share.lastAccessedAt) : "—"}</td>
+                    <td class="fa-muted fa-tab fa-hide-det">{share.lastAccessedAt ? f.short(share.lastAccessedAt) : "—"}</td>
                     <td class="fa-tab">{expiry(share)}</td>
                     <td data-end="">
                       <Show when={share.state === "active"}>
@@ -301,7 +311,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                     {uploadReason(upload.error)}
                   </span>
                 </td>
-                <td class="fa-muted fa-tab">{f.when(upload.updatedAt)}</td>
+                <td class="fa-muted fa-tab">{f.short(upload.updatedAt)}</td>
               </tr>
             )}
           </For>

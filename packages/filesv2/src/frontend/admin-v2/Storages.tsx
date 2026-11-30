@@ -695,7 +695,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 <td data-fit="">
                   <code class="fa-muted">{row.originalPath}</code>
                 </td>
-                <td class="fa-muted fa-tab">{f.when(row.createdAt)}</td>
+                <td class="fa-muted fa-tab">{f.short(row.createdAt)}</td>
                 <td>
                   <Show when={row.state === "pending"}>
                     <State tone="run">{t().archiving}</State>
@@ -848,7 +848,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <td data-num="" class="fa-muted">
                       {entry.directory ? "—" : f.bytes(entry.size)}
                     </td>
-                    <td class="fa-muted fa-tab">{f.when(entry.modified)}</td>
+                    <td class="fa-muted fa-tab">{f.short(entry.modified)}</td>
                     <td data-end="">
                       <Show when={!entry.directory}>
                         <span class="fa-ra">

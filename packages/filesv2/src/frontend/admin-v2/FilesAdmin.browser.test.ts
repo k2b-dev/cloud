@@ -57,7 +57,7 @@ const admin = {
   managesGroupIds: [],
   ipa: null,
 };
-const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates, ...fixtures.activityStates };
+const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates, ...fixtures.activityStates, ...fixtures.machineStates };
 type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof admin } };
 const server = new Hono<Env>()
   .use(async (c, next) => {
@@ -142,6 +142,9 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   },
   "aktivitaet-leer": async (page) => {
     await page.getByText("Nichts gefunden").waitFor({ state: "visible" });
+  },
+  maschinen: async (page) => {
+    await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
   },
   fehler: async (page) => {
     await page.getByText("Filegate ist nicht erreichbar").waitFor({ state: "visible" });

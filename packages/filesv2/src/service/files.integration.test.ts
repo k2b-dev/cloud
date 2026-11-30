@@ -746,6 +746,8 @@ suite("Files service and durable bindings", () => {
     await migrateAudit();
     await sql`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS avatar_hash text`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    // the administration's template list names service accounts that may use a template, as the platform keeps them
+    await sql`CREATE TABLE IF NOT EXISTS auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text)`.simple();
     await migratePosix();
     await sql`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.service_account_groups(service_account_id uuid,group_id uuid)`.simple();

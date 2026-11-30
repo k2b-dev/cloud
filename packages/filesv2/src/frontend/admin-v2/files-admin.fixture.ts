@@ -409,3 +409,43 @@ export const activityStates: Record<string, () => FilesAdminData> = {
     initial: { filters: { baseId: bases[3]!.id, when: "today" }, page: activityPage([]) },
   }),
 };
+
+const machine = (name: string, kind: "agent" | "standalone", state: string) => ({
+  id: crypto.randomUUID(),
+  baseId: crypto.randomUUID(),
+  owner: { id: crypto.randomUUID(), name, kind },
+  area: "cloud" as const,
+  state,
+});
+export const machineStorages = [
+  machine("Rechnungs-Agent", "agent", "active"),
+  machine("Scanner Empfang", "standalone", "active"),
+  machine("Backup-Prüfer", "agent", "pending"),
+  machine("Wetter-Import", "standalone", "active"),
+];
+export const machineStates: Record<string, () => FilesAdminData> = {
+  maschinen: () => ({
+    view: "storages",
+    location: at({ view: "machines", open: machineStorages[0]!.id }),
+    result: result([]),
+    archives: null,
+    browse: null,
+    machines: {
+      storages: { items: machineStorages, next: null },
+      grants: {
+        items: [
+          {
+            id: crypto.randomUUID(),
+            principal: { type: "service_account", serviceAccountId: machineStorages[0]!.owner.id },
+            permission: "write",
+            path: "",
+            displayName: "Rechnungs-Agent",
+            serviceAccountKind: "agent",
+          },
+          { id: crypto.randomUUID(), principal: { type: "group", groupId: crypto.randomUUID() }, permission: "read", path: "Ausgang", displayName: "Buchhaltung" },
+        ],
+        next: null,
+      },
+    },
+  }),
+};

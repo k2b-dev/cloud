@@ -247,7 +247,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                             {(text) => <span class="fa-trunc">{text()}</span>}
                           </Show>
                         </td>
-                        <td class="fa-muted fa-tab">{f.when(template.updatedAt)}</td>
+                        <td class="fa-muted fa-tab">{f.short(template.updatedAt)}</td>
                         <td data-end="">
                           <span class="fa-ra">
                             <Button variant="ghost" onClick={() => void editAccess(template)}>

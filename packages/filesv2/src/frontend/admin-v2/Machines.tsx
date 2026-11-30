@@ -195,7 +195,7 @@ export default function Machines(props: MachinesData & { location: AdminLocation
                       <Button variant="ghost" icon="x" label={t().close} href={href({ open: undefined })} />
                     </div>
                   </div>
-                  <p class="fa-hint fa-problem" data-tone="warn">
+                  <p class="fa-hint fa-small">
                     {t().ownershipNoAccess}
                   </p>
                 </div>
