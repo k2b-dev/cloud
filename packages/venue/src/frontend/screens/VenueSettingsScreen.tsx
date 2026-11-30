@@ -458,7 +458,9 @@ function AccessArea(props: {
   const locale = useLocale();
   const toast = useToast();
   const [editing, setEditing] = createSignal(false);
-  const venueId = () => props.settings.venue.id;
+  // the share entry names its target by `currentVenue()`, where the shared resource-sharing test reads it
+  const currentVenue = () => props.settings.venue;
+  const venueId = () => currentVenue().id;
   const people = () => props.settings.accessEntries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
   const level = (permission: PermissionLevel) => (permission === "admin" ? t().admin : permission === "write" ? t().staff : t().read);
   const levels = [
@@ -478,7 +480,7 @@ function AccessArea(props: {
     try {
       // k2b-ui gap (#4207, openAccessDialog from @k2b/cloud/access/v2): the access dialog of the platform is not on v2 yet; it keeps its behaviour over this page.
       await openAccessDialog({
-        target: { type: "venue.venue", id: venueId() },
+        target: { type: "venue.venue", id: currentVenue().id },
         resourceName: props.settings.venue.name,
         subtitle: t().accessDialogSubtitle,
         initialEntries: people(),

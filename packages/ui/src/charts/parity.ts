@@ -884,7 +884,7 @@ export const chartParity: readonly ChartParityRow[] = [
     feature: "Venue",
     proof: {
       file: "packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts",
-      test: "ratings per day name the day and count the ratings as a whole number",
+      test: "with the counts of the days the rating tooltip also says how many ratings came, as a whole number",
     },
     spec: line,
   },
