@@ -78,11 +78,11 @@ const columns = [
 import { ok } from "../result";
 import { type FinanceResult, total, validate } from "./common";
 import { type DatevBatch, DatevBatchSchema, type DatevHeader, DatevHeaderSchema } from "./datev-contracts";
+import { encodeDatev, quoted, writeDatevHeader } from "./datev-csv";
+import { accountLabels, masterData } from "./datev-master";
 
 export type DatevFile = { bytes: Uint8Array; rowCount: number; debitTotal: string; creditTotal: string };
 
-const quoted = (value: string) => `"${value.replaceAll('"', '""')}"`;
-const compactDate = (value: string) => value.replaceAll("-", "");
 const datevDate = (value: string) => `${value.slice(8, 10)}${value.slice(5, 7)}`;
 
 /** DATEV 700/13 EUR serialization. No application identities or side effects. */
@@ -90,40 +90,7 @@ function serialize(input: DatevBatch): FinanceResult<DatevFile> {
   const checked = validate(DatevBatchSchema, input);
   if (!checked.ok) return checked;
   const batch = checked.data;
-  const timestamp = batch.createdAt.replace(/[-:TZ.]/g, "");
-  const header = [
-    quoted("EXTF"),
-    "700",
-    "21",
-    quoted("Buchungsstapel"),
-    "13",
-    timestamp,
-    "",
-    quoted("RE"),
-    quoted(""),
-    quoted(""),
-    batch.consultantNumber,
-    batch.clientNumber,
-    compactDate(batch.fiscalYearStart),
-    String(batch.accountLength),
-    compactDate(batch.periodStart),
-    compactDate(batch.periodEnd),
-    quoted(batch.label),
-    quoted(""),
-    "1",
-    "0",
-    batch.finalize ? "1" : "0",
-    quoted("EUR"),
-    "",
-    quoted(""),
-    "",
-    "",
-    quoted(""),
-    "",
-    "",
-    quoted(""),
-    quoted(batch.applicationInformation ?? ""),
-  ];
+  const header = writeDatevHeader(batch, { category: "21", name: "Buchungsstapel", version: "13" }, batch);
   const lines = batch.rows.map((row) => {
     const fields: string[] = Array.from({ length: columns.length }, () => "");
     fields[0] = row.amount.replace(".", ",");
@@ -145,7 +112,7 @@ function serialize(input: DatevBatch): FinanceResult<DatevFile> {
     return fields.join(";");
   });
   return ok({
-    bytes: new TextEncoder().encode(`\uFEFF${[header.join(";"), columns.join(";"), ...lines].join("\r\n")}\r\n`),
+    bytes: encodeDatev([header, columns.join(";"), ...lines]),
     rowCount: batch.rows.length,
     debitTotal: total(batch.rows.filter((row) => row.direction === "S").map((row) => row.amount)),
     creditTotal: total(batch.rows.filter((row) => row.direction === "H").map((row) => row.amount)),
@@ -153,6 +120,8 @@ function serialize(input: DatevBatch): FinanceResult<DatevFile> {
 }
 
 export const datev = {
+  masterData,
+  accountLabels,
   validateHeader: (input: unknown): FinanceResult<DatevHeader> => validate(DatevHeaderSchema, input),
   validate: (input: unknown): FinanceResult<DatevBatch> => validate(DatevBatchSchema, input),
   serialize,

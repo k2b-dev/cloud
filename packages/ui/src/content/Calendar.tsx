@@ -1129,7 +1129,9 @@ const CalendarHeader = <V extends string>(props: {
 
   return (
     <header class="k2b-calendar-header" data-view-switcher={props.owner.viewSwitcher === false ? "false" : undefined}>
+      {/* "Today ‹ › title": the title comes last, so a longer one never moves Today or the arrows. */}
       <div class="k2b-calendar-header__navigation">
+        {todayButton()}
         {navButton(previous, "ti-chevron-left", props.labels.previous, -1)}
         {navButton(next, "ti-chevron-right", props.labels.next, 1)}
         <div class="k2b-calendar-header__title">
@@ -1148,7 +1150,6 @@ const CalendarHeader = <V extends string>(props: {
         <div class="k2b-calendar-header__content">{props.owner.toolbarContent}</div>
       </Show>
       <div class="k2b-calendar-header__actions">
-        {todayButton()}
         <Show when={props.owner.viewSwitcher !== false}>
           <Show
             when={!props.owner.onViewChange && props.owner.getViewHref}
