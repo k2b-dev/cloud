@@ -90,7 +90,9 @@ import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
 import { bridgeSkillReadQuery } from "./bridge.test-fixture";
+import { CodeDatabaseRequestSchema } from "./database-contract";
 import { CodeFileRefSchema } from "./file-ref";
+import { kvRuntime } from "./kv.test-fixture";
 import { CodeRunTokenClaimsSchema, type CodeRunTokenInput, signCodeRunToken, verifyCodeRunToken } from "./run-token";
 import { RUNNER_PATHS, type RunnerCallRequest, type RunnerJsonValue } from "./runner-protocol";
 
@@ -965,6 +967,29 @@ suiteFor(
     const token = await signCodeRunToken(first, { issuer, signer, now, deadlineAt: now.getTime() + 300000 });
     await error({ operation: "db.query", input: { sql: "SELECT 1" }, token }, "runner_lease_lost", 409, 409);
     expect(dbCalls).toHaveLength(before);
+  });
+
+  test("kv uses the authorized database bridge, shares quota errors and refuses paused Code", async () => {
+    await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
+    const { kv } = await kvRuntime({
+      call: async (operation, input) => {
+        const response = await send({ operation, input: z.json().parse(input) });
+        const result = await response.json();
+        if (!result.ok) throw Object.assign(new Error(result.error.code), result.error);
+        return result.data;
+      },
+    });
+    dbResult = [];
+    expect(await kv.get("cursor")).toBeUndefined();
+    expect(dbCalls.map((call) => CodeDatabaseRequestSchema.parse(call.request).operation)).toEqual(["db.exec", "db.query"]);
+    expect(new Set(dbCalls.map((call) => call.namespace)).size).toBe(1);
+    dbFailure = "code_db_full";
+    await expect(kv.set("cursor", { position: 2 })).rejects.toMatchObject({ name: "CodeError", code: "code_db_full" });
+    dbFailure = null;
+    await sql`UPDATE code.codes SET state='paused' WHERE id=${claims.codeId}`;
+    const count = dbCalls.length;
+    await expect(kv.get("cursor")).rejects.toMatchObject({ name: "CodeError", code: "code_not_active" });
+    expect(dbCalls).toHaveLength(count);
   });
 
   test("database quota, result bytes and every DB call share the bridge budget", async () => {

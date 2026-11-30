@@ -178,6 +178,9 @@ export type KnownCodeErrorCode =
   | "code_job_output_limit"
   | "code_job_request_limit"
   | "code_job_time_limit"
+  | "code_kv_key"
+  | "code_kv_limit"
+  | "code_kv_value"
   | "code_mandate_mismatch"
   | "code_manifest_invalid"
   | "code_members_only"
@@ -346,6 +349,16 @@ export type CodeDatabase = {
   exec(sql: string, params?: readonly CodeDatabaseValue[]): Promise<{ changes: number }>;
   batch(statements: readonly CodeDatabaseStatement[]): Promise<{ changes: number }[]>;
 };
+
+/** JSON state in this Code's own database. Generic reads describe, but do not validate, stored values. */
+export type CodeKv = {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: CodeJsonValue): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Sorted keys with a literal, case-sensitive prefix; default and maximum limit: 85. */
+  list(prefix?: string, options?: { limit?: number }): Promise<string[]>;
+};
+export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
 
 /** Decision questions accept boolean as an alias for the historical noul spelling. */
 export type CodeDecisionQuestion =

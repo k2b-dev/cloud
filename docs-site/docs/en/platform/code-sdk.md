@@ -1499,10 +1499,54 @@ The [Code checker](/en/docs/platform/code-checker) consumes this generation
 manifest to produce the immutable `CodeVersionManifest`, source locations,
 permission changes, and the runner's ESM bundle.
 
+## Key-value
+
+Data that people should see or edit belongs in Grids. State that only the Code
+remembers for itself, such as sync positions, processed IDs, small caches and
+counters, belongs in `kv`, or in `db` when it needs SQL.
+
+```ts
+import { app, kv } from "@sdk";
+
+app.schedule({ cron: "0 8 * * *", name: "remember-run" }, async () => {
+  const previous = await kv.get<string>("last-run");
+  console.log({ previous });
+  await kv.set("last-run", new Date().toISOString());
+});
+export default app;
+```
+
+| Method | Result |
+| --- | --- |
+| `kv.get<T>(key)` | The JSON value, or `undefined` for a missing key; `T` describes the expected value without validating it |
+| `kv.set(key, value)` | Stores or replaces a JSON value; returns `Promise<void>` |
+| `kv.delete(key)` | Removes a key, including when already absent; returns `Promise<void>` |
+| `kv.list(prefix?, { limit? })` | Sorted keys with a literal, case-sensitive prefix; omitted prefix matches all keys |
+
+Keys are nonempty strings of at most 512 UTF-16 code units, the same string
+budget as a Cloud resource ID. A list prefix may be empty. Serialized JSON
+values use at most 8,192 UTF-8 bytes, one quarter of Code's 32 KiB maximum
+call input budget, leaving space for JSON escaping, SQL and the key. Cycles,
+`undefined` and non-finite numbers are rejected. Lists default to at most 85
+keys and accept integer limits from 1 to 85. This cap fits the database's
+256 KiB result budget even with maximum-length, JSON-escaped keys. A full list
+may be incomplete; use narrower prefixes or SQL for larger reads.
+Invalid keys, values and limits raise `CodeError` with `code_kv_key`,
+`code_kv_value` and `code_kv_limit` respectively.
+
+`kv` lazily creates the reserved table `__code_kv` in this Code's existing
+database. Do not change its schema or contents through SQL. It shares `db`'s
+storage quota, version lifetime, pause behavior, deletion and SQLite exports.
+Each operation spends one ordinary database bridge call, plus one schema call
+on the first operation in each run. Lower administrator call-input limits
+still apply. Reads are separate from writes: `get` followed by `set` is not
+atomic. Use `db.batch` with your own table for atomic SQL changes. Temporary
+`code_run` projects have neither `kv` nor `db`.
+
 ## Database
 
 Every lasting Code, personal or resource-owned, has its own SQLite database.
-Import `db` from `@sdk`. Cloud creates the database on its first call; checking,
+Import `db` or `kv` from `@sdk`. Cloud creates the database on its first call; checking,
 submitting and opening the Code page do not create it. Data survives new Code
 versions. Deleting the Code, or deleting its owner, also deletes its database.
 Code pages and `cld code show <code>` show storage used, the current limit and

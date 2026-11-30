@@ -1,40 +1,41 @@
-# Template: daily database counter
+# Template: remember the last run
 
-Personal Code that keeps a daily counter. Copy to `code.ts`, check, test and
-submit. The first database call creates the Code's database. Schema and data
-survive later versions. This counts runs, so **Run again** increments it again.
+Personal Code that remembers when it last ran. Copy to `code.ts`, check, test
+and submit. It keeps only its own state in `kv`; data people should see or
+edit belongs in Grids. The first `kv` call creates a table in the same
+Code-owned SQLite database as `db`. State survives later versions.
 
 <!-- check: personal -->
 ```ts
-import { app, db } from "@sdk";
+import { app, kv } from "@sdk";
 
-app.schedule({ cron: "0 8 * * *", timeZone: "UTC", name: "daily-counter", title: "Daily counter" }, async () => {
-  await db.exec("CREATE TABLE IF NOT EXISTS counts (day TEXT PRIMARY KEY, total INTEGER NOT NULL)");
-  const day = new Date().toISOString().slice(0, 10);
-  await db.batch([
-    { sql: "INSERT INTO counts(day, total) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET total = total + excluded.total", params: [day, 1] },
-  ]);
-  const rows = await db.query<{ day: string; total: number }>(
-    "SELECT day, total FROM counts ORDER BY day DESC LIMIT ?", [7],
-  );
-  console.log(rows);
+app.schedule({ cron: "0 8 * * *", timeZone: "UTC", name: "remember-run", title: "Remember the last run" }, async () => {
+  const previous = await kv.get<string>("last-run");
+  console.log({ previous });
+  await kv.set("last-run", new Date().toISOString());
 });
 export default app;
 ```
 
-Save this as `test/daily-counter.json`. Fixtures mock DB calls; they never create
-or change the real Code database.
+Save this as `test/remember-run.json`. The fixtures mock ordinary SQL calls;
+they never create or change the real database. The first call creates the
+helper table, the second reads the JSON text, and the third writes it.
 
+<!-- fixture -->
 ```json
 {
   "version": 1,
-  "name": "daily counter uses bound inputs",
+  "name": "remembers the last run",
   "now": 1794211200000,
   "seed": 7,
   "mocks": [
     {
       "operation": "db.exec",
       "target": null,
+      "input": {
+        "sql": "CREATE TABLE IF NOT EXISTS __code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        "params": []
+      },
       "replies": [
         {
           "ok": true,
@@ -45,26 +46,12 @@ or change the real Code database.
       ]
     },
     {
-      "operation": "db.batch",
-      "target": null,
-      "replies": [
-        {
-          "ok": true,
-          "data": [
-            {
-              "changes": 1
-            }
-          ]
-        }
-      ]
-    },
-    {
       "operation": "db.query",
       "target": null,
       "input": {
-        "sql": "SELECT day, total FROM counts ORDER BY day DESC LIMIT ?",
+        "sql": "SELECT value FROM __code_kv WHERE key = ?",
         "params": [
-          7
+          "last-run"
         ]
       },
       "replies": [
@@ -72,17 +59,35 @@ or change the real Code database.
           "ok": true,
           "data": [
             {
-              "day": "2026-11-09",
-              "total": 1
+              "value": "\"2026-11-08T08:00:00.000Z\""
             }
           ]
+        }
+      ]
+    },
+    {
+      "operation": "db.exec",
+      "target": null,
+      "input": {
+        "sql": "INSERT INTO __code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        "params": [
+          "last-run",
+          "\"2026-11-09T08:00:00.000Z\""
+        ]
+      },
+      "replies": [
+        {
+          "ok": true,
+          "data": {
+            "changes": 1
+          }
         }
       ]
     }
   ],
   "runs": [
     {
-      "entrypoint": "daily-counter",
+      "entrypoint": "remember-run",
       "expect": {
         "ok": true,
         "calls": [
@@ -90,10 +95,10 @@ or change the real Code database.
             "operation": "db.exec"
           },
           {
-            "operation": "db.batch"
+            "operation": "db.query"
           },
           {
-            "operation": "db.query"
+            "operation": "db.exec"
           }
         ]
       }
@@ -102,6 +107,5 @@ or change the real Code database.
 }
 ```
 
-Keep values in bound parameters, including text from outside Cloud. Use an
-application's capabilities for its domain records. This database belongs only
-to this Code; another Code cannot open it.
+A write does not make a later external effect idempotent. Give that effect its
+own stable retry key. For SQL and atomic updates, read [Data](../references/data.md).

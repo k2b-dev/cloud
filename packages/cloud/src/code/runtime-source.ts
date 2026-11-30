@@ -22,6 +22,56 @@ const db = Object.freeze({
   exec: (sql, params = []) => invoke("db.exec", { sql, params }),
   batch: statements => invoke("db.batch", { statements: statements.map(({ sql, params = [] }) => ({ sql, params })) }),
 });
+// One table in db, initialized only when a handler actually uses kv.
+let kvReady;
+function prepareKv() {
+  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS __code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    .catch(error => { kvReady = undefined; throw error; });
+}
+function kvKey(key, prefix = false) {
+  if (typeof key !== "string" || (!prefix && key.length === 0) || key.length > manifest.kvLimits.keyLength)
+    throw new CodeError("code_kv_key", 400, "Use a nonempty key of at most " + manifest.kvLimits.keyLength + " UTF-16 code units (a list prefix may be empty).");
+}
+const kv = Object.freeze({
+  async get(key) {
+    kvKey(key);
+    await prepareKv();
+    const rows = await db.query("SELECT value FROM __code_kv WHERE key = ?", [key]);
+    if (!rows.length) return undefined;
+    try { return JSON.parse(rows[0].value); }
+    catch { throw new CodeError("code_kv_value", 400, "The stored kv value is not valid JSON. Repair or delete it."); }
+  },
+  async set(key, value) {
+    kvKey(key);
+    let json;
+    try {
+      json = JSON.stringify(value, (_key, entry) => {
+        if (entry === undefined || ["bigint", "function", "symbol"].includes(typeof entry) ||
+            (typeof entry === "number" && !Number.isFinite(entry))) throw new Error("Not JSON");
+        return entry;
+      });
+    } catch { throw new CodeError("code_kv_value", 400, "Use a JSON-serialisable kv value without cycles, undefined or non-finite numbers."); }
+    if (new TextEncoder().encode(json).byteLength > manifest.kvLimits.valueBytes)
+      throw new CodeError("code_kv_value", 400, "The JSON kv value exceeds " + manifest.kvLimits.valueBytes + " UTF-8 bytes.");
+    await prepareKv();
+    await db.exec("INSERT INTO __code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
+  },
+  async delete(key) {
+    kvKey(key);
+    await prepareKv();
+    await db.exec("DELETE FROM __code_kv WHERE key = ?", [key]);
+  },
+  async list(prefix = "", options = {}) {
+    kvKey(prefix, true);
+    const limit = options?.limit === undefined ? manifest.kvLimits.listLimit : options.limit;
+    if (!options || typeof options !== "object" || Array.isArray(options) ||
+        !Number.isInteger(limit) || limit < 1 || limit > manifest.kvLimits.listLimit)
+      throw new CodeError("code_kv_limit", 400, "Use a kv list limit from 1 to " + manifest.kvLimits.listLimit + ".");
+    await prepareKv();
+    const rows = await db.query("SELECT key FROM __code_kv WHERE instr(key, ?) = 1 ORDER BY key COLLATE BINARY LIMIT ?", [prefix, limit]);
+    return rows.map(row => row.key);
+  },
+});
 // The loader binds the run-local output object, never a second bridge or credential.
 const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"].map(method => [method, (...args) => {
   if (!bridge?.logger) throw new CodeError("code_sdk_bridge_unbound");
@@ -218,7 +268,7 @@ const http = Object.freeze({
 const builtPages = new WeakSet();
 const __codeSdk = Object.freeze({
   markPage: page => { builtPages.add(page); return page; },
-  namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
+  namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;

@@ -540,6 +540,9 @@ export type KnownCodeErrorCode =
   | "code_job_output_limit"
   | "code_job_request_limit"
   | "code_job_time_limit"
+  | "code_kv_key"
+  | "code_kv_limit"
+  | "code_kv_value"
   | "code_mandate_mismatch"
   | "code_manifest_invalid"
   | "code_members_only"
@@ -708,6 +711,16 @@ export type CodeDatabase = {
   exec(sql: string, params?: readonly CodeDatabaseValue[]): Promise<{ changes: number }>;
   batch(statements: readonly CodeDatabaseStatement[]): Promise<{ changes: number }[]>;
 };
+
+/** JSON state in this Code's own database. Generic reads describe, but do not validate, stored values. */
+export type CodeKv = {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: CodeJsonValue): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Sorted keys with a literal, case-sensitive prefix; default and maximum limit: 85. */
+  list(prefix?: string, options?: { limit?: number }): Promise<string[]>;
+};
+export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
 
 /** Decision questions accept boolean as an alias for the historical noul spelling. */
 export type CodeDecisionQuestion =
@@ -1000,6 +1013,7 @@ export declare namespace jsx {
 export declare const secrets: Readonly<Record<string, CodeSecret>>;
 export declare const http: CodeHttp;
 export declare const db: CodeDatabase;
+export declare const kv: CodeKv;
 export declare const logger: CodeLogger;
 "
 `;
@@ -1007,7 +1021,7 @@ export declare const logger: CodeLogger;
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: runtime 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 const __codeSdk = (() => {
-const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}},"pageLimits":{"bytes":65536,"chartMarks":3840,"chartSeries":8,"chartValues":480,"columns":20,"depth":12,"details":100,"explorerViews":6,"fields":40,"follow":8,"nodes":256,"rows":200,"stats":6,"trend":60}};
+const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db or kv from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"kvLimits":{"keyLength":512,"listLimit":85,"valueBytes":8192},"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}},"pageLimits":{"bytes":65536,"chartMarks":3840,"chartSeries":8,"chartValues":480,"columns":20,"depth":12,"details":100,"explorerViews":6,"fields":40,"follow":8,"nodes":256,"rows":200,"stats":6,"trend":60}};
 const RESOURCE_ID_MAX = 512;
 const CODE_BOUND_CHAT_ID = "bound-chat";
 
@@ -1032,6 +1046,56 @@ const db = Object.freeze({
   query: (sql, params = []) => invoke("db.query", { sql, params }),
   exec: (sql, params = []) => invoke("db.exec", { sql, params }),
   batch: statements => invoke("db.batch", { statements: statements.map(({ sql, params = [] }) => ({ sql, params })) }),
+});
+// One table in db, initialized only when a handler actually uses kv.
+let kvReady;
+function prepareKv() {
+  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS __code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    .catch(error => { kvReady = undefined; throw error; });
+}
+function kvKey(key, prefix = false) {
+  if (typeof key !== "string" || (!prefix && key.length === 0) || key.length > manifest.kvLimits.keyLength)
+    throw new CodeError("code_kv_key", 400, "Use a nonempty key of at most " + manifest.kvLimits.keyLength + " UTF-16 code units (a list prefix may be empty).");
+}
+const kv = Object.freeze({
+  async get(key) {
+    kvKey(key);
+    await prepareKv();
+    const rows = await db.query("SELECT value FROM __code_kv WHERE key = ?", [key]);
+    if (!rows.length) return undefined;
+    try { return JSON.parse(rows[0].value); }
+    catch { throw new CodeError("code_kv_value", 400, "The stored kv value is not valid JSON. Repair or delete it."); }
+  },
+  async set(key, value) {
+    kvKey(key);
+    let json;
+    try {
+      json = JSON.stringify(value, (_key, entry) => {
+        if (entry === undefined || ["bigint", "function", "symbol"].includes(typeof entry) ||
+            (typeof entry === "number" && !Number.isFinite(entry))) throw new Error("Not JSON");
+        return entry;
+      });
+    } catch { throw new CodeError("code_kv_value", 400, "Use a JSON-serialisable kv value without cycles, undefined or non-finite numbers."); }
+    if (new TextEncoder().encode(json).byteLength > manifest.kvLimits.valueBytes)
+      throw new CodeError("code_kv_value", 400, "The JSON kv value exceeds " + manifest.kvLimits.valueBytes + " UTF-8 bytes.");
+    await prepareKv();
+    await db.exec("INSERT INTO __code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
+  },
+  async delete(key) {
+    kvKey(key);
+    await prepareKv();
+    await db.exec("DELETE FROM __code_kv WHERE key = ?", [key]);
+  },
+  async list(prefix = "", options = {}) {
+    kvKey(prefix, true);
+    const limit = options?.limit === undefined ? manifest.kvLimits.listLimit : options.limit;
+    if (!options || typeof options !== "object" || Array.isArray(options) ||
+        !Number.isInteger(limit) || limit < 1 || limit > manifest.kvLimits.listLimit)
+      throw new CodeError("code_kv_limit", 400, "Use a kv list limit from 1 to " + manifest.kvLimits.listLimit + ".");
+    await prepareKv();
+    const rows = await db.query("SELECT key FROM __code_kv WHERE instr(key, ?) = 1 ORDER BY key COLLATE BINARY LIMIT ?", [prefix, limit]);
+    return rows.map(row => row.key);
+  },
 });
 // The loader binds the run-local output object, never a second bridge or credential.
 const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"].map(method => [method, (...args) => {
@@ -1229,7 +1293,7 @@ const http = Object.freeze({
 const builtPages = new WeakSet();
 const __codeSdk = Object.freeze({
   markPage: page => { builtPages.add(page); return page; },
-  namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
+  namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;
@@ -1341,6 +1405,7 @@ export const work_shop = __codeSdk.namespaces["work_shop"];
 export const owner = __codeSdk.owner;
 export const app = __codeSdk.app;
 export const db = __codeSdk.db;
+export const kv = __codeSdk.kv;
 
 const __codePage = (() => {
   const components = new Set();
