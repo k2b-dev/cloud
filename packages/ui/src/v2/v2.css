@@ -508,6 +508,19 @@
 .k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
+/* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
+   top moves its content past them while they show (the sidebar a drawer, or put away): no row only for them. */
+.k2-ui .k2-ws-main:has(> [data-slot="top"]) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-collapse) {
+  position: absolute;
+  margin: 0;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px));
+}
+.k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-h-control) + 8px);
+}
 /* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
    column; while it is hidden, the column and its line are gone and the head's content stays past the button. The
    server renders the state, so nothing moves when the page comes alive. */

@@ -21,9 +21,9 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
-});
+}, 20_000);
 
-const withPage = async (width: number, start: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, start: boolean, run: (page: Page) => Promise<void>, side = false) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -31,7 +31,13 @@ const withPage = async (width: number, start: boolean, run: (page: Page) => Prom
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.evaluate((open) => Reflect.set(window, "__k2Start", open), start);
+    await page.evaluate(
+      ([open, nav]) => {
+        Reflect.set(window, "__k2Start", open);
+        Reflect.set(window, "__k2Side", nav);
+      },
+      [start, side] as const,
+    );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -81,7 +87,7 @@ test("at 1440 the top spans the list and its open detail, and keeps its place an
     await settled(page);
     expect((await boxes(page)).top).toEqual(closed.top);
   });
-});
+}, 20_000);
 
 test("a page that comes with an open detail draws the top across both from its first frame", async () => {
   await withPage(1024, true, async (page) => {
@@ -90,7 +96,7 @@ test("a page that comes with an open detail draws the top across both from its f
     expect(found.top!.right).toBe(found.main!.right);
     expect(found.detail!.top).toBeGreaterThanOrEqual(found.top!.bottom);
   });
-});
+}, 20_000);
 
 test("on the phone the top scrolls away with the list, and gives way while a detail is the page", async () => {
   await withPage(390, false, async (page) => {
@@ -107,4 +113,32 @@ test("on the phone the top scrolls away with the list, and gives way while a det
     expect(open.top).toBeNull();
     expect(open.detail).not.toBeNull();
   });
-});
+}, 20_000);
+
+test("with the sidebar as a drawer its button stands on the top's first line, and the top's words start past it", async () => {
+  await withPage(
+    900,
+    true,
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const box = (element: Element | null) => element?.getBoundingClientRect() ?? null;
+        const toggle = box(document.querySelector(".k2-ws-toggle"));
+        const top = box(document.querySelector('.k2-ws-main > [data-slot="top"]'));
+        // where the words themselves start, not their box
+        const text = document.querySelector('.k2-ws-main > [data-slot="top"] .k2-text')?.firstChild;
+        const range = document.createRange();
+        if (text) range.selectNodeContents(text);
+        const words = text ? range.getBoundingClientRect() : null;
+        const main = box(document.querySelector(".k2-ws-main"));
+        return { toggle, top, words, main };
+      });
+      expect(found.toggle!.width).toBeGreaterThan(0);
+      // no row only for the button: the top starts where the main column starts
+      expect(found.top!.top).toBe(found.main!.top);
+      expect(found.toggle!.bottom).toBeLessThanOrEqual(found.top!.bottom);
+      // the top's words stand past the button
+      expect(found.words!.left).toBeGreaterThanOrEqual(found.toggle!.right);
+    },
+    true,
+  );
+}, 20_000);
