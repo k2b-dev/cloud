@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, holdForRestore, previewSchema, releaseRestore, schemaVersions } from "./schema-change";
+import { applySchema, claimRestore, holdForRestore, previewSchema, releaseRestore, schemaVersions } from "./schema-change";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -187,7 +187,7 @@ export function schemaChangeSuite(host: Host) {
 
     test("while a restore holds the base, every write is refused, not lost; a crashed hold expires", async () => {
       const { base, mia } = await seeded();
-      await holdForRestore(base.store);
+      await holdForRestore(base.store, "r1");
       expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
       expect(await code(base.update(anna, "customer", mia, { tier: "b" }))).toBe("restoring");
       expect(
@@ -196,11 +196,18 @@ export function schemaChangeSuite(host: Host) {
         ),
       ).toBe("restoring");
       expect((await base.get("customer", mia))!.tier).toBe("a");
-      await releaseRestore(base.store);
+      // Only the restore that set the hold renews or releases it.
+      expect(await claimRestore(base.store, "r1")).toBe(true);
+      expect(await claimRestore(base.store, "r2")).toBe(false);
+      await releaseRestore(base.store, "r2");
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      await releaseRestore(base.store, "r1");
       expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("ok");
-      // A hold older than ten minutes is a restore that crashed; it holds nothing.
-      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('restoring', '2020-01-01T00:00:00.000Z')" }]);
+      // A hold that was not renewed in time is a restore that crashed: it holds nothing, and its restore cannot claim it.
+      await holdForRestore(base.store, "r3");
+      await base.store.transaction([{ sql: "UPDATE grids_meta SET value = '2020-01-01T00:00:00.000Z|r3' WHERE key = 'restoring'" }]);
       expect(await code(base.insert(anna, "customer", { name: "Ole" }))).toBe("ok");
+      expect(await claimRestore(base.store, "r3")).toBe(false);
     });
 
     test("a change based on an older schema is refused", async () => {

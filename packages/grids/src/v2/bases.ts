@@ -330,6 +330,8 @@ export const restoreBackup = async (
   const opened = await openBase(id, caller, "admin");
   if (!opened.ok) return opened;
   const stale = () => fail(err.conflict("The base changed in the meantime. Reload and try again."));
+  /** This restore's hold: only it renews, claims or releases the marker it set. */
+  const token = crypto.randomUUID();
   try {
     return await sql.begin(async (tx) => {
       await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
@@ -338,7 +340,7 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return stale();
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      await host.restore(id);
+      await host.restore(id, token);
       const restored = await GridsBase.open(await host.open(id), clock);
       const version = input.version + 1;
       await recordRestore(restored, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: `${id}:backup` });
@@ -358,8 +360,10 @@ export const restoreBackup = async (
     // Whatever step failed, the base takes writes again; a hold it cannot release expires on its own.
     await host
       .open(id)
-      .then(releaseRestore)
+      .then((store) => releaseRestore(store, token))
       .catch(() => undefined);
+    if (error instanceof GridsDbError && error.code === "restore_lapsed")
+      return fail({ code: "RESTORE_LAPSED", message: "The restore lost its hold on the base; nothing changed. Try again.", status: 409 });
     if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
     throw error;
   }

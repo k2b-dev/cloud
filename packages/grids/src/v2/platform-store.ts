@@ -1,6 +1,7 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { HOLD_SECONDS } from "../engine/ddl";
 import { unwrap } from "../engine/rsql-store";
-import { holdForRestore, releaseRestore } from "../engine/schema-change";
+import { claimRestore, holdForRestore, releaseRestore } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -27,6 +28,12 @@ const transport = async <T>(work: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** A base whose namespace is briefly away (a restore swaps it) is unavailable, not a broken statement. */
+const present = <T extends { ok: boolean; status?: number }>(result: T): T => {
+  if (!result.ok && result.status === 404) throw new GridsDbError("the base is not available right now", "unavailable");
+  return result;
+};
+
 /** One base = one namespace the platform places by the base id. */
 class PlatformBase implements BaseStore {
   constructor(
@@ -35,11 +42,11 @@ class PlatformBase implements BaseStore {
     private readonly host: PlatformHost,
   ) {}
   transaction(statements: Statement[]): Promise<Result[]> {
-    return transport(async () => unwrap(await this.db.query.transaction(statements), "unavailable").results as Result[]);
+    return transport(async () => unwrap(present(await this.db.query.transaction(statements)), "unavailable").results as Result[]);
   }
   query(sql: string, params: Statement["params"] = []) {
     return transport(
-      async () => (unwrap(await this.db.query.run({ sql, params }), "unavailable") as { data: Record<string, unknown>[] }).data,
+      async () => (unwrap(present(await this.db.query.run({ sql, params })), "unavailable") as { data: Record<string, unknown>[] }).data,
     );
   }
   exportFile() {
@@ -87,27 +94,46 @@ export class PlatformHost implements Host {
    * backup cannot be copied in. Base and backup are held first: a write meanwhile is refused ("restoring"), never
    * lost; the restored base stays held until the restore is recorded as a version.
    */
-  async restore(id: string): Promise<void> {
+  async restore(id: string, token: string, claim = claimRestore): Promise<void> {
     const slot = backupOf(id);
-    const aside = `${id}:restore`;
     // A missing backup refuses here, before anything changes.
     const backup = await this.open(slot);
     await backup.query("SELECT 1");
     const base = await this.open(id);
-    await holdForRestore(base);
-    await holdForRestore(backup);
+    await holdForRestore(base, token);
+    await holdForRestore(backup, token);
+    // The hold is renewed while the copies run; a renewal that fails shows at the claim before the swap.
+    const beat = setInterval(() => void claim(base, token).catch(() => undefined), (HOLD_SECONDS * 1000) / 4);
+    try {
+      await this.swap(id, token, base, claim);
+    } finally {
+      clearInterval(beat);
+    }
+  }
+
+  private async swap(id: string, token: string, base: BaseStore, claim: typeof claimRestore) {
+    const slot = backupOf(id);
+    const aside = `${id}:restore`;
     await this.remove(aside, { backup: false });
     const copy = async (from: string, to: string) => {
       const source = await this.database(from);
       await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
     };
     await copy(id, aside);
+    // Right before the base goes, the hold must still be this restore's: a lapsed hold may have let a write in
+    // after the copy above, so the restore stops here and the base stays as it is.
+    if (!(await claim(base, token))) {
+      await this.remove(aside, { backup: false });
+      // Release only this restore's own hold: the base takes writes again at once, another restore keeps its own.
+      for (const store of [base, await this.open(slot)]) await releaseRestore(store, token);
+      throw new GridsDbError("the hold on the base lapsed before the swap", "restore_lapsed");
+    }
     await this.remove(id, { backup: false });
     try {
       await copy(slot, id);
     } catch (error) {
       await copy(aside, id);
-      await releaseRestore(await this.open(id));
+      await releaseRestore(await this.open(id), token);
       throw error;
     }
     await this.remove(slot, { backup: false });

@@ -3,12 +3,23 @@ import { type BaseSchema, type Field, type ListField, stored, type Table } from 
 import type { Statement } from "./store";
 
 /**
+ * How long a restore marker holds without being renewed. The restore renews it every quarter of that (30 s). A write,
+ * and so the renewal, waits while rsql copies the base: measured on the test VM, 0.7 s for 256 MiB and 3.6 s for 1 GiB
+ * (the default `grids.v2_base_bytes`), so this holds for bases far larger than the default. Should a copy ever take
+ * longer, the claim before the swap fails and the restore stops without changing anything.
+ */
+export const HOLD_SECONDS = 120;
+/** The oldest marker time that still holds, as SQL. */
+export const holdFloor = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${HOLD_SECONDS} seconds')`;
+
+/**
  * Every write sets the actor context first (the stamp triggers refuse a row write without it). While a restore
  * holds the base, that first step is refused, so a write fails visibly instead of landing in a copy that is
- * about to be replaced. A marker older than 10 minutes is a crashed restore and holds nothing.
+ * about to be replaced. The marker is `<time>|<token>`: the restore renews it while it runs, and one that was not
+ * renewed for `HOLD_SECONDS` is a crashed restore and holds nothing.
  */
 export function restoreGuard(ifNotExists: "" | "IF NOT EXISTS "): string {
-  return `CREATE TRIGGER ${ifNotExists}grids_context_restoring BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'restoring' AND value > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 minutes')) BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
+  return `CREATE TRIGGER ${ifNotExists}grids_context_restoring BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'restoring' AND value > ${holdFloor}) BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
 }
 
 /**

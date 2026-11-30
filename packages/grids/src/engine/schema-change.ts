@@ -1,5 +1,5 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import { columnDef, restoreGuard, rowRules, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
+import { columnDef, holdFloor, restoreGuard, rowRules, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -419,18 +419,38 @@ export async function applySchema(
   return { version: plan.next.version, preview, backup };
 }
 
-/** Holds a base for a restore: every write is refused with "restoring" until `recordRestore` or `releaseRestore`. */
-export const holdForRestore = (store: BaseStore) =>
+const NOW_ISO = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/** Holds a base for the restore named `token`: every write is refused with "restoring" until it is released. */
+export const holdForRestore = (store: BaseStore, token: string) =>
   store.transaction([
     // A base made before the guard existed gets it here.
     { sql: restoreGuard("IF NOT EXISTS ") },
     {
-      sql: "INSERT INTO grids_meta (key, value) VALUES ('restoring', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      sql: `INSERT INTO grids_meta (key, value) VALUES ('restoring', ${NOW_ISO} || '|' || ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      params: [token],
     },
   ]);
 
-/** Lets writes in again after a restore that did not finish. */
-export const releaseRestore = (store: BaseStore) => store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = 'restoring'" }]);
+/**
+ * Renews the hold of `token` and says whether it still holds: false when it lapsed or another restore holds the
+ * base. One statement, so nothing can slip in between the check and the renewal.
+ */
+export const claimRestore = async (store: BaseStore, token: string): Promise<boolean> => {
+  const [renewed] = await store.transaction([
+    {
+      sql: `UPDATE grids_meta SET value = ${NOW_ISO} || '|' || ?1 WHERE key = 'restoring' AND value > ${holdFloor} AND substr(value, instr(value, '|') + 1) = ?1`,
+      params: [token],
+    },
+  ]);
+  return renewed?.changes === 1;
+};
+
+/** Lets writes in again after a restore that did not finish; only its own hold, never another restore's. */
+export const releaseRestore = (store: BaseStore, token: string) =>
+  store.transaction([
+    { sql: "DELETE FROM grids_meta WHERE key = 'restoring' AND substr(value, instr(value, '|') + 1) = ?", params: [token] },
+  ]);
 
 /**
  * After the base's backup came back in its place, the restore is a version of its own: `version` follows the one the

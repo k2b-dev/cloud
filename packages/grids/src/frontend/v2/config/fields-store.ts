@@ -94,7 +94,9 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     if (response.status === 503) return { ok: false, reason: t().changeFailed, retry: true };
     if (response.status !== 409) return { ok: false, reason: refusal(response) };
     const code = codeOf(await response.json().catch(() => undefined));
-    return code === "BASE_RESTORING" ? { ok: false, reason: t().baseRestoring, retry: true } : { ok: false, reason: refusal(response) };
+    if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
+    if (code === "RESTORE_LAPSED") return { ok: false, reason: t().restoreLapsed, retry: true };
+    return { ok: false, reason: refusal(response) };
   };
   const refusal = (response: { status: number }) => {
     if (response.status === 403) return t().fieldsNeedManage;

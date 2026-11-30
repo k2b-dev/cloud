@@ -370,11 +370,11 @@ describe("Grids v2 base directory", () => {
     const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
 
     // Held: a record write and a field change are refused with a reason; nothing changed.
-    await holdForRestore(writer.store);
+    await holdForRestore(writer.store, "probe");
     expect(await writer.insert(actor, "kunden", { name: "gehalten" }).then(() => "ok", codeOf)).toBe("restoring");
     const held = await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller);
     expect(held.ok ? "ok" : held.error.code).toBe("BASE_RESTORING");
-    await releaseRestore(writer.store);
+    await releaseRestore(writer.store, "probe");
 
     // A writer runs while the restore does: every write it was told about survives, in the base or in the new backup.
     const acknowledged: string[] = [];
@@ -400,6 +400,45 @@ describe("Grids v2 base directory", () => {
     // Afterwards the base takes writes again.
     await writer.insert(actor, "kunden", { name: "danach" });
     expect(await kept(await host.open(id))).toContain("danach");
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+  baseTest("a restore whose hold lapsed before the swap stops: the base, its data and its backup stay as they were", async () => {
+    const created = await createBase({ name: "Verfallen" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const name = { id: "name", name: "Name", type: "text" as const };
+    const note = { id: "notiz", name: "Notiz", type: "text" as const };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    const host = new PlatformHost(async () => 1_048_576);
+    const writer = await GridsBase.open(await host.open(id), frozenClock());
+    const actor = { id: `account:${anna.user.id}` };
+    await writer.insert(actor, "kunden", { name: "vorher", notiz: "alt" });
+    version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+    await writer.insert(actor, "kunden", { name: "nach der Änderung" });
+    const names = async (store: Awaited<ReturnType<PlatformHost["open"]>>) =>
+      (await store.query("SELECT name FROM kunden ORDER BY id")).map((row) => String(row.name));
+
+    // The claim right before the swap fails, as when the hold lapsed while the copies ran.
+    const lapsed = await host
+      .restore(id, "lapse", async () => false)
+      .then(
+        () => "restored",
+        (error: unknown) => (error instanceof GridsDbError ? error.code : String(error)),
+      );
+    expect(lapsed).toBe("restore_lapsed");
+    expect(await names(await host.open(id))).toEqual(["vorher", "nach der Änderung"]);
+    expect(must(await tableConfig(id, "kunden", anna.caller)).fields.map((f) => f.id)).toEqual(["name"]);
+    expect(await names(await host.open(`${id}:backup`))).toEqual(["vorher"]);
+    await expect((await host.open(`${id}:restore`)).query("SELECT 1")).rejects.toThrow();
+    // The aborted restore released its hold: the base takes writes at once, and the next restore brings the backup back.
+    await writer.insert(actor, "kunden", { name: "nach dem Abbruch" });
+    must(await restoreBackup(id, { version, before: version }, anna.caller));
+    expect(must(await tableConfig(id, "kunden", anna.caller)).fields.map((f) => f.id)).toEqual(["name", "notiz"]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });
