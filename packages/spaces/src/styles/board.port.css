@@ -162,6 +162,8 @@
   opacity: 0.4;
 }
 .sp-kc.sp-write {
+  /* WebKit keeps the prefixed property apart: without it a held card still selects its text on an iPad */
+  -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
