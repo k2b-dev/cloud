@@ -3,7 +3,9 @@ import { Empty, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
+import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import CalendarScreen from "../calendar/CalendarScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -107,7 +109,39 @@ const TilesPage = () => {
   );
 };
 
+const termine = "/app/grids/v2/werkstatt/termine";
+const CalendarPage = () => {
+  const fixture = calendarFixture(pick<CalendarVariant>(["plain", "worst", "empty"]));
+  return (
+    <HarnessFrame current="termine" primary={{ label: TERMINE.record, icon: "plus", href: `${termine}/neu` }}>
+      <CalendarScreen
+        table={TERMINE}
+        views={TERMINE.views}
+        view="woche"
+        week={TERMINE.week.start}
+        timeZone="Europe/Berlin"
+        now="2026-11-30T09:18:00.000Z"
+        paths={{
+          view: (id) => `${termine}?ansicht=${id}`,
+          kind: (kind) => `${termine}?ansicht=woche&art=${kind}`,
+          settings: `${termine}/konfiguration`,
+          newRecord: `${termine}/neu`,
+          newView: `${termine}?ansicht=neu`,
+          week: (day) => `${termine}?ansicht=woche&woche=${day}`,
+        }}
+        entries={fixture.entries}
+        legend={TERMINE.legend}
+        selected={fixture.selected}
+        onMove={(id, next) => {
+          document.body.dataset.moved = JSON.stringify({ id, start: next.start.toISOString(), end: next.end.toISOString() });
+        }}
+      />
+    </HarnessFrame>
+  );
+};
+
 const screens: Record<string, () => JSX.Element> = {
+  calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,
   export: () => <ExportScreen />,
   "import-running": () => <ImportScreen status="running" />,
