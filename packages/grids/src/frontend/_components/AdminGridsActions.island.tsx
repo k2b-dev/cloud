@@ -68,7 +68,7 @@ const AppAccessList = (props: { baseId: string; entries: ScopedAccessEntry[]; si
   props.signal?.addEventListener("abort", () => revoke.abort(), { once: true });
   // A section of the v2 access dialog: each app's own grant, revoked at once (it is not part of the dialog's draft).
   return (
-    <Section icon="apps" title={t().appAccess} count={entries().length} summary={t().appAccessDescription}>
+    <Section title={t().appAccess} count={entries().length} summary={t().appAccessDescription}>
       <For each={entries()}>
         {(entry) => (
           <Row
