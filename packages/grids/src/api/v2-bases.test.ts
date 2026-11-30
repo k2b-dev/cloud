@@ -39,6 +39,7 @@ test("off: every v2 base route answers 404 without touching access or data", asy
     ["POST", `/${id}/tables/kunden/fields/preview`, { version: 1, fields: [] }],
     ["PUT", `/${id}/tables/kunden/fields`, { version: 1, fields: [] }],
     ["PUT", `/${id}/groups`, { version: 1, groups: [] }],
+    ["POST", `/${id}/restore`, { version: 2, before: 2 }],
   ];
   for (const [method, path, body] of calls) expect((await request(method, path, body)).status, `${method} ${path}`).toBe(404);
 });

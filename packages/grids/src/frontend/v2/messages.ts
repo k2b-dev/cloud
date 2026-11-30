@@ -154,6 +154,7 @@ export const v2Messages = i18n.define({
       restoreDetail: "The table goes back to the fields and values it had before this version.",
       restore: "Restore",
       versionsOf: ({ table }: { table: string }) => `Versions of ${table}`,
+      restoredWords: ({ version }: { version: number }) => `Backup from before version ${version} restored`,
       // values in the dry run
       percent: ({ value }: { value: string }) => `${value} %`,
       // refusals of a schema change, worded from the API's codes
@@ -279,6 +280,7 @@ export const v2Messages = i18n.define({
       restoreDetail: "Die Tabelle hat danach wieder die Felder und Werte von vor dieser Version.",
       restore: "Zurückholen",
       versionsOf: ({ table }: { table: string }) => `Versionen von ${table}`,
+      restoredWords: ({ version }: { version: number }) => `Sicherung von vor Version ${version} zurückgeholt`,
       percent: ({ value }: { value: string }) => `${value} %`,
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",

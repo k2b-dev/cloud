@@ -14,7 +14,9 @@ const MAX_STATEMENTS = 97;
 /** What one schema change does, table by table. */
 export type SchemaStep =
   | { kind: "add_table" | "remove_table" | "edit_table"; table: string }
-  | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string };
+  | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string }
+  /** The whole base went back to its backup from before version `before`. */
+  | { kind: "restore"; before: number };
 
 /** What a schema change would do to the stored records, read before anything changes. */
 export type SchemaPreview = {
@@ -415,6 +417,27 @@ export async function applySchema(
   ]);
   base.schema = plan.next;
   return { version: plan.next.version, preview, backup };
+}
+
+/**
+ * After the base's backup came back in its place, the restore is a version of its own: `version` follows the one the
+ * base had before, so a stale screen cannot write over it; the history the backup does not know stays in the
+ * pre-restore copy, which is the new backup.
+ */
+export async function recordRestore(base: GridsBase, actor: Actor, opts: { version: number; before: number; backup: string }) {
+  const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+  const next = { ...parseSchema(JSON.parse(String(stored!.value))), version: opts.version };
+  const steps: SchemaStep[] = [{ kind: "restore", before: opts.before }];
+  await base.store.transaction([
+    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
+    {
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, ?)`,
+      params: [opts.version, actor.id, JSON.stringify(steps), JSON.stringify({ steps, backup: opts.backup, destructive: true })],
+    },
+    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(next)] },
+    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+  ]);
+  base.schema = next;
 }
 
 /** The versions of the schema, newest first. */

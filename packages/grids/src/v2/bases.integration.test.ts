@@ -12,7 +12,7 @@ import { applySchema } from "../engine/schema-change";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
-import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
+import { createBase, deleteBase, getBase, listBases, renameBase, restoreBackup } from "./bases";
 import { PlatformHost } from "./platform-store";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
@@ -287,6 +287,50 @@ describe("Grids v2 base directory", () => {
     expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen"] }]);
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+  baseTest("a removed field comes back with its values; the restore is a version, audited, and can itself be undone", async () => {
+    const created = await createBase({ name: "Zurück" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    const name = { id: "name", name: "Name", type: "text" as const };
+    const note = { id: "notiz", name: "Notiz", type: "text" as const };
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    const base = await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock());
+    await base.insert({ id: `account:${anna.user.id}` }, "kunden", { name: "Mia", notiz: "Stammkundin" });
+    const removed = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller));
+    version = removed.schemaVersion;
+    expect(removed.versions[0]).toMatchObject({ version, backup: true });
+
+    // Only Manage restores, only the newest backup, only from the version the screen shows.
+    must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }));
+    const sneak = await restoreBackup(id, { version, before: version }, ben.caller);
+    expect(sneak.ok ? 200 : sneak.error.status).toBe(403);
+    const older = await restoreBackup(id, { version, before: version - 1 }, anna.caller);
+    expect(older.ok ? 200 : older.error.status).toBe(409);
+    const stale = await restoreBackup(id, { version: version - 1, before: version }, anna.caller);
+    expect(stale.ok ? 200 : stale.error.status).toBe(409);
+
+    const restored = must(await restoreBackup(id, { version, before: version }, anna.caller));
+    expect(restored.schemaVersion).toBe(version + 1);
+    const back = must(await tableConfig(id, "kunden", anna.caller));
+    expect(back.fields.map((f) => f.id)).toEqual(["name", "notiz"]);
+    expect(back.versions[0]).toMatchObject({ version: version + 1, steps: [{ kind: "restore", before: version }], backup: true });
+    const reopened = await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock());
+    expect(await reopened.get("kunden", 1)).toMatchObject({ name: "Mia", notiz: "Stammkundin" });
+    const [audited] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.v2_base.restore' AND target_id = ${id}`;
+    expect(audited!.n).toBe(1);
+
+    // The state the restore replaced is the new backup: undoing the restore removes the field again.
+    const undone = must(await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller));
+    expect(undone.schemaVersion).toBe(version + 2);
+    expect(must(await tableConfig(id, "kunden", anna.caller)).fields.map((f) => f.id)).toEqual(["name"]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });

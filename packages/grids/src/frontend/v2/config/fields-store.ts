@@ -16,8 +16,8 @@ export type FieldsStore = {
   check(version: number, fields: Field[], changes: FieldChange[]): Promise<FieldsCheck>;
   /** `clearFailing`: the values a type change cannot convert become empty (the dialog's "leeren"). */
   save(version: number, fields: Field[], changes: FieldChange[], opts?: { clearFailing?: boolean }): Promise<FieldsSaved>;
-  /** Brings back the table as it was before a version; absent while the API cannot restore a backup. */
-  restore?(version: number): Promise<FieldsSaved>;
+  /** Brings back the backup from before version `made`; `version` is the schema version the screen shows. */
+  restore(version: number, made: number): Promise<FieldsSaved>;
 };
 
 /** A colour for a person's initials when Cloud gives none: the same for the same name. */
@@ -34,16 +34,14 @@ const when = (iso: string, t: V2Words, locale: string) => {
 /** A version's words from its first step on this table; the screen sets the field's name apart. */
 const wordsOf = (steps: V2TableConfig["versions"][number]["steps"], t: V2Words): SchemaVersion["words"] => {
   const first = steps[0];
+  if (first?.kind === "restore") return [t.restoredWords({ version: first.before ?? 0 }), "", ""];
   if (!first?.field) return [t.reorders, "", ""];
   if (first.kind === "add_field") return [`${t.newField} `, first.field.name, ""];
   if (first.kind === "remove_field") return [`${t.deleteField} `, first.field.name, ""];
   return ["", first.field.name, ""];
 };
 
-/**
- * A table's configuration from the API as the screens show it. Versions name no backup to bring back: restoring
- * one is not in the API yet, so the screens offer none.
- */
+/** A table's configuration from the API as the screens show it; the version with the base's backup offers it back. */
 export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string): TableConfig => {
   const last = config.versions[0];
   return {
@@ -62,7 +60,7 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
       by: { name: version.by.name, color: colourOf(version.by.name) },
       words: wordsOf(version.steps, t),
       at: when(version.at, t, locale),
-      backup: false,
+      backup: version.backup,
     })),
   };
 };
@@ -130,6 +128,18 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
         });
         if (!response.ok) return { ok: false, reason: refusal(response) };
         return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
+      } catch {
+        return { ok: false, reason: t().changeFailed };
+      }
+    },
+    async restore(version, made) {
+      try {
+        const restored = await client[":id"].restore.$post({ param: { id: base }, json: { version, before: made } });
+        if (!restored.ok) return { ok: false, reason: refusal(restored) };
+        // The table as the backup has it; a table the backup does not know is gone again.
+        const read = await client[":id"].tables[":table"].$get({ param: { id: base, table } });
+        if (!read.ok) return { ok: false, reason: t().changeFailed };
+        return { ok: true, config: tableConfigOf(await read.json(), t(), locale()) };
       } catch {
         return { ok: false, reason: t().changeFailed };
       }

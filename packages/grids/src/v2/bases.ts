@@ -5,9 +5,10 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
+import { recordRestore, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
-import { people, type V2Person } from "./people";
+import { actorIdOf, people, type V2Person } from "./people";
 import { PlatformHost } from "./platform-store";
 
 export type V2Base = {
@@ -273,6 +274,49 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
     return ok(await GridsBase.open(await host.open(id), clock));
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
+    throw error;
+  }
+};
+
+/**
+ * Bring back the backup from before version `before`, the base's newest destructive change; Manage is required.
+ * `version` is the schema version the caller saw. The base's row stays locked meanwhile, so two restores cannot
+ * interleave; the restore is a version of its own and the state it replaced is the new backup.
+ */
+export const restoreBackup = async (
+  id: string,
+  input: { version: number; before: number },
+  caller: BaseCaller,
+): Promise<Result<{ schemaVersion: number }>> => {
+  const opened = await openBase(id, caller, "admin");
+  if (!opened.ok) return opened;
+  const stale = () => fail(err.conflict("The base changed in the meantime. Reload and try again."));
+  try {
+    return await sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      // Read again under the lock: another restore may have finished while this one waited.
+      const base = await GridsBase.open(await host.open(id), clock);
+      if (base.schema.version !== input.version) return stale();
+      const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
+      if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
+      await host.restore(id);
+      const restored = await GridsBase.open(await host.open(id), clock);
+      const version = input.version + 1;
+      await recordRestore(restored, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: `${id}:backup` });
+      await audit.record(
+        {
+          action: "grids.v2_base.restore",
+          outcome: "allowed",
+          actor: { userId: userFromActor(caller.actor)?.id },
+          target: { type: "grids_v2_base", id },
+          metadata: { before: input.before, version },
+        },
+        tx,
+      );
+      return ok({ schemaVersion: version });
+    });
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
     throw error;
   }
 };

@@ -31,8 +31,8 @@ type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: Field
  * The tab "Felder" of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (parts 4 A, B, F and 6): the
  * fields in their order with their type in a few words and "Pflicht", the open field's editor beside them, "+ Feld"
  * with the field types in three groups, and every change kept in one draft until "Vorschau" opens the schema change
- * dialog. Changing makes a new version with a backup; where the store can restore one, the toast and "Versionen"
- * bring it back.
+ * dialog. Changing makes a new version with a backup; the toast and "Versionen" bring the backup back, and that
+ * restore is a version of its own.
  */
 export default function FieldsScreen(props: FieldsScreenProps) {
   const locale = useLocale();
@@ -118,8 +118,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     setChanged(config.changed);
   };
   const restoreTo = async (made: number) => {
-    const restored = await store.restore?.(made);
-    if (!restored) return;
+    const restored = await store.restore(version(), made);
     if (!restored.ok) return void toast(restored.reason, { status: "bad" });
     draft.saved(draftOf(restored.config.fields), draft.value());
     show(restored.config);
@@ -157,7 +156,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     // A new field gets its lasting id when it is saved; its editor closes rather than point to the draft's id.
     if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
     const made = saved.config.schemaVersion;
-    toast(t().versionSaved({ version: made }), { status: "ok", ...(store.restore ? { undo: () => void restoreTo(made) } : {}) });
+    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => void restoreTo(made) });
   };
   const addInstead = () => {
     const retype = pending()?.changes.find((change) => change.kind === "type");

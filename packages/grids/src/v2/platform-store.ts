@@ -80,9 +80,38 @@ export class PlatformHost implements Host {
   async importFile(): Promise<BaseStore> {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
+  /**
+   * Puts the base's backup in its place. The current state is copied aside first and becomes the new backup, so a
+   * restore can itself be undone; the base is replaced only once that copy exists, and gets it back when the
+   * backup cannot be copied in. Writes made while the restore runs (seconds) are not kept.
+   */
+  async restore(id: string): Promise<void> {
+    const slot = backupOf(id);
+    const aside = `${id}:restore`;
+    // A missing backup refuses here, before anything changes.
+    await (await this.open(slot)).query("SELECT 1");
+    await this.remove(aside, { backup: false });
+    const copy = async (from: string, to: string) => {
+      const source = await this.database(from);
+      await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
+    };
+    await copy(id, aside);
+    await this.remove(id, { backup: false });
+    try {
+      await copy(slot, id);
+    } catch (error) {
+      await copy(aside, id);
+      throw error;
+    }
+    await this.remove(slot, { backup: false });
+    await copy(aside, slot);
+    await this.remove(aside, { backup: false });
+  }
+
   /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
   async remove(id: string, opts = { backup: true }): Promise<void> {
-    if (opts.backup) await this.remove(backupOf(id), { backup: false });
+    // The backup and a copy an aborted restore left aside go with the base.
+    if (opts.backup) for (const extra of [backupOf(id), `${id}:restore`]) await this.remove(extra, { backup: false });
     const db = await this.database(id);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
