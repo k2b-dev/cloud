@@ -1541,8 +1541,10 @@ Invalid keys, values and limits raise `CodeError` with `code_kv_key`,
 `code_kv_value` and `code_kv_limit` respectively.
 
 The first `kv.set` lazily creates the reserved table `code_kv` in this Code's existing
-database. Do not change its schema or contents through SQL. It shares `db`'s
-storage quota, version lifetime, pause behavior, deletion and SQLite exports.
+database. `code_kv` is reserved: don't create, alter or drop a table with this
+name; read it only for debugging. Do not change its contents through SQL.
+It shares `db`'s storage quota, version lifetime, pause behavior, deletion and
+SQLite exports.
 `get`, `list` and `delete` first check whether the table exists: they use one
 database bridge call when absent and two when present. Missing values and
 tables return `undefined` or an empty list; deleting an absent table does nothing.

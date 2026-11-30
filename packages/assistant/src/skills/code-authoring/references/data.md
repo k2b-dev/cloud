@@ -29,9 +29,11 @@ prototype is allowed. Invalid keys, values and limits raise `code_kv_key`,
 `code_kv_value` and `code_kv_limit`. Lower administrator input limits still apply.
 See the [remembered-state template](../references/template-database.md).
 
-The reserved `code_kv` table lives in the same database as `db`. Leave it to
-the helper. The first `set` creates it. `get`, `list` and `delete` first check
-table existence and spend one bridge call when absent, two when present.
+The reserved `code_kv` table lives in the same database as `db`. `code_kv` is
+reserved: don't create, alter or drop a table with this name; read it only for
+debugging. Leave its contents to the helper. The first `set` creates it.
+`get`, `list` and `delete` first check table existence and spend one bridge call
+when absent, two when present.
 Reads issue only queries and preserve automatic retry eligibility. The first
 `set` per run spends two bridge calls, then later writes spend one.
 Fixtures can mock `db.exec` and `db.query` replies without matching the

@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
+import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { CODE_KV_LIMITS, type CodeDatabaseRequest, CodeDatabaseRequestSchema } from "./database-contract";
 import { generateCodeSdk } from "./generator";
@@ -109,47 +110,44 @@ test("kv list work stays bounded for late pages and missing prefixes among 400,0
   await kv.list("prefix/", { limit: 5, after: "prefix/199995" });
   await kv.list("other/", { limit: 5 });
   await kv.list("", { limit: 5, after: "tail/199995" });
-  // Bun does not expose SQLite's progress callback. Count executed VM instructions
-  // through Python's SQLite, including rows discarded before instr() is evaluated.
-  // This detects both an absent range end and a seek that restarts at the prefix.
-  const measured = Bun.spawnSync(
-    [
-      "python3",
-      "-c",
-      String.raw`
-import json, sqlite3, sys
-db = sqlite3.connect(":memory:")
-db.execute("CREATE TABLE code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-for prefix in ("prefix/", "tail/"):
-    db.execute("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<199999) INSERT INTO code_kv SELECT ? || printf('%06d', x), 'null' FROM n", (prefix,))
-results = []
-for request in json.load(sys.stdin):
-    steps = [0]
-    def step():
-        steps[0] += 1
-        return 0
-    db.set_progress_handler(step, 1)
-    params = {str(index + 1): value for index, value in enumerate(request["params"])}
-    keys = [row[0] for row in db.execute(request["sql"], params)]
-    db.set_progress_handler(None, 0)
-    results.append({"keys": keys, "steps": steps[0]})
-db.close()
-print(json.dumps(results))
-`,
-    ],
-    { stdin: Buffer.from(JSON.stringify(requests)), stdout: "pipe", stderr: "pipe", timeout: 10_000 },
-  );
-  expect({ exitCode: measured.exitCode, stderr: measured.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });
-  const pages = z.array(z.object({ keys: z.array(z.string()), steps: z.number() })).parse(JSON.parse(measured.stdout.toString()));
-  expect(pages.map((page) => page.keys)).toEqual([
-    ["prefix/199991", "prefix/199992", "prefix/199993", "prefix/199994", "prefix/199995"],
-    ["prefix/199996", "prefix/199997", "prefix/199998", "prefix/199999"],
-    [],
-    ["tail/199996", "tail/199997", "tail/199998", "tail/199999"],
-  ]);
-  // Fixed seek/setup work plus a generous 32 VM instructions per candidate key;
-  // the budget depends on the page size, never on the stored key count.
-  for (const page of pages) expect(page.steps).toBeLessThanOrEqual(128 + 32 * (5 + 1));
+  // Bun's node:sqlite API exposes SQL functions, so the counter runs in-process.
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.exec("CREATE TABLE code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    for (const prefix of ["prefix/", "tail/"])
+      database
+        .prepare(
+          "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<199999) INSERT INTO code_kv SELECT ? || printf('%06d', x), 'null' FROM n",
+        )
+        .run(prefix);
+    let visited = 0;
+    database.function("code_kv_visit", (_key) => {
+      visited++;
+      return 1;
+    });
+    const pages = requests.map((request) => {
+      if (request.operation !== "db.query") throw new Error("Expected query-only list");
+      // Count each candidate before residual filters, including keys discarded
+      // before instr(). Index constraints still bound the actual scan.
+      const instrumented = request.sql.replace(" WHERE ", " WHERE code_kv_visit(key) AND ");
+      expect(instrumented).not.toBe(request.sql);
+      const params = request.params.map((value) => (typeof value === "boolean" ? Number(value) : value));
+      visited = 0;
+      const rows = database.prepare(instrumented).all(...params);
+      expect(visited).toBeGreaterThanOrEqual(rows.length);
+      // The inclusive cursor seek may visit the cursor plus the five-key page.
+      expect(visited).toBeLessThanOrEqual(5 + 1);
+      return rows.map((row) => row.key);
+    });
+    expect(pages).toEqual([
+      ["prefix/199991", "prefix/199992", "prefix/199993", "prefix/199994", "prefix/199995"],
+      ["prefix/199996", "prefix/199997", "prefix/199998", "prefix/199999"],
+      [],
+      ["tail/199996", "tail/199997", "tail/199998", "tail/199999"],
+    ]);
+  } finally {
+    database.close();
+  }
 });
 
 test("kv enforces key, JSON byte and list bounds before spending bridge calls", async () => {
