@@ -4,6 +4,7 @@ import { closeCodeFileTransport, requestCodeFile, subscribeCodeFile } from "@k2b
 import { type RunnerFileRequest, RunnerFileRequestSchema } from "@k2b/cloud/code/runner";
 import { z } from "zod";
 import { requireCodeOutputLease } from "./output";
+import { settleCodeRequestRun } from "./request-settlement";
 import { codeSettings } from "./settings";
 
 export const CodeFileTransferSchema = z.object({
@@ -112,8 +113,7 @@ export async function openCodeFile(runId: string, deadlineAt: number, limit: num
               offered = setTimeout(() => {
                 // Commit cancellation before releasing the producer; its failure report must not win that race.
                 closed = "code_download_expired";
-                void import("./requests")
-                  .then(({ finishCodeRequest }) => finishCodeRequest(runId, "cancelled", "code_download_expired"))
+                void settleCodeRequestRun(runId, "cancelled", "code_download_expired")
                   .catch(() => console.error("code_download_cleanup_failed", { runId }))
                   .finally(() => owner.close("code_download_expired"));
               }, message.timeoutMs);

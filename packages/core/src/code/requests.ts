@@ -17,7 +17,7 @@ import { CodeDataError } from "./access";
 import { codeAdmissionLock } from "./admission";
 import type { CodeOwner } from "./contracts";
 import { type CodeFileTransfer, CodeFileTransferSchema, closeCodeFile } from "./file-channel";
-import { persistCodeOutput } from "./output";
+import { settleCodeRequestRun } from "./request-settlement";
 import { codeSettings } from "./settings";
 import { type CodeRow, codeRowOwner, findCode, insertCodeRun } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -201,28 +201,7 @@ export async function requestCodeRoute(input: {
 
 /** Release admission and erase transient request data only after the last file byte or cancellation. */
 export async function finishCodeRequest(runId: string, status: "complete" | "cancelled" | "failed" | "timeout", code?: string) {
-  const outcome =
-    code === "code_file_size_limit" || code === "code_download_expired"
-      ? code
-      : status === "cancelled"
-        ? "code_request_cancelled"
-        : status === "timeout"
-          ? "code_request_timeout"
-          : "code_file_transfer_failed";
-  // Transient visitor input/output never becomes the Code page's retained payload. Calls keep their existing audit contract.
-  const streaming = await sql.begin(async (db) => {
-    const [run] = await db<
-      { generation: number; console_output: unknown; streaming: boolean }[]
-    >`SELECT generation,console_output,output::jsonb ? 'file' AS streaming FROM code.runs WHERE id=${runId}::uuid FOR UPDATE`;
-    if (run && run.console_output === null) await persistCodeOutput(runId, db, run.generation);
-    await db`UPDATE code.calls SET state='uncertain',ended_at=clock_timestamp(),result='{"ok":false,"error":{"code":"code_result_unknown"}}'::json
-        WHERE run_id=${runId}::uuid AND state='running'`;
-    await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE ${outcome} END WHEN state='failed' AND outcome IN('failed','code_file_transfer_failed') AND ${code === "code_file_size_limit"} THEN 'code_file_size_limit' ELSE outcome END,
-      state=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() OR ${status === "failed" || status === "complete"} THEN 'failed' ELSE 'cancelled' END ELSE state END,
-      ended_at=COALESCE(ended_at,clock_timestamp()),lease_expires_at=NULL,input='null'::jsonb,output=NULL WHERE id=${runId}::uuid`;
-    return run?.streaming;
-  });
-  if (streaming) await closeCodeFile(runId);
+  if (await settleCodeRequestRun(runId, status, code)) await closeCodeFile(runId);
 }
 
 export async function readCodeRequestReads(runId: string) {
