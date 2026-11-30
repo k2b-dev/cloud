@@ -4,6 +4,7 @@ import { activeAdminLink } from "./admin-active-link";
 import { buildAdminGroups } from "./admin-navigation";
 import { platformMessages } from "./platform-messages";
 import { getDisplayRuntimeContext, type RuntimeContext } from "./runtime";
+import { requireShellData } from "./shell-preload";
 
 type AdminNavContext = {
   get(key: "runtime"): RuntimeContext;
@@ -33,6 +34,7 @@ const v2Icon = (icon: string) => icon.replace(/^ti\s+/, "").replace(/^ti-/, "");
  * so a page hands it to its island.
  */
 export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavigationSection[] = []): NavProps => {
+  requireShellData(c);
   const locale = getLocale(c);
   const t = platformMessages.resolve([locale]).t;
   const url = new URL(c.req.raw.url);
