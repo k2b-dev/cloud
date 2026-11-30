@@ -182,8 +182,12 @@ Write the page as any web page. Scripts need the route option
   link to it with `<a href="./orders.csv">`.
 - `<meta http-equiv="refresh" content="5">` reloads the page, for an export that
   is still being prepared.
-- `confirm()`, `alert()`, `prompt()` work. A message after an action belongs in
-  the page the route returns (`.notice`).
+- `confirm()` and `alert()` show Cloud's dialog and notice. Ask inside a click
+  or submit handler, such as `<form onsubmit="return confirm('Delete?')">`:
+  `confirm()` returns `false` at once, and when the viewer agrees Cloud
+  repeats that click or submit with `confirm()` returning `true`. `prompt()`
+  returns `null`; ask with a form. A message after an action belongs in the
+  page the route returns (`.notice`).
 - Other sites, other Codes and the rest of the Cloud are not reachable from the
   page. Do that on the server, in a route. `location.href`/`location.reload()`
   do not navigate; use links, forms or the refresh tag.

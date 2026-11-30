@@ -42,13 +42,14 @@ test("every message is checked against the contract: shape, kind, sizes and extr
     fetchMessage,
     { type: "abort", id: 1 },
     { type: "navigate", url: `${origin}/code/c_page/`, method: "GET", contentType: "text/plain", body: "" },
+    { type: "confirm", id: 2, text: "Sure?" },
+    { type: "alert", text: "Saved" },
   ];
   for (const message of valid) expect(CodeFrameMessageSchema.safeParse(message).success).toBe(true);
   const invalid = [
     null,
     "ready",
     { type: "toast", text: "x", tone: "ok" },
-    { type: "confirm", id: 2, text: "Sure?" },
     { type: "download", rows: [], format: "csv", name: "x" },
     { type: "ready", extra: true },
     { type: "height", px: Number.NaN },
@@ -57,6 +58,9 @@ test("every message is checked against the contract: shape, kind, sizes and extr
     { ...fetchMessage, contentType: "multipart/form-data" },
     { ...fetchMessage, body: "x".repeat(CODE_FRAME_LIMITS.requestBytes + 1) },
     { ...fetchMessage, id: 1.5 },
+    { type: "confirm", id: 2, text: "x".repeat(CODE_FRAME_LIMITS.questionChars + 1) },
+    { type: "confirm", text: "Sure?" },
+    { type: "alert", text: "x", tone: "bad" },
     { ...fetchMessage, headers: { Cookie: "x" } },
     { type: "navigate", url: "x".repeat(CODE_FRAME_LIMITS.urlBytes + 1), method: "GET", contentType: "text/plain", body: "" },
   ];
