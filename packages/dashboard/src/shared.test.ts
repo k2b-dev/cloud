@@ -310,6 +310,20 @@ test("stored settings tolerate invalid members and bound title snapshots", () =>
   );
 });
 
+test("stored boards cannot exceed the widget stream byte budget", () => {
+  const board = Array.from({ length: 6 }, (_, index) => ({
+    id: `tile-${index}`,
+    key: "demo/query",
+    size: "small" as const,
+    settings: { choice: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES) },
+  }));
+  expect(normalizeDashboardBoard(board)).toBeNull();
+  expect(normalizeDashboardBoard(board.slice(0, 1))).toEqual(board.slice(0, 1));
+  // UTF-8 bytes and JSON escaping count, not the number of JavaScript characters.
+  const escaped = board.slice(0, 1).map((entry) => ({ ...entry, settings: { choice: "\u0001".repeat(CAPABILITY_MAX_REQUEST_BYTES) } }));
+  expect(normalizeDashboardBoard(escaped)).toBeNull();
+});
+
 test("split and restore keep whole unavailable entries and drop extra instances without settings", () => {
   const board: DashboardBoardEntry[] = [
     { id: "one", key: "a/one", size: "small", settings: { space: { type: "spaces.space", id: "a", title: "Home" } } },

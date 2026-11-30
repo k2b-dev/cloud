@@ -165,6 +165,9 @@ Use `streamWidgets()` from `@k2b/cloud/browser/widgets` with
 It posts board entries to `POST /api/widgets/v1`. Each entry has a unique ID;
 its key is `<appId>/<queryLocalId>`. Resource settings use `{ type, id }`
 references; Core sends their IDs to the Query's string input fields.
+Boards contain at most 100 entries and must fit the existing
+`WIDGET_REQUEST_MAX_BYTES` stream budget. Saving refuses a board that could
+not be sent in one request, including JSON escaping and UTF-8 bytes.
 
 The NDJSON stream starts with `start`, yields one `widget` line per entry as
 it finishes, and ends with `done`. Successful capability entries carry

@@ -15,6 +15,15 @@ const entry = { id: "one", key: "weather/current", size: "small" as const };
 const accepts = (board: unknown[]) => SettingsSchema.safeParse({ board }).success;
 
 describe("dashboard save validation", () => {
+  test("rejects boards whose combined settings exceed the widget stream budget", () => {
+    const board = Array.from({ length: 6 }, (_, index) => ({
+      ...entry,
+      id: `tile-${index}`,
+      settings: { choice: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES) },
+    }));
+    expect(accepts(board)).toBeFalse();
+    expect(accepts(board.slice(0, 1))).toBeTrue();
+  });
   test("rejects duplicate ids and accepts different ids for one key", () => {
     expect(accepts([entry, { ...entry, key: "spaces/today" }])).toBeFalse();
     expect(accepts([entry, { ...entry, id: "two" }])).toBeTrue();

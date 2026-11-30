@@ -20,6 +20,7 @@ import {
   DASHBOARD_MAX_SHORTCUTS,
   DASHBOARD_MAX_TITLE_LENGTH,
   type DashboardBoardEntry,
+  dashboardBoardFitsWidgetRequest,
   hasWidgetSettings,
   isSafeDashboardShortcutHref,
   normalizeDashboardShortcutHref,
@@ -99,6 +100,7 @@ export const SettingsSchema = z.object({
     )
     .max(DASHBOARD_MAX_ITEMS)
     .refine((board) => new Set(board.map((entry) => entry.id)).size === board.length, "Board entry ids must be unique.")
+    .refine(dashboardBoardFitsWidgetRequest, "Board exceeds the widget request byte budget.")
     .nullable(),
 });
 

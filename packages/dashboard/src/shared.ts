@@ -7,6 +7,7 @@ import {
   fitWidgetSize,
   isDashboardWidgetSize,
   WIDGET_KEY_MAX_LENGTH,
+  WIDGET_REQUEST_MAX_BYTES,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettings,
   type WidgetSettingsDeclaration,
@@ -202,7 +203,7 @@ export const normalizeDashboardBoard = (value: unknown): DashboardBoardEntry[] |
     board.push({ id, key: key.trim(), size, ...(settings ? { settings } : {}) });
     if (board.length === DASHBOARD_MAX_ITEMS) break;
   }
-  return board;
+  return dashboardBoardFitsWidgetRequest(board) ? board : null;
 };
 
 /** Whether a widget offers settings. Only such a widget can be on a board more than once. */
@@ -256,6 +257,12 @@ export const widgetRequestSettings = (settings: DashboardEntrySettings | undefin
     Object.entries(settings).map(([name, value]) => [name, typeof value === "object" ? { type: value.type, id: value.id } : value]),
   );
 };
+
+/** A saved board must fit the stream's existing byte budget, including escaped Query field and enum values. */
+export const dashboardBoardFitsWidgetRequest = (board: readonly DashboardBoardEntry[]): boolean =>
+  new TextEncoder().encode(
+    JSON.stringify({ widgets: board.map(({ id, key, size, settings }) => ({ id, key, size, settings: widgetRequestSettings(settings) })) }),
+  ).byteLength <= WIDGET_REQUEST_MAX_BYTES;
 
 export const normalizeDashboardSettings = (value: unknown): DashboardSettings => {
   const raw = record(value);
