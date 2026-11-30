@@ -519,7 +519,7 @@ the return to the tab reloads a following page.
 
 A page is limited to 64 KiB, 256 blocks and 12 levels of nesting. A table has at most
 200 rows and 20 columns; a form has at most 40 fields. Portable chart budgets
-are eight series, 200 values per series and 1,600 marks. Request and response
+are eight series, 480 values per series and 3,840 marks, as in Gustav's charts. Request and response
 limits still apply to the complete envelope.
 
 ### Where a page appears
