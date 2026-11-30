@@ -18,6 +18,12 @@ A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so 
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## A settings page
+
+Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+
+<Example recipe="settings-page" height="720" default="Changed" />
+
 ## Settings with more than text
 
 The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. The values live in a `createDraft`; a change brings the `UnsavedBar`. Switch the state: nothing set yet, every control locked while a save runs or for a person who may only read, and one change not saved yet.
@@ -60,6 +66,12 @@ Names one control with a label, a hint or an error, and "optional" or a unit, or
 
 <Props of="Field Field.Row" />
 
+### Setting
+
+One setting of a settings page: name and hint on the left, the control in a column of 300 px beside them, "geändert · vorher …" under it; one column on the phone.
+
+<Props of="Setting" />
+
 ### Input
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls.
@@ -92,7 +104,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of swatches, one Tab stop, the arrows move and Enter picks.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
 
 <Props of="ColorInput" />
 
@@ -131,6 +143,12 @@ One choice from a few options, all visible.
 Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
 
 <Props of="Rating" />
+
+### DangerZone
+
+The deeds of a settings page that cannot be taken back, at its end: deleting, handing over, archiving for good. A frame with a thin edge in the colour of wrong, a row per deed with its title, a sentence of what it removes and that it cannot be undone, and its button at the end in the colour of wrong. Its frame ends the section it closes, so that section draws no line under it. Ask with `Dialog.confirm` before the deed acts.
+
+<Props of="DangerZone DangerItem" />
 
 ## Not in v2 yet
 
