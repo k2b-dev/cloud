@@ -19,6 +19,7 @@ import {
 import { capabilityTimeoutMs, createCapabilityDeadline, withCapabilityRequestTimeout } from "../_internal/capability-timeout";
 import { getApp, getCapability, listApps } from "../_internal/registry";
 import { bindView } from "../blocks/bind";
+import { withoutForeignResultReferenceTitles } from "../blocks/references";
 import { validateBlocks } from "../blocks/validate";
 import { capabilityCallDigest, capabilityInvocationBody, normalizeCapabilityCall } from "../capabilities/calls";
 import { resolveCommandLink } from "../capabilities/command-link";
@@ -1127,7 +1128,13 @@ const runCapabilityDispatch = async (
     return settle(invalid, "uncertain");
   }
 
-  const body = upstreamBody.data as Record<string, unknown>;
+  // An app names only its own objects for the caller: Cloud drops the titles it wrote for other apps' objects before the
+  // result or the approval is stored or shown, and readers name those for each person who reads them
+  // (blocks/references.ts). A review binds its view into itself.
+  const body = withoutForeignResultReferenceTitles(upstreamBody.data, params.appId, params.review ? "envelope" : "data") as Record<
+    string,
+    unknown
+  >;
   if (!params.review && body.stream !== undefined) {
     const stream = CapabilityStreamSchema.safeParse(body.stream);
     const authority = params.authority;

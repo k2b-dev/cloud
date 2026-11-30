@@ -4,6 +4,11 @@ Use `money` for invoice calculations, credits, reconciliation, and CSV amounts.
 Values are plain JSON objects with a signed safe integer in minor units:
 `{ amount: 123456, currency: "EUR" }` means EUR 1,234.56.
 
+For quantities, unit prices, or formulas that need exact division before their
+final rounding, use [decimal](./decimal.md) from the same root entry.
+`decimal.fromMoney` and `decimal.toMoney` bridge the two APIs; Money's currency
+checks and safe-integer storage contract remain unchanged.
+
 ```ts
 import { money, type Money } from "@k2b/stdlib";
 

@@ -1,0 +1,336 @@
+/* PORT of the approved mockup accounts-v2-mockup v4, screen "ovw" (Accounts › Übersicht): its CSS (taste.css,
+   study-style.css .gsum, parts-style.css .dbody/.dsec/.tl, mock.css .prow2) nearly 1:1. Values map to @k2b/ui v2
+   tokens where one exists; the mockup's own numbers stay where none does: hero 30/34 px, statement padding 16/24 px,
+   figure 18 px, column gap 28 px, side column 340 px, section padding 20/18 px, row height 44 px, timeline rail
+   offsets. It reads tokens only and never names a v2 class. Scope: `.ao`, inside the screen's Canvas. */
+
+.ao {
+  container: ao / inline-size;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.ao :where(h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.ao :where(ul) {
+  list-style: none;
+}
+.ao :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.ao :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.ao b {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ao-muted {
+  color: var(--k2-n500);
+}
+
+/* ── the statement: hero figure, then only the figures with a way out ── */
+.ao-sum {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.ao-lead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.ao-hero {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 600;
+  color: var(--k2-app-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.ao-lead p {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--k2-n600);
+}
+.ao-figs {
+  margin-left: auto;
+  display: flex;
+  align-items: stretch;
+}
+.ao-figs > div {
+  padding: 0 24px;
+  border-left: 1px solid var(--k2-line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.ao-figs > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.ao-figs > div:last-child {
+  padding-right: 0;
+}
+.ao-figs dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.ao-figs dd {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.ao-figs dd small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.ao-figs a:hover small {
+  color: var(--k2-blue-ink);
+}
+
+/* a state: a dot and a word, toned only for what needs a hand */
+.ao-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ao-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.ao-warn {
+  color: var(--k2-warn-ink);
+}
+.ao-warn .ao-dot {
+  background: var(--k2-warn-dot);
+}
+.ao-bad {
+  color: var(--k2-bad);
+}
+.ao-bad .ao-dot {
+  background: var(--k2-bad-dot);
+}
+
+/* ── body: what is mine on the left, who changed what on the right ── */
+.ao-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  overflow: auto;
+}
+.ao-main {
+  padding: 4px 32px 24px;
+  min-width: 0;
+}
+.ao-side {
+  border-left: 1px solid var(--k2-line);
+  padding: 4px 24px 24px;
+  min-width: 0;
+}
+.ao-sec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.ao-sec:first-child {
+  border-top: 0;
+}
+.ao-sec h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ao-sec h3 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.ao-links {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 16px;
+  min-width: 0;
+}
+.ao-lnk {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.ao-lnk:hover {
+  text-decoration: underline;
+}
+
+/* a one-line row: sign, name strong, quiet words, an end */
+.ao-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.ao-row:first-of-type {
+  border-top: 0;
+}
+a.ao-row:hover .ao-nm {
+  color: var(--k2-blue-ink);
+}
+.ao-nm {
+  font-weight: 600;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+.ao-meta {
+  color: var(--k2-n500);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ao-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex: none;
+}
+.ao-mark {
+  --c: var(--k2-app);
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--c) 82%, var(--k2-n950));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+}
+.ao-quiet {
+  display: block;
+  padding-top: 10px;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}
+
+/* the history as quiet sentences on a rail */
+.ao-tl {
+  display: flex;
+  flex-direction: column;
+}
+.ao-tli {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  position: relative;
+}
+.ao-tl > li:not(:last-child) > .ao-tli::before {
+  content: "";
+  position: absolute;
+  left: 11.5px;
+  top: 34px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.ao-tli p {
+  line-height: 1.45;
+  color: var(--k2-n800);
+}
+.ao-tli small {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-n500);
+  margin-top: 1px;
+}
+a.ao-tli:hover p {
+  color: var(--k2-n950);
+}
+a.ao-tli:hover b {
+  color: var(--k2-blue-ink);
+}
+
+/* ── phone: the statement stacks, one column, the history under what is mine ── */
+@container ao (max-width: 760px) {
+  /* the run status head: its title above, the logs and the two links in a row under it */
+  .ao-sec[aria-labelledby="ao-runs"] h3 {
+    flex-wrap: wrap;
+  }
+  .ao-sec[aria-labelledby="ao-runs"] .ao-links {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .ao-sum {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  .ao-figs {
+    margin-left: 0;
+    width: 100%;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ao-figs > div {
+    padding: 0 16px 0 0;
+    border-left: 0;
+  }
+  .ao-figs dd {
+    font-size: 15px;
+  }
+  .ao-body {
+    display: block;
+  }
+  .ao-main,
+  .ao-side {
+    padding: 0 16px;
+  }
+  .ao-side {
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding-bottom: 90px;
+  }
+  .ao-meta.ao-wide {
+    display: none;
+  }
+}

@@ -23,6 +23,7 @@ The deliveries of the same customer. A `Band` in a tone carries the one statemen
 ### Section
 
 - A titled part of the page: "Anstehend", "Vorgänge", "Kontakt". A long title, such as a question, wraps.
+- `meta` adds a quiet note after the count, such as the day of a day list ("Today 5 Mon 30 Nov"). Where the line has no room it is cut with "…" before the deeds, which keep their place.
 - Rows, `Facts`, a `Digest` or groups stand directly in it.
 - One line at its end, none under its head or between its entries.
 
