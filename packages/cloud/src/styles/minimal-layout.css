@@ -22,6 +22,14 @@
   height: auto;
 }
 
+/* Above the footer the main area takes its height from the page, so the content's own `height: 100%` (a Workspace)
+   resolves to nothing and keeps it from stretching: a short visitor page then ended its frame in the middle of the
+   window. The content fills the area down to the footer; a measure's card still ends with its content (below). The
+   v2 page's own frame names it, so the rule outweighs the content's height in any order of the sheets. */
+.minimal-layout[data-ui="v2"] > .minimal-layout-main > * {
+  height: auto;
+}
+
 /* A v2 page (`MinimalLayout ui="v2"`): the v2 scope that fills the page (the whole page, or the main area of a kiosk
    screen) paints the surface and the text of the theme. In global.css and in Core's v2.css alike. */
 .minimal-layout[data-ui="v2"],

@@ -1,12 +1,47 @@
 # Data and storage
 
-Import `db` from `@sdk` for Code-owned durable state. Every lasting Code has
+Data that people should see or edit belongs in Grids. What only the Code
+remembers for itself (sync positions, processed IDs, small caches, counters)
+belongs in `kv`, or in `db` when it needs SQL. Import either from `@sdk`.
+Every lasting Code has
 one lazy SQLite database: the first call creates it, new versions retain it,
 and deleting the Code or its owner deletes it. Module variables still start
 fresh on every run, request and event. Application data stays in its owning
 app and is changed through that app's capabilities.
 
-## Use the Code database
+## Remember small state
+
+`kv.get<T>(key)` returns the JSON value or `undefined`; the generic does not
+validate it. `kv.set(key, value)` replaces it and `kv.delete(key)` removes it.
+Both return `Promise<void>`. `kv.list(prefix?, { limit?, after? })` returns keys in UTF-8 byte order
+with a literal, case-sensitive prefix. The default and maximum limit is 85;
+limits must be integers from 1 to 85. Continue with the last returned key as
+`after` and the same prefix until a page has fewer keys than `limit` (85 by
+default). `after` has the same bounds as a key. SQLite's binary UTF-8 byte
+order can differ from JavaScript's default
+string sort. Bound the total pages or items per run.
+
+Keys use 1–512 UTF-16 code units (a list prefix may be empty). Serialized JSON
+values use at most 8,192 UTF-8 bytes. Cycles, `undefined`, non-finite numbers and
+non-plain objects (Map, Set, Date and class instances), including nested ones,
+are rejected. Use JSON scalars, arrays and plain objects; a `null` object
+prototype is allowed. Invalid keys, values and limits raise `code_kv_key`,
+`code_kv_value` and `code_kv_limit`. Lower administrator input limits still apply.
+See the [remembered-state template](../references/template-database.md).
+
+The reserved `code_kv` table lives in the same database as `db`. `code_kv` is
+reserved: don't create, alter or drop a table with this name; read it only for
+debugging. Leave its contents to the helper. The first `set` creates it.
+`get`, `list` and `delete` first check table existence and spend one bridge call
+when absent, two when present.
+Reads issue only queries and preserve automatic retry eligibility. The first
+`set` per run spends two bridge calls, then later writes spend one.
+Fixtures can mock `db.exec` and `db.query` replies without matching the
+helper's internal SQL text. Exports, quotas, pause and deletion include the table.
+`get` followed by `set` is not atomic; use your own SQL table and `db.batch`
+when concurrent changes must commit together.
+
+## Use SQL
 
 - `db.query<Row>(sql, params?)` returns rows directly. `Row` describes the
   expected shape; it does not validate returned values.
@@ -17,7 +52,6 @@ app and is changed through that app's capabilities.
 Bind values with `?` and a parameter array. Never interpolate input into SQL.
 Parameters are strings, finite numbers, booleans or `null`. Create tables with
 `IF NOT EXISTS` and keep schema changes compatible with overlapping old runs.
-See the [database template](../references/template-database.md).
 
 Each call spends one bridge call; a batch is one call. Inputs keep the ordinary
 32 KiB default budget. A statement has at most 15 seconds and results at most
@@ -50,8 +84,8 @@ page; administrators have an **Unused databases** list. Deletion releases the
 owner quota and a later database call starts empty. Deleting the Code also
 removes its database through the durable deletion job.
 
-DB use is recorded by the checker and submission evidence. It needs no per-call
-approval. `code_run` has no `db` because no lasting Code owns its database.
+Database use through either helper is recorded by the checker and submission evidence.
+It needs no per-call approval. `code_run` has neither `db` nor `kv` because no lasting Code owns its database.
 Studio databases and grants never transfer; export them before upgrading.
 
 | You want to keep | Keep it in |

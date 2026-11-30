@@ -1,6 +1,6 @@
 import type { CodePageBlock } from "./page-authoring-types";
 
-/** Opaque, expiring, single-use file from this run. Only Core can redeem it; it contains no bytes or URL. */
+/** Expiring, single-use file from this run. Only Core can redeem it; no bytes or URL. */
 declare const __codeFileRef: unique symbol;
 export type FileRef = {
   readonly [__codeFileRef]: true;
@@ -10,30 +10,30 @@ export type FileRef = {
   readonly size: number;
 };
 
-/** A generated SDK method bound to its application and optional resource. Only accepted in AI tools arrays. */
+/** Bound SDK method; accepted only in AI tools arrays. */
 declare const __codeAiTool: unique symbol;
 export type CodeAiTool = { readonly [__codeAiTool]: true };
 
-/** A target identity created by a generated factory, never an authorization grant. */
+/** Factory-created target identity, never an authorization grant. */
 declare const __codeHandle: unique symbol;
 export type CodeHandle<Type extends string, Id extends string = string> = {
   readonly [__codeHandle]: Type;
   readonly type: Type;
   readonly id: Id;
 };
-/** Query data and the capability envelope's optional pagination, shared by queries returning domain data. */
+/** Query data with optional pagination. */
 export type CodeQueryResult<Data> = {
   data: Data;
   page?: { hasMore: true; nextCursor: string } | { hasMore: false };
 };
-/** Visitor identity is presentation and handler input, never the authority for SDK data calls. */
+/** Visitor identity for presentation and handlers; grants no SDK authority. */
 export type CodeUser = {
   id: string;
-  /** Cloud login handle, distinct from the immutable user ID. */
+  /** Cloud login handle, distinct from user ID. */
   username: string;
   groupIds: string[];
   groupNames: string[];
-  /** The signed-in person's Cloud account profile. Workload accounts cannot visit private pages. */
+  /** Visitor's account kind; workload accounts cannot visit private pages. */
   kind: "user" | "guest";
   name: string;
 };
@@ -50,14 +50,14 @@ export type CodeRequest = {
 };
 /** Authenticated route context. */
 export type CodeContext<Variables extends object = {}> = {
-  /** Request-local variables, declared once on app.use<Variables>(). */
+  /** Request-local variables from app.use<Variables>(). */
   set<Key extends keyof Variables & string>(key: Key, value: Variables[Key]): void;
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
-  /** Draws a page built from SDK blocks; its root is `<Page>`. */
+  /** Draws SDK blocks rooted in `<Page>`. */
   page(page: CodePageBlock): Response;
   redirect(location: string, status?: number): Response;
 };
@@ -68,7 +68,7 @@ export type CodeMiddleware<Variables extends object = {}> = (
   c: CodeContext<Variables>,
   next: CodeNext,
 ) => Response | void | Promise<Response | void>;
-/** One schedule occurrence, stable across retries. Manual runs have scheduledAt null. */
+/** Stable across retries; scheduledAt is null for manual runs. */
 export type CodeScheduleContext = { runId: string; scheduledAt: string | null; input: unknown };
 export type CodeScheduleHandler = (context: CodeScheduleContext) => void | Promise<void>;
 /** Known platform refusals. Applications may add their own stable codes. */
@@ -178,6 +178,9 @@ export type KnownCodeErrorCode =
   | "code_job_output_limit"
   | "code_job_request_limit"
   | "code_job_time_limit"
+  | "code_kv_key"
+  | "code_kv_limit"
+  | "code_kv_value"
   | "code_mandate_mismatch"
   | "code_manifest_invalid"
   | "code_members_only"
@@ -303,9 +306,9 @@ export type KnownCodeErrorCode =
   | "quota_exhausted"
   | "quota_usage_unknown"
   | "runner_lease_lost";
-/** Keeps application-defined codes valid while offering the known codes in editors. */
+/** Known codes plus application-defined codes. */
 export type CodeErrorCode = KnownCodeErrorCode | (string & {});
-/** A refused SDK call. Codes are lowercase snake_case; status distinguishes forbidden and missing targets. */
+/** SDK refusal. Lowercase snake_case codes; status distinguishes forbidden/missing targets. */
 export declare class CodeError extends Error {
   readonly code: CodeErrorCode;
   readonly status: number;
@@ -313,10 +316,10 @@ export declare class CodeError extends Error {
   constructor(code: CodeErrorCode, status?: number, message?: string, details?: unknown);
 }
 
-/** Opaque header placeholder. It never contains a value; only Core can substitute it at an approved destination. */
+/** Valueless header placeholder; Core substitutes only at approved destinations. */
 declare const __codeSecret: unique symbol;
 export type CodeSecret = string & { readonly [__codeSecret]: true };
-/** Bounded public HTTPS result. Raw bytes are base64; text/json decode UTF-8 after Core redacts echoed credentials. */
+/** Bounded HTTPS result. Base64 bytes; UTF-8 text/json after Core redacts echoed credentials. */
 export type CodeHttpResult = {
   status: number;
   headers: Record<string, string>;
@@ -325,7 +328,7 @@ export type CodeHttpResult = {
   json(): Promise<unknown>;
 };
 export type CodeHttp = {
-  /** Declare exact HTTPS origins for dynamic URLs and redirects. Literal array; never grants runtime authority. */
+  /** Literal exact HTTPS origins for dynamic URLs/redirects; grants no runtime authority. */
   allow(origins: readonly string[]): void;
   fetch(
     url: string,
@@ -337,22 +340,32 @@ export type CodeHttp = {
   ): Promise<CodeHttpResult>;
 };
 
-/** SQLite scalar parameters are sent as bound values, never interpolated into SQL. */
+/** Bound SQLite scalars; never interpolate into SQL. */
 export type CodeDatabaseValue = string | number | boolean | null;
 export type CodeDatabaseStatement = { sql: string; params?: readonly CodeDatabaseValue[] };
-/** Persistent database owned by this Code, shared across its versions. */
+/** This Code's persistent database, shared across versions. */
 export type CodeDatabase = {
   query<Row = Record<string, CodeDatabaseValue>>(sql: string, params?: readonly CodeDatabaseValue[]): Promise<Row[]>;
   exec(sql: string, params?: readonly CodeDatabaseValue[]): Promise<{ changes: number }>;
   batch(statements: readonly CodeDatabaseStatement[]): Promise<{ changes: number }[]>;
 };
 
-/** Decision questions accept boolean as an alias for the historical noul spelling. */
+/** JSON state in this Code's database. Generic reads do not validate values. */
+export type CodeKv = {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: CodeJsonValue): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** UTF-8 byte order; after = last key returned. Default/max limit: 85. */
+  list(prefix?: string, options?: { limit?: number; after?: string }): Promise<string[]>;
+};
+export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
+
+/** boolean aliases the historical noul spelling. */
 export type CodeDecisionQuestion =
   | { type: "noul" | "boolean"; instructions: unknown; criteria?: { true?: unknown; false?: unknown } }
   | { type: "choice"; instructions: unknown; criteria: Record<string, unknown> }
   | { type: "score"; instructions: unknown; criteria: readonly unknown[] };
-/** input aliases state; when both are present state retains precedence. */
+/** input aliases state; state takes precedence. */
 export type CodeDecisionInput<Input> = Omit<Input, "state" | "questions"> &
   ({ state: unknown; input?: unknown } | { input: unknown; state?: unknown }) & { questions: Record<string, CodeDecisionQuestion> };
 export type CodeDecisionAnswer<Question, Answer> = Question extends { type: "boolean" | "noul" }
@@ -375,7 +388,7 @@ type CodeJsonRequiredKeys<Schema> = Schema extends { required: readonly (infer R
     ? never
     : Required
   : never;
-/** The supported JSON output schema projected into its validated result. */
+/** Validated result of the supported JSON output schema. */
 export type CodeJsonOutput<Schema> = Schema extends { enum: readonly (infer Value)[] }
   ? Value
   : Schema extends { type: "string" }
@@ -401,7 +414,7 @@ export type CodeGenerationOutput<Input> = Input extends { output: infer Output }
       : unknown
   : unknown;
 
-/** A run-local step. Its first terminal result wins; later calls do nothing. */
+/** Run-local step; first terminal result wins. */
 export type CodeLogStep = {
   start(): void;
   succeed(message?: string): void;
@@ -409,7 +422,7 @@ export type CodeLogStep = {
   skip(reason: string): void;
 };
 export type CodeLogStepOptions = { icon?: string; description?: string };
-/** Structured output visible only to people who may manage the Code. */
+/** Structured output for Code managers only. */
 export type CodeLogger = {
   info(text: string): void;
   warn(text: string): void;

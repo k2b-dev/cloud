@@ -9,7 +9,6 @@ import { useAssistantText } from "../ui-copy";
 import AssistantAppsV2 from "./AssistantAppsV2";
 import AssistantFrameV2 from "./AssistantFrameV2";
 import AssistantPrefsV2 from "./AssistantPrefsV2";
-import AssistantProjectSettingsV2 from "./AssistantProjectSettingsV2";
 import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
 import { createAssistantChatDeeds } from "./assistant-chat-deeds";
@@ -138,23 +137,21 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                       // The open Project as its own panes: its chats and composer, its context beside them.
                       <Show when={w.projectView()} keyed>
                         {(view) => (
-                          <Show
-                            when={w.projectSettings() && w.activeProject()?.permission === "admin" ? w.activeProject() : null}
-                            fallback={
-                              <w.ProjectContent
-                                view={view}
-                                v2={(parts) => <AssistantProjectV2 {...parts} settings={w.openProjectSettings} />}
-                              />
-                            }
-                          >
-                            {(project) => (
-                              <AssistantProjectSettingsV2
-                                project={project()}
-                                onDone={w.closeProjectSettings}
-                                initial={w.projectSettingsSeed()}
+                          <w.ProjectContent
+                            view={view}
+                            v2={(parts) => (
+                              <AssistantProjectV2
+                                {...parts}
+                                settings={w.openProjectSettings}
+                                // Its settings are one of its views, under the same head (mockup screen 5).
+                                settingsOf={
+                                  w.projectSettings() && w.activeProject()?.permission === "admin"
+                                    ? { initial: w.projectSettingsSeed(), onDone: w.closeProjectSettings, onLeave: w.closeProjectSettings }
+                                    : null
+                                }
                               />
                             )}
-                          </Show>
+                          />
                         )}
                       </Show>
                     )

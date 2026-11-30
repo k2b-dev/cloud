@@ -1,5 +1,5 @@
-import { Button, FileDropTarget, FileDropzone, Format, InlineGuidance, toast } from "@k2b/ui";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { Button, List, Notice, Row, useToast } from "@k2b/ui/v2";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -10,19 +10,29 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
-import { useFilesMessages } from "./messages";
+import { PublicUploads } from "./PublicUploads";
+import { PublicDrop, PublicFacts, PublicHead, PublicHint, PublicNames } from "./public.port";
 import { publicClient } from "./public-client";
-import { UploadSurface } from "./UploadPanel";
+import type { PublicFact } from "./public-facts";
+import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
 import { uploadFailureReason, useUploadMessages } from "./upload-messages";
 import { createPacedUploadRequest } from "./upload-pacing";
 import { createUploadQueue } from "./upload-queue";
 
-/** Anonymous uploads: Cloud opens a session per file, the browser streams to Filegate, Cloud commits. */
-export default function PublicInbox(props: { token: string; share: PublicShare }) {
+/** Whether a drag carries files (not text or a link from the page). */
+const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+
+/**
+ * An upload inbox for a visitor (ported from the frame of cloud-dev/w4-grids-home v3, `p-pubdoc`): the inbox's sign,
+ * title and sentence, its limits, one place to choose files (or drop them anywhere on the page), and the uploads.
+ * Cloud opens a session per file, the browser streams to Filegate, Cloud commits.
+ */
+export default function PublicInbox(props: { token: string; share: PublicShare; facts: PublicFact[] }) {
   const b = useBrowserMessages();
-  const t = useFilesMessages();
   const u = useUploadMessages();
+  const p = usePublicMessages();
+  const toast = useToast();
   const param = { token: props.token };
   const [names, setNames] = createSignal(props.share.uploadedNames);
   const [next, setNext] = createSignal(props.share.next);
@@ -48,7 +58,8 @@ export default function PublicInbox(props: { token: string; share: PublicShare }
       setNames((current) => (append ? [...current, ...page.uploadedNames] : page.uploadedNames));
       setNext(page.next);
     } catch (error) {
-      if (!namesController.signal.aborted) toast.error(error instanceof Error ? error.message : b().publicLinkUnavailableDescription);
+      if (!namesController.signal.aborted)
+        toast(error instanceof Error ? error.message : b().publicLinkUnavailableDescription, { status: "bad" });
     } finally {
       setNamesLoading(false);
       if (refreshPending && !namesController.signal.aborted) {
@@ -58,7 +69,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare }
     }
   };
   const [uploaded, setUploaded] = createSignal<string[]>([]);
-  // The same queue and panel as in the workspace: one batch, byte-weighted progress, failed files retried in place.
+  // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
     reason: (error) => uploadFailureReason(error, u()),
     upload: async (_, { file }, { signal, onProgress, onPhase, alive }) => {
@@ -122,61 +133,121 @@ export default function PublicInbox(props: { token: string; share: PublicShare }
   });
   // One name refresh per drained batch: a refresh per file would spend the link's page budget and hold up the queue.
   onCleanup(uploads.onSettled(() => void loadNames()));
+  // A file over the limit can never be uploaded, so it is named once at the place it was dropped instead of a row.
+  const [tooLarge, setTooLarge] = createSignal<string[]>([]);
   const upload = (files: File[]) => {
     if (!files.length) return;
-    // A file over the limit can never be uploaded, so it is named once instead of becoming a row to retry.
-    const tooLarge = files.filter((file) => file.size > props.share.maxFileSize);
-    if (tooLarge.length) toast.error(b().uploadTooLarge(tooLarge.map((file) => file.name)));
+    setTooLarge(files.filter((file) => file.size > props.share.maxFileSize).map((file) => file.name));
     uploads.add(
       null,
       { key: "inbox", label: props.share.title },
       files.filter((file) => file.size <= props.share.maxFileSize).map((file) => ({ file, path: file.name })),
     );
   };
+
+  // The page exists to receive files: they can be dropped anywhere on it.
+  const [dropping, setDropping] = createSignal(false);
+  let depth = 0;
+  onMount(() => {
+    const enter = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      depth++;
+      setDropping(true);
+    };
+    const over = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    };
+    const leave = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDropping(false);
+    };
+    const drop = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      depth = 0;
+      setDropping(false);
+      upload([...(event.dataTransfer?.files ?? [])]);
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragover", over);
+    document.addEventListener("dragleave", leave);
+    document.addEventListener("drop", drop);
+    onCleanup(() => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("dragleave", leave);
+      document.removeEventListener("drop", drop);
+    });
+  });
+  let input: HTMLInputElement | undefined;
+
   return (
-    <div class="flex flex-col gap-3">
-      {/* The page exists to receive files: they can be dropped anywhere on it. */}
-      <FileDropTarget label={b().dropInto({ name: props.share.title })} onDrop={upload} />
-      <InlineGuidance icon="ti ti-info-circle">
-        {b().publicFileLimit}: <Format.Bytes value={props.share.maxFileSize} /> · {b().publicTotalBudget}:{" "}
-        <Format.Bytes value={props.share.maxTotalSize} />
-      </InlineGuidance>
-      <Show when={!props.share.showUploadNames}>
-        <InlineGuidance icon="ti ti-lock">{b().privateInboxHint}</InlineGuidance>
-      </Show>
-      <FileDropzone
-        label={b().upload}
-        hint={b().publicInboxHint}
-        dropLabel={b().dropInto({ name: props.share.title })}
-        multiple
-        onDrop={upload}
+    <>
+      <PublicHead icon="inbox" title={props.share.title} sentence={props.share.note ?? p().inboxSentence} />
+      <PublicFacts facts={props.facts} />
+      <PublicDrop
+        dropping={dropping()}
+        choose={
+          <Button variant="primary" icon="upload" onClick={() => input?.click()}>
+            {p().chooseFiles}
+          </Button>
+        }
+        text={dropping() ? p().dropHere : p().orDrop}
+        input={
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            aria-label={p().chooseFiles}
+            onChange={(event) => {
+              upload([...(event.currentTarget.files ?? [])]);
+              event.currentTarget.value = "";
+            }}
+          />
+        }
       />
-      <UploadSurface queue={uploads} />
-      <Show when={props.share.showUploadNames}>
-        <section class="flex flex-col gap-2" aria-label={b().publicUploadNames}>
-          <h2 class="text-sm font-medium">{b().publicUploadNames}</h2>
-          <ul class="flex flex-col gap-1 text-sm">
-            <For each={names()}>{(name) => <li class="break-words">{name}</li>}</For>
-          </ul>
-          <Show when={next()}>
-            <Button variant="secondary" loading={namesLoading()} onClick={() => void loadNames(true)}>
-              {b().moreShares}
-            </Button>
-          </Show>
-        </section>
+      <Show when={!props.share.showUploadNames}>
+        <PublicHint text={b().privateInboxHint} />
+      </Show>
+      <Show when={tooLarge().length}>
+        <Notice tone="warn" inset actions={[{ label: p().dismiss, onClick: () => setTooLarge([]) }]}>
+          {p().tooLarge(tooLarge())}
+        </Notice>
+      </Show>
+      <Show when={uploads.batch.rows.length}>
+        <PublicUploads queue={uploads} Button={Button} />
       </Show>
       <Show when={uploaded().length}>
-        <ul class="flex flex-col gap-1 text-sm" aria-label={t().files}>
-          <For each={uploaded()}>
-            {(name) => (
-              <li class="flex items-center gap-2">
-                <i class="ti ti-circle-check text-success" aria-hidden="true" />
-                {b().publicUploaded(name)}
-              </li>
-            )}
-          </For>
-        </ul>
+        <PublicNames
+          title={p().yourUploads}
+          list={
+            <List label={p().yourUploads}>
+              <For each={uploaded()}>{(name) => <Row lines={[name]} icon="circle-check" iconColor="var(--k2-ok)" />}</For>
+            </List>
+          }
+        />
       </Show>
-    </div>
+      <Show when={props.share.showUploadNames}>
+        <PublicNames
+          title={b().publicUploadNames}
+          list={
+            <List label={b().publicUploadNames}>
+              <For each={names()}>{(name) => <Row lines={[name]} icon="file" />}</For>
+            </List>
+          }
+          hasMore={!!next()}
+          more={
+            <Button busy={namesLoading()} onClick={() => void loadNames(true)}>
+              {b().moreShares}
+            </Button>
+          }
+        />
+      </Show>
+    </>
   );
 }
