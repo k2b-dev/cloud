@@ -1,3 +1,4 @@
+import type { AccessMember } from "@k2b/cloud/contracts";
 import type { BaseStoreStatus } from "./store/admin-contracts";
 export const SOURCE_KINDS = ["metrics", "http_ingest"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
@@ -5,8 +6,27 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const METRIC_TYPES = ["gauge", "counter"] as const;
 export type MetricType = (typeof METRIC_TYPES)[number];
 
+/** How many bases the sidebar lists before its search reaches further; the open one always stands among them. */
+export const NAV_BASES = 50;
+/** A base as the sidebar names it: its public id, sign and state, nothing the sidebar does not show. */
+export type PulseBaseNav = {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  /** `failed`: its store needs attention. */
+  state: "ok" | "failed";
+};
+/** The sidebar's bases: the first NAV_BASES, and the open one even beyond them. */
+export type PulseNav = { bases: PulseBaseNav[] };
+
 export type PulseBase = {
   memberCount: number;
+  /**
+   * The first three members, admins first, as the access list names them; only for someone who administers the base
+   * (who has access is the admins' list), and left out by older servers.
+   */
+  members?: AccessMember[];
   store: BaseStoreStatus;
   id: string;
   name: string;
@@ -43,9 +63,75 @@ export type PulseBaseRead = PulseBase & { outage: PulseStoreOutage };
 /** `lastReason` names the first refused field or the refusal in words, never values from the batch. */
 export type PulseSourceRejections = { last24h: number; lastReason: string | null; lastAt: string | null };
 
+/** The most sources one list request returns; a base with more is read page by page with `offset`. */
+export const SOURCE_PAGE_MAX = 500;
+/** Bases per page of the base list (API and CLI), at most and by default. */
+export const BASE_PAGE_MAX = 100;
+
+/** One minute of a source's fetches: all succeeded, one failed, or none ran. */
+export type FetchSlot = "ok" | "bad" | "none";
+/** Minutes of fetches the open source shows. */
+export const SOURCE_HOUR_MINUTES = 60;
+/** One entry of a source's history: who created or changed it, or when it stopped delivering or delivered again. */
+export type SourceEvent = {
+  at: string;
+  kind: "created" | "updated" | "stale" | "fresh";
+  actor: { kind: "user" | "service_account"; name: string } | null;
+};
+/** An alert rule that concerns one source, as its open detail lists it. */
+export type SourceAlert = {
+  id: string;
+  name: string;
+  state: "ok" | "pending" | "firing" | "no_data" | "error";
+  severity: "warn" | "critical" | null;
+  /** Since when the rule is in its state. */
+  since: string | null;
+};
+/** One minute of a source's fetches with the values they brought. */
+export type FetchMinute = { slot: FetchSlot; values: number };
+/** Hours of input a source row draws ("Eingang je Stunde"), one bar per hour. */
+export const SOURCE_HOURS = 24;
+
+/** Sources the Quellen head names as needing attention, at most. */
+export const ATTENTION_SOURCES = 5;
+
+/** A source that needs attention: it fails, or it missed the delivery it is expected to make. */
+export type SourceAttention = {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  state: "error" | "stale";
+  /** Since when it fails, or since when it is overdue. */
+  since: string | null;
+  error: string | null;
+  lastDataAt: string | null;
+  expectEverySeconds: number | null;
+  expectDailyBy: string | null;
+};
+
+/** The figures of all of a base's sources, for the Quellen head; `today` is null while the store cannot answer. */
+export type SourceFigures = {
+  total: number;
+  active: number;
+  failingCount: number;
+  /** Enabled sources that do not fail but missed their expected delivery. */
+  staleCount: number;
+  /** Enabled sources that have never delivered: new ones waiting for their first values. */
+  waiting: number;
+  /** The first ATTENTION_SOURCES sources that need attention: failing ones first (newest failure first), then stale ones. */
+  attention: SourceAttention[];
+  /** When the newest values of any source came; null before the first. */
+  newestAt: string | null;
+  today: number | null;
+  /** The server's time of this answer: what "overdue" and "vor N Minuten" are measured against, refreshed with the list. */
+  readAt: string;
+};
+
 export type PulseSource = {
   seriesCount?: number;
   todayCount?: number | null;
+  /** In a page of the list: the values that came in each of the last SOURCE_HOURS hours, oldest first. */
+  hourly?: number[];
   id: string;
   baseId: string;
   kind: SourceKind;
