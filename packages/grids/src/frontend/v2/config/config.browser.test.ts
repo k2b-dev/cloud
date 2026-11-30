@@ -192,3 +192,32 @@ describe("Konfiguration › Felder", () => {
     }
   }, 60_000);
 });
+
+describe("Konfiguration › Felder, read only", () => {
+  test("a member who may not manage the base sees the same fields with nothing to change, at 1440 and 390 px", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${RECHNUNGEN}?as=read&field=positionen`);
+      try {
+        await shoot(tab, `config-read-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        // the sign says it, on the phone too
+        expect(await tab.getByText("Nur lesen", { exact: true }).isVisible()).toBe(true);
+        // nothing to change: no new field, no grip, no field menu, no inputs in the editor, no save bar
+        expect(await tab.getByRole("button", { name: /Feld verschieben|verschieben/ }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: /^Feld$/ }).count()).toBe(0);
+        const editor = tab.getByRole("complementary", { name: "Positionen" });
+        await editor.waitFor();
+        expect(await editor.getByRole("textbox").count()).toBe(0);
+        expect(await editor.getByRole("combobox").count()).toBe(0);
+        expect(await editor.getByRole("button", { name: /Aktionen|Spalte/ }).count()).toBe(0);
+        expect(await words(editor)).toContain("Liste · 5 Spalten · bis 500 Zeilen");
+        expect(await words(editor)).toContain("Kaufmännisch");
+        expect(await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+});

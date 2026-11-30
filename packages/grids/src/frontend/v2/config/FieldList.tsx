@@ -14,8 +14,8 @@ export type FieldListProps = {
   open?: string;
   href: (field: string) => string;
   onOpen: (field: string, event: MouseEvent) => void;
-  /** Makes a row draggable by its grip (stdlib `dnd`), with the keyboard too. */
-  sortable: (element: HTMLElement, field: string) => void;
+  /** Makes a row draggable by its grip (stdlib `dnd`), with the keyboard too; without it the rows stay put (read only). */
+  sortable?: (element: HTMLElement, field: string) => void;
   /** The field a dragged row would land before or after. */
   over?: string;
 };
@@ -35,11 +35,14 @@ export default function FieldList(props: FieldListProps) {
             data-on={field.id === props.open ? "" : undefined}
             data-sys={field.type === "sequence" ? "" : undefined}
             data-over={props.over === field.id ? "" : undefined}
-            ref={(element) => props.sortable(element, field.id)}
+            ref={(element) => props.sortable?.(element, field.id)}
           >
-            <span class="gv-grip" role="button" tabindex="0" aria-label={props.t.moveField({ name: field.name })}>
-              <i class="ti ti-grip-vertical" aria-hidden="true" />
-            </span>
+            {/* read only, the grip's room stays empty so the rows keep their places */}
+            <Show when={props.sortable} fallback={<span class="gv-grip" aria-hidden="true" />}>
+              <span class="gv-grip" role="button" tabindex="0" aria-label={props.t.moveField({ name: field.name })}>
+                <i class="ti ti-grip-vertical" aria-hidden="true" />
+              </span>
+            </Show>
             <a
               class="gv-r-open"
               href={props.href(field.id)}

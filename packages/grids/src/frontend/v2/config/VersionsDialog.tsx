@@ -13,7 +13,8 @@ export default function VersionsDialog(props: {
   onOpenChange: (open: boolean) => void;
   table: string;
   versions: SchemaVersion[];
-  onRestore: (version: number) => void;
+  /** Brings a backup back; without it (read only) the versions are only listed. */
+  onRestore?: (version: number) => void;
 }) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
@@ -38,8 +39,8 @@ export default function VersionsDialog(props: {
                 </span>
                 <span class="gv-vers-end">
                   <span class="gv-tiny">{version.at}</span>
-                  <Show when={version.backup}>
-                    <Button onClick={() => props.onRestore(version.version)}>{t().restoreBackup}</Button>
+                  <Show when={version.backup && props.onRestore}>
+                    {(restore) => <Button onClick={() => restore()(version.version)}>{t().restoreBackup}</Button>}
                   </Show>
                 </span>
               </li>

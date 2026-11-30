@@ -52,6 +52,7 @@ render(
             () => "de",
           )}
           examples={FORMULA_EXAMPLES}
+          readOnly={params.get("as") === "read"}
         />
       ) : (
         <p>unknown harness address</p>

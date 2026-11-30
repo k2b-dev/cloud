@@ -1,6 +1,6 @@
 import { Button, Check, Input, Menu, type MenuEntry, Select, TagsInput, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, on } from "solid-js";
-import { describeColumn, FIELD_ICONS } from "../describe";
+import { describeColumn, describeField, FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
 import type { Field, ListColumn, Rounding } from "../model";
@@ -20,6 +20,8 @@ export type FieldEditorProps = {
   /** The address of the list without the open field; the close × and, on the phone, the way back. */
   closeHref: string;
   onClose: (event: MouseEvent) => void;
+  /** Who may read but not manage the base: the same rows with their values as text, no controls and no deeds. */
+  readOnly?: boolean;
 };
 
 const ROUNDINGS: Rounding[] = ["half-up", "half-even", "toward-zero"];
@@ -404,6 +406,27 @@ export default function FieldEditor(props: FieldEditorProps) {
     });
   };
 
+  // read only: what the controls would hold, as words
+  const readRows = (): EditorRow[] => [
+    { label: t().name, control: field().name, text: true },
+    {
+      label: t().typeLabel,
+      control: describeField(field(), t())
+        .map((part) => part.text)
+        .join(""),
+      text: true,
+    },
+    ...(field().required ? [{ label: t().requiredField, control: t().yes, text: true }] : []),
+  ];
+  const readColumnRows = (entry: FormulaListColumn): EditorRow[] => [
+    { label: t().formula, control: entry.expression, text: true },
+    { label: t().result, control: describeColumn(entry, t()), text: true },
+    { label: t().roundingLabel, control: t().rounding(entry.rounding), text: true },
+  ];
+  const close = () => (
+    <Button variant="ghost" icon="x" label={t().close} href={props.closeHref} onClick={(event) => props.onClose(event)} />
+  );
+
   return (
     <FieldEditorView
       t={t()}
@@ -412,26 +435,30 @@ export default function FieldEditor(props: FieldEditorProps) {
       closeHref={props.closeHref}
       onClose={props.onClose}
       actions={
-        <>
-          <Menu
-            label={t().fieldActions({ name: field().name })}
-            items={[
-              { label: t().changeType, icon: "arrows-exchange", items: props.types((type) => props.onChangeType(type)) },
-              "separator",
-              { label: t().deleteField, icon: "trash", danger: true, onClick: () => props.onDelete() },
-            ]}
-          />
-          <Button variant="ghost" icon="x" label={t().close} href={props.closeHref} onClick={(event) => props.onClose(event)} />
-        </>
+        props.readOnly ? (
+          close()
+        ) : (
+          <>
+            <Menu
+              label={t().fieldActions({ name: field().name })}
+              items={[
+                { label: t().changeType, icon: "arrows-exchange", items: props.types((type) => props.onChangeType(type)) },
+                "separator",
+                { label: t().deleteField, icon: "trash", danger: true, onClick: () => props.onDelete() },
+              ]}
+            />
+            {close()}
+          </>
+        )
       }
-      rows={rows()}
+      rows={props.readOnly ? readRows() : rows()}
       columns={
         list()
           ? {
               entries: (list()?.columns ?? []).map((entry) => ({ id: entry.id, name: entry.name, type: describeColumn(entry, t()) })),
               open: column()?.id,
               onOpen: setOpenColumn,
-              add: (
+              add: props.readOnly ? undefined : (
                 <Button icon="plus" onClick={addColumn}>
                   {t().column}
                 </Button>
@@ -441,7 +468,9 @@ export default function FieldEditor(props: FieldEditorProps) {
       }
       column={(() => {
         const entry = formula();
-        return entry ? { name: entry.name, rows: formulaRows(), examples: examples(entry) } : undefined;
+        return entry
+          ? { name: entry.name, rows: props.readOnly ? readColumnRows(entry) : formulaRows(), examples: examples(entry) }
+          : undefined;
       })()}
     />
   );
