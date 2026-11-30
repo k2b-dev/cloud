@@ -3,9 +3,9 @@ import { createSignal, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { ActivityBasesPage, ActivityEntry, ActivityPage, ActivitySide } from "../src/activity-contracts";
-import type { ActivityRequest } from "../src/frontend/ActivityView";
 import type { AdminActivityBase, AdminActivityFilters, AdminBasesLoader } from "../src/frontend/admin-history";
 import type { HistoryEnvironment } from "../src/frontend/history-actions";
+import type { ActivityRequest } from "../src/frontend/history-requests";
 
 // Native JSX handlers install delegated listeners while this module is evaluated.
 const moduleDom = isServer ? undefined : createDomTestHarness();
@@ -90,6 +90,14 @@ const dialogBack = async (action: () => void) => {
 const buttonNamed = (root: ParentNode, label: string) =>
   [...root.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === label);
 
+// The screen reads its pages through loadActivity, the storage names through the admin API, and writes its filters
+// into the address; the test answers each of them and reads the filters back from the address.
+type Load = { request: ActivityRequest; reply: ReturnType<typeof deferred<ActivityPage>> };
+let activityLoads: Load[] = [];
+let basesLoader: AdminBasesLoader = async () => ({ items: [], next: null });
+let addresses: string[] = [];
+// loaded after the DOM exists: the module brings @k2b/ui, which listens on the document when it loads
+let parseAdminActivityFilters: typeof import("../src/frontend/admin-history").parseAdminActivityFilters = () => null;
 type ExportCall = {
   kind: "preview" | "export";
   query: Record<string, string>;
@@ -105,8 +113,30 @@ if (!isServer) {
     return reply.promise;
   };
   mock.module("../src/api/client", () => ({
-    apiClient: { admin: { activity: { export: { $get: call("export"), preview: { $get: call("preview") } } } } },
+    apiClient: {
+      admin: {
+        activity: {
+          export: { $get: call("export"), preview: { $get: call("preview") } },
+          bases: {
+            $get: async (input: { query: Parameters<AdminBasesLoader>[0] }, options: { init: { signal: AbortSignal } }) =>
+              Response.json(await basesLoader(input.query, options.init.signal)),
+          },
+        },
+      },
+    },
   }));
+  const historyApi = await import("../src/frontend/history-api");
+  mock.module("../src/frontend/history-api", () => ({
+    ...historyApi,
+    loadActivity: (request: ActivityRequest) => {
+      const reply = deferred<ActivityPage>();
+      activityLoads.push({ request, reply });
+      return reply.promise;
+    },
+  }));
+  const nav = await import("@k2b/ssr/nav");
+  mock.module("@k2b/ssr/nav", () => ({ ...nav, navigate: (href: string) => void addresses.push(href) }));
+  ({ parseAdminActivityFilters } = await import("../src/frontend/admin-history"));
   const browser = await import("@k2b/stdlib/browser");
   mock.module("@k2b/stdlib/browser", () => ({
     ...browser,
@@ -138,6 +168,9 @@ describe("Files administration history", () => {
     cleanup();
     exportCalls.length = 0;
     downloads.length = 0;
+    activityLoads = [];
+    basesLoader = async () => ({ items: [], next: null });
+    addresses = [];
   });
   const mount = async (view: () => JSX.Element, locale = "de") => {
     const { LocaleProvider } = await import("@k2b/ui");
@@ -148,6 +181,10 @@ describe("Files administration history", () => {
       dom.cleanup();
     };
   };
+  /** The filters the screen last wrote into the address. */
+  const changes = () => addresses.map((href) => parseAdminActivityFilters(new URL(href, "https://files.invalid").searchParams) ?? {});
+  const screen = async () => (await import("../src/frontend/admin-v2/Activity")).default;
+  const nav = { title: "Administration", icon: "settings", groups: [] };
   const history = async (
     options: {
       filters?: AdminActivityFilters;
@@ -155,26 +192,23 @@ describe("Files administration history", () => {
       loadBases?: AdminBasesLoader;
       initial?: ActivityPage;
       locale?: string;
-      changes?: AdminActivityFilters[];
-      loads?: { request: ActivityRequest; reply: ReturnType<typeof deferred<ActivityPage>> }[];
+      loads?: Load[];
     } = {},
   ) => {
-    const { default: AdminHistory } = await import("../src/frontend/AdminHistory");
+    const Activity = await screen();
     const filters = options.filters ?? { when: "30" };
+    if (options.loads) activityLoads = options.loads;
+    if (options.loadBases) basesLoader = options.loadBases;
     await mount(
       () => (
-        <AdminHistory
-          env={env}
+        <Activity
+          nav={nav}
           filters={filters}
-          onFiltersChange={(next) => options.changes?.push(next)}
+          now={env.now}
+          timeZone={env.timeZone}
+          retentionDays={365}
           bases={options.bases === undefined ? { items: [vertrieb], next: null } : options.bases}
-          loadBases={options.loadBases ?? (async () => ({ items: [], next: null }))}
           initial={options.initial ? { filters, page: options.initial } : null}
-          load={(request) => {
-            const reply = deferred<ActivityPage>();
-            options.loads?.push({ request, reply });
-            return reply.promise;
-          }}
         />
       ),
       options.locale,
@@ -204,23 +238,21 @@ describe("Files administration history", () => {
   });
 
   test("a failed filter change hides the previous rows and retries only the requested filter", async () => {
-    const { default: AdminHistory } = await import("../src/frontend/AdminHistory");
+    const Activity = await screen();
     const initial: AdminActivityFilters = { when: "30" };
+    // back and forward hand the screen new filters from the address
     const [filters, setFilters] = createSignal(initial);
-    const loads: { request: ActivityRequest; reply: ReturnType<typeof deferred<ActivityPage>> }[] = [];
+    const loads: Load[] = [];
+    activityLoads = loads;
     await mount(() => (
-      <AdminHistory
-        env={env}
+      <Activity
+        nav={nav}
         filters={filters()}
-        onFiltersChange={setFilters}
+        now={env.now}
+        timeZone={env.timeZone}
+        retentionDays={365}
         bases={{ items: [vertrieb], next: null }}
-        loadBases={async () => ({ items: [], next: null })}
         initial={{ filters: initial, page: page([entry({ action: "item.move", after: side("groups/vertrieb/Old result") })]) }}
-        load={(request) => {
-          const reply = deferred<ActivityPage>();
-          loads.push({ request, reply });
-          return reply.promise;
-        }}
       />
     ));
     setFilters({ when: "30", q: "New result" });
@@ -240,7 +272,7 @@ describe("Files administration history", () => {
   });
 
   test("shows the SSR page across all storage as the approved table and as Activity's list, without a request", async () => {
-    const loads: { request: ActivityRequest; reply: ReturnType<typeof deferred<ActivityPage>> }[] = [];
+    const loads: Load[] = [];
     await history({
       loads,
       initial: page([
@@ -292,7 +324,7 @@ describe("Files administration history", () => {
       for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
       return copy.textContent?.trim();
     };
-    const rows = [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map(spoken));
+    const rows = [...table.querySelectorAll("tbody tr:not([data-day])")].map((row) => [...row.querySelectorAll("td")].map(spoken));
     expect(rows[0]).toEqual(["20.10. 14:12", "Lukas Pohl", "LäuftVerschoben", "Messe 2026", "Team Vertrieb", "Web"]);
     expect(rows[1]).toEqual(["20.10. 09:12", "Ohne Eintrag in Cloud", "Weicht ab", "Preisliste_2026.xlsx", "Team Vertrieb", "bemerkt"]);
     expect(rows[2]?.slice(2, 3)).toEqual(["Endgültig gelöscht"]);
@@ -306,18 +338,19 @@ describe("Files administration history", () => {
     ]);
     expect(rows[4]?.[2]).toBe("Ausgang unklarVerschoben");
     // The phone list is the same list as Activity, from the same loaded pages.
-    const list = dom.root.querySelector(".filesv2-history-list")!;
-    expect(list.querySelector(".filesv2-history-day__title")?.textContent).toContain("Heute");
-    expect(list.querySelectorAll(".filesv2-history-row")).toHaveLength(5);
-    expect(list.textContent).toContain("Läuft");
-    expect(list.textContent).toContain("Ausgang unklar");
+    const days = [...dom.root.querySelectorAll(".fa-pday")];
+    const list = [...dom.root.querySelectorAll(".fa-prow")];
+    expect(days[0]?.textContent).toContain("Heute");
+    expect(list).toHaveLength(5);
+    expect(list[0]?.textContent).toContain("Läuft");
+    expect(list[4]?.textContent).toContain("Ausgang unklar");
   });
 
   test("loads, fails and retries in place with its filters, offers a reset when empty, and recovers an older page", async () => {
-    const loads: { request: ActivityRequest; reply: ReturnType<typeof deferred<ActivityPage>> }[] = [];
-    const changes: AdminActivityFilters[] = [];
-    await history({ loads, changes });
-    expect(text()).toContain("Aktivität wird geladen …");
+    const loads: Load[] = [];
+    await history({ loads });
+    expect(dom.root.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
+    expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(loads[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z" });
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -329,14 +362,14 @@ describe("Files administration history", () => {
     expect(loads).toHaveLength(2);
     loads[1]!.reply.resolve(page([]));
     await flush();
-    expect(text()).toContain("Keine Einträge für diese Filter");
+    expect(text()).toContain("Nichts gefunden");
     expect(text()).toContain("In allen Ablagen gab es mit diesen Filtern in den letzten 30 Tagen nichts.");
     buttonNamed(dom.root, "Filter zurücksetzen")!.click();
-    expect(changes).toEqual([{}]);
+    expect(changes()).toEqual([{}]);
 
     cleanup();
     dom = createDomTestHarness();
-    const older: typeof loads = [];
+    const older: Load[] = [];
     await history({
       loads: older,
       initial: page([entry({ action: "item.trash", before: side("groups/vertrieb/Entwurf_alt.docx", false) })], "cursor-2"),
@@ -406,10 +439,8 @@ describe("Files administration history", () => {
         bindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         displayName: "Later team",
       };
-      const changes: AdminActivityFilters[] = [];
       await history({
         locale,
-        changes,
         initial: page([]),
         bases: { items: first, next: first[49]!.bindingId },
         loadBases: (input) => {
@@ -419,9 +450,11 @@ describe("Files administration history", () => {
         },
       });
       expect(requests).toHaveLength(0);
-      buttonNamed(dom.root, locale === "de" ? "Ablage" : "Storage")!.click();
+      buttonNamed(dom.root, "Filter")!.click();
       await flush();
-      buttonNamed(dom.document.body, locale === "de" ? "Weitere Ablagen suchen …" : "Find more storage …")!.click();
+      [...dom.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+        .find((item) => item.textContent?.trim() === (locale === "de" ? "Weitere Ablagen suchen …" : "Find more storage …"))!
+        .click();
       await settle();
       const picker = dom.document.querySelector("dialog")!;
       buttonNamed(picker, locale === "de" ? "Weitere Ablagen laden" : "Load more storage")!.click();
@@ -446,7 +479,7 @@ describe("Files administration history", () => {
         [...dom.document.querySelectorAll('[role="option"]')].filter((option) => option.textContent?.includes("Team Vertrieb")),
       ).toHaveLength(1);
       await dialogBack(() => buttonNamed(dom.document.body, "Later team")!.click());
-      expect(changes.at(-1)?.baseId).toBe(later.id);
+      expect(changes().at(-1)?.baseId).toBe(later.id);
       expect(requests).toHaveLength(2);
     },
   );
@@ -559,7 +592,6 @@ describe("Files administration history", () => {
   });
 
   test("counts exactly the current filters, exports them in the chosen format and discards nothing it did not finish", async () => {
-    const changes: AdminActivityFilters[] = [];
     const dialog = await openExport();
     expect(dialog.textContent).toContain("Export history");
     expect(dialog.textContent).toContain("At most 1 year.");
@@ -606,7 +638,7 @@ describe("Files administration history", () => {
     await settle();
     expect(downloads.map((download) => download.name)).toEqual(["files-activity-2026-09-21-2026-10-20.jsonl"]);
     expect(dom.document.querySelector("dialog")).toBeNull();
-    expect(changes).toEqual([]);
+    expect(addresses).toEqual([]);
   });
 
   test("names zero rows, too many rows, lost rights and a failed count truthfully, and only a current count enables export", async () => {
