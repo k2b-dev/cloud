@@ -47,7 +47,7 @@ export const codeReviewEvents = {
   "code.version.revoked": {
     version: 1,
     title: "Code version revoked",
-    description: "A Cloud admin permanently revoked an approved Code version and paused its Code.",
+    description: "Administrator revoked approval.",
     subject: "code",
     place: "code",
     schema: z.object({ codeId: z.string().min(1).max(32), versionId: z.uuid(), number: z.number().int().positive() }).strict(),

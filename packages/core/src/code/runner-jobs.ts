@@ -26,7 +26,7 @@ import { CODE_RUN_HEARTBEAT_MS, CODE_RUN_LEASE_MS } from "./scheduling-contracts
 import { codeSettings } from "./settings";
 import { findCode } from "./store";
 import type { CodeTestingHost } from "./testing";
-import { CodeVersionError, requireCodeVersionApproval } from "./versions";
+import { CodeVersionError, requireCodeVersionApproval } from "./version-approval";
 
 type SavedVersion = { codeId: string; versionId: string };
 
