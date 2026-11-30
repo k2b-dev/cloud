@@ -877,14 +877,10 @@ describe("Assistant on v2", () => {
           await open.click();
           const sheet = page.locator(".gv-sheet");
           await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
-          // All four tabs; where the phone's row has no room for the last one (WebKit sets the names a little wider),
-          // v2's Tabs fold it into "Mehr", as every v2 tab row does.
-          expect(await sheet.locator(".k2-tab:not([data-k2-more])").allTextContents()).toEqual([
-            "Aktuell",
-            "Dateien2",
-            "Wecker1",
-            "Quellen3",
-          ]);
+          // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
+          // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
+          expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           await sheet.getByRole("button", { name: "Schließen" }).click();
           await sheet.waitFor({ state: "detached" });
