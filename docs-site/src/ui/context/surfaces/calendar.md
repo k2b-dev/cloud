@@ -363,9 +363,10 @@ and the visible hours.
   empty row. It opens at the start of the week of `date`, or on a phone
   at that day within its week.
 - **Entries.** Timed events are bands as long as they last, filled in their
-  color with a 3 px edge at their start, with their time; the running one fills up with the time that
-  passed, draws its edge twice as strong, and says what is left, such as
-  "27 min left". A past entry keeps its edge and mutes its text. `display:
+  color with a fine 1 px edge of the same hue all around and no stripe at
+  their start, with their time; the running one keeps its one even tint,
+  draws its edge stronger, and says what is left, such as "27 min left",
+  while the now line crosses it. A past entry keeps its edge and mutes its text. `display:
   "marker"` draws a deadline with a time as a dashed line with a pill, red with
   a soft red fill once an unchecked one is overdue; pills that
   would cover each other, such as two to-dos due at 17:00, sit side by side,
@@ -402,7 +403,7 @@ and the visible hours.
   off the last open entry due today, today's heading says "All done for
   today" for about two seconds, in the place of its note, so nothing moves.
 - **Free time** between the timed entries of the waking hours is labelled
-  from an hour on, such as "1 hr 15 min free", and stands out from three
+  from an hour on with a quiet tinted pill of text only, such as "1 hr 15 min free", and stands out from three
   hours on. Shorter free time shows only while something is dragged into it. Activating it opens `renderQuickCreate` with that time, or calls
   `onSlotActivate` without it: a gap up to two hours whole, a longer one for
   an hour from its start, and a free morning from 09:00. In the week view

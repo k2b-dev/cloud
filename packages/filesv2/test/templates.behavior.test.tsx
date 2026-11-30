@@ -42,6 +42,23 @@ mock.module("../src/api/client", () => ({
     },
   },
 }));
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests, including its
+ * search for people and machine accounts. Here it stands in as its props and the seams it calls on Save, so these
+ * tests check what the templates give it and send through their grant transport.
+ */
+type DialogProps = {
+  allowPublic?: boolean;
+  allowAuthenticated?: boolean;
+  allowAgents?: boolean;
+  allowedLevels?: unknown;
+  extraSections?: unknown;
+  grantAccess: (principal: Principal, permission: "read") => Promise<unknown>;
+};
+const dialogs: { props: DialogProps; close: (saved: boolean) => void }[] = [];
+mock.module("@k2b/cloud/access/v2", () => ({
+  openAccessDialog: (props: DialogProps) => new Promise<boolean>((close) => dialogs.push({ props, close })),
+}));
 /** Waits for the condition; the test's own timeout bounds it. */
 const until = async (condition: () => boolean) => {
   while (!condition()) await Bun.sleep(10);
@@ -59,96 +76,39 @@ afterEach(() => {
 for (const kind of ["standalone", "agent"] as const) {
   test(`template access saves the selected ${kind} through the grant transport`, async () => {
     const dom = createDomTestHarness();
-    // happy-dom has no Popover API; exercise the real picker's result list.
-    const prototype = dom.window.HTMLElement.prototype;
-    const open = new WeakSet<object>();
-    const matches = prototype.matches;
-    Object.assign(prototype, {
-      matches(this: Element, selector: string) {
-        return selector === ":popover-open" ? open.has(this) : matches.call(this, selector);
-      },
-      showPopover(this: object) {
-        open.add(this);
-      },
-      hidePopover(this: object) {
-        open.delete(this);
-      },
-      scrollIntoView() {},
-    });
-    const machine = {
-      id: "33333333-3333-4333-8333-333333333333",
-      name: `Atlas ${kind}`,
-      kind,
-      appId: null,
-      resourceType: null,
-      resourceId: null,
-    };
-    const search = Promise.withResolvers<URL>();
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        search.resolve(url);
-        return Response.json({ items: [{ kind: "service_account", serviceAccount: machine }] });
-      },
-      { preconnect: originalFetch.preconnect },
-    );
+    const machine = { id: "33333333-3333-4333-8333-333333333333", name: `Atlas ${kind}` };
     const { TemplateList } = await import("../src/frontend/Templates");
     delegateEvents(["input", "click"]);
     const dispose = render(() => createComponent(TemplateList, { admin: true }), dom.root);
     cleanup = () => {
       dispose();
-      globalThis.fetch = originalFetch;
+      dialogs.length = 0;
       dom.cleanup();
     };
     await flush();
     [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent?.includes("Who can use this template?"))!
       .click();
-    await flush();
-    const dialog = dom.document.querySelector("dialog")!;
-    await until(() => !!dialog.querySelector('input[role="combobox"]'));
+    await until(() => dialogs.length === 1);
+    const { props, close } = dialogs[0]!;
+    // Templates offer no public access and one level, Use; all signed-in people and machine accounts stay available.
+    expect(props.allowPublic).toBeFalsy();
+    expect(props.allowAuthenticated).not.toBe(false);
+    expect(props.allowAgents).not.toBe(false);
+    expect(props.allowedLevels).toEqual([{ level: "read", label: "Use" }]);
     // The dialog keeps the template's own hint: without an entry it stays in administration.
-    expect(dialog.textContent).toContain("Without an access entry");
-    const picker = dialog.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-    const selected = new Promise<HTMLButtonElement>((resolve) => {
-      const observer = new MutationObserver(() => {
-        const option = [...dialog.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((element) =>
-          element.textContent?.includes(machine.name),
-        );
-        if (option) {
-          observer.disconnect();
-          resolve(option);
-        }
-      });
-      observer.observe(dialog, { childList: true, subtree: true });
-    });
-    picker.value = "Atlas";
-    picker.dispatchEvent(new Event("input", { bubbles: true }));
-    const request = await search.promise;
-    expect(request.pathname).toBe("/api/accounts/entities");
-    expect(request.searchParams.get("kinds")).toBe("user,group,service_account");
-    const option = await selected;
-    const options = [...dialog.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-    expect(options.some((option) => option.textContent?.includes("Public"))).toBe(false);
-    // Templates offer no public access; all signed-in people stay available.
-    expect(dialog.querySelector('input[aria-label="Public with link"]')).toBeNull();
-    expect(dialog.querySelector('input[aria-label="All signed-in people"]')).not.toBeNull();
-    option.click();
-    await flush();
-    // The pick is staged; Save sends it.
+    expect(props.extraSections).toBeDefined();
+    // Save sends the picked account through the template's grant transport
     expect(granted).toBeUndefined();
-    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Save")!.click();
-    await until(() => granted !== undefined);
+    await props.grantAccess({ type: "service_account", serviceAccountId: machine.id }, "read");
     expect(granted).toEqual({
       param: { id: item.id },
       json: {
         principal: { type: "service_account", serviceAccountId: machine.id },
       },
     });
-    // The saved dialog closes.
-    await until(() => !dom.document.querySelector("dialog[open]"));
-    expect(dom.document.querySelector("dialog[open]")).toBeNull();
+    close(true);
+    await flush();
   });
 }
 test("template editing publishes metadata and replacement bytes in one request and cannot dismiss a pending save", async () => {

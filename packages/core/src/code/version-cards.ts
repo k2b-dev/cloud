@@ -40,6 +40,7 @@ type VersionRow = {
   unexpired: boolean | null;
   origin: unknown;
   withdrawn: boolean;
+  revoked: boolean;
   outcome: "approved" | "changes_requested" | "rejected" | null;
   comment: string | null;
   decided_by: string | null;
@@ -127,6 +128,7 @@ export async function readCodeVersionCards(
     newest.id AS latest_id,newest.number AS latest_number,active.number AS running_number,
     s.approval_id,s.origin,r.status AS approval_status,(r.expires_at>now()) AS unexpired,
     EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,
+    EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=v.id) AS revoked,
     d.outcome,d.comment,d.decided_by,COALESCE(NULLIF(u.display_name,''),u.uid) AS name,u.avatar_hash,
     (SELECT count(*)::int FROM code.version_comments comments WHERE comments.version_id=v.id) AS comment_count,
     (SELECT jsonb_build_object('state',w.state,'reason',w.reason,'turnId',w.turn_id,'submittedVersionId',w.submitted_version_id,'submittedNumber',next.number)
@@ -207,11 +209,17 @@ export async function readCodeVersionCards(
     }
     const canActivate = canManage && (code.owner.kind !== "person" || code.owner.userId === viewer.id);
     const readiness: CodeVersionCardSnapshot["preview"]["readiness"] = await (async () => {
+      if (row.revoked)
+        return {
+          state: "refused" as const,
+          code: "code_approval_revoked",
+          message: "This version approval was permanently revoked. Submit a new version.",
+        };
       if (row.number !== row.latest_number || code.activeVersionId === row.id || !policy) return { state: "ready" as const };
       try {
         assertCodeVersionApprovalEvidence(
           code,
-          { version: row, manifest, submitted: row.submitted, withdrawn: row.withdrawn, decision: row.decision },
+          { version: row, manifest, submitted: row.submitted, withdrawn: row.withdrawn, revoked: row.revoked, decision: row.decision },
           policy,
           await groupsFor(code.owner.kind === "person" ? code.owner.userId : row.created_by),
         );
@@ -263,16 +271,18 @@ export async function readCodeVersionCards(
         readiness,
       },
       review: {
-        status: row.withdrawn
-          ? "withdrawn"
-          : (row.outcome ??
-            (!row.approval_id
-              ? "not_required"
-              : row.approval_status === "pending" && row.unexpired
-                ? "pending"
-                : row.approval_status === "cancelled"
-                  ? "superseded"
-                  : "expired")),
+        status: row.revoked
+          ? "revoked"
+          : row.withdrawn
+            ? "withdrawn"
+            : (row.outcome ??
+              (!row.approval_id
+                ? "not_required"
+                : row.approval_status === "pending" && row.unexpired
+                  ? "pending"
+                  : row.approval_status === "cancelled"
+                    ? "superseded"
+                    : "expired")),
         origin: cardOrigin(canManage ? row.origin : null),
         decidedBy: canManage && row.outcome ? { id: row.decided_by, name: row.name, avatarHash: row.avatar_hash } : null,
         message: canManage ? row.comment : null,

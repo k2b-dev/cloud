@@ -12,7 +12,8 @@ updated: 2026-10-23
 
 Files supports independent Cloud storage for agents and standalone service
 accounts. Configure the Cloud area and Filegate connection in Files settings,
-then create a binding and explicit grants under **Machine storage**. See
+then create a binding and explicit grants under **Storages → Machines** in the
+Files administration. See
 [Files machine storage](/en/docs/identity/files-machine-storage) for permissions
 and API requests.
 
