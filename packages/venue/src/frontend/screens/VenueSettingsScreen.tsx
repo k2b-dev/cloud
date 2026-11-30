@@ -1,4 +1,5 @@
-import { openAccessDialog, principalLabel, type ResourceApiKey, ResourceApiKeySection } from "@k2b/cloud/access/ui";
+import { openAccessDialog, principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
@@ -473,7 +474,7 @@ function AccessArea(props: {
           </List>
         </Show>
       </Section>
-      <ResourceApiKeySection
+      <ResourceApiKeys
         title={t().apiKeys}
         description={t().apiKeysDescription}
         initialKeys={props.settings.apiKeys}
