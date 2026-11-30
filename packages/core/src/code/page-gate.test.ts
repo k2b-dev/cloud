@@ -51,7 +51,7 @@ test("the gate never runs the page's scripts or loads anything", async () => {
 });
 
 test("test runs that answered with a page carry its findings; other runs stay as they were", async () => {
-  const run = (value: unknown) => ({ entrypoint: "route:GET:/", ok: true, error: null, value, calls: [], failures: [] });
+  const run = (value: CodeTestResult["cases"][number]["runs"][number]["value"]) => ({ entrypoint: "route:GET:/", ok: true, error: null, value, calls: [], failures: [] });
   const result: CodeTestResult = {
     version: 1,
     mode: "test",
