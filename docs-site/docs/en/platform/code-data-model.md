@@ -132,8 +132,8 @@ otherwise `project` is `null` even for the chat owner.
 Only the personal owner has `canChange: true`; shared editors and Cloud
 administrators receive no ownership through their grants.
 `used` is `true` when the running version, or the newest version before one
-runs, writes to the bound chat with `chat.send`. A list such as “My apps &
-automations” names the chat, or says that it is missing, only then.
+runs, writes to the bound chat with `chat.send`. A list such as Gustav’s “Code”
+names the chat, or says that it is missing, only then.
 
 The resource Action `core.code.chat_binding.set` targets
 `{ type: "core.code", id: codeId }` and accepts `{ chatId, revision }`, plus the
@@ -247,13 +247,14 @@ application ID stays `assistant`, its addresses stay under `/app/assistant`,
 and chats, settings, files, Projects, memories, Skills and saved "always
 allow" answers are untouched.
 
-- **My apps & automations** (`/app/assistant?code=1`) lists the person's own
-  Code with its state, schedule, next run, newest run and today's run count. A
-  Code with several automations names their number and the earliest next run. The sidebar shows
-  the entry only when `core.code.list` with the person as owner returns an
-  item; when Core cannot answer, the entry stays so the list can show its
-  error with a retry. Each Code opens on the shared Code page at
-  `/app/assistant/code/<codeId>`.
+- **Code** (`/app/assistant?code=1`) lists the person's own
+  Code projects: one row per Code with its schedule, state, last run and pages.
+  The sidebar shows the entry only when `core.code.list` with the person as
+  owner returns an item; when Core cannot answer, the entry stays so the list
+  can show its error with a retry. Without Code, two example sentences start a
+  chat with Gustav. Each Code opens as a project at
+  `/app/assistant/code/<codeId>` with the tabs Overview, Runs and Files
+  (`CodeProject` from `@k2b/cloud/ssr/code-project`).
 - **Code of …** sits at the top of the Gustav panel when the page's place
   owns Code the person may read. It has one row per automation with its status,
   including **Access missing** and which target removed it. Only the automation

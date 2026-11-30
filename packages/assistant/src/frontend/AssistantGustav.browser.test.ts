@@ -765,7 +765,7 @@ const shot = async (page: Page, name: string) => {
 };
 
 /** My apps & automations on v2: its pane, and the words of each app's row (the day line's marks are links too). */
-const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Meine Apps & Automationen"]');
+const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Code"]');
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
@@ -813,7 +813,7 @@ describe("Gustav", () => {
         if (view === desktop) {
           // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.
           const entries = await h.page.locator('[data-k2-part="Nav"] .k2-ni-name').allTextContents();
-          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Meine Apps & Automationen", "Alle Chats"]);
+          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Code", "Alle Chats"]);
           expect(entries.at(-1)).toBe("Personalisieren");
         }
         await shot(h.page, `a-meine-apps-${view.name}-${theme}`);
@@ -1220,7 +1220,7 @@ describe("Gustav", () => {
         const back = h.page.locator("a.assistant-code-detail__back");
         expect(await back.isVisible()).toBe(view === phone);
         expect(await back.getAttribute("href")).toBe("/app/assistant?code=1");
-        if (view === phone) expect((await back.textContent())?.trim()).toBe("Meine Apps & Automationen");
+        if (view === phone) expect((await back.textContent())?.trim()).toBe("Code");
         if (view === desktop)
           expect(await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?code=1"]').getAttribute("aria-current")).toBe("page");
         await shot(h.page, `c-code-detail-${view.name}-light`);
