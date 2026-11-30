@@ -63,7 +63,7 @@ describe("MinimalLayout reception", () => {
     expect(own).toContain('data-reception="form"');
     expect(own).toMatch(/<img class="minimal-reception-logo" src="\/branding\/logo" alt[ =>]/);
     // without a place's colour the column writes no style of its own
-    expect(own).toMatch(/<main class="minimal-layout-main ?" data-reception="form">/);
+    expect(own).toMatch(/<main class="minimal-layout-main ?" data-reception="form" ?>/);
     expect(own).toContain('<p class="minimal-reception-house">Kulturhaus Cloud</p>');
     expect(own).not.toContain("minimal-reception-operator");
     // without a name the installation is "Cloud"
@@ -178,6 +178,10 @@ describe("MinimalLayout reception", () => {
             },
             primary: getComputedStyle(document.querySelector(".minimal-reception-plate > a")!).backgroundColor,
             operator: box(".minimal-reception-operator"),
+            menus: Array.from(document.querySelectorAll("footer [data-footer-preferences] button"), (menu) => [
+              Math.round(menu.getBoundingClientRect().height),
+              getComputedStyle(menu).fontSize,
+            ]),
             legal: box("footer nav"),
           };
         });
@@ -185,6 +189,9 @@ describe("MinimalLayout reception", () => {
         const middle = (box: { top: number; bottom: number }) => Math.round((box.top + box.bottom) / 2);
         if (view >= 768) expect(Math.abs(middle(found.operator) - middle(found.legal))).toBeLessThanOrEqual(1);
         else expect(found.operator.bottom).toBeLessThanOrEqual(found.legal.top + 0.5);
+        // the language and theme menus are as quiet as the links: 12 px type, 28 px high where a pointer aims
+        expect(found.menus).toHaveLength(2);
+        if (view >= 768) for (const menu of found.menus) expect(menu).toEqual([28, "12px"]);
         // the place's sign is a strong tile in its colour, as large as the house's logo
         expect(found.mark.size).toEqual([44, 44]);
         expect(found.mark.fill).toBe(found.primary);
@@ -195,6 +202,30 @@ describe("MinimalLayout reception", () => {
           expect(Math.round(found.action.right)).toBe(Math.round(found.col.right));
           expect(found.action.top).toBeLessThan(found.who.bottom);
         }
+      } finally {
+        await tab.close();
+      }
+    }, 30_000);
+
+  for (const view of [390, 1440])
+    test(`align top at ${view}: the plate stands at one height whatever the task holds`, async () => {
+      const tab = await browser.newPage({ viewport: { width: view, height: 900 } });
+      try {
+        const plateTop = async (task: string) => {
+          const page = render({ align: "top" }).replace(/&lt;h1(?:&gt;|>)Anmelden&lt;\/h1(?:&gt;|>)/, task);
+          await tab.setContent(
+            `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+              `<body class="k2b-ui k2-ui">${page}</body></html>`,
+          );
+          await settled(tab);
+          return tab.evaluate(() => document.querySelector(".minimal-reception-plate")!.getBoundingClientRect().top);
+        };
+        const short = await plateTop('<div style="height:120px"></div>');
+        const long = await plateTop('<div style="height:420px"></div>');
+        expect(long).toBe(short);
+        expect(await tab.evaluate(() => document.querySelector(".minimal-reception-task > div")?.getBoundingClientRect().height)).toBe(420);
+        // near where a centred sign-in stands: 15 % of the window's height, 48 to 160 px; 40 px on the phone
+        expect(Math.round(short - 0)).toBe(view < 768 ? 40 : 135);
       } finally {
         await tab.close();
       }
