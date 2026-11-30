@@ -41,7 +41,7 @@ const html = (path: string) => `<!doctype html><html lang="en"><head><title>${pa
     ${wrapper("Stable", { label: "stable" })}
     ${record("guarded", wrapper("Guarded", { revision }))}
     <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><div><input name="note" aria-label="Note"></div></li>`).join("")}</ul>
-    <a id="leave" href="/app/other">other</a>
+    <a id="leave" href="/app/other">other</a> <a id="hash" href="#part">part</a>
     <div style="height:3000px"></div>
   </main></div>
   <script type="module" data-ssr-assets="/_ssr">document.querySelectorAll('solid-island').forEach(e=>import('/_ssr/'+e.dataset.id+'.js'));</script>
@@ -484,6 +484,62 @@ test(`${browserName}: a waiting refresh never takes over from a navigation the p
     expect(requests.at(-1)).toBe("fetch /app/other");
     expect(requests.filter((request) => request !== "fetch /app/list")).toEqual(["fetch /app/other"]);
     expect(await page.evaluate(() => location.pathname)).toBe("/app/other");
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a new address, a hash jump or Back within the page ends a waiting refresh`, async () => {
+  for (const leave of ["replace", "hash", "back"] as const) {
+    keyed = false;
+    revision = 0;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await open(page);
+      if (leave === "back") await page.evaluate(() => history.pushState(null, "", "?view=b"));
+      await page.locator("#changing-field").pressSequentially("typed");
+      revision = 1;
+      await refresh(page);
+      expect(await outcome(page)).toBe("deferred");
+      if (leave === "replace") await page.evaluate(() => history.replaceState(history.state, "", "?view=c"));
+      if (leave === "hash") await page.click("#hash");
+      if (leave === "back") {
+        await page.evaluate(() => history.back());
+        await page.waitForFunction(() => location.search === "");
+      }
+      requests = [];
+      // The work ends; a refresh that still waited would start now.
+      await page.evaluate(() => {
+        const field = document.querySelector<HTMLInputElement>("#changing-field")!;
+        field.value = "";
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      // fixed wait: a refresh that ended starts nothing to wait for; outlast its once-a-second check.
+      await page.waitForTimeout(1_300);
+      expect({ leave, requests }).toEqual({ leave, requests: [] });
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test(`${browserName}: a vetoed navigation keeps the refresh waiting, and it runs once the work is discarded`, async () => {
+  keyed = false;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#draft").pressSequentially("unsaved");
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    await page.click("#leave");
+    await page.waitForFunction(() => document.documentElement.dataset.asked === "yes");
+    expect(await page.evaluate(() => location.pathname)).toBe("/app/list");
+    await page.fill("#draft", "");
+    await page.locator("#static-field").focus();
+    await page.waitForFunction(() => document.querySelector("#guarded")?.textContent === "r1");
   } finally {
     await context.close();
   }

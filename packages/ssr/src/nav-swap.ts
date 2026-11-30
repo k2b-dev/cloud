@@ -210,6 +210,8 @@ const patchHistory = (): HistoryWrites => {
     // A loading swap also keeps the entry's page so a traversal can commit; unmarked entries stay unmarked.
     // Otherwise the shown page wrote it, also over the marker of a traversal that a newer navigation cancelled.
     const page = live || rolling ? stored?.page : state.currentPage;
+    // A new address is a navigation: a refresh waiting for unsaved work belongs to the one it left.
+    if (moves) state.deferred?.stop();
     if (page === undefined) {
       writes.replace.call(history, value, ...args);
       if (moves) state.moves++;
@@ -524,8 +526,9 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       return;
     }
     if (hashJump(url)) {
-      // A native jump on this page is still a newer navigation than a pending swap.
+      // A native jump on this page is still a newer navigation than a pending swap or a waiting refresh.
       abort(state);
+      state.deferred?.stop();
       return;
     }
     const context = shellContext(document);
@@ -678,6 +681,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
         : undefined;
     state.fragment = undefined;
     if (fragmentMode) {
+      // A hash navigation, also one without a click, is a navigation: a waiting refresh ends with it.
+      state.deferred?.stop();
       // A fragment entry belongs to the page of the entry it came from, which a pending traversal has not shown yet.
       const page = pending ? from.entry.page : state.currentPage;
       const entry = { page, position: from.entry.position + (fragmentMode === "push" ? 1 : 0) };
@@ -693,6 +698,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     }
     const entry = marker(event.state);
     if (entry?.page === state.currentPage) {
+      // Back or Forward within this page moves the person on: a waiting refresh ends. A vetoed traversal never gets here.
+      state.deferred?.stop();
       state.currentEntry = entry;
       state.shown = entry;
       const snapshot = savedScroll(state, entry);

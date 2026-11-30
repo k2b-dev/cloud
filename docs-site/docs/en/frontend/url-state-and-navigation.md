@@ -287,8 +287,10 @@ A deferred refresh leaves the column as it is. `window` receives
 their older data. Nav then refreshes again by itself once the work no longer
 stands in the way: it checks the fetched page once a second and right after the
 person leaves a field, changes a value, or finishes a composition. It never
-starts while a swap is pending, and any navigation the person starts, another
-refresh, or a history write ends the wait. The soft refresh asks nobody.
+starts while a swap is pending. Any navigation the person starts ends the
+wait: a swap, another refresh, a history push or a replace to another address,
+a hash jump, or Back and Forward within the page. A navigation a leave check
+vetoes keeps it waiting. The soft refresh asks nobody.
 
 Inside an island with `protectUnsavedInput()`, its `dirty()` decides what is
 unsaved: a saved draft that stays in its field is no work. Elsewhere a field
