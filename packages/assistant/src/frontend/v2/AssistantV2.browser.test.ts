@@ -71,7 +71,7 @@ const PREFS = {
   memoryEnabled: true,
   memoryLearningEnabled: true,
   suggestNextMessage: true,
-  selection: null,
+  selection: { class: "balanced" as const },
   updatedAt: FIXTURE_NOW,
 };
 const PEOPLE_MODELS = {
@@ -426,7 +426,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialPrefsTab: url.searchParams.get("prefs") ? (url.searchParams.get("prefs") as "personalization") : null,
     initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
-    initialPrefs: url.searchParams.get("prefs") ? { prefs: PREFS, access: null } : null,
+    initialPrefs: url.searchParams.get("prefs") ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } } : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
     approvals:
       url.searchParams.get("approvals") === "1"
@@ -567,11 +567,52 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 createdAt: FIXTURE_NOW,
                 updatedAt: FIXTURE_NOW,
               }))
-            : [],
+            : scene.state === "empty"
+              ? []
+              : [
+                  ["Angebote immer mit 14 Tagen Gültigkeit", "agent", "normal"],
+                  ["Lieferant für Granit ist Berger Küchen", "agent", "normal"],
+                  ["Montags keine Außentermine", "user", "pinned"],
+                ].map(([content, source, priority], index) => ({
+                  id: `mem-usual-${index}`,
+                  shortId: `memu${index}`,
+                  userId: "user-mira",
+                  kind: "preference",
+                  content,
+                  priority,
+                  source,
+                  sourceConversationId: null,
+                  sourceMessageId: null,
+                  resourceRef: null,
+                  createdAt: FIXTURE_NOW,
+                  updatedAt: FIXTURE_NOW,
+                })),
       });
     if (url.pathname === "/api/ai/prefs/system-prompt" && method === "GET")
       return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
     if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
+    if (url.pathname === "/api/ai/skills" && method === "GET")
+      return route.fulfill({
+        json: {
+          skills:
+            scene.state === "empty"
+              ? []
+              : ["angebote-pruefen", "rechnung-ablegen", "wochenplan", "lieferanten-rueckfrage"].map((name, index) => ({
+                  source: null,
+                  id: `skill-${index}`,
+                  shortId: `sk${index}`,
+                  name,
+                  description: name,
+                  permission: "admin",
+                  enabled: true,
+                  manualOnly: false,
+                  revision: 1,
+                  referenceCount: 0,
+                  createdAt: FIXTURE_NOW,
+                  updatedAt: FIXTURE_NOW,
+                })),
+        },
+      });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
     // A Project's settings: the models to choose from, who has access, and the save.
     if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
@@ -580,9 +621,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
       return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
     }
-    // The operator offers no OpenAI-compatible API here, so the settings show no API tab.
+    // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
     if (url.pathname === "/api/ai/status" && method === "GET")
-      return route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } });
+      return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
@@ -1137,7 +1178,7 @@ describe("Assistant on v2", () => {
         const { context, page, errors, unanswered } = await open(view, "/app/assistant", { state: "worst" });
         try {
           await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
-          await page.getByRole("dialog", { name: "Alle Chats" }).locator('[data-k2-part="Row"]').first().waitFor();
+          await page.getByRole("dialog", { name: "Alle Chats" }).locator(".gc-r").first().waitFor();
           await settled(page);
           await shoot(page, `${view.name}-break-all-chats-worst`);
           const found = [...(await layoutProblems(page)), ...errors, ...unanswered.map((entry) => `unanswered ${entry}`)];
@@ -1419,21 +1460,29 @@ describe("Assistant on v2", () => {
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Alle Chats" });
-        await dialog.locator('[data-k2-part="Row"]').first().waitFor();
+        // Ported from mockup screen 6: the views Offen · Erledigt · Archiv, the search and one filter, chats by day.
+        await dialog.locator(".gc-r").first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-all-chats`);
-        expect(await dialog.locator('[data-k2-part="Row"]').count()).toBe(20);
+        const views = dialog.getByRole("navigation", { name: "Welche Chats" });
+        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\d+/g, "").trim())).toEqual([
+          "Offen",
+          "Erledigt",
+          "Archiv",
+        ]);
+        expect(await views.getByRole("button", { name: /^Offen/ }).getAttribute("aria-current")).toBe("page");
+        // Every view says how many chats it holds, as the mockup does.
+        await views.getByRole("button", { name: /^Archiv\s*\d/ }).waitFor();
+        await views.getByRole("button", { name: /^Erledigt\s*\d/ }).waitFor();
+        expect(await dialog.locator(".gc-r").count()).toBe(20);
+        expect(await dialog.locator(".gc-grp h3").count()).toBeGreaterThan(0);
         // The search narrows the page as the server does.
         await dialog.getByRole("searchbox").fill("Rechnung");
-        await dialog.locator('[data-k2-part="Row"]').nth(1).waitFor({ state: "detached" });
-        expect(await dialog.locator('[data-k2-part="Row"]').first().textContent()).toContain("Rechnung 2026-118 prüfen");
+        await dialog.locator(".gc-r").nth(1).waitFor({ state: "detached" });
+        expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
-        await dialog.getByRole("button", { name: "Alle Chats" }).click();
-        // One choice: the menu marks the chosen filter, and the button names it after the choice.
-        expect(await page.getByRole("menuitemradio", { name: "Alle Chats" }).getAttribute("aria-checked")).toBe("true");
-        await page.getByRole("menuitemradio", { name: "Archiviert" }).click();
-        await dialog.getByRole("button", { name: "Archiviert" }).waitFor();
+        await views.getByRole("button", { name: /^Archiv/ }).click();
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
         await settled(page);
         await shoot(page, `${view.name}-all-chats-archived`);
@@ -1453,17 +1502,33 @@ describe("Assistant on v2", () => {
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Personalisieren", { exact: true }).click();
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Personalisieren"]');
-        await pane.locator('[data-k2-part="Tabs"]').waitFor();
+        // Ported from mockup screen 4: the object head names the page; its tabs are links in the address.
+        await pane.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
         await until(() => page.url().includes("?prefs=personalization"));
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
+        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
+        // behind the learning switch's ⋯.
+        await pane.getByRole("link", { name: "Skills 4" }).waitFor();
+        expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
+        expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
+        // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
+        const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
+        await use.click();
+        const bar = pane.locator('[data-k2-part="UnsavedBar"]');
+        await bar.waitFor();
+        await shoot(page, `${view.name}-prefs-unsaved`);
+        await bar.getByRole("button", { name: "Verwerfen" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
         await pane.getByRole("link", { name: "Chat" }).click();
         await until(() => page.url().includes("?prefs=chat"));
         expect(new URL(page.url()).search).toBe("?prefs=chat");
         await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
-        for (const tab of ["Skills", "System-Prompt", "Freigaben", "Personalisierung"]) {
+        for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();
           await settled(page);
           await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);
@@ -1483,6 +1548,31 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  test("phone: Gustav's settings and a Project's settings keep the v2 rules: one column, the words above the fields", async () => {
+    for (const [name, address, heading] of [
+      ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+      ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+    ] as const) {
+      const { context, page, errors, unanswered } = await open(phone, address, { open: false });
+      try {
+        await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+        await settled(page);
+        await shoot(page, `390-${name}`);
+        // One column on the phone: a section's words stand above its fields, never beside them.
+        const columns = await page
+          .locator(".gs-sec")
+          .first()
+          .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
+        expect(columns).toBe(1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
