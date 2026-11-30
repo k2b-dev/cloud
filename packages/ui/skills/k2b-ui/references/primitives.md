@@ -147,7 +147,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   app without data: one `Text type="lead"` line and `Tiles perRow={4}` with
   the ways to start, without a sidebar. An app with one way to start puts
   its primary `Button` in an `Inline` under the line instead of cards. The
-  line and the buttons stand centred, on the phone at the start. No line or
+  line and the buttons stand centred, on the phone at the start. A
+  `Section` under them (a few entries, such as what is still being
+  deleted) keeps the start block's measure: its content 920 px across,
+  centred. No line or
   box of its own; CSS
   alone, so the server's first render already stands there.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
