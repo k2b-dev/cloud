@@ -88,6 +88,7 @@ export {
   codePageHostPolicy,
   codePageTitle,
 } from "./page-contract";
+export { CODE_PAGE_GATE_RUN_LIMITS, checkCodePage } from "./page-gate";
 export { nameCodeGrantTargets } from "./read-model-targets";
 export {
   CODE_REQUEST_LIMITS,

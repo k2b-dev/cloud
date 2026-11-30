@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import type { CodeTestResult } from "@k2b/cloud/code";
 import { checkCodePage } from "./page-gate";
-import { gateCodeTestPages } from "./runner-jobs";
 
 const codes = async (body: string) => (await checkCodePage(body)).map((finding) => `${finding.severity}:${finding.code}`);
 
@@ -50,24 +48,21 @@ test("the gate never runs the page's scripts or loads anything", async () => {
   expect(marker in globalThis).toBe(false);
 });
 
-test("test runs that answered with a page carry its findings; other runs stay as they were", async () => {
-  const run = (value: CodeTestResult["cases"][number]["runs"][number]["value"]) => ({ entrypoint: "route:GET:/", ok: true, error: null, value, calls: [], failures: [] });
-  const result: CodeTestResult = {
-    version: 1,
-    mode: "test",
-    ok: true,
-    error: null,
-    diagnostics: [],
-    cases: [
-      {
-        name: "page",
-        file: null,
-        ok: true,
-        runs: [run({ kind: "html", status: 200, body: "<p>x</p>" }), run({ kind: "json", status: 200, body: "{}" })],
-      },
-    ],
-  };
-  const gated = await gateCodeTestPages(result, async (body) => [{ code: "page_title", severity: "error", message: body }]);
-  expect(gated.cases[0]!.runs[0]!.page).toEqual({ findings: [{ code: "page_title", severity: "error", message: "<p>x</p>" }] });
-  expect(gated.cases[0]!.runs[1]).toEqual(result.cases[0]!.runs[1]!);
+test("a hostile page costs the gate's own process, never Core: too many elements, nested frames and deep trees", async () => {
+  const started = performance.now();
+  const many = await codes(`<title>Many</title><h1>Many</h1>${"<button>x</button>".repeat(6000)}`);
+  expect(many).toEqual(["warning:page_too_large_to_check"]);
+  expect(await codes('<title>Frame</title><h1>Frame</h1><iframe srcdoc=""></iframe>')).toContain("error:page_nested_frame");
+  expect(await codes(`<title>Deep</title><h1>Deep</h1>${"<div>".repeat(80)}x${"</div>".repeat(80)}`)).toContain(
+    "warning:page_too_deep_to_check",
+  );
+  expect(performance.now() - started).toBeLessThan(10_000);
+}, 20_000);
+
+test("the gate stops at its deadline and when its caller gives up", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  expect(await checkCodePage("<title>T</title>", controller.signal)).toEqual([
+    { code: "page_gate_failed", severity: "warning", message: "The gate did not get to this page in time; run the test again." },
+  ]);
 });

@@ -1,10 +1,13 @@
-import { readFileSync } from "node:fs";
-import { type CodePageFinding, codeFrameDocument, codePageTitle } from "@k2b/cloud/code";
-import { Window } from "happy-dom";
+import axeSource from "axe-core/axe.min.js" with { type: "text" };
+import { type Element as DomElement, Window } from "happy-dom";
+import { codeFrameDocument, codePageTitle } from "./page-contract";
+import type { CodePageFinding } from "./test-contract";
 
-/** Findings one page may return; a page with more has bigger problems than a longer list shows. */
-export const CODE_PAGE_FINDINGS_MAX = 30;
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+/**
+ * The gate's bounds, before any rule runs: findings one page returns, and the size of DOM axe reads. A page beyond them
+ * gets a finding that says so instead of a check that would take the worker's whole budget.
+ */
+export const CODE_PAGE_GATE_LIMITS = Object.freeze({ findings: 30, elements: 1500, depth: 64 });
 
 type AxeResult = { violations: { id: string; impact: string | null; help: string; nodes: { target: unknown[] }[] }[] };
 const selector = (target: unknown[] | undefined) => (target ?? []).map(String).join(" ").slice(0, 200) || undefined;
@@ -46,7 +49,20 @@ function layoutFindings(styles: { text: string; target?: string }[]): CodePageFi
  * running any of the page's scripts, then axe's accessibility rules that need no layout, and checks for what breaks
  * a page on a phone or inside the frame. It never loads anything: no script, style, image or frame.
  */
-export async function checkCodePage(body: string): Promise<CodePageFinding[]> {
+export async function analyzeCodePage(body: string): Promise<CodePageFinding[]> {
+  const findings: CodePageFinding[] = [];
+  if (!codePageTitle(body))
+    findings.push({ code: "page_title", severity: "error", message: "The page has no <title>; Cloud shows its title outside the frame." });
+  // Counted in the text, before a DOM exists: a page of thousands of elements is reported, not parsed.
+  const tags = body.match(/<[a-zA-Z]/g)?.length ?? 0;
+  if (tags > CODE_PAGE_GATE_LIMITS.elements) {
+    findings.push({
+      code: "page_too_large_to_check",
+      severity: "warning",
+      message: `The page has ${tags} elements; the gate checks pages of up to ${CODE_PAGE_GATE_LIMITS.elements}. Page through long lists instead.`,
+    });
+    return findings;
+  }
   const window = new Window({
     url: "https://code-page.invalid/",
     settings: {
@@ -61,13 +77,6 @@ export async function checkCodePage(body: string): Promise<CodePageFinding[]> {
   try {
     const document = window.document;
     document.write(codeFrameDocument({ body, locale: "en", theme: "light" }));
-    const findings: CodePageFinding[] = [];
-    if (!codePageTitle(body))
-      findings.push({
-        code: "page_title",
-        severity: "error",
-        message: "The page has no <title>; Cloud shows its title outside the frame.",
-      });
     // The page's own markup only: Cloud's head carries a script by design.
     for (const element of document.body.querySelectorAll(
       "script[src], link[href], img[src], source[src], video[src], audio[src], iframe, object, embed",
@@ -110,10 +119,28 @@ export async function checkCodePage(body: string): Promise<CodePageFinding[]> {
         })),
       ]),
     );
+    // Nested frames are already named; axe never enters one, and none stays for it to try.
+    for (const frame of document.body.querySelectorAll("iframe, frame, object, embed")) frame.remove();
+    let depth = 0;
+    for (
+      let level: DomElement[] = document.body.firstElementChild ? [document.body] : [];
+      level.length;
+      level = level.flatMap((element) => [...element.children])
+    ) {
+      if (++depth > CODE_PAGE_GATE_LIMITS.depth || level.length > CODE_PAGE_GATE_LIMITS.elements) {
+        findings.push({
+          code: "page_too_deep_to_check",
+          severity: "warning",
+          message: `The page nests elements deeper than ${CODE_PAGE_GATE_LIMITS.depth} levels; the gate checked it without accessibility rules.`,
+        });
+        return findings.slice(0, CODE_PAGE_GATE_LIMITS.findings);
+      }
+    }
     // axe runs in the page's DOM; it is Cloud's script, the page's own scripts stay off.
     window.eval(axeSource);
     const axe = (window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<AxeResult> } }).axe;
     const result = await axe.run(document, {
+      iframes: false,
       resultTypes: ["violations"],
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
       // Without layout these rules cannot measure: colours, sizes and scrolling need the browser.
@@ -129,7 +156,15 @@ export async function checkCodePage(body: string): Promise<CodePageFinding[]> {
           ...(target ? { target } : {}),
         });
       }
-    return findings.slice(0, CODE_PAGE_FINDINGS_MAX);
+    return findings.slice(0, CODE_PAGE_GATE_LIMITS.findings);
+  } catch (error) {
+    // A page the DOM or axe cannot read is a finding the author can act on, never a failed test run.
+    findings.push({
+      code: "page_gate_failed",
+      severity: "warning",
+      message: `The gate could not read this page (${error instanceof Error ? error.message.slice(0, 120) : "unknown error"}); check its markup.`,
+    });
+    return findings.slice(0, CODE_PAGE_GATE_LIMITS.findings);
   } finally {
     await window.happyDOM.close();
   }
