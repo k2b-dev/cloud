@@ -6385,6 +6385,43 @@
   font-weight: 600;
   margin: 0;
 }
+/* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
+   the title; the head then grows with them and starts at their top, never cut to the bar's height. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] {
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] .k2-dialog-title {
+  line-height: 20px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk + .k2-dialog-title {
+  padding-top: 6px;
+}
+.k2-ui .k2-dialog-name {
+  min-width: 0;
+}
+.k2-ui .k2-dialog-meta {
+  margin: 2px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog-body {
   padding: 0 0 12px;
   display: flex;
