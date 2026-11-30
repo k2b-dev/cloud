@@ -1,7 +1,7 @@
 import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMount, registered, serverProps } from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
-import { installPrefetch, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
+import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
 import { composingField, composingIn, typedField } from "./typed-fields";
 
@@ -822,7 +822,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
   // The same links a click would swap, minus the ones marked for no prefetch and the page already shown.
   const prefetchTarget = (anchor: HTMLAnchorElement) => {
     if (shared[swapKey] !== state || anchor.hasAttribute("download") || anchor.hasAttribute("data-nav-document")) return;
-    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]')) return;
+    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnedLinks().has(anchor)) return;
     const target = (
       anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
     )
@@ -972,7 +972,6 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     if (!active()) return;
-    if (prefetched?.stale(page)) return restart();
     finalUrl = new URL(page.url);
     const rejected: SwapFallbackReason | undefined =
       page.status !== 200
@@ -986,6 +985,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       fail(rejected ?? "redirect", undefined, rejected === "status" ? page.status : undefined);
       return;
     }
+    // An answer that is no page loads as a document anyway; one that is, but may be stale, is fetched again.
+    if (prefetched?.stale(page)) return restart();
     fetched = new DOMParser().parseFromString(page.text, "text/html");
     const parsed = shellContext(fetched);
     const prefix = assetPrefix(fetched);

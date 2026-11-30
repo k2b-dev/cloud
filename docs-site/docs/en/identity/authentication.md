@@ -216,7 +216,8 @@ random value that Cloud replaces whenever it sets or clears this browser's
 session cookie. That covers sign-in, renewal, rotation after a password change
 or a sign-out of other browsers, sign-out (also the OAuth sign-out), and
 account deletion. The cookie holds no secret and grants nothing, so it is
-readable by scripts (`SameSite=Lax`, secure outside development). Pages
+readable by scripts and not bound to `Secure` (`SameSite=Lax`): a forged value
+only makes page swaps load documents. Pages
 compare it with the generation that an early-fetched page was rendered under
 (`Nav-Generation` header), so a page fetched under an earlier session is never
 shown. Every change of the session cookie goes through the two helpers of the

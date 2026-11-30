@@ -17,6 +17,14 @@ export type LoadedPage = { status: number; url: string; type: string | undefined
 /** A press whose click has not come within this time (a long press, a drag) gives its request up. */
 export const PREFETCH_TTL_MS = 2_000;
 
+const ownedKey = Symbol.for("@k2b/ssr/nav-owned-links");
+/** Anchors of `Link`s with `onNavigate`: the island owns their click, so no early request is started for them. */
+export const islandOwnedLinks = (): WeakSet<HTMLAnchorElement> => {
+  const target: typeof globalThis & { [ownedKey]?: WeakSet<HTMLAnchorElement> } = globalThis;
+  target[ownedKey] ??= new WeakSet();
+  return target[ownedKey];
+};
+
 /** Response header with the session generation a page was rendered under. */
 export const NAV_GENERATION_HEADER = "Nav-Generation";
 
