@@ -61,12 +61,12 @@ With `rows` (objects keyed by column name):
 - `heatmap`: `x: "columnCategory", y: "rowCategory", value: "valueColumn"`;
   aggregate repeated category pairs first.
 - `sparkline`: `y: "valueColumn"`.
-- `histogram`: `value: "valueColumn"`, optionally `bins` (1..200 or ascending
+- `histogram`: `value: "valueColumn"`, optionally `bins` (1..480 or ascending
   edges covering every observation). The default is Sturges' count, capped at
-  200, with nice equal-width edges. All observations enter the bins; only their
+  480, with nice equal-width edges. All observations enter the bins; only their
   counts are stored as a bar of ranges. Bins are half-open; the last includes
   its upper edge. Equal values produce one bin. Use this form for a distribution
-  over all rows, rather than sampling 200 observations.
+  over all rows, rather than sampling 480 observations.
 
 Null or missing y/value cells are skipped; missing labels for retained cells
 are errors. Other options keep their normal meaning. The barGauge rows form
@@ -414,7 +414,7 @@ snapshot's `views` contains these references. Present each path directly;
 there is no export step. The CLI prints the blocks as text, or the explorer's
 initial-state table.
 
-Limits for a chart: 8 series, 200 values per series or data list, 1,600 marks;
+Limits for a chart: 8 series, 480 values per series or data list, 3,840 marks;
 aggregate before. A block view holds at most 256 blocks, 12 levels deep, and
 256 KiB as JSON; an explorer file at most 1 MiB. Views and captured downloads
 share 64 outputs per run. Server rejection uses `error.code === "invalid"`;

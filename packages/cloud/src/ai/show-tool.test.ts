@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { BLOCK_LIMITS } from "../blocks/schema";
 import { checkGustavView } from "./gustav-views";
 import { capabilityResultView, modelCapabilityResult } from "./result-view";
 import { CloudAiShowInputSchema, createCloudAiShowTool } from "./show-tool";
@@ -122,9 +123,9 @@ describe("a rejected view says what to change in a few lines, never as a schema 
     expect(issues([unknown])).toEqual(["blocks.0.description.colour: Unknown field; remove it."]);
   });
   test("a chart with more values than a block holds says so", () => {
-    const data = Array.from({ length: 201 }, (_, index) => ({ label: String(index), value: index }));
+    const data = Array.from({ length: BLOCK_LIMITS.chartValues + 1 }, (_, index) => ({ label: String(index), value: index }));
     expect(issues([{ kind: "Chart", description: { kind: "bar", title: "Viele", data } }])).toEqual([
-      expect.stringMatching(/^blocks\.0\.description\.data: .*200/),
+      expect.stringMatching(/^blocks\.0\.description\.data: .*480/),
     ]);
   });
   test("a view larger than a chat result names the limit and what to do", () => {

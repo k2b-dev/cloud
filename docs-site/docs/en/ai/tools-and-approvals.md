@@ -323,7 +323,7 @@ chat draws it from the first frame with the same `BlockTree` as an app's
 result, and terminals print it as text. A `Date` in a block becomes the run's
 wall-clock time, or its calendar day at midnight. Block limits apply: 256
 blocks, 200 table rows, 20 columns, 6 key figures, 100 detail rows, and 8
-series of 200 values per chart; a view with its result stays within 256 KiB.
+series of 480 values per chart; a view with its result stays within 256 KiB.
 Model write tools reject `/views` paths. Users retain file editing, download,
 rename and deletion rights; a file that no longer passes the check shows as an
 ordinary file.

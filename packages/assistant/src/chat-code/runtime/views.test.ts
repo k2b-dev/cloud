@@ -103,14 +103,14 @@ test("the removed view forms name the blocks that replace them, before any RPC",
 });
 
 test("a histogram keeps within the values one Chart block holds", async () => {
-  expect(HISTOGRAM_MAX_BINS).toBe(BLOCK_LIMITS.rows);
+  expect(HISTOGRAM_MAX_BINS).toBe(BLOCK_LIMITS.chartValues);
   const { view } = fixture();
   const rows = [{ n: 1 }, { n: 2 }];
-  // The block's own limit passes: 200 bins draw.
+  // The block's own limit passes: 480 bins draw.
   await view.chart({
     kind: "histogram",
     title: "H",
-    rows: Array.from({ length: 400 }, (_, n) => ({ n })),
+    rows: Array.from({ length: 1_000 }, (_, n) => ({ n })),
     value: "n",
     bins: HISTOGRAM_MAX_BINS,
   });

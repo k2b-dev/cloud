@@ -160,8 +160,8 @@ const labelText = (value: unknown, timeZone: string, path: string): string => {
   return invalid(path, "Expected a label: text, a number or a Date.");
 };
 
-/** A histogram is one Chart block: its bins stay within the block's values per list (`BLOCK_LIMITS.rows`). */
-export const HISTOGRAM_MAX_BINS = 200;
+/** A histogram is one Chart block: its bins stay within the block's values per list (`BLOCK_LIMITS.chartValues`). */
+export const HISTOGRAM_MAX_BINS = 480;
 
 function histogram(values: number[], bins: unknown, locale: string, prefix = "") {
   if (!values.length) return invalid(`${prefix}rows`, "A histogram needs at least one number.");

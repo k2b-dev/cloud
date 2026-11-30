@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, 
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail } from "./CodeArea.fixture-data";
 
@@ -90,6 +91,10 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // head rule: the places without a list beside an open entry draw no head that only names them; the lists with one
+      // keep theirs, since an open entry turns the admin bar into a drawer at 1024 px and its button needs the head
+      if (/sec=(cleanup|databases|runners|limits|effective|history)/.test(path))
+        expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
 }, 240_000);
 
