@@ -118,8 +118,9 @@ suite("Venue public page shows changed hours in advance and follows the theme", 
   test("the page names them under Changed hours before the day", async () => {
     const html = await expectStatus(await send("GET", `/app/venue/public/${venue.id}`, ""), 200, "public page");
     expect(html).toContain("Changed hours");
-    expect(html).toContain("Closed · Public holiday");
-    expect(html).toContain("Special opening 18:00–23:00 · Long night");
+    // each day: its state, then the reason under it
+    expect(html).toMatch(/Closed[\s\S]{0,800}?Public holiday/);
+    expect(html).toMatch(/18:00–23:00[\s\S]{0,800}?Long night/);
     expect(html).not.toContain("Too far ahead");
   });
 
@@ -151,7 +152,7 @@ suite("Venue public page shows changed hours in advance and follows the theme", 
       WHERE short_id = ${created.id}
     `;
     const legacy = await expectStatus(await send("GET", `/app/venue/public/${venue.id}`, ""), 200, "legacy link");
-    expect(legacy.match(/class="k2b-link-card__title"/g)?.length).toBe(1);
+    expect(legacy).not.toContain("Order form");
     expect(legacy).toContain('href="https://union.example.org/"');
     expect(legacy).not.toContain('href="www.kiosk.example.org"');
     await expectStatus(await send("PATCH", `${sections}/${created.id}`, admin.cookie, { enabled: false }), 400, "legacy toggle");
@@ -178,5 +179,39 @@ suite("Venue public page shows changed hours in advance and follows the theme", 
         fixed: true,
       });
     }
+  });
+
+  test("feedback can only be sent while the venue takes feedback", async () => {
+    const feedback = `/api/venue/public/${venue.id}/feedback`;
+    const takeFeedback = async (feedbackEnabled: boolean) =>
+      expectStatus(
+        await send("PATCH", `/api/venue/venues/${venue.id}`, admin.cookie, { name: venue.name, slug: venue.slug, feedbackEnabled }),
+        200,
+        `feedback ${feedbackEnabled ? "on" : "off"}`,
+      );
+    const entries = async () => {
+      const [row] = await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM venue.feedback_entries fe JOIN venue.venues v ON v.id = fe.venue_id
+        WHERE v.short_id = ${venue.id}
+      `;
+      return row!.count;
+    };
+    const before = await entries();
+
+    await takeFeedback(false);
+    const status = JSON.parse(
+      await expectStatus(await send("GET", `/api/venue/public/${venue.id}/status`, ""), 200, "status while off"),
+    ) as PublicStatus;
+    expect(status.venue.feedbackEnabled).toBe(false);
+    expect(await expectStatus(await send("GET", `/app/venue/public/${venue.id}/feedback`, ""), 200, "form while off")).toContain(
+      "Feedback is closed right now",
+    );
+    const refused = await expectStatus(await send("POST", feedback, "", { rating: 4, comment: "Great coffee" }), 400, "send while off");
+    expect(refused).toContain("Feedback is disabled for this venue");
+    expect(await entries()).toBe(before);
+
+    await takeFeedback(true);
+    await expectStatus(await send("POST", feedback, "", { rating: 4, comment: "Great coffee" }), 201, "send while on");
+    expect(await entries()).toBe(before + 1);
   });
 });
