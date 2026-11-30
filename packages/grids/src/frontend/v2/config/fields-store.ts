@@ -1,0 +1,138 @@
+import { hc } from "hono/client";
+import type v2BasesApi from "../../../api/v2-bases";
+import type { SchemaPreview } from "../../../engine/schema-change";
+import type { V2TableConfig } from "../../../v2/tables";
+import type { V2Words } from "../messages";
+import type { DryRun, Field, SchemaVersion, TableConfig } from "../model";
+import type { FieldChange } from "./schema-change";
+
+/** What the fields screen asks before it changes anything: the dry run of the change, or why it cannot be made. */
+export type FieldsCheck = { ok: true; dryRun: DryRun } | { ok: false; reason: string };
+/** The table after a change, or why the change was refused. */
+export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string };
+
+/** Where the fields screen reads and writes: the base's API, or fixtures in the browser harness. */
+export type FieldsStore = {
+  check(version: number, fields: Field[], changes: FieldChange[]): Promise<FieldsCheck>;
+  /** `clearFailing`: the values a type change cannot convert become empty (the dialog's "leeren"). */
+  save(version: number, fields: Field[], changes: FieldChange[], opts?: { clearFailing?: boolean }): Promise<FieldsSaved>;
+  /** Brings back the table as it was before a version; absent while the API cannot restore a backup. */
+  restore?(version: number): Promise<FieldsSaved>;
+};
+
+/** A colour for a person's initials when Cloud gives none: the same for the same name. */
+export const colourOf = (name: string) => `hsl(${[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360} 45% 38%)`;
+
+/** When a version was made: the time for today, the day otherwise. */
+const when = (iso: string, t: V2Words, locale: string) => {
+  const at = new Date(iso);
+  return at.toDateString() === new Date().toDateString()
+    ? t.todayAt({ time: at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) })
+    : at.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" });
+};
+
+/** A version's words from its first step on this table; the screen sets the field's name apart. */
+const wordsOf = (steps: V2TableConfig["versions"][number]["steps"], t: V2Words): SchemaVersion["words"] => {
+  const first = steps[0];
+  if (!first?.field) return [t.reorders, "", ""];
+  if (first.kind === "add_field") return [`${t.newField} `, first.field.name, ""];
+  if (first.kind === "remove_field") return [`${t.deleteField} `, first.field.name, ""];
+  return ["", first.field.name, ""];
+};
+
+/**
+ * A table's configuration from the API as the screens show it. Versions name no backup to bring back: restoring
+ * one is not in the API yet, so the screens offer none.
+ */
+export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string): TableConfig => {
+  const last = config.versions[0];
+  return {
+    id: config.id,
+    name: config.name,
+    recordName: config.recordName ?? config.name,
+    schemaVersion: config.schemaVersion,
+    changed: { at: last ? when(last.at, t, locale) : "", by: last?.by.name ?? "" },
+    records: config.records,
+    ...(config.finalised !== null ? { finalised: config.finalised } : {}),
+    size: config.baseSize,
+    rules: config.rules,
+    fields: config.fields,
+    versions: config.versions.map((version) => ({
+      version: version.version,
+      by: { name: version.by.name, color: colourOf(version.by.name) },
+      words: wordsOf(version.steps, t),
+      at: when(version.at, t, locale),
+      backup: false,
+    })),
+  };
+};
+
+/** The dry run of the first type change, or the change as a whole when it changes no type. */
+export const dryRunOf = (preview: SchemaPreview, table: string, changes: FieldChange[]): DryRun => {
+  const retype = changes.find((change) => change.kind === "type");
+  const field = retype?.kind === "type" ? retype.before.id : undefined;
+  const blocked = preview.blocked.find((entry) => entry.table === table && (!field || entry.field === field));
+  if (blocked) return { kind: "blocked", finalised: blocked.finalised };
+  const run = field ? preview.conversions.find((entry) => entry.table === table && entry.field === field) : undefined;
+  if (!run) return { kind: "none" };
+  return {
+    kind: "convert",
+    convertible: run.convertible,
+    empty: run.empty,
+    failing: run.failingCount,
+    samples: run.failing.map((value) => ({ id: String(value.id), title: `#${value.id}`, now: String(value.value) })),
+    failingWord: run.failing[0] ? String(run.failing[0].value) : "",
+  };
+};
+
+const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+
+/** The fields screen against the base's API; every refusal is worded from its code. */
+export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {
+  const refusal = async (response: Response) => {
+    if (response.status === 403) return t().fieldsNeedManage;
+    if (response.status === 409) return t().changedMeanwhile;
+    return t().changeFailed;
+  };
+  const number = (value: number) => value.toLocaleString(locale());
+  return {
+    async check(version, fields, changes) {
+      try {
+        const response = await client[":id"].tables[":table"].fields.preview.$post({
+          param: { id: base, table },
+          json: { version, fields },
+        });
+        if (!response.ok) return { ok: false, reason: await refusal(response) };
+        const { issues, preview } = await response.json();
+        const issue = issues[0];
+        if (issue) {
+          const name = fields.find((field) => field.id === issue.field)?.name ?? issue.field;
+          return { ok: false, reason: t().issue({ code: issue.code, field: name }) };
+        }
+        if (!preview) return { ok: false, reason: t().changeFailed };
+        const rows = preview.violations.reduce((sum, entry) => sum + entry.rows, 0);
+        if (rows > 0) return { ok: false, reason: t().rowsBreak({ count: number(rows) }) };
+        const repeat = preview.duplicates[0];
+        if (repeat) {
+          const name = fields.find((field) => field.id === repeat.field)?.name ?? repeat.field;
+          return { ok: false, reason: t().valuesRepeat({ field: name }) };
+        }
+        return { ok: true, dryRun: dryRunOf(preview, table, changes) };
+      } catch {
+        return { ok: false, reason: t().changeFailed };
+      }
+    },
+    async save(version, fields, _changes, opts = {}) {
+      try {
+        const response = await client[":id"].tables[":table"].fields.$put({
+          param: { id: base, table },
+          json: { version, fields, ...(opts.clearFailing ? { clearFailing: true } : {}) },
+        });
+        if (!response.ok) return { ok: false, reason: await refusal(response) };
+        return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
+      } catch {
+        return { ok: false, reason: t().changeFailed };
+      }
+    },
+  };
+};

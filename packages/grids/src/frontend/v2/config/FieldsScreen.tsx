@@ -1,15 +1,15 @@
 import { dnd } from "@k2b/stdlib/solid";
 import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { BACKUP_DAYS, dryRunFixture, FORMULA_EXAMPLES } from "../_fixtures/werkstatt";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
-import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type SchemaVersion, type TableConfig } from "../model";
+import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type TableConfig } from "../model";
 import { v2Paths } from "../paths";
 import ConfigHead from "./ConfigHead";
 import FieldEditor from "./FieldEditor";
 import FieldList from "./FieldList";
+import { apiFieldsStore, type FieldsStore } from "./fields-store";
 import SchemaChangeDialog from "./SchemaChangeDialog";
 import { changesOf, draftOf, type FieldChange, type FieldsDraft, fieldsOf, newField, ORDER, retyped } from "./schema-change";
 import VersionsDialog from "./VersionsDialog";
@@ -19,8 +19,10 @@ export type FieldsScreenProps = {
   config: TableConfig;
   /** The field whose editor is open, from the address (`?field=`). */
   field?: string;
-  /** Who changes the schema here, for the new version. */
-  person: SchemaVersion["by"];
+  /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
+  store?: FieldsStore;
+  /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
+  examples?: Record<string, [string, string][]>;
 };
 
 type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
@@ -29,7 +31,8 @@ type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: Field
  * The tab "Felder" of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (parts 4 A, B, F and 6): the
  * fields in their order with their type in a few words and "Pflicht", the open field's editor beside them, "+ Feld"
  * with the field types in three groups, and every change kept in one draft until "Vorschau" opens the schema change
- * dialog. Changing makes a new version with a backup; the toast and "Versionen" bring the backup back.
+ * dialog. Changing makes a new version with a backup; where the store can restore one, the toast and "Versionen"
+ * bring it back.
  */
 export default function FieldsScreen(props: FieldsScreenProps) {
   const locale = useLocale();
@@ -42,8 +45,9 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const [open, setOpen] = createSignal(props.field);
   const [pending, setPending] = createSignal<Pending>();
   const [showVersions, setShowVersions] = createSignal(false);
-  /** What was stored before each version made here, to bring it back. */
-  const before = new Map<number, FieldsDraft>();
+  const store = props.store ?? apiFieldsStore(props.base.id, props.config.id, t, locale);
+  /** A save in flight: the dialog's button cannot send the same change twice. */
+  let saving = false;
 
   const fields = createMemo(() => fieldsOf(draft.value()));
   const openField = createMemo(() => fields().find((field) => field.id === open()));
@@ -107,54 +111,53 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const sortable = dnd.create<string, string, null>({ onDrop: ({ active, over }) => move(active.id, over?.id) });
   onCleanup(() => sortable.destroy());
 
-  const restoreTo = (made: number) => {
-    const stored = before.get(made);
-    if (!stored) return;
-    draft.saved(stored, draft.value());
-    setVersion(made - 1);
-    setVersions((list) => list.filter((entry) => entry.version < made));
-    before.delete(made);
+  /** What the table is after a change or a restore: its version, versions and the last change. */
+  const show = (config: TableConfig) => {
+    setVersion(config.schemaVersion);
+    setVersions(config.versions);
+    setChanged(config.changed);
   };
-  const onSave = (value: FieldsDraft) => {
+  const restoreTo = async (made: number) => {
+    const restored = await store.restore?.(made);
+    if (!restored) return;
+    if (!restored.ok) return void toast(restored.reason, { status: "error" });
+    draft.saved(draftOf(restored.config.fields), draft.value());
+    show(restored.config);
+  };
+  // The dry run comes from the stored records before the dialog opens; a refusal keeps the draft and says why.
+  const onSave = async (value: FieldsDraft) => {
     const changes = changesOf(draft.stored(), value);
     if (changes.length === 0) return value;
-    const retype = changes.find((change) => change.kind === "type");
-    const dryRun = retype?.kind === "type" ? dryRunFixture(props.config.id, retype.before, retype.after) : ({ kind: "none" } as const);
-    return new Promise<FieldsDraft | false>((resolve) => setPending({ changes, dryRun, resolve }));
+    const checked = await store.check(version(), fieldsOf(value), changes);
+    if (!checked.ok) {
+      toast(checked.reason, { status: "error" });
+      return false;
+    }
+    return new Promise<FieldsDraft | false>((resolve) => setPending({ changes, dryRun: checked.dryRun, resolve }));
   };
   const settle = (result: FieldsDraft | false) => {
     pending()?.resolve(result);
     setPending(undefined);
   };
-  const change = () => {
-    const value = draft.value();
-    const made = version() + 1;
-    before.set(made, draft.stored());
-    const first = pending()?.changes[0];
-    const words: SchemaVersion["words"] =
-      first?.kind === "type"
-        ? ["", first.before.name, t().isNow({ type: t().type(first.after.type) })]
-        : first?.kind === "add"
-          ? [`${t().newField} `, first.after.name, ""]
-          : first?.kind === "remove"
-            ? [`${t().deleteField} `, first.before.name, ""]
-            : first && first.kind !== "order"
-              ? ["", first.after.name, ""]
-              : [t().reorders, "", ""];
-    setVersion(made);
-    setVersions((list) => [
-      {
-        version: made,
-        by: props.person,
-        words,
-        at: t().todayAt({ time: new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }),
-        backup: true,
-      },
-      ...list,
-    ]);
-    setChanged({ at: new Date().toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" }), by: props.person.name });
-    settle(value);
-    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => restoreTo(made) });
+  const change = async () => {
+    const state = pending();
+    if (!state || saving) return;
+    saving = true;
+    // The dialog lets "Ändern" through with failing values only once the person chose to empty them.
+    const clearFailing = state.dryRun.kind === "convert" && state.dryRun.failing > 0;
+    const saved = await store.save(version(), fieldsOf(draft.value()), state.changes, { clearFailing });
+    saving = false;
+    if (!saved.ok) {
+      toast(saved.reason, { status: "error" });
+      settle(false);
+      return;
+    }
+    show(saved.config);
+    settle(draftOf(saved.config.fields));
+    // A new field gets its lasting id when it is saved; its editor closes rather than point to the draft's id.
+    if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
+    const made = saved.config.schemaVersion;
+    toast(t().versionSaved({ version: made }), { status: "ok", ...(store.restore ? { undo: () => void restoreTo(made) } : {}) });
   };
   const addInstead = () => {
     const retype = pending()?.changes.find((change) => change.kind === "type");
@@ -167,7 +170,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const restore = async (made: number) => {
     if (!(await Dialog.confirm({ title: t().restoreQuestion({ version: made }), description: t().restoreDetail, confirm: t().restore })))
       return;
-    restoreTo(made);
+    await restoreTo(made);
     setShowVersions(false);
   };
 
@@ -229,7 +232,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                   <FieldEditor
                     field={field()}
                     tables={tables()}
-                    examples={FORMULA_EXAMPLES}
+                    examples={props.examples ?? {}}
                     onChange={update}
                     types={typeEntries}
                     onChangeType={(type) => update(retyped(field(), type, tables()))}
@@ -253,11 +256,10 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 schemaVersion: version(),
               }}
               base={props.base.name}
-              backupDays={BACKUP_DAYS}
               changes={state().changes}
               dryRun={state().dryRun}
               recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
-              onChange={change}
+              onChange={() => void change()}
               onAddInstead={addInstead}
               onCancel={() => settle(false)}
             />
