@@ -139,7 +139,7 @@ published UI build.
 | gateway-ops snapshots | packages/gateway-ops/src/frontend/operational-charts.test.ts: snapshots preserve units, missing samples, zero and exact counts | Covered |
 | gateway-ops timelines | packages/gateway-ops/src/observability/jobs/timeline.test.ts: gives a millisecond run a visible width without moving its start | Covered |
 | Grids custom apps | packages/grids/src/service/custom-app-insights.test.ts: date-typed chart categories use the request locale without reinterpreting text or timestamps | Covered |
-| Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: ratings per day name the day and count the ratings as a whole number | Covered |
+| Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: with the counts of the days the rating tooltip also says how many ratings came, as a whole number | Covered |
 | Tools | packages/tools/src/frontend/tools/speed-test-format.test.ts: a sparkline sample names its metric and shows the reading with its unit | Covered |
 | Core AI usage | packages/core/src/pages/admin/ai/insight-chart.tsx: TimeChart | Covered |
 | Core AI quota | packages/core/src/pages/admin/ai/insight-chart.tsx: BarChart | Covered |

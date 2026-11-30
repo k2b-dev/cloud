@@ -33,7 +33,7 @@ import { dates } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
 import type { z } from "zod";
 import { permissionFromVenueScopes, type VenueAccessScope } from "./access-control";
-import { buildPublicAvailability, templateOccursOn } from "./availability";
+import { buildPublicAvailability, OPEN_STATE_DAYS, openStateAt, templateOccursOn } from "./availability";
 import type {
   DateOverride,
   DateOverrideInput,
@@ -52,14 +52,17 @@ import type {
   ShiftTemplate,
   ShiftTemplateInput,
   TemplateSignupInputSchema,
+  UpcomingShifts,
   UpcomingSlot,
   Venue,
   VenueDashboard,
   VenueInput,
+  VenueOpenState,
   VenueTemplateCreateInput,
   VenueTemplateSummary,
 } from "./contracts";
 import {
+  FEEDBACK_LOW_RATING,
   FEEDBACK_PAGE_SIZE,
   MAX_PUBLIC_MENU_ITEMS,
   MAX_PUBLIC_SECTIONS,
@@ -1878,8 +1881,9 @@ const feedbackSummary = async (
   const days = Math.max(1, Math.min(30, options.days ?? 30));
   const today = localDateKey(new Date(), venue.timezone);
   const windowStart = instantFor(dateKeyAfterDays(today, -(days - 1), venue.timezone), "00:00", venue.timezone);
-  const [summary] = await sql<{ count: number; average_rating: number | null; comment_count: number }[]>`
-    SELECT COUNT(*)::int AS count, ROUND(AVG(rating)::numeric, 2)::float AS average_rating, COUNT(comment)::int AS comment_count
+  const [summary] = await sql<{ count: number; average_rating: number | null; comment_count: number; low_count: number }[]>`
+    SELECT COUNT(*)::int AS count, ROUND(AVG(rating)::numeric, 2)::float AS average_rating, COUNT(comment)::int AS comment_count,
+      COUNT(*) FILTER (WHERE rating <= ${FEEDBACK_LOW_RATING})::int AS low_count
     FROM venue.feedback_entries
     WHERE venue_id = ${venue.id}::uuid AND created_at >= ${windowStart}
   `;
@@ -1922,6 +1926,7 @@ const feedbackSummary = async (
       count: summary?.count ?? 0,
       averageRating: summary?.average_rating ?? null,
       commentCount: summary?.comment_count ?? 0,
+      lowCount: summary?.low_count ?? 0,
       buckets: buckets.map((bucket) => ({ date: toDateKey(bucket.date), count: bucket.count, averageRating: bucket.average_rating })),
     },
     entries: entries.map(mapFeedback),
@@ -2009,6 +2014,186 @@ export type VenueDashboardOptions = {
   feedbackPage?: number;
 };
 
+/** How many shifts the caller holds at a venue, for the count beside "Meine Schichten". */
+const countMyShifts = async (venue: Venue, user: UserLike | null) =>
+  user
+    ? sql<{ count: number }[]>`
+      SELECT COUNT(*)::int AS count
+      FROM venue.shift_assignments
+      WHERE venue_id = ${venue.id}::uuid
+        AND user_id = ${user.id}::uuid
+    `.then((rows) => rows[0]?.count ?? 0)
+    : 0;
+
+/**
+ * The person's next shifts over every venue they still reach: those that have not ended and start within `days`,
+ * soonest first, at most `limit`, each with up to four of the people in it (a shift's others in the same slot; free
+ * time's others at the venue while it lasts, from sign-ups that began at most a day before) and how many they are.
+ * `total` and `venues` count the whole window, also past the limit. One statement for all venues and faces: the
+ * person's sign-ups read by `idx_venue_shift_assignments_user_time`, the faces by the template or the venue index.
+ */
+const myUpcomingShifts = async (user: UserLike, now: Date, options: { days: number; limit: number }): Promise<UpcomingShifts> => {
+  const principalMatch = buildAccessPrincipalCondition({
+    subject: toAccessSubject(user).subject,
+    columns: {
+      userId: sql`a.user_id`,
+      groupId: sql`a.group_id`,
+      serviceAccountId: sql`a.service_account_id`,
+      authenticatedOnly: sql`a.authenticated_only`,
+    },
+  });
+  const horizon = new Date(now.getTime() + options.days * 86_400_000);
+  const rows = await sql<
+    {
+      short_id: string;
+      starts_at: Date;
+      ends_at: Date;
+      title: string | null;
+      venue_short_id: string;
+      venue_name: string;
+      venue_icon: string;
+      venue_accent_color: string;
+      venue_timezone: string;
+      total: number;
+      venues: number;
+      coworker_names: string[];
+      coworker_count: number;
+      next_venue_short_id: string | null;
+      next_venue_name: string | null;
+    }[]
+  >`
+    WITH mine AS (
+      SELECT sa.id, sa.short_id, sa.venue_id, sa.template_id, sa.starts_at, sa.ends_at
+      FROM venue.shift_assignments sa
+      WHERE sa.user_id = ${user.id}::uuid
+        AND sa.ends_at > ${now}
+        AND sa.starts_at < ${horizon}
+        AND EXISTS (
+          SELECT 1 FROM venue.venue_access va JOIN auth.access a ON a.id = va.access_id
+          WHERE va.venue_id = sa.venue_id AND a.permission <> 'none' AND ${principalMatch}
+        )
+    ), shown AS (
+      SELECT * FROM mine ORDER BY starts_at, id LIMIT ${options.limit}
+    )
+    SELECT s.short_id, s.starts_at, s.ends_at, st.title,
+      v.short_id AS venue_short_id, v.name AS venue_name, v.icon AS venue_icon, v.accent_color AS venue_accent_color,
+      v.timezone AS venue_timezone,
+      (SELECT count(*) FROM mine)::int AS total,
+      (SELECT count(DISTINCT venue_id) FROM mine)::int AS venues,
+      COALESCE(w.names, '{}') AS coworker_names,
+      COALESCE(w.count, 0)::int AS coworker_count,
+      nv.short_id AS next_venue_short_id, nv.name AS next_venue_name
+    FROM shown s
+    JOIN venue.venues v ON v.id = s.venue_id
+    LEFT JOIN venue.venues nv ON nv.id = (SELECT venue_id FROM mine ORDER BY starts_at, id OFFSET ${options.limit} LIMIT 1)
+    LEFT JOIN venue.shift_templates st ON st.id = s.template_id
+    LEFT JOIN LATERAL (
+      SELECT (array_agg(p.name ORDER BY p.name))[1:4] AS names, count(*) AS count
+      FROM (
+        SELECT DISTINCT o.user_id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name
+        FROM (
+          SELECT o.user_id FROM venue.shift_assignments o
+          WHERE s.template_id IS NOT NULL AND o.template_id = s.template_id AND o.starts_at = s.starts_at
+          UNION ALL
+          SELECT o.user_id FROM venue.shift_assignments o
+          WHERE s.template_id IS NULL AND o.venue_id = s.venue_id
+            AND o.starts_at >= s.starts_at - INTERVAL '1 day' AND o.starts_at < s.ends_at AND o.ends_at > s.starts_at
+        ) o
+        JOIN auth.users u ON u.id = o.user_id
+        WHERE o.user_id <> ${user.id}::uuid
+      ) p
+    ) w ON true
+    ORDER BY s.starts_at, s.id
+  `;
+  return {
+    entries: rows.map((row) => ({
+      id: row.short_id,
+      venue: {
+        id: row.venue_short_id,
+        name: row.venue_name,
+        icon: row.venue_icon,
+        accentColor: row.venue_accent_color,
+        timezone: row.venue_timezone,
+      },
+      startsAt: row.starts_at.toISOString(),
+      endsAt: row.ends_at.toISOString(),
+      title: row.title,
+      coworkers: { names: row.coworker_names, count: row.coworker_count },
+    })),
+    total: rows[0]?.total ?? 0,
+    venues: rows[0]?.venues ?? 0,
+    next:
+      rows[0]?.next_venue_short_id && rows[0].next_venue_name
+        ? { venueId: rows[0].next_venue_short_id, venueName: rows[0].next_venue_name }
+        : null,
+  };
+};
+
+/**
+ * How each venue stands now by its regular hours and date exceptions (see `openStateAt`): one read of the hours of all
+ * given venues and their exceptions in the days that can matter, by `idx_venue_opening_rules_venue_weekday` and
+ * `idx_venue_date_overrides_venue_date`. Keyed by venue id.
+ */
+const openStates = async (venues: readonly Venue[], now: Date): Promise<Map<string, VenueOpenState>> => {
+  if (venues.length === 0) return new Map();
+  const ids = sql.array(
+    venues.map((venue) => venue.id),
+    "UUID",
+  );
+  // every time zone's today lies within a day of UTC's
+  const from = dates.formatDateKey(new Date(now.getTime() - 86_400_000), { timeZone: "UTC" });
+  const to = dates.formatDateKey(new Date(now.getTime() + (OPEN_STATE_DAYS + 1) * 86_400_000), { timeZone: "UTC" });
+  const rows = await sql<
+    {
+      venue_id: string;
+      date: string | null;
+      kind: "rule" | "open" | "closed";
+      weekday: number | null;
+      start_time: string | null;
+      end_time: string | null;
+    }[]
+  >`
+    SELECT venue_id, NULL::text AS date, 'rule' AS kind, weekday,
+      to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time
+    FROM venue.opening_rules
+    WHERE venue_id = ANY(${ids})
+    UNION ALL
+    SELECT venue_id, to_char(date, 'YYYY-MM-DD'), kind, NULL,
+      to_char(start_time, 'HH24:MI'), to_char(end_time, 'HH24:MI')
+    FROM venue.date_overrides
+    WHERE venue_id = ANY(${ids}) AND date >= ${from}::date AND date <= ${to}::date
+  `;
+  return new Map(
+    venues.map((venue) => {
+      const own = rows.filter((row) => row.venue_id === venue.id);
+      return [
+        venue.id,
+        openStateAt({
+          venue,
+          now,
+          openingRules: own.flatMap((row) =>
+            row.kind === "rule" && row.weekday !== null && row.start_time && row.end_time
+              ? [{ weekday: row.weekday, startTime: row.start_time, endTime: row.end_time }]
+              : [],
+          ),
+          overrides: own.flatMap((row) =>
+            row.kind !== "rule" && row.date ? [{ date: row.date, kind: row.kind, startTime: row.start_time, endTime: row.end_time }] : [],
+          ),
+        }),
+      ];
+    }),
+  );
+};
+
+/** The figures a venue's sidebar shows on every page (my shifts, feedback), without the schedule a dashboard loads. */
+const navFacts = async (venue: Venue, user: UserLike | null) => {
+  const [myShiftCount, feedback] = await Promise.all([
+    countMyShifts(venue, user),
+    canSeeInternal(venue) ? feedbackSummary(venue, { includeEntries: false }) : null,
+  ]);
+  return { myShiftCount, feedback: feedback?.summary ?? null };
+};
+
 /**
  * Loads the workspace view of a Venue resolved for its caller. The Venue's
  * `permission` decides what the view contains; see {@link canSeeInternal}.
@@ -2033,14 +2218,7 @@ const dashboard = async (venue: Venue, user: UserLike | null, options: VenueDash
           page: options.feedbackPage,
         })
       : Promise.resolve(null),
-    user
-      ? sql<{ count: number }[]>`
-      SELECT COUNT(*)::int AS count
-      FROM venue.shift_assignments
-      WHERE venue_id = ${venue.id}::uuid
-        AND user_id = ${user.id}::uuid
-    `.then((rows) => rows[0]?.count ?? 0)
-      : Promise.resolve(0),
+    countMyShifts(venue, user),
   ]);
   const [{ slots, otherAssignments }, outlook] = await Promise.all([
     slotWindow(venue, { startDate: options.slotStartDate, days: slotDays }),
@@ -2065,15 +2243,26 @@ const dashboard = async (venue: Venue, user: UserLike | null, options: VenueDash
   };
 };
 
+/**
+ * The person's calendar token in one statement: read when it exists, written only the first time. Every venue page
+ * shows the calendar link, so a page view never writes. Two first views at once: the second reads what the first wrote.
+ */
 const getOrCreateIcalToken = async (userId: string): Promise<string> => {
   const [row] = await sql<{ token: string }[]>`
-    INSERT INTO venue.user_ical_tokens (user_id)
-    VALUES (${userId}::uuid)
-    ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-    RETURNING token
+    WITH existing AS (
+      SELECT token FROM venue.user_ical_tokens WHERE user_id = ${userId}::uuid
+    ), created AS (
+      INSERT INTO venue.user_ical_tokens (user_id)
+      SELECT ${userId}::uuid WHERE NOT EXISTS (SELECT 1 FROM existing)
+      ON CONFLICT (user_id) DO NOTHING
+      RETURNING token
+    )
+    SELECT token FROM existing UNION ALL SELECT token FROM created
   `;
-  if (!row) throw new Error("Failed to create iCal token");
-  return row.token;
+  if (row) return row.token;
+  const [raced] = await sql<{ token: string }[]>`SELECT token FROM venue.user_ical_tokens WHERE user_id = ${userId}::uuid`;
+  if (!raced) throw new Error("Failed to create iCal token");
+  return raced.token;
 };
 
 /** The subscription URL of a calendar token on the Cloud's public origin, so it works when copied into a calendar app. */
@@ -2182,6 +2371,9 @@ export const venueService = {
   status: statusForVenue,
   publicStatus,
   dashboard,
+  navFacts,
+  myUpcomingShifts,
+  openStates,
   publicResources: { resolve: resolvePublicId, resolveMany: resolvePublicIds, resolveOwned: resolveVenuePublicId, ...publicProjection },
   ical: {
     getOrCreateToken: getOrCreateIcalToken,
