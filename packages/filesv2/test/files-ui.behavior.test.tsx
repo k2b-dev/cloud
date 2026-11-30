@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, PublicConfiguration } from "../src/contracts";
 import { browserWithUploads } from "./browser-with-uploads";
@@ -8,8 +8,11 @@ import { browserWithUploads } from "./browser-with-uploads";
 const requests: Array<{ kind: string; input: unknown; signal: AbortSignal; resolve: (response: Response) => void }> = [];
 let refreshes = 0;
 if (!isServer) {
-  const request = (kind: string) => (input: unknown, options: { init: { signal: AbortSignal } }) =>
-    new Promise<Response>((resolve) => requests.push({ kind, input: structuredClone(input), signal: options.init.signal, resolve }));
+  // a request without options (a save) still gets a signal of its own
+  const request = (kind: string) => (input: unknown, options?: { init?: { signal?: AbortSignal } }) =>
+    new Promise<Response>((resolve) =>
+      requests.push({ kind, input: structuredClone(input), signal: options?.init?.signal ?? new AbortController().signal, resolve }),
+    );
   mock.module("../src/api/client", () => ({
     apiClient: {
       bases: {
@@ -95,16 +98,16 @@ describe("Filesv2 interactions", () => {
 
   test("configuration never preloads a token and keeps user input after an API failure", async () => {
     const dom = createDomTestHarness();
-    const { default: Settings } = await import("../src/frontend/Settings");
+    delegateEvents(["click"]);
+    const { default: SettingsView } = await import("../src/frontend/admin-v2/SettingsView");
     const dispose = render(
       () =>
-        createComponent(Settings, {
+        createComponent(SettingsView, {
+          nav: { title: "Administration", icon: "settings", groups: [] },
           configuration,
           availability: { localLinuxEnabled: false, freeipaEnabled: true },
-          onSaved: async () => {
-            refreshes++;
-          },
-          onDirtyChange: () => {},
+          root: null,
+          issue: null,
         }),
       dom.root,
     );
@@ -112,18 +115,25 @@ describe("Filesv2 interactions", () => {
       dispose();
       dom.cleanup();
     };
-    const secret = dom.document.querySelector<HTMLInputElement>('input[name="filegate-token"]')!;
+    const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(secret.value).toBe("");
-    expect(dom.root.textContent).toContain("Leave this blank to keep it");
-    expect(dom.root.textContent).toContain("Personal storage and local POSIX group folders require local Linux identities");
-    expect(dom.root.textContent).toContain("Independent machine storage uses explicit path grants and needs no Unix identity provisioning");
-    const form = dom.root.querySelector("form")!;
-    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    const url = dom.root.querySelector<HTMLInputElement>('input[name="filegate-url"]')!;
-    url.value = "http://filegate:4001";
-    url.dispatchEvent(new Event("input", { bubbles: true }));
-    submit();
-    submit();
+    expect(dom.root.textContent).toContain("Leave empty to keep it");
+    expect(dom.root.textContent).toContain("Personal directories and local POSIX group folders need local Linux identities");
+    expect(dom.root.textContent).toContain("machine storages use explicit path grants and need none");
+    const type = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    // settings save only through the floating bar, once while a save runs; after a failure it offers to try again
+    const save = () =>
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => ["Save", "Try again"].includes(button.textContent?.trim() ?? ""))!
+        .click();
+    const url = dom.root.querySelector<HTMLInputElement>('input[type="url"]')!;
+    type(url, "http://filegate:4001");
+    await flush();
+    save();
+    save();
     await flush();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.input).toEqual({
@@ -135,13 +145,14 @@ describe("Filesv2 interactions", () => {
         collabora: configuration.collabora,
       },
     });
-    requests[0]!.resolve(Response.json({ code: "unavailable", message: "Filegate is unavailable." }, { status: 503 }));
+    requests[0]!.resolve(Response.json({ code: "invalid_configuration", message: "Filegate rejected the address." }, { status: 400 }));
     await flush();
-    expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("Filegate is unavailable");
-    expect(dom.document.querySelector<HTMLInputElement>('input[name="filegate-url"]')!.value).toBe("http://filegate:4001");
-    secret.value = "replacement-test-token";
-    secret.dispatchEvent(new Event("input", { bubbles: true }));
-    submit();
+    expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("Filegate rejected the address.");
+    expect(dom.root.querySelector<HTMLInputElement>('input[type="url"]')!.value).toBe("http://filegate:4001");
+    expect(refreshes).toBe(0);
+    type(secret, "replacement-test-token");
+    await flush();
+    save();
     await flush();
     expect(requests).toHaveLength(2);
     expect(requests[1]!.input).toEqual({
@@ -156,7 +167,7 @@ describe("Filesv2 interactions", () => {
     });
     requests[1]!.resolve(Response.json({}));
     await flush();
-    expect(secret.value).toBe("");
+    expect(dom.root.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("");
     expect(refreshes).toBe(1);
   });
 

@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
-import { Failed, SearchDialog } from "@k2b/ui/v2";
+import { Failed, overlayParent, SearchDialog } from "@k2b/ui/v2";
 import { createEffect, createSignal, ErrorBoundary, onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
 import type { SearchItem } from "../api/search/schemas";
@@ -185,7 +185,8 @@ export const mountGlobalSearch = (options: GlobalSearchMount): void => {
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
-  document.body.append(host);
+  // inside an open modal dialog when there is one, which would leave the search inert outside it
+  overlayParent().append(host);
   let stop: (() => void) | undefined;
   let ended = false;
   const end = () => {
