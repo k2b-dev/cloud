@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { toPgTextArray } from "./postgres";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
@@ -8,6 +7,7 @@ import { audit } from "./audit";
 import { verifySessionToken } from "./identity";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import { type LegalDocument, legalDocuments } from "./legal-documents";
+import { toPgTextArray } from "./postgres";
 import { session } from "./session";
 import { sharedWorkstationIdleSeconds, withinIdleLimit } from "./session/shared-workstation";
 import { loadJwtSessionUser } from "./session/user";
