@@ -195,6 +195,10 @@ export function Link(props: LinkProps) {
         return local.href;
       },
       onClick: handleClick,
+      // The island owns this click: a page fetched for it ahead would go unused.
+      get "data-nav-prefetch"() {
+        return local.onNavigate ? "off" : undefined;
+      },
     }),
   );
 }

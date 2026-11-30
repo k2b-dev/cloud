@@ -98,7 +98,8 @@ const searchItems = () => {
 export default function ShellRuntime(props: ShellRuntimeProps) {
   if (!isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]")) {
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
-    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000 }));
+    // A link the person is about to follow loads before the click.
+    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000, prefetch: true }));
     const shell = readShellData();
     if (shell?.profile && shell.appId) onCleanup(reportPageSwapFallbacks(shell.appId));
   }

@@ -271,6 +271,30 @@ milliseconds. Past it, the swap gives up and loads the document, so a hanging
 request never leaves the old page pending. Without `timeout` there is no
 limit.
 
+`installPageSwap({ prefetch: true })` loads a link's page before the click.
+A prefetch starts when the mouse pointer or keyboard focus rests on a link for
+80 ms, and at once when a mouse, pen, or finger presses it. The click then
+swaps the prefetched page without a second request; every check above still
+runs on it. Nav keeps at most 4 prefetched pages, each for at most 10 seconds,
+and uses each one once. Only one prefetch loads at a time, so a newer intent
+cancels an unfinished one.
+
+Nav prefetches only links that it would swap, and never:
+
+- the page that is already shown;
+- links inside an element with `data-nav-prefetch="off"`, and `Link`s with
+  an `onNavigate` handler, because the island owns their click;
+- on data saver or 2G connections.
+
+A request that may change server state drops every prefetched page when it
+starts and again when it ends: a `fetch()` or `XMLHttpRequest` with a method
+other than GET, HEAD, or OPTIONS, and a form submission. A page prefetched
+before a save is therefore never shown after it. A prefetch sends the header
+`Purpose: prefetch`. Servers can count prefetches with it. A route that must
+not do work for a mere intent answers a prefetch with an error status; the
+click then loads the document. Give an in-scope link whose GET request changes
+something `data-nav-prefetch="off"`, or better make that change a POST.
+
 Right before such a document load, `window` receives `ssr:nav-fallback` with
 `detail: { reason, url, status? }`. `reason` is a stable code: `network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
@@ -337,6 +361,10 @@ behind the page title on phones swap like links in the column.
 It replaces the header, banners, warnings, page trail, main content, footer,
 and the page's shell data and Help ids. Regular and full-page layouts can
 swap between each other.
+
+Cloud prefetches the links that swap, as described for
+[`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages). An unused
+prefetch costs the server one page render.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of

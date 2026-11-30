@@ -386,6 +386,15 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
+`installPageSwap({ prefetch: true })` loads a swappable link's page before the
+click: after the mouse or keyboard focus rests on it for 80 ms, or at once when
+it is pressed. The click swaps that page without a second request, with every
+check. Nav keeps at most 4 prefetched pages for 10 seconds each and uses each
+once. It skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s
+with `onNavigate`, and data saver or 2G connections. A non-GET `fetch()` or
+`XMLHttpRequest` and a form submission drop every prefetched page when they
+start and end. Prefetches send `Purpose: prefetch`.
+
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
