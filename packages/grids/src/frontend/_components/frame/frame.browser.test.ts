@@ -919,7 +919,6 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
 describe("the sidebar of a base with 1,000 tables stays bounded", () => {
   const nav = (tab: Page) => tab.locator("[data-k2-part=Nav]");
   const tables = (tab: Page) => nav(tab).getByRole("link", { name: /^Tabelle \d+ / });
-  const focused = (tab: Page) => tab.evaluate(() => document.activeElement?.getAttribute("href") ?? null);
 
   test("each group shows its first 12 places and a quiet “N weitere”; the sidebar's size stays one screen's", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
@@ -962,19 +961,24 @@ describe("the sidebar of a base with 1,000 tables stays bounded", () => {
       // the open table stands right after the first 12, before “987 weitere”
       expect((await tables(tab).allTextContents())[12]).toStartWith("Tabelle 501");
       expect(await nav(tab).getByRole("button", { name: "987 weitere" }).count()).toBe(1);
-      // shown in full, the open table stands in its own place again
+      // one page more: the next 100 stand in place, and the open table still follows the places shown
       await nav(tab).getByRole("button", { name: "987 weitere" }).click();
-      expect(await tables(tab).count()).toBe(1000);
-      expect((await tables(tab).allTextContents())[500]).toStartWith("Tabelle 501");
+      await nav(tab).getByRole("button", { name: "887 weitere" }).waitFor();
+      expect(await tables(tab).count()).toBe(113);
+      expect((await tables(tab).allTextContents())[112]).toStartWith("Tabelle 501");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("“N weitere” shows the rest in place, by keyboard and by pointer, and the focus lands on the first new place", async () => {
+  test("“N weitere” shows the next 100 in place, by keyboard and by pointer, and the focus lands on the first new place", async () => {
+    // the bare frame of the base (its sidebar of 1,000 tables over an empty screen): the home's own big table is #4775's
+    const frame = "/app/grids/Bas001/query";
+    const focusOn = (tab: Page, href: string) =>
+      tab.waitForFunction((wanted) => document.activeElement?.getAttribute("href") === wanted, href);
     for (const by of ["keyboard", "pointer"] as const) {
-      const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
+      const { context, tab, errors } = await open(wide, frame, "huge");
       try {
         const address = tab.url();
         const more = nav(tab).getByRole("button", { name: "988 weitere" });
@@ -982,15 +986,16 @@ describe("the sidebar of a base with 1,000 tables stays bounded", () => {
           await more.focus();
           await tab.keyboard.press("Enter");
         } else await more.click();
-        await more.waitFor({ state: "detached" });
-        expect(await tables(tab).count()).toBe(1000);
+        // the next page stands in place, and the rest stays bounded behind a new "N weitere"
+        await nav(tab).getByRole("button", { name: "888 weitere" }).waitFor();
+        expect(await tables(tab).count()).toBe(112);
         // no new address and no request: the catalog the page holds already lists every table
         expect(tab.url()).toBe(address);
-        expect(await focused(tab)).toBe("/app/grids/Bas001/table/T00012");
+        await focusOn(tab, "/app/grids/Bas001/table/T00012");
         if (by === "keyboard") {
           // the walk goes on from there
           await tab.keyboard.press("Tab");
-          expect(await focused(tab)).toBe("/app/grids/Bas001/table/T00013");
+          await focusOn(tab, "/app/grids/Bas001/table/T00013");
         } else await shoot(tab, "grids-sidebar-huge-expanded-light-1440");
         expect(errors).toEqual([]);
       } finally {
