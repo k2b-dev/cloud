@@ -327,7 +327,7 @@ describe("the service pages of Observability on v2", () => {
       expect(await dialog.getByText(/nur einmal angezeigt/).count()).toBe(1);
       // A stray click beside the dialog keeps the secret on screen.
       await tab.mouse.click(4, 4);
-      expect(await dialog.isVisible()).toBe(true);
+      await dialog.getByText(secret).waitFor({ state: "visible" });
       // The alert opens as itself only once the secret is put away.
       expect(new URL(tab.url()).searchParams.get("webhook")).toBe("new");
       await dialog.getByRole("button", { name: "Fertig" }).click();
