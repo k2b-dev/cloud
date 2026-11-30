@@ -305,7 +305,8 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "decided open": 13,
       automations: 3,
       "automation open": 18,
-      policy: 8,
+      // the policy also names its three newest changes beside it: one audit page with its count, group and people names
+      policy: 12,
       groups: 8,
       effective: 5,
       history: 5,
