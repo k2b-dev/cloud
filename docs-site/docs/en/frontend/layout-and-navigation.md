@@ -601,6 +601,55 @@ markup, so nothing moves while the page loads. Beside a Core from before
 </MinimalLayout>
 ```
 
+### Receive visitors in the Empfang frame
+
+Every page a visitor sees before or outside the Cloud, such as the sign-in, a
+consent, a shared file, a place's guest page or a public Code page, stands in
+one frame: set `reception`. On top stands the plate of who runs this door,
+then one calm column, centered in the window under a faint wash of the house
+color, and the quiet footer with the legal links, the language and the theme.
+`reception` takes the place of `measure`.
+
+- `width` sets the column: `form` (360 px, the default) for a sign-in or a
+  password, `share` (480 px) for a consent or a share, `document` (640 px)
+  for a file, a document or a Code page, `wide` (960 px) for a place's guest
+  page. On the phone the column keeps 16 px on each side.
+- Without `plate`, the plate is the operator's: the installation's logo and
+  its name from the `app.name` setting, which every application's settings
+  snapshot holds. The application reads nothing for it.
+- A place gives its own `plate`: its `mark` (a Tabler icon or a picture on its
+  color, `#rrggbb` or `#rgb`), its `name`, one quiet `meta` line, and at most
+  one `action`, the page's one primary. The color washes the top and paints
+  the primary, worked out on the server. The operator then stands quietly in
+  the footer.
+
+The column comes with the server's markup and keeps its place in every state
+and in both themes, so nothing moves while the page loads. The content inside
+the column is the application's: a page title (`h1`), its fields and its
+actions, without a frame or a footer of its own.
+
+```tsx
+<MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+  <SignInForm />
+</MinimalLayout>
+
+<MinimalLayout
+  c={c}
+  ui="v2"
+  reception={{
+    width: "wide",
+    plate: {
+      name: venue.name,
+      meta: venue.town,
+      mark: { icon: "masks-theater", color: venue.color },
+      action: { label: t.rate, href: `/v/${venue.slug}/feedback`, icon: "star" },
+    },
+  }}
+>
+  <GuestPage venue={venue} />
+</MinimalLayout>
+```
+
 Without `ui`, the application remains responsible for its one semantic `main`
 landmark and all page styling. Do not add a second language or theme control or a second
 legal-links footer to the page. Do not use `MinimalLayout` as an

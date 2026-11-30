@@ -70,7 +70,6 @@ export const notebooksService = {
         hasNext: page * perPage < result.total,
       };
     },
-    overviewStats: notebooks.overviewStats,
     get: notebooks.get,
     getByShortId: notebooks.getByShortId,
     create: notebooks.create,
@@ -83,12 +82,17 @@ export const notebooksService = {
     admin: {
       list: async (config: {
         pagination?: PageParams;
-        filter?: { query?: string };
+        filter?: { query?: string; view?: notebooks.NotebookAdminView };
+        timeZone: string;
+        now?: Date;
       }): Promise<Paginated<notebooks.NotebookAdminListItem>> => {
         const { page, perPage, offset } = paginate(config.pagination);
         const result = await notebooks.listAdmin({
           search: config.filter?.query,
+          view: config.filter?.view,
           pagination: { limit: perPage, offset },
+          timeZone: config.timeZone,
+          now: config.now,
         });
         return {
           items: result.items,
@@ -98,7 +102,13 @@ export const notebooksService = {
           hasNext: page * perPage < result.total,
         };
       },
-      summary: async (config: { filter?: { query?: string } }) => notebooks.adminSummary({ search: config.filter?.query }),
+      /** The figures over every notebook matching the filter; the activity counts calendar days in `timeZone`. */
+      summary: async (config: { filter?: { query?: string }; timeZone: string; now?: Date }) =>
+        notebooks.adminSummary({ search: config.filter?.query, timeZone: config.timeZone, now: config.now }),
+      /** The size, the last change, the recent activity and the first who have access of the notebooks on one page. */
+      activity: notebooks.adminActivity,
+      /** Who changed one notebook in the last 30 days, most changes first. */
+      writers: notebooks.adminWriters,
     },
     graph: links.buildNotebookGraph,
     /** The Links page's graph: whole while small, otherwise the bounded pages around one page. */
@@ -156,6 +166,10 @@ export const notebooksService = {
   template: {
     list: templates.list,
     get: templates.get,
+    outline: templates.outline,
+    welcomeOutline: templates.welcomeOutline,
+    preview: templates.preview,
+    welcomePreview: templates.welcomePreview,
     instantiate: templates.instantiate,
   },
   note: {

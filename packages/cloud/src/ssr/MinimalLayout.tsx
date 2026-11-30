@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
+import { Button, Mark, pageAccent } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import { servedStylesheets } from "../_internal/page-stylesheets";
 import { registeredCoreRoutes } from "../_internal/runtime-watcher";
@@ -38,6 +39,35 @@ export type MinimalLayoutProps = {
    * the phone it keeps the full width and the text edge. Without it the content spans the window.
    */
   measure?: "page" | "task";
+  /**
+   * With `ui="v2"`: the Empfang (reception) frame of every page before or outside the Cloud: who runs this door on
+   * top (the plate), one calm column centred in the window under a faint wash of the house colour, and the quiet
+   * footer. It takes the place of `measure`. See `MinimalLayoutReception`.
+   */
+  reception?: MinimalLayoutReception;
+};
+
+/**
+ * The Empfang frame. `width` is the column: `form` 360 px (sign-in, a password), `share` 480 px (a consent, a share),
+ * `document` 640 px (a file, a document, a Code page), `wide` 960 px (a place's guest page); `form` when not set.
+ * Without `plate` the plate is the operator's: the installation's logo and name (the `app.name` setting). A page of a
+ * place gives its own `plate`: its mark (sign or picture on its colour), its name, one quiet line and at most one
+ * action, the page's one primary. Its colour washes the top and paints the primary; the operator then stands quietly
+ * in the footer.
+ */
+export type MinimalLayoutReception = {
+  width?: "form" | "share" | "document" | "wide";
+  plate?: ReceptionPlate;
+};
+
+export type ReceptionPlate = {
+  name: string;
+  /** One quiet line under the name, such as the place's town. */
+  meta?: string;
+  /** The sign of the place: a Tabler icon on its colour, or its picture. `color` is `#rrggbb` or `#rgb`. */
+  mark: { icon?: string; image?: string; color?: string };
+  /** The page's one primary action at the end of the plate, such as "Bewerten". */
+  action?: { label: string; href: string; icon?: string };
 };
 
 /** A v2 page beside an older Core: the frame its sheet lacks, inline (the page fills the window above the footer). */
@@ -69,9 +99,44 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
   // the main area alone.
   // (A `style` is written only where it is set: Solid's server writes an empty one for `undefined`.)
   // The measure is a rule of the v2 sheet; beside an older Core, whose sheet lacks it, the content spans the window.
+  const operatorName: unknown = props.c.get("settings")?.app?.name;
+  const operator = typeof operatorName === "string" && operatorName.trim() ? operatorName : "Cloud";
+  const plate = props.reception?.plate;
+  const accent = plate?.mark.color ? pageAccent(plate.mark.color)?.vars : undefined;
+  // The Empfang frame on the server's markup: the plate, then the page's task in one column; nothing moves later.
+  const reception = (width: NonNullable<MinimalLayoutReception["width"]>, scope: boolean) => (
+    <main
+      class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"}
+      data-reception={width}
+      // a place's colour, worked out on the server: the wash and the primary are final on the first paint
+      {...(accent ? { "data-k2-accent": "", style: accent } : {})}
+    >
+      <div class="minimal-reception-col">
+        <header class="minimal-reception-plate">
+          {plate ? (
+            <Mark icon={plate.mark.icon ?? "building"} image={plate.mark.image} color={plate.mark.color} />
+          ) : (
+            <img class="minimal-reception-logo" src="/branding/logo" alt="" />
+          )}
+          <div class="minimal-reception-who">
+            <p class="minimal-reception-house">{plate?.name ?? operator}</p>
+            {plate?.meta ? <p class="minimal-reception-meta">{plate.meta}</p> : null}
+          </div>
+          {plate?.action ? (
+            <Button variant="primary" icon={plate.action.icon} href={plate.action.href}>
+              {plate.action.label}
+            </Button>
+          ) : null}
+        </header>
+        <div class="minimal-reception-task">{props.children}</div>
+      </div>
+    </main>
+  );
   const content = (scope: boolean, kiosk: boolean) =>
     !v2 ? (
       props.children
+    ) : v2Sheet && props.reception ? (
+      reception(props.reception.width ?? "form", scope)
     ) : v2Sheet ? (
       <main class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"} data-measure={props.measure}>
         {props.children}
@@ -117,7 +182,13 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
       {page(
         <>
           {content(false, false)}
-          <footer class="minimal-layout-footer" data-ui={v2Sheet ? "v2" : undefined}>
+          <footer
+            class="minimal-layout-footer"
+            data-ui={v2Sheet ? "v2" : undefined}
+            data-reception={v2Sheet && props.reception ? "" : undefined}
+          >
+            {/* a place's own plate stands on top; the house that runs the door is named here, quietly */}
+            {v2Sheet && plate ? <span class="minimal-reception-operator">{operator}</span> : null}
             {legalLinks.length > 0 && (
               <nav class="minimal-layout-footer__links" aria-label={t.legalLinks}>
                 {legalLinks.map((link) => (

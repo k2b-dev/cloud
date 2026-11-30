@@ -1,7 +1,7 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Band, Button, Chip, Empty, Failed, Icon, List, Notice, Row, Text } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Chip, Empty, Failed, Icon, List, Menu, type MenuEntry, Notice, Row, Text } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
@@ -28,6 +28,8 @@ export default function MailListV2(props: {
   label: string;
   /** While conversations are being selected: each row's box, in the place of its lead. */
   selection?: { selected: (item: MailListItem) => boolean; toggle: (item: MailListItem) => void };
+  /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
+  menu?: (item: MailListItem) => MenuEntry[];
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
   onOpen: (nav: LinkNavigateEvent, item: MailListItem) => void | Promise<void>;
   onRetry: () => void;
@@ -109,23 +111,35 @@ export default function MailListV2(props: {
       >
         <List label={props.label}>
           <For each={props.items}>
-            {(item) => (
-              <Row
-                href={buildMailSelectionHref(requestUrl(), item)}
-                onNavigate={(nav) => props.onOpen(nav, item)}
-                lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
-                meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
-                time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
-                unread={item.unread}
-                current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
-                select={
-                  props.selection && item.conversationId
-                    ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
-                    : undefined
-                }
-                marks={marks(item)}
-              />
-            )}
+            {(item) => {
+              const entries = () => props.menu?.(item) ?? [];
+              const row = () => (
+                <Row
+                  href={buildMailSelectionHref(requestUrl(), item)}
+                  onNavigate={(nav) => props.onOpen(nav, item)}
+                  // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
+                  avatar={{ name: sender(item) }}
+                  lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
+                  meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
+                  time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
+                  unread={item.unread}
+                  current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
+                  select={
+                    props.selection && item.conversationId
+                      ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
+                      : undefined
+                  }
+                  marks={marks(item)}
+                />
+              );
+              // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
+              // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
+              return (
+                <Show when={entries().length > 0} fallback={row()}>
+                  <Menu.Context items={entries()}>{row()}</Menu.Context>
+                </Show>
+              );
+            }}
           </For>
         </List>
       </Show>

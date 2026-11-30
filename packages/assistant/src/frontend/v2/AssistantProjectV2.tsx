@@ -1,0 +1,270 @@
+import { Link } from "@k2b/ssr/nav";
+import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
+import { Canvas, Failed, Menu, Pane } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
+import { openAssistantContextFiles } from "../AssistantContextContent";
+import type { ProjectParts } from "../AssistantProjectView";
+import { assistantConversationHref } from "../assistant-navigation";
+import { fileKind } from "../chat-sidebar-model";
+import { iconName } from "./assistant-nav";
+import { assistantV2Messages } from "./assistant-v2-messages";
+import { ProjectChatState } from "./port-parts";
+
+/** Files the side column lists before "Show all files" opens the Context view. */
+const SIDE_FILES = 5;
+
+const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: string }> = {
+  pdf: { icon: "file-type-pdf", colour: "var(--k2-bad)" },
+  table: { icon: "file-spreadsheet", colour: "var(--k2-ok)" },
+  image: { icon: "photo" },
+  html: { icon: "file-type-html" },
+  script: { icon: "file-code" },
+  text: { icon: "file-text", colour: "var(--k2-blue)" },
+  other: { icon: "file" },
+};
+
+/**
+ * A Project on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 3 "Projekt": `.ohead`,
+ * `.prow2`, `.pside`). Its object head names it and holds its views (Chats, Context, Settings) and "New chat"; the
+ * Chats view starts a chat with the composer and lists the Project's chats; the side column holds the instructions
+ * and the files. Context shows everything the Project holds (Skills, knowledge, images, files, references), so no way
+ * of v1's column is lost. State and deeds are the Project view's (`ProjectParts`). Styles: `styles/project.port.css`.
+ */
+export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => void }) {
+  const locale = useLocale();
+  const t = () => assistantV2Messages.resolve([locale()]).t;
+  const [view, setView] = createSignal<"chats" | "context">("chats");
+  let composer: HTMLDivElement | undefined;
+  const project = () => p.props.project;
+  const canWrite = () => project().permission !== "read";
+  const contextCount = () => {
+    const data = p.context.data();
+    return data ? data.knowledge.length + data.files.length + data.references.length : undefined;
+  };
+  // "New chat" in a Project starts it here: the composer below the head, which writes into this Project.
+  const startChat = () => {
+    setView("chats");
+    queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
+  };
+  const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+  return (
+    <>
+      <Pane label={project().name}>
+        <Canvas label={project().name} height="fill">
+          <div class="gp">
+            <header class="gp-ohead">
+              <div class="gp-orow">
+                <span class="gp-mark gp-m40" aria-hidden="true">
+                  <i class={`ti ti-${iconName(project().icon, "folder")}`} />
+                </span>
+                <div class="gp-oname">
+                  <h1>{project().name}</h1>
+                  <p class="gp-ometa">
+                    {t().projectKind} · {project().description || t().projectRule}
+                  </p>
+                </div>
+                <dl class="gp-facts">
+                  <div>
+                    <dt>{t().projectChats}</dt>
+                    <dd>{p.chatTotal().toLocaleString(locale())}</dd>
+                  </div>
+                  <Show when={p.chatItems()[0]}>
+                    {(newest) => (
+                      <div>
+                        <dt>{t().projectLast}</dt>
+                        <dd>
+                          <Format.RelativeTime value={newest().lastUsedAt} />
+                        </dd>
+                      </div>
+                    )}
+                  </Show>
+                </dl>
+              </div>
+              <nav class="gp-tabs" aria-label={t().projectViews}>
+                <button type="button" aria-current={view() === "chats" ? "page" : undefined} onClick={() => setView("chats")}>
+                  <i class="ti ti-messages" aria-hidden="true" />
+                  {t().projectChats} <em>{p.chatTotal().toLocaleString(locale())}</em>
+                </button>
+                <button type="button" aria-current={view() === "context" ? "page" : undefined} onClick={() => setView("context")}>
+                  <i class="ti ti-files" aria-hidden="true" />
+                  {t().projectContext}
+                  <Show when={contextCount() !== undefined}>
+                    {" "}
+                    <em>{contextCount()}</em>
+                  </Show>
+                </button>
+                <Show when={project().permission === "admin"}>
+                  <button type="button" onClick={p.settings}>
+                    <i class="ti ti-settings" aria-hidden="true" />
+                    {t().projectSettingsTab}
+                  </button>
+                </Show>
+                <span class="gp-tabs__end">
+                  <button type="button" class="gp-btn gp-primary" onClick={() => (p.newChat ? p.newChat() : startChat())}>
+                    <i class="ti ti-plus" aria-hidden="true" />
+                    {t().newChatPage}
+                  </button>
+                </span>
+              </nav>
+            </header>
+
+            <Show
+              when={view() === "chats"}
+              fallback={
+                <div ref={p.setContextPanel} class="gp-context">
+                  <Show when={canWrite()}>
+                    <FileDropTarget
+                      for={p.contextPanel()}
+                      label={p.text("Drop to add to the Project")}
+                      onDrop={(files) => void p.uploadFiles(files)}
+                    />
+                  </Show>
+                  {p.contextSections()}
+                </div>
+              }
+            >
+              <div class="gp-split">
+                <div class="gp-body">
+                  <div class="gp-composer" ref={composer}>
+                    {p.props.composer}
+                  </div>
+                  <section class="gp-sec" aria-label={t().projectChats}>
+                    <div class="gp-shead">
+                      <h2>
+                        {t().projectChats}
+                        <em>{p.chatTotal().toLocaleString(locale())}</em>
+                      </h2>
+                      <span class="gp-act gp-muted">{t().lastUsedFirst}</span>
+                    </div>
+                    <Show when={p.chats.error()}>
+                      {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}
+                    </Show>
+                    <Show
+                      when={p.chatItems().length > 0}
+                      fallback={
+                        <Show when={!p.chats.error() && !p.chats.loading()}>
+                          <p class="gp-none">{t().projectNoChats}</p>
+                        </Show>
+                      }
+                    >
+                      <ul class="gp-rows">
+                        <For each={p.chatItems()}>
+                          {(chat) => (
+                            <li class="gp-r">
+                              <Link
+                                class="gp-r__main"
+                                href={assistantConversationHref("/app/assistant", chat.id)}
+                                scroll="manual"
+                                onNavigate={(nav) => p.openConversation(chat.id, nav)}
+                              >
+                                <i class="ti ti-message gp-r__sign" aria-hidden="true" />
+                                <span class="gp-main">
+                                  <span class="gp-nm">{chat.title}</span>
+                                  <Show when={chat.description}>
+                                    <span class="gp-meta">{chat.description}</span>
+                                  </Show>
+                                </span>
+                              </Link>
+                              <span class="gp-end">
+                                <ProjectChatState chat={chat} />
+                                <Format.RelativeTime class="gp-meta gp-tab" value={chat.lastUsedAt} />
+                                <Menu
+                                  label={t().chatMenu({ title: chat.title })}
+                                  items={[
+                                    { label: p.copy().editNamed({ name: chat.title }), icon: "pencil", onClick: () => p.editChat(chat) },
+                                  ]}
+                                />
+                              </span>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={p.chats.hasMore()}>
+                        <button type="button" class="gp-more" disabled={p.chats.loadingMore()} onClick={() => void p.loadMore()}>
+                          {p.text("Load more chats")}
+                        </button>
+                      </Show>
+                    </Show>
+                  </section>
+                </div>
+
+                <aside class="gp-side" aria-label={p.text("Project context")}>
+                  <section class="gp-sec" aria-label={t().projectInstructions}>
+                    <div class="gp-shead">
+                      <h2>{t().projectInstructions}</h2>
+                      <Show when={project().permission === "admin"}>
+                        <button type="button" class="gp-btn gp-sm gp-act" onClick={p.settings}>
+                          <i class="ti ti-pencil" aria-hidden="true" />
+                          {t().projectChange}
+                        </button>
+                      </Show>
+                    </div>
+                    <p class="gp-instr" data-empty={project().instructions.trim() ? undefined : ""}>
+                      {project().instructions.trim() || t().projectNoInstructions}
+                    </p>
+                  </section>
+                  <section class="gp-sec" aria-label={t().projectFiles}>
+                    <div class="gp-shead">
+                      <h2>
+                        {t().projectFiles}
+                        <Show when={p.contextFiles().length}>
+                          <em>{p.contextFiles().length}</em>
+                        </Show>
+                      </h2>
+                      <Show when={canWrite()}>
+                        <button
+                          type="button"
+                          class="gp-btn gp-sm gp-act"
+                          aria-label={t().projectAddFiles}
+                          onClick={() => void p.addFiles()}
+                        >
+                          <i class="ti ti-upload" aria-hidden="true" />
+                          {t().contextAdd}
+                        </button>
+                      </Show>
+                    </div>
+                    <Show when={p.context.data()} fallback={<p class="gp-none">{p.text("Loading Project context")}</p>}>
+                      <Show when={p.contextFiles().length > 0} fallback={<p class="gp-none">{t().projectNoFiles}</p>}>
+                        <ul class="gp-rows">
+                          <For each={p.contextFiles().slice(0, SIDE_FILES)}>
+                            {(file) => {
+                              const sign = fileSign[fileKind(file.mediaType, file.path)];
+                              return (
+                                <li class="gp-r">
+                                  <button
+                                    type="button"
+                                    class="gp-r__main"
+                                    onClick={() => void openAssistantContextFiles(p.contextFiles(), file)}
+                                  >
+                                    <span class="gp-mark gp-m28" style={{ "--gp-c": sign.colour }} aria-hidden="true">
+                                      <i class={`ti ti-${sign.icon}`} />
+                                    </span>
+                                    <span class="gp-main gp-main--stack">
+                                      <span class="gp-nm">{fileName(file.path)}</span>
+                                      <span class="gp-meta">{formatFileViewSize(file.size, locale())}</span>
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            }}
+                          </For>
+                        </ul>
+                        <Show when={p.contextFiles().length > SIDE_FILES}>
+                          <button type="button" class="gp-more" onClick={() => setView("context")}>
+                            {t().projectAllFiles}
+                          </button>
+                        </Show>
+                      </Show>
+                    </Show>
+                  </section>
+                </aside>
+              </div>
+            </Show>
+          </div>
+        </Canvas>
+      </Pane>
+      {p.lightboxView()}
+    </>
+  );
+}
