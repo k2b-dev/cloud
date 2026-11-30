@@ -7,7 +7,8 @@ import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } fro
 // it runs and opens the base only when all are done, a failed import says why and that nothing was created, the rules
 // of v2 and axe hold, and the worst case (long names, huge numbers) breaks nothing.
 
-beforeAll(start, launchHookMs);
+// GRIDS_V2_SHOTS=<dir> keeps a picture of each view
+beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
 const dialog = "[role=dialog]";

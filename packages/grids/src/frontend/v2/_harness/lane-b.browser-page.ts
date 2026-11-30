@@ -10,11 +10,12 @@ import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/brows
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
 // around the screen, Cloud's and Grids' styles compiled as they ship, the real type (IBM Plex) and icons, and the
 // harness (`lane-b.browser-harness.tsx`) that mounts the screen from invented fixtures. The test stands in for the
-// server. `GRIDS_V2_SHOTS=<dir>` keeps a picture of each view.
+// server. A test that passes a folder to `start` (its `GRIDS_V2_SHOTS`) keeps a picture of each view there.
 
 const ui = resolve(import.meta.dir, "../../../../../ui");
 export const origin = "https://cloud.example.test";
-const shots = process.env.GRIDS_V2_SHOTS;
+/** Where the pictures go, as the test file passed it to `start`; none without it. */
+let shots: string | undefined;
 // Monday 30.11.2026, 10:18 in Berlin: the mockup's "now" (calendar now line at 10:18)
 export const FIXTURE_NOW = "2026-11-30T09:18:00.000Z";
 
@@ -78,8 +79,9 @@ type Setup = {
 
 let setup: Setup | undefined;
 
-/** Builds the harness and the styles and starts the browser; once per test file, in `beforeAll`. */
-export const start = async () => {
+/** Builds the harness and the styles and starts the browser; once per test file, in `beforeAll` (with the picture folder). */
+export const start = async (pictures?: string) => {
+  shots = pictures || undefined;
   const harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
