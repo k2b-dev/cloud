@@ -1,16 +1,36 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import type { Notebook } from "../sidebar/types";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests. Here it stands
+ * in as the seams it calls on Save, so these tests check what the notebook does with them: the list it reads
+ * afterwards and when a second dialog may open.
+ */
+type DialogProps = {
+  initialEntries?: AccessEntry[];
+  updateAccess: (accessId: string, permission: AccessEntry["permission"]) => Promise<void>;
+  revokeAccess: (accessId: string) => Promise<void>;
 };
+type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
+const dialogs: OpenDialog[] = [];
+if (!isServer)
+  mock.module("@k2b/cloud/access/v2", () => ({
+    openAccessDialog: (props: DialogProps) =>
+      new Promise<boolean>((resolve) => {
+        const opened: OpenDialog = {
+          props,
+          open: true,
+          close: (saved) => {
+            opened.open = false;
+            resolve(saved);
+          },
+        };
+        dialogs.push(opened);
+      }),
+  }));
 
 const notebook: Notebook = {
   id: "notes1",
@@ -103,8 +123,7 @@ describe("Notebook access settings", () => {
     await waitFor(() => rowElements().length > 0, "the access summary");
     const button = (text: string) =>
       Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    const row = (name: string) => Array.from(dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes(name))!;
+    const dialog = () => dialogs.find((opened) => opened.open);
     return {
       dom,
       calls,
@@ -112,8 +131,8 @@ describe("Notebook access settings", () => {
       rows,
       button,
       dialog,
-      row,
       cleanup: () => {
+        dialogs.length = 0;
         dispose();
         confirm.mockRestore();
         globalThis.fetch = originalFetch;
@@ -129,9 +148,10 @@ describe("Notebook access settings", () => {
       expect(section.dom.root.textContent).toContain("2 people, groups and agents · All signed-in people: off");
       expect(section.dom.root.querySelector('button[aria-label="Remove Ada Lovelace"]')).toBeNull();
       section.button("Edit access")!.click();
-      await waitFor(() => section.dialog()?.textContent?.includes("Research agent") === true, "the access dialog");
-      expect(section.dialog()!.textContent).not.toContain("Research API keys");
-      section.button("Cancel")!.click();
+      await waitFor(() => section.dialog() !== undefined, "the access dialog");
+      // object keys have their own place, so the dialog gets who may use the notebook only
+      expect(section.dialog()!.props.initialEntries?.map((entry) => entry.id)).toEqual([person.id, agent.id]);
+      section.dialog()!.close(false);
       await waitFor(() => !section.dialog(), "the unchanged dialog to close");
     } finally {
       section.cleanup();
@@ -142,15 +162,12 @@ describe("Notebook access settings", () => {
     const section = await renderSection([person, lea, ben]);
     try {
       section.button("Edit access")!.click();
-      await waitFor(() => section.dialog()?.textContent?.includes("Ben Albers") === true, "the access dialog");
-      chooseLevel(section.row("Lea Schmitt"), "Edit");
-      section.row("Ben Albers").querySelector<HTMLButtonElement>('button[aria-label="Remove Ben Albers"]')!.click();
-      await waitFor(() => section.dialog()?.textContent?.includes("2 changes") === true, "two changes");
-      section.button("Save")!.click();
-      await waitFor(() => !!section.dialog()?.querySelector('[role="alert"]'), "the failed removal");
+      await waitFor(() => section.dialog() !== undefined, "the access dialog");
+      await section.dialog()!.props.updateAccess(lea.id, "write");
+      await expect(section.dialog()!.props.revokeAccess(ben.id)).rejects.toThrow();
       expect(section.calls).toEqual([`PATCH ${lea.id}`, `DELETE ${ben.id}`]);
-      section.button("Cancel")!.click();
-      await waitFor(() => !section.dialog(), "the dialog to close");
+      // the person discards what is still open; the dialog closes without a full save
+      section.dialog()!.close(false);
       await waitFor(
         () => section.dom.root.textContent?.replace("Edit access", "").includes("Edit") === true,
         "the list to show Lea's new level",
@@ -165,15 +182,15 @@ describe("Notebook access settings", () => {
     const section = await renderSection([person, lea]);
     try {
       section.button("Edit access")!.click();
-      await waitFor(() => section.dialog()?.textContent?.includes("Lea Schmitt") === true, "the access dialog");
-      chooseLevel(section.row("Lea Schmitt"), "Edit");
+      await waitFor(() => section.dialog() !== undefined, "the access dialog");
       section.reads.held = Promise.withResolvers<void>();
       const held = section.reads.held;
-      section.button("Save")!.click();
+      await section.dialog()!.props.updateAccess(lea.id, "write");
+      section.dialog()!.close(true);
       await waitFor(() => !section.dialog(), "the dialog to close");
       section.button("Edit access")!.click();
       await Bun.sleep(50);
-      expect(section.dialog()).toBeNull();
+      expect(section.dialog()).toBeUndefined();
       section.reads.held = null;
       held.resolve();
       await waitFor(
@@ -181,10 +198,9 @@ describe("Notebook access settings", () => {
         "the list to show Lea's new level",
       );
       section.button("Edit access")!.click();
-      await waitFor(() => !!section.dialog(), "the access dialog with the saved list");
-      expect(section.dialog()!.textContent).not.toContain("before");
-      expect(section.row("Lea Schmitt").querySelector('button[aria-haspopup="dialog"]')?.textContent).toContain("Edit");
-      section.button("Cancel")!.click();
+      await waitFor(() => section.dialog() !== undefined, "the access dialog with the saved list");
+      expect(section.dialog()!.props.initialEntries?.find((entry) => entry.id === lea.id)?.permission).toBe("write");
+      section.dialog()!.close(false);
       await waitFor(() => !section.dialog(), "the unchanged dialog to close");
     } finally {
       section.cleanup();
