@@ -39,21 +39,19 @@ export const FeedbackForm = (props: {
   </div>
 );
 
-/** The thanks: what arrived (the stars and the comment), and the one way on. */
+/** The thanks: a calm check, what arrived (the stars and the comment), and the one way on across the column. */
 export const FeedbackSent = (props: { title: string; text: string; stars: JSX.Element; comment: string | null; back: JSX.Element }) => (
   <div class="venue-feedback">
-    <div class="vf-sent">
-      <span class="vf-ok" aria-hidden="true">
-        <i class="ti ti-check" />
-      </span>
-      <h2>{props.title}</h2>
-      <p>{props.text}</p>
-      <div class="vf-echo">
-        {props.stars}
-        <Show when={props.comment}>{(comment) => <q>{comment()}</q>}</Show>
-      </div>
+    <span class="vf-mark vf-ok" aria-hidden="true">
+      <i class="ti ti-circle-check" />
+    </span>
+    <h1>{props.title}</h1>
+    <p class="vf-lede">{props.text}</p>
+    <div class="vf-echo">
+      {props.stars}
+      <Show when={props.comment}>{(comment) => <q>{comment()}</q>}</Show>
     </div>
-    <div class="vf-sent-bar">{props.back}</div>
+    <div class="vf-wide">{props.back}</div>
   </div>
 );
 
