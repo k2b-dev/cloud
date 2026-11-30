@@ -60,8 +60,11 @@ export default function BaseHome(props: BaseHomeProps) {
     <GridsV2Frame
       base={frameBase(props.base, t().tables)}
       bases={props.bases}
-      // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu"
-      primary={manages() ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined}
+      // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu".
+      // An empty base has its own "Tabelle" in the middle, the page's one main action.
+      primary={
+        manages() && props.base.tables.length > 0 ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined
+      }
     >
       <Pane label={props.base.name} scrollKey={`grids-v2-home-${props.base.id}`}>
         <Canvas label={props.base.name} height="fill">
