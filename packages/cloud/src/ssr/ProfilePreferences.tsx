@@ -19,6 +19,14 @@ type ProfilePreferencesProps = {
   name: string;
 };
 
+/** The initials an avatar shows for a name, as `Avatar` makes them: the first and last word's first letter. */
+const initialsOf = (name: string): string => {
+  const [first, ...rest] = name.trim().split(/\s+/).filter(Boolean);
+  if (!first) return "?";
+  const last = rest.at(-1);
+  return (last ? `${first[0]}${last[0]}` : first.slice(0, 2)).toUpperCase();
+};
+
 /**
  * The avatar at the bottom of the rail. Its menu opens beside the rail and,
  * because the avatar is the rail's last control, grows upward from the window's
@@ -73,8 +81,19 @@ export default function ProfilePreferences(props: ProfilePreferencesProps) {
     ...items(),
   ]);
 
-  // The person's name shows beside the avatar on wide windows, so it is also part of the spoken name.
-  const avatar = () => [<Avatar name={props.name} src={props.avatarSrc} size="sm" />, <span class="rail-item-label">{props.name}</span>];
+  // The person's name shows beside the avatar on wide windows, so it is also part of the spoken name. The avatar's
+  // initials are drawn, not written: as text ("MM" before "Mia Muster") they would be words a person sees on the
+  // button that its name does not have (WCAG 2.5.3, axe `label-content-name-mismatch`).
+  const avatar = () => [
+    <span
+      class="layout-profile-preferences__avatar"
+      aria-hidden="true"
+      style={{ "--profile-initials": JSON.stringify(initialsOf(props.name)) }}
+    >
+      <Avatar name={props.name} src={props.avatarSrc} size="sm" fallback="" />
+    </span>,
+    <span class="rail-item-label">{props.name}</span>,
+  ];
   const menuLabel = () => `${props.name}, ${preferences.messages().menuLabel}`;
 
   return (
