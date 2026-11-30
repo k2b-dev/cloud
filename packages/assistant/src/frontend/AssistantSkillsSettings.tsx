@@ -20,10 +20,10 @@ import {
   TextInput,
   toast,
 } from "@k2b/ui";
-import { Row, Section } from "@k2b/ui/v2";
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "./assistant-skill-files";
+import { SkillProjectsSection } from "./SkillProjectsSection";
 import { assistantBrowserText, useAssistantCopy, useAssistantText } from "./ui-copy";
 
 export type AssistantSkillEditorRequest = { skillId?: string; imported?: AiSkillImport };
@@ -93,15 +93,12 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
     // The dialog is v2: the projects that pass the Skill on stand as its own read-only section.
     extraSections: (
       <Show when={projects.length}>
-        <Section
+        <SkillProjectsSection
+          projects={projects}
           title={text("Access through projects")}
-          count={projects.length}
           summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-        >
-          <For each={projects}>
-            {(project) => <Row icon="folder" lines={[project.name ?? text("Project without access to its details")]} />}
-          </For>
-        </Section>
+          unnamed={text("Project without access to its details")}
+        />
       </Show>
     ),
   });
