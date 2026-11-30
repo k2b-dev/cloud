@@ -6,9 +6,16 @@ import { mailCodeHistoryMessages } from "./mail-code-history-messages";
 import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "./mail-code-history-words";
 
 /** A run of a retired rule in the runs list. */
-export type MailRetiredRun = { id: string; createdAt: string; name: string; state: string };
+export type MailRetiredRun = {
+  id: string;
+  createdAt: string;
+  name: string;
+  state: string;
+  /** The run's first failed step: its key and error text, shown under the run; null when no step failed. */
+  failure: { key: string; error: string | null } | null;
+};
 /** The run the address opens: its steps in words (key, state, error text), never its source or payloads. */
-export type MailRetiredRunOpen = MailRetiredRun & {
+export type MailRetiredRunOpen = Omit<MailRetiredRun, "failure"> & {
   steps: { key: string; state: string; error: string | null }[];
   /** All steps of the run; past the shown ones the rest is named as a count. */
   stepCount: number;

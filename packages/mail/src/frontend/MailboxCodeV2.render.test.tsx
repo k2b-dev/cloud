@@ -69,6 +69,20 @@ test("the history shows each line as time, rule, conversation and outcome, and t
   expect(words).toContain("Fehlgeschlagen");
 });
 
+test("earlier runs stand newest first; a failed run says why in one red line, its steps stay closed", () => {
+  const html = render({ locale: "de", tab: "history" });
+  const words = text(html);
+  const order = ["Rechnungen an die Buchhaltung", "Mails nach Art verteilen Erledigt", "Großkunden an Can Erledigt"].map((name) =>
+    words.indexOf(name),
+  );
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(html).toMatch(/<p[^>]*class="hsub"[^>]*data-tone="bad"[^>]*>move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr\.<\/p>/);
+  // the step list belongs to an opened run only
+  expect(words).not.toContain("2 Schritte");
+  expect(html).not.toMatch(/data-kind="run"[^>]*aria-expanded="true"/);
+});
+
 test("an opened run lists its steps with their errors; an opened entry its reasons", () => {
   const run = text(render({ locale: "de", tab: "history", history: "lauf" }));
   expect(run).toContain("move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr.");

@@ -301,6 +301,13 @@
   color: var(--k2-n500);
   margin: -6px 0 8px 66px;
 }
+/* a failed run's error, under its row from the name on (mockup: margin-left 134, --bad-ink) */
+.mail-cp .hrow[data-kind="run"] + .hsub {
+  margin-left: 134px;
+}
+.mail-cp .hsub[data-tone="bad"] {
+  color: var(--k2-bad);
+}
 .mail-cp .hdetail {
   margin: 0 0 12px 66px;
   display: flex;
@@ -409,6 +416,7 @@
     padding-left: 26px;
   }
   .mail-cp .hsub,
+  .mail-cp .hrow[data-kind="run"] + .hsub,
   .mail-cp .hdetail,
   .mail-cp .hrow[data-kind="run"] ~ .hdetail {
     margin-left: 26px;

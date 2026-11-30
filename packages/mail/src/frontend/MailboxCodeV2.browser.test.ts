@@ -123,7 +123,7 @@ describe("the mailbox's Code page on v2", () => {
     test(
       `the retired rules at ${width} px: no spill, the v2 rules hold`,
       async () => {
-        const { context, tab, errors } = await open("/app/mail/Mb4kd2/code?history=1&state=lauf", width);
+        const { context, tab, errors } = await open("/app/mail/Mb4kd2/code?history=1", width);
         try {
           await shoot(tab, `code-history-${width}`);
           expect(await overflow(tab)).toBe(0);
@@ -134,6 +134,15 @@ describe("the mailbox's Code page on v2", () => {
           const facts = await tab.locator(".mail-cp .facts").boundingBox();
           const name = await title.boundingBox();
           expect(facts && name && (width === 390 ? facts.y > name.y : Math.abs(facts.y - name.y) < 24)).toBe(true);
+          // phone rows may take three lines, but no word of a row is cut off
+          if (width === 390)
+            expect(
+              await tab.evaluate(() =>
+                Array.from(document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub"))
+                  .filter((part) => part.scrollWidth > part.clientWidth + 1)
+                  .map((part) => part.textContent),
+              ),
+            ).toEqual([]);
           expect(errors).toEqual([]);
         } finally {
           await context.close();

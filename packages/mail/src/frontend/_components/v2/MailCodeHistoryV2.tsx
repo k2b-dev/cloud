@@ -155,6 +155,9 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
                           time={moment(run.createdAt)}
                           who={{ kind: "rule", name: run.name }}
                           state={{ word: historyStateLabel(t(), run.state), tone: stateTone(run.state) }}
+                          // a failed run says why in one line; its steps open only on a click
+                          sub={run.failure ? (run.failure.error ? `${run.failure.key}: ${run.failure.error}` : run.failure.key) : undefined}
+                          subTone="bad"
                           detail={
                             <Show when={open() && openRun()}>
                               {(opened) => (

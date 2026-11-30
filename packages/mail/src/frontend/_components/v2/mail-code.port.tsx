@@ -132,6 +132,8 @@ export const HistoryEntryPort = (props: {
   subject?: string;
   state: { word: string; tone: PortTone };
   sub?: string | undefined;
+  /** `bad`: the sub line is an error, such as a run's failed step (the mockup's red line under a failed run). */
+  subTone?: "bad";
   detail?: JSX.Element;
 }) => (
   <li class="hent" data-open={props.open ? "" : undefined}>
@@ -149,7 +151,13 @@ export const HistoryEntryPort = (props: {
         {props.state.word}
       </span>
     </a>
-    <Show when={props.sub}>{(sub) => <p class="hsub">{sub()}</p>}</Show>
+    <Show when={props.sub}>
+      {(sub) => (
+        <p class="hsub" data-tone={props.subTone}>
+          {sub()}
+        </p>
+      )}
+    </Show>
     <Show when={props.open && props.detail}>
       <div class="hdetail">{props.detail}</div>
     </Show>
