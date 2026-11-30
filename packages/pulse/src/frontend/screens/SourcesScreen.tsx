@@ -1,7 +1,7 @@
-import { ResourceApiKeySection } from "@k2b/cloud/access/ui";
+import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { navigateTo } from "@k2b/ssr/nav";
-import { text } from "@k2b/stdlib";
+import { dates, text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
@@ -9,12 +9,11 @@ import {
   Bar,
   Button,
   Canvas,
-  Chip,
   Dialog,
   Empty,
   Facts,
+  HeadSearch,
   Inline,
-  Input,
   List,
   Mark,
   Menu,
@@ -32,25 +31,25 @@ import {
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AlertRule } from "../../alert-contracts";
-import type { FetchMinute, FetchSlot, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
+import type { FetchMinute, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
 import { localizedSourceError } from "../../messages";
-import type { AlertAttention } from "../../service/base-attention";
 import { jsonFetch } from "../http";
 import { usePulseMessages } from "../use-messages";
-import { compactDate, compactDateWithDelta, type PulseDateContext } from "../workspace/date-format";
+import { compactDate, compactDateWithDelta, compactMoment, type PulseDateContext } from "../workspace/date-format";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
 import { launchPulseOverviewAssistant, launchPulseSqlAssistant } from "../workspace/pulse-assistant-launch";
 import { buildPulseWorkspaceHref } from "../workspace/routes";
 import { createSourceController } from "../workspace/source-controller";
-import { sourceStatus } from "../workspace/source-helpers";
+import { lastDelivery, sourceStatus } from "../workspace/source-helpers";
+import { SOURCES_PAGE } from "../workspace/source-page";
 import { installStoreRecheck } from "../workspace/store-recheck";
-import type { PulseWorkspaceProps } from "../workspace/types";
+import type { PulseWorkspaceProps, SourceCreateKind } from "../workspace/types";
 import { BaseGone, createPulseWorkspaceQueries } from "../workspace/workspace-queries";
 import BaseFrame, { baseHref } from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { EditSourceDialog, NewSourceDialog } from "./SourceDialogs";
-import { SourcesHero } from "./SourcesHero";
-import { FetchLogDrawing, FetchTicksDrawing, SourceHourDrawing } from "./sources-drawings";
+import { AttentionSection, formatEvery, SourcesHead, SourceWays, sourcesFacts, sourcesLead } from "./SourcesStatus";
+import { FetchLogDrawing, HourlyDrawing, SourceHourDrawing } from "./sources-drawings";
 
 export type SourcesScreenProps = PulseWorkspaceProps & {
   /** `?q=`: the words the source list is filtered by. */
@@ -61,8 +60,10 @@ export type SourcesScreenProps = PulseWorkspaceProps & {
 
 type Words = ReturnType<ReturnType<typeof usePulseMessages>>;
 
-const stateWord = (source: PulseSource, t: Words) => {
+const stateWord = (source: PulseSource, t: Words, quiet = false) => {
   const status = sourceStatus(source, t);
+  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
+  if (quiet) return <Text muted>{status.label}</Text>;
   const tone = { ok: "ok", warning: "warn", error: "bad", neutral: undefined } as const;
   const kind = tone[status.tone];
   return (
@@ -117,22 +118,33 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const toast = useToast();
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
-  // the fetches of the last minutes in words, for assistive technology
-  const fetchesLabel = (slots: readonly FetchSlot[]) =>
-    words().fetchesSlots({
-      ok: number(slots.filter((slot) => slot === "ok").length),
-      failed: number(slots.filter((slot) => slot === "bad").length),
-    });
+  // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
+  const canWrite = () => props.initialPermissions?.write ?? false;
   // the phone's second line: the kind, and today's values (the state stands as a chip at its end)
   // the phone's second line (study B): a problem first, in its colour ("● Fehler seit 10:40"), then the kind and
   // today's values; a source that delivers starts with its kind
   const phoneLine = (source: PulseSource) => {
-    const rest = [
-      source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest,
-      source.todayCount ? words().valuesTodayShort({ count: number(source.todayCount) }) : words().noValuesToday,
-    ].join(" · ");
+    // the table's "Letzter Eingang" on the phone: the kind and when the last values came, red with how long ago once
+    // the source is overdue
+    const now = readAt();
+    const delivery = lastDelivery(source, now);
+    const last = delivery.at
+      ? delivery.overdue
+        ? `${words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })} · ${dates.formatTimeSpan(delivery.at, { ...dateContext(), base: now })}`
+        : words().lastInputAt({ time: compactMoment(delivery.at, { ...dateContext(), now }) })
+      : words().noInputYet;
+    const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
+    const rest = `${kind} · ${last}`;
     const status = sourceStatus(source, t());
-    if (status.tone === "ok") return rest;
+    if (status.tone === "ok")
+      return delivery.overdue ? (
+        <>
+          {`${kind} · `}
+          <Text tone="bad">{last}</Text>
+        </>
+      ) : (
+        rest
+      );
     const tone = status.tone === "error" ? "bad" : status.tone === "warning" ? "warn" : undefined;
     const since =
       status.tone === "error" && source.lastErrorAt
@@ -150,6 +162,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const [loading, setLoading] = createSignal(false);
   const [search, setSearch] = createSignal(props.initialSearch ?? "");
   const [adding, setAdding] = createSignal(false);
+  const [addKind, setAddKind] = createSignal<SourceCreateKind>();
   const [editing, setEditing] = createSignal<PulseSource | null>(null);
   const [assistantPending, setAssistantPending] = createSignal(false);
   const [removedNotice, setRemovedNotice] = createSignal(props.initialNotice === "dashboards-removed");
@@ -162,15 +175,23 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const [settled, setSettled] = createSignal(props.initialSearch ?? "");
   let settle: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(settle));
-  const queries = createPulseWorkspaceQueries(props, selectedSourceId, () => true, settled);
+  // where the shown page starts: the address's page while its search stands, the first page of a new search
+  const pageOffset = () => (settled().trim() === (props.initialSearch ?? "").trim() ? (props.initialRouteState.offset ?? 0) : 0);
+  const queries = createPulseWorkspaceQueries(props, selectedSourceId, () => true, settled, pageOffset);
   const sources = () => queries.baseData.data() ?? props.initialSources;
   // the figures of all sources, read with their own aggregate; the list below is one page of them
   const figures = () => queries.figures.data() ?? props.initialFigures ?? null;
   const base = () => queries.base.data() ?? props.initialBase;
   const baseName = () => base()?.name ?? t().appName;
-  const selected = () => sources().find((source) => source.id === selectedSourceId()) ?? null;
-  // k2b-ui gap: tables do not virtualize yet (lane MW); the server sends SOURCES_PAGE rows at a time, more on request.
+  const selected = () =>
+    sources().find((source) => source.id === selectedSourceId()) ??
+    (props.initialOpenSource?.id === selectedSourceId() ? props.initialOpenSource : null);
+  // k2b-ui gap: tables do not virtualize yet (lane MW); the list shows one page of SOURCES_PAGE rows, and the next page
+  // replaces it, so the DOM never holds more than one page.
   const shown = sources;
+  // a full page may have one after it; without a search the figures know how many there are
+  const hasNext = () =>
+    search().trim() || !figures() ? shown().length === SOURCES_PAGE : pageOffset() + shown().length < (figures()?.total ?? 0);
   const readQueries = () =>
     // the figures belong to the page's reads, so a failed refresh of them shows like any other
     selectedSourceId()
@@ -183,7 +204,39 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       ?.error() ?? null;
   const refreshing = () => readQueries().some((query) => query.loading() || query.refreshing());
   const dateContext = (): PulseDateContext => ({ ...props.initialDateConfig, now: props.initialNow });
+  // the server's time of the list's last answer: overdue and "vor N Minuten" move on with every refresh, and the first
+  // render reads the same time the server rendered with
+  const readAt = () => figures()?.readAt ?? props.initialNow;
+  // When a source's last values came. It is overdue once they are older than two of its intervals (a fetch or a
+  // delivery missed, not one that is a few seconds late), or once the server marked it as not delivering; then
+  // the time stands in red with how long ago. A paused source is never overdue.
+  const lastValues = (source: PulseSource) => {
+    const now = readAt();
+    const { at, overdue } = lastDelivery(source, now);
+    if (!at) return words().neverDelivered;
+    const moment = compactMoment(at, { ...dateContext(), now });
+    if (store.down()) return <Text muted>{moment}</Text>;
+    if (!overdue) return moment;
+    return (
+      <Text tone="bad" weight="strong">
+        {`${moment} · ${dates.formatTimeSpan(at, { ...dateContext(), base: now })}`}
+      </Text>
+    );
+  };
   const when = (value: string) => compactDateWithDelta(value, dateContext());
+  // what a source is under its name: its kind, and how often it fetches or when it is expected
+  const kindLine = (source: PulseSource) => {
+    const kind = source.kind === "metrics" ? t().metricsEndpoint : t().httpIngest;
+    const rhythm =
+      source.kind === "metrics"
+        ? words().fetchesEvery({ every: formatEvery(source.scrapeIntervalSeconds ?? 60, number) })
+        : source.expectEverySeconds
+          ? words().expectsEvery({ every: formatEvery(source.expectEverySeconds, number) })
+          : source.expectDailyBy
+            ? words().expectsDailyBy({ time: source.expectDailyBy.slice(0, 5) })
+            : "";
+    return rhythm ? `${kind} · ${rhythm}` : kind;
+  };
 
   // The source list follows collection while the page is visible; the open source with it.
   installPeriodicRefresh({
@@ -245,9 +298,16 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       });
     });
 
-  const listHref = () => `${baseHref(baseId)}${search().trim() ? `?q=${encodeURIComponent(search().trim())}` : ""}`;
+  // the list's search and page in the address, so reload, back and an opened source return to the same rows
+  const listQuery = (offset = pageOffset()) => {
+    const params = new URLSearchParams();
+    if (search().trim()) params.set("q", search().trim());
+    if (offset > 0) params.set("offset", String(offset));
+    return params.size ? `?${params}` : "";
+  };
+  const listHref = (offset?: number) => `${baseHref(baseId)}${listQuery(offset)}`;
   const sourceHref = (source: Pick<PulseSource, "id">) =>
-    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${search().trim() ? `?q=${encodeURIComponent(search().trim())}` : ""}`;
+    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${listQuery()}`;
   const controller = createSourceController({
     selectedBaseId: () => baseId,
     notify: (text, status) => toast(text, { status }),
@@ -277,6 +337,8 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     const url = new URL(location.href);
     if (value.trim()) url.searchParams.set("q", value.trim());
     else url.searchParams.delete("q");
+    // a new search starts on its first page
+    url.searchParams.delete("offset");
     history.replaceState(history.state, "", `${url.pathname}${url.search}`);
   };
   const dismissRemovedNotice = () => {
@@ -285,11 +347,15 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     url.searchParams.delete("notice");
     history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
   };
-  const openAdd = () => {
-    if (controller.requireWritable()) setAdding(true);
+  const openAdd = (kind?: SourceCreateKind) => {
+    if (!controller.requireWritable()) return;
+    setAddKind(kind);
+    setAdding(true);
   };
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const alerts = () => props.initialAttention?.alerts ?? [];
+  // a base without any source and no search: the head and the ways to the first data stand in place of the list
+  const empty = () => !search().trim() && figures()?.total === 0;
 
   return (
     <BaseFrame
@@ -302,12 +368,13 @@ export default function SourcesScreen(props: SourcesScreenProps) {
       detail={selected() ? 420 : undefined}
       more={[{ label: t().sqlAskAssistant, icon: "sparkles", disabled: assistantPending(), onClick: () => void askAssistant() }]}
       // an open source is its own page on the phone, without the list's floating "Neue Quelle"
-      primary={selected() ? undefined : { label: t().newSource, icon: "plus", onClick: openAdd, disabled: loading() }}
+      primary={
+        selected() || !canWrite() ? undefined : { label: t().newSource, icon: "plus", onClick: () => openAdd(), disabled: loading() }
+      }
       end={
         <>
-          <Input
-            type="search"
-            icon="search"
+          {/* the head's search stands as its symbol until it is pressed or holds words (design QA round 4) */}
+          <HeadSearch
             label={t().searchSourcesPlaceholder}
             placeholder={t().searchSourcesPlaceholder}
             value={search()}
@@ -319,9 +386,11 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               }
             }}
           />
-          <Button variant="primary" icon="plus" disabled={loading()} onClick={openAdd}>
-            {t().newSource}
-          </Button>
+          <Show when={canWrite()}>
+            <Button variant="primary" icon="plus" disabled={loading()} onClick={() => openAdd()}>
+              {t().newSource}
+            </Button>
+          </Show>
         </>
       }
     >
@@ -331,36 +400,33 @@ export default function SourcesScreen(props: SourcesScreenProps) {
           // beside an open source the list keeps a width of its own; alone it has the whole page
           width={selected() ? { min: 360, default: 720 } : undefined}
           scrollKey="pulse-sources"
-          // a search says what it found; the base's state stands in the figures below
+          // the head of the concept: whether everything arrives, when the newest values came and how many today; a
+          // search says what it found, a store that is gone and a base without sources say so instead
           status={
             search().trim() ? (
               <StatusRow
                 // while new words are asked for, the old count stands as loading, not as the answer
-                lead={words().matchesFound({ count: shown().length, more: queries.baseData.hasMore() })}
+                lead={words().matchesFound({ count: shown().length, more: hasNext() })}
                 loading={refreshing() || queries.baseData.stale()}
+              />
+            ) : store.down() ? (
+              <SourcesHead
+                lead={t().storeDownTitle}
+                facts={[...(storeDownSince() ? [t().storeDownSince({ time: when(storeDownSince()!) })] : []), t().storeDownChecks]}
+              />
+            ) : empty() ? (
+              <SourcesHead
+                lead={words().emptyTitle({ base: baseName() })}
+                facts={base()?.createdAt ? [words().createdAt({ time: compactMoment(base()!.createdAt, dateContext()) })] : []}
+              />
+            ) : figures() ? (
+              <SourcesHead
+                lead={sourcesLead(figures()!, words(), number)}
+                facts={sourcesFacts(figures()!, words(), number, dateContext())}
               />
             ) : undefined
           }
         >
-          {/* a base without sources has nothing to sum: the empty list says what to do */}
-          <Show when={!search().trim() && figures() && figures()!.total > 0 ? figures() : undefined}>
-            {(all) => (
-              <SourcesHero
-                figures={all()}
-                now={compactDate(props.initialNow, dateContext())}
-                alerts={
-                  alerts().length > 0
-                    ? {
-                        count: alerts().length,
-                        name: alerts()[0]!.name,
-                        critical: alerts().some((alert) => alert.severity === "critical" || alert.state === "error"),
-                        href: buildPulseWorkspaceHref({ baseId, state: { view: "sources", alertId: alerts()[0]!.reference } }),
-                      }
-                    : undefined
-                }
-              />
-            )}
-          </Show>
           <Show when={removedNotice()}>
             <Notice
               tone="note"
@@ -371,17 +437,11 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               {t().dashboardsRemovedDetail}
             </Notice>
           </Show>
-          <Show when={store.down()}>
-            <Notice
-              tone="warn"
-              icon="database-off"
-              title={t().storeDownTitle}
-              meta={
-                storeDownSince() ? `${t().storeDownSince({ time: when(storeDownSince()!) })} · ${t().storeDownChecks}` : t().storeDownChecks
-              }
-            >
-              {t().storeDownConsequence({ time: when(props.initialAttention?.readAt ?? props.initialNow) })}
-            </Notice>
+          {/* a store that is gone is the head's sentence; this line says what it means for new data */}
+          <Show when={store.down() && !search().trim()}>
+            <Band tone="warn">
+              <Text>{t().storeDownConsequence({ time: when(props.initialAttention?.readAt ?? props.initialNow) })}</Text>
+            </Band>
           </Show>
           <Show when={readError()}>
             {(error) => (
@@ -401,95 +461,159 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               </Notice>
             )}
           </Show>
-          {/* the alerts stand as one exception in the hero; their list with its deeds opens from there (and from an
-              alert's notification), so it never stands as a block above the sources */}
-          <Show when={alerts().length > 0 && props.initialRouteState.alertId}>
-            <FiredAlerts
+          {/* what needs a person (concept v3): failing and overdue sources and fired alerts, above the list; alerts
+              have no block of their own any more, and an alert's notification marks its row */}
+          {/* while the store is gone the list is from before, so nothing in it asks for a deed (concept v3, image 10) */}
+          <Show
+            when={
+              !search().trim() && !store.down() && figures() && (figures()!.failingCount + figures()!.staleCount > 0 || alerts().length > 0)
+            }
+          >
+            <AttentionSection
+              figures={figures()!}
               alerts={alerts()}
-              selected={props.initialRouteState.alertId}
-              when={when}
-              sqlHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
+              selectedAlert={props.initialRouteState.alertId}
+              context={dateContext()}
+              sourceHref={(sourceId) => sourceHref({ id: sourceId })}
+              alertHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
               adjust={(alertId) => void adjustAlert(alertId)}
               pending={assistantPending()}
             />
           </Show>
+          {/* a base without sources (concept v3, image 03): why it is empty and the ways to its first data */}
+          <Show when={empty()}>
+            <Band>
+              <Text>{words().emptyLead}</Text>
+            </Band>
+            <Show when={canWrite()}>
+              <SourceWays push={() => openAdd("http_ingest")} pull={() => openAdd("metrics")} disabled={loading()} />
+            </Show>
+          </Show>
           {/* k2b-ui gap: v2 Table does not virtualize yet (lane MW); a base holds at most a few hundred sources. */}
-          <Table
-            label={words().sources}
-            rows={shown()}
-            rowKey={(source) => source.id}
-            current={selectedSourceId() || undefined}
-            open={(source) => ({ href: sourceHref(source) })}
-            empty={
-              sources().length === 0
-                ? { icon: "database", text: t().noSources, action: { label: t().newSource, icon: "plus", onClick: openAdd } }
-                : { icon: "search", text: words().noMatches, action: { label: words().clearSearch, onClick: () => changeSearch("") } }
-            }
-            phone={(source) => ({
-              mark: sourceMark(source),
-              lines: [source.name, phoneLine(source)],
-            })}
-            // identity B (study Pulse B): one line per source with its name, its state as dot and word, its fetches of the
-            // last 30 minutes as the one column over time, and today's values. Kind, endpoint and last data stand in the
-            // detail, and on the phone in the second line.
-            columns={[
-              {
-                title: t().source,
-                width: { min: 200, default: 240 },
-                mark: sourceMark,
-                cell: (source) => <Text weight="strong">{source.name}</Text>,
-              },
-              {
-                title: words().sourceStatusColumn,
-                width: { min: 130, default: 150 },
-                cell: (source) => stateWord(source, t()),
-              },
-              // the fetches step aside while a source is open: its detail shows them per minute, and the list beside the
-              // detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
-              ...(selected()
-                ? []
-                : [
-                    {
-                      title: words().fetchesColumn,
-                      width: { min: 130, default: 140 },
-                      drop: true,
-                      // k2b-ui gap: Ticks (#4353); becomes <Ticks slots={source.fetches} label={…} /> once it is on main.
-                      // Push sources record no fetches and leave the cell empty.
-                      cell: (source: PulseSource) =>
-                        source.fetches ? (
-                          <Canvas label={words().fetchesOf({ name: source.name })}>
-                            <FetchTicksDrawing slots={source.fetches} label={fetchesLabel(source.fetches)} />
-                          </Canvas>
-                        ) : (
-                          ""
-                        ),
-                    },
-                  ]),
-              {
-                title: words().dataColumn,
-                align: "end",
-                width: { min: 110, default: 124 },
-                drop: true,
-                // one figure for every kind of source, so the column compares like with like; none today is a dash
-                cell: (source) => (source.todayCount ? number(source.todayCount) : "–"),
-              },
-            ]}
-          />
-          <Show when={queries.baseData.hasMore()}>
+          <Show when={!empty()}>
+            <Table
+              label={words().sources}
+              rows={shown()}
+              rowKey={(source) => source.id}
+              current={selectedSourceId() || undefined}
+              open={(source) => ({ href: sourceHref(source) })}
+              empty={
+                search().trim()
+                  ? { icon: "search", text: words().noMatches, action: { label: words().clearSearch, onClick: () => changeSearch("") } }
+                  : { icon: "database", text: t().noSources, action: { label: t().newSource, icon: "plus", onClick: () => openAdd() } }
+              }
+              phone={(source) => ({
+                mark: sourceMark(source),
+                lines: [source.name, phoneLine(source)],
+              })}
+              // mockup w5-pulse-mockup v1: one line per source with its name, its state as dot and word, when its last values
+              // came ("Zuletzt", red with how long ago once it is overdue), and today's values. Kind and endpoint stand in
+              // the detail, and on the phone in the second line.
+              columns={[
+                {
+                  title: t().source,
+                  // no width of its own: with the last column it takes what the fixed columns leave, so the table
+                  // spans its pane (concept v3, image 01); k2-ui gap: `Column rest` (#4670) names this once it lands
+                  mark: sourceMark,
+                  // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
+                  cell: (source) => ({
+                    lines: [
+                      <Text weight="strong" muted={store.down()}>
+                        {source.name}
+                      </Text>,
+                      kindLine(source),
+                    ],
+                  }),
+                },
+                {
+                  title: words().sourceStatusColumn,
+                  // as wide as its longest word, "● Noch keine Daten", so no state is ever cut
+                  width: { min: 160, default: 168 },
+                  cell: (source) => stateWord(source, t(), store.down()),
+                },
+                // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
+                // the detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
+                ...(selected()
+                  ? []
+                  : [
+                      {
+                        title: words().lastColumn,
+                        width: { min: 110, default: 150 },
+                        drop: true,
+                        cell: (source: PulseSource) => lastValues(source),
+                      },
+                    ]),
+                {
+                  title: words().dataColumn,
+                  align: "end",
+                  width: { min: 110, default: 124 },
+                  drop: true,
+                  // one figure for every kind of source, so the column compares like with like; none today is a dash
+                  cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
+                },
+                // "Eingang je Stunde" (concept v3): is data arriving, hour by hour over the last day; it steps aside while a
+                // source is open and drops on the phone, as the row's other figures over time did
+                ...(selected()
+                  ? []
+                  : [
+                      {
+                        title: words().hourlyColumn,
+                        width: { min: 124, default: 132 },
+                        // the last column takes the rest with the name; its bars stand at the end of the row
+                        align: "end" as const,
+                        drop: true,
+                        cell: (source: PulseSource) =>
+                          source.hourly ? (
+                            <Canvas label={words().hourlyOf({ name: source.name })}>
+                              <HourlyDrawing
+                                hours={source.hourly}
+                                label={words().hourlyLabel({ count: number(source.hourly.reduce((sum, value) => sum + value, 0)) })}
+                              />
+                            </Canvas>
+                          ) : (
+                            ""
+                          ),
+                      },
+                    ]),
+              ]}
+            />
+          </Show>
+          <Show when={pageOffset() > 0 || hasNext()}>
             <Bar
               start={
                 <Text type="meta" muted>
                   {search().trim()
-                    ? words().matchesFound({ count: shown().length, more: true })
-                    : words().rowsShown({ shown: number(shown().length), total: number(figures()?.total ?? shown().length) })}
+                    ? `${number(pageOffset() + 1)}–${number(pageOffset() + shown().length)}`
+                    : words().rowsOf({
+                        from: number(pageOffset() + 1),
+                        to: number(pageOffset() + shown().length),
+                        total: number(figures()?.total ?? shown().length),
+                      })}
                 </Text>
               }
               end={
-                <Button icon="chevrons-down" busy={queries.baseData.loadingMore()} onClick={() => void queries.baseData.loadMore()}>
-                  {words().loadMore}
-                </Button>
+                <>
+                  <Button
+                    icon="chevron-left"
+                    disabled={pageOffset() === 0}
+                    href={pageOffset() > 0 ? listHref(Math.max(0, pageOffset() - SOURCES_PAGE)) : undefined}
+                  >
+                    {words().previousPage}
+                  </Button>
+                  <Button icon="chevron-right" disabled={!hasNext()} href={hasNext() ? listHref(pageOffset() + SOURCES_PAGE) : undefined}>
+                    {words().nextPage}
+                  </Button>
+                </>
               }
             />
+          </Show>
+          {/* someone who only reads the base: why there is nothing to add or change (concept v3, image 09) */}
+          <Show when={!canWrite()}>
+            <Band>
+              <Text type="meta" muted>
+                {words().readOnlyNote}
+              </Text>
+            </Band>
           </Show>
         </Pane>
         <Show when={selected()} keyed>
@@ -507,6 +631,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               alertHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
               now={props.initialNow}
               timeZone={dateContext().timeZone}
+              canWrite={canWrite()}
               apiKeys={queries.currentDetail()?.apiKeys ?? []}
               closeHref={listHref()}
               edit={() => {
@@ -534,6 +659,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
         timezone={base()?.timezone ?? "UTC"}
         create={controller.createSource}
         inspect={() => navigateTo(listHref())}
+        kind={addKind()}
       />
       <EditSourceDialog
         source={editing()}
@@ -542,71 +668,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
         save={controller.saveSource}
       />
     </BaseFrame>
-  );
-}
-
-/**
- * Fired alerts and alerts that cannot be checked, above the sources; the server orders them and sends at most 50.
- * A row opens the alert's SQL; "Adjust with Gustav" is its one deed.
- */
-function FiredAlerts(props: {
-  alerts: AlertAttention[];
-  selected?: string;
-  when: (value: string) => string;
-  sqlHref: (alertId: string) => string;
-  adjust: (alertId: string) => void;
-  pending: boolean;
-}) {
-  const t = usePulseMessages();
-  const words = useScreenMessages();
-  const title = (alert: AlertAttention) =>
-    alert.state === "firing"
-      ? t().alertFired({ name: alert.name })
-      : alert.state === "error"
-        ? t().alertCannotCheck({ name: alert.name })
-        : t().alertNoData({ name: alert.name });
-  const condition = (alert: AlertAttention) =>
-    alert.threshold === null
-      ? alert.errorCode
-        ? t().alertCheckFailed({ code: alert.errorCode })
-        : ""
-      : t().alertConditionWords({ comparison: alert.comparison, threshold: String(alert.threshold) });
-  const since = (alert: AlertAttention) => {
-    const time = props.when(alert.since);
-    return alert.value === null ? t().storeDownSince({ time }) : t().alertSinceValue({ since: time, value: String(alert.value) });
-  };
-  return (
-    <Section icon="bell-ringing" title={words().alertsTitle} count={props.alerts.length}>
-      <List label={words().alertsTitle}>
-        <For each={props.alerts}>
-          {(alert) => (
-            <Row
-              icon={alert.state === "firing" ? "alert-triangle" : "help-circle"}
-              lines={[title(alert), [condition(alert), since(alert)].filter(Boolean).join(" · ")]}
-              current={props.selected === alert.reference}
-              href={props.sqlHref(alert.reference)}
-              end={
-                <>
-                  {alert.state === "firing" ? (
-                    <Chip status={alert.severity === "critical" ? "bad" : "warn"}>
-                      {alert.severity === "critical" ? t().severityCritical : t().severityWarning}
-                    </Chip>
-                  ) : (
-                    <Chip status="warn">{alert.state === "error" ? t().error : t().noDataYet}</Chip>
-                  )}
-                  {/* the deed is the same on every alarm, so it waits behind the row's "…" */}
-                  <Menu
-                    label={`${t().adjustWithGustav}: ${alert.name}`}
-                    disabled={props.pending}
-                    items={[{ label: t().adjustWithGustav, icon: "sparkles", onClick: () => props.adjust(alert.reference) }]}
-                  />
-                </>
-              }
-            />
-          )}
-        </For>
-      </List>
-    </Section>
   );
 }
 
@@ -637,9 +698,11 @@ function SourceDetail(props: {
   toggle: () => void;
   scrape: () => void;
   remove: () => void;
-  createKey: Parameters<typeof ResourceApiKeySection>[0]["createKey"];
-  revokeKey: Parameters<typeof ResourceApiKeySection>[0]["revokeKey"];
+  createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"];
+  revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"];
   copy: (text: string) => void;
+  /** The person may change the base: fetch, connect, edit, pause and remove. */
+  canWrite: boolean;
 }) {
   const t = usePulseMessages();
   const words = useScreenMessages();
@@ -657,9 +720,45 @@ function SourceDetail(props: {
       source().kind === "metrics" ? t().scrapeEvery({ seconds: source().scrapeIntervalSeconds ?? 60 }) : "",
       words().seriesShort({ count: number(source().seriesCount ?? 0) }),
       !status().lastError && status().newestDataAt ? words().lastValuesAt({ time: props.when(status().newestDataAt!) }) : "",
+      creator() ? words().createdBy({ name: creator()! }) : "",
     ]
       .filter(Boolean)
       .join(" · ");
+  // who set the source up, as its history names them
+  const creator = () => props.history.find((event) => event.kind === "created")?.actor?.name;
+  // what does not arrive and why (concept v3, image 02): a failing fetch, a missed delivery, refused requests
+  const rejected = () => status().rejected;
+  const notArriving = () => Boolean(status().lastError || source().staleSince || (rejected()?.last24h ?? 0) > 0);
+  const notArrivingTitle = () =>
+    status().lastError
+      ? status().lastErrorAt
+        ? words().noValuesSince({ time: props.clock(status().lastErrorAt!) })
+        : words().fetchFailing
+      : source().staleSince
+        ? words().overdueSince({ time: props.clock(source().staleSince!) })
+        : words().requestsRefused({ count: number(rejected()?.last24h ?? 0) });
+  const notArrivingLines = (): string[] => [
+    ...(status().lastError
+      ? [
+          [localizedSourceError(status().lastError, t()), failedInARow() > 1 ? words().inARow({ count: failedInARow() }) : ""]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+      : []),
+    ...(!status().lastError && source().staleSince && source().expectEverySeconds
+      ? [words().expectedEvery({ every: formatEvery(source().expectEverySeconds!, number) })]
+      : []),
+    ...((rejected()?.last24h ?? 0) > 0
+      ? [
+          [
+            words().refusedInDay({ count: number(rejected()!.last24h) }),
+            rejected()!.lastReason ? words().lastReason({ reason: rejected()!.lastReason! }) : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]
+      : []),
+  ];
   // one entry of the history as a sentence: who did what, or what happened by itself
   const historyLine = (event: SourceEvent) =>
     event.kind === "stale"
@@ -723,13 +822,17 @@ function SourceDetail(props: {
           ? `HTTP ${/returned HTTP (\d{3})/.exec(message)![1]}`
           : words().failedShort;
   const deeds = (): MenuEntry[] => [
-    { label: t().edit, icon: "pencil", disabled: props.loading, onClick: props.edit },
-    {
-      label: source().enabled ? t().pause : t().resume,
-      icon: source().enabled ? "player-pause" : "player-play",
-      disabled: props.loading,
-      onClick: props.toggle,
-    },
+    ...(props.canWrite
+      ? [
+          { label: t().edit, icon: "pencil", disabled: props.loading, onClick: props.edit },
+          {
+            label: source().enabled ? t().pause : t().resume,
+            icon: source().enabled ? "player-pause" : "player-play",
+            disabled: props.loading,
+            onClick: props.toggle,
+          },
+        ]
+      : []),
     ...(cloudId.available()
       ? [
           {
@@ -739,17 +842,17 @@ function SourceDetail(props: {
           },
         ]
       : []),
-    { label: t().removeSource, icon: "trash", danger: true, disabled: props.loading, onClick: props.remove },
+    ...(props.canWrite ? [{ label: t().removeSource, icon: "trash", danger: true, disabled: props.loading, onClick: props.remove }] : []),
   ];
   // the keys the connect dialog creates or revokes count in the settings fact at once
   const [keys, setKeys] = createSignal(props.apiKeys);
   createEffect(on(() => props.apiKeys, setKeys, { defer: true }));
-  const createKey: Parameters<typeof ResourceApiKeySection>[0]["createKey"] = async (input) => {
+  const createKey: Parameters<typeof ResourceApiKeys>[0]["createKey"] = async (input) => {
     const created = await props.createKey(input);
     setKeys((current) => [created.credential, ...current]);
     return created;
   };
-  const revokeKey: Parameters<typeof ResourceApiKeySection>[0]["revokeKey"] = async (credentialId) => {
+  const revokeKey: Parameters<typeof ResourceApiKeys>[0]["revokeKey"] = async (credentialId) => {
     await props.revokeKey(credentialId);
     setKeys((current) => current.filter((key) => key.id !== credentialId));
   };
@@ -826,17 +929,19 @@ function SourceDetail(props: {
           }
           end={
             <>
-              <Show when={source().kind === "metrics"}>
+              <Show when={props.canWrite && source().kind === "metrics"}>
                 <Button icon="refresh" keep disabled={props.loading || !source().enabled} onClick={props.scrape}>
                   {words().fetchNow}
                 </Button>
               </Show>
-              <Show when={source().kind === "http_ingest"}>
+              <Show when={props.canWrite && source().kind === "http_ingest"}>
                 <Button icon="plug-connected" keep onClick={() => setConnecting(true)}>
                   {words().connect}
                 </Button>
               </Show>
-              <Menu label={t().moreSourceActions} items={deeds()} />
+              <Show when={deeds().length > 0}>
+                <Menu label={t().moreSourceActions} items={deeds()} />
+              </Show>
               <Button variant="ghost" icon="x" label={t().closeSourceDetails} href={props.closeHref} />
             </>
           }
@@ -845,23 +950,26 @@ function SourceDetail(props: {
     >
       {/* the head of the open source (identity B): what it is in one line and, when it fails, the cause in red right
           there; it becomes the tinted object head once @k2b/ui has it */}
+      {/* the state line under the head (concept v3, image 02): its state, what it is, who set it up */}
       <Band label={source().name}>
-        <Text muted>{metaLine()}</Text>
-        <Show when={status().lastError}>
-          {(error) => (
-            <>
-              <Text tone="bad" weight="medium">
-                {status().lastErrorAt ? words().noValuesSince({ time: props.clock(status().lastErrorAt!) }) : words().fetchFailing}
-              </Text>
-              <Text tone="bad" type="meta">
-                {[localizedSourceError(error(), t()), failedInARow() > 1 ? words().inARow({ count: failedInARow() }) : ""]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            </>
-          )}
-        </Show>
+        <Inline>
+          {stateWord(source(), t())}
+          <Text muted>{metaLine()}</Text>
+        </Inline>
       </Band>
+      {/* what does not arrive, in red, with the reason in words and the way out where there is one (image 02) */}
+      <Show when={notArriving()}>
+        <Section title={words().notArrivingTitle}>
+          <Notice
+            tone="bad"
+            icon="alert-circle"
+            title={notArrivingTitle()}
+            actions={props.canWrite ? [{ label: t().edit, icon: "pencil", onClick: props.edit }] : undefined}
+          >
+            {notArrivingLines().join(" ")}
+          </Notice>
+        </Section>
+      </Show>
       <Show when={status().throttled}>
         <Notice tone="warn" icon="gauge" title={t().throttled}>
           {t().throttledDetail}
@@ -924,7 +1032,7 @@ function SourceDetail(props: {
           </Button>
         }
       >
-        <ResourceApiKeySection
+        <ResourceApiKeys
           title={words().connectStepKey}
           description={`${t().apiKeysDescription} ${t().bearerTokenHint}`}
           initialKeys={props.apiKeys}

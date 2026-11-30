@@ -35,6 +35,11 @@ export type SectionProps = {
   title: string;
   /** A quiet count after the title. */
   count?: number | string;
+  /**
+   * A quiet note after the count, on the title's line, such as the day of a day list ("Mon 30 Nov"): the meta type in
+   * the quiet ink; where the line has no room it is cut with "…" before the deeds, which keep their place.
+   */
+  meta?: string;
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
   /** One sentence under the head that sums the section up. */
@@ -47,9 +52,12 @@ export type SectionProps = {
   measure?: boolean;
   /**
    * The way to all of it ("All deliveries ›"): under the rows, its words on their text edge (after the symbol where the
-   * section has one), never at the right. In a side column it is a row of its own.
+   * section has one), never at the right. In a side column it is a row of its own. An `icon` replaces the chevron,
+   * such as `chevron-up` for "Show fewer".
    */
   more?: Action;
+  /** An anchor for a link to this section, such as `screen` for `/me#screen`; unique on the page. */
+  id?: string;
   /** `Row`s, a `Digest`, `Facts` or `Group`s. */
   children?: JSX.Element;
   /**
@@ -87,7 +95,7 @@ export const Section = (props: SectionProps) => {
     </>
   );
   return (
-    <section class="k2-sec" data-k2-part="Section" aria-label={props.title} data-measure={props.measure ? "" : undefined}>
+    <section class="k2-sec" data-k2-part="Section" id={props.id} aria-label={props.title} data-measure={props.measure ? "" : undefined}>
       <div class="k2-sh">
         <Show when={props.icon}>
           {(name) => (
@@ -101,6 +109,11 @@ export const Section = (props: SectionProps) => {
         <h3>{props.title}</h3>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>
+        </Show>
+        <Show when={props.meta}>
+          <span class="k2-sh-meta" title={props.meta}>
+            {props.meta}
+          </span>
         </Show>
         <Show when={props.actions?.length || fold}>
           <span class="k2-sh-end">
@@ -148,7 +161,7 @@ const SectionMore = (props: { more?: Action }) => (
         <Show when={more().meta}>
           <span class="k2-sec-link-meta">{more().meta}</span>
         </Show>
-        <Icon name="chevron-right" />
+        <Icon name={more().icon ?? "chevron-right"} />
       </Dynamic>
     )}
   </Show>

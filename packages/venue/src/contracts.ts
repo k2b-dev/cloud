@@ -30,6 +30,20 @@ export const VenueSchema = z.object({
 });
 export type Venue = z.infer<typeof VenueSchema>;
 
+/** Venues per page of the venue list, as many as the Venue list capability returns. */
+export const VENUE_PAGE_MAX = 100;
+export const VenuePageQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(VENUE_PAGE_MAX)
+    .optional()
+    .describe(`Venues per page, ${VENUE_PAGE_MAX} at most and by default`),
+  offset: z.coerce.number().int().min(0).optional().describe("Venues to skip, for the next page"),
+  q: z.string().trim().max(200).optional().describe("Only venues whose name or slug contains these words"),
+});
+
 /** A venue slug: 2 to 80 lowercase letters or digits, with single dashes between them. */
 export const VENUE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const VENUE_SLUG_MIN_LENGTH = 2;
@@ -255,6 +269,64 @@ export const PublicMenuItemSchema = z
   });
 export type PublicMenuItem = z.infer<typeof PublicMenuItemSchema>;
 
+/**
+ * The SSR HTML of one public page at most: 200 kB load in about one second over a 3G phone connection
+ * (1.6 Mbit/s), so a page at its limits still opens quickly where visitors stand in line.
+ */
+export const PUBLIC_PAGE_HTML_BUDGET_BYTES = 200_000;
+
+/**
+ * Sections one Venue stores, drafts included. Derived from {@link PUBLIC_PAGE_HTML_BUDGET_BYTES} with sizes
+ * measured on the guest page (markup plus the island's serialized props, which repeat every section):
+ * - page without sections, with a worst case of hours, changed hours, and openings: 51.5 kB; 60 kB stay reserved;
+ * - one section: 1.4 kB (notice) to 3.3 kB (links section with three links, the largest kind);
+ * - one menu item with a long name, description, allergens, price, and image address: 1.54 kB.
+ * 12 sections × 3.3 kB ≈ 40 kB, which leaves (200 − 60 − 40) kB ÷ 1.54 kB ≈ 65 menu items: 60.
+ * `public-section-limits.integration.test.ts` fills a page to both limits and that worst case and keeps it within
+ * the budget.
+ */
+export const MAX_PUBLIC_SECTIONS = 12;
+
+/** Menu items one Venue stores in all its menus together, drafts included; see {@link MAX_PUBLIC_SECTIONS}. */
+export const MAX_PUBLIC_MENU_ITEMS = 60;
+
+/** The stable error codes (422) of a save that would take a public page past one of its limits. */
+export const PUBLIC_SECTION_LIMIT = "PUBLIC_SECTION_LIMIT";
+export const MENU_ITEM_LIMIT = "MENU_ITEM_LIMIT";
+/**
+ * A menu image that is not a WebP, PNG, JPEG, or GIF image, one past {@link MAX_MENU_IMAGE_BYTES}, or a web address
+ * other than this Venue's own menu images on an item the save adds or changes.
+ */
+export const MENU_IMAGE_INVALID = "MENU_IMAGE_INVALID";
+
+/**
+ * The most bytes of one new menu image a save takes. The editor sends a 512 × 512 px WebP at quality 0.8, about
+ * 15–60 kB for a photo; 256 KiB leaves room for a detailed one and keeps an image far below the object store limit.
+ */
+export const MAX_MENU_IMAGE_BYTES = 256 * 1024;
+
+/**
+ * Whether a menu item's image is a web address other than the Venue's own menu images, which the save stores at
+ * `/public/storage/[~bucket/]<package>/menu/<venue ID>/<random>.<type>`. Only the editor's hint reads the path
+ * alone: the server decides from the object store's own address and saves an own image only in its canonical
+ * form, whatever host the address named.
+ */
+export const isExternalMenuImage = (image: unknown, venueId: string): boolean => {
+  if (typeof image !== "string" || !/^https?:\/\//.test(image)) return false;
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(image).pathname);
+  } catch {
+    return true;
+  }
+  const own = /^\/public\/storage\/(?:~[^/]+\/)?[^/]+\/menu\/([^/]+)\/[0-9a-f]{32}\.(?:webp|png|jpg|gif)$/.exec(path);
+  return own?.[1] !== venueId;
+};
+
+/** How many items a menu section holds; other kinds hold none. */
+export const publicMenuItemCount = (section: { kind: string; content: Record<string, unknown> }): number =>
+  section.kind === "menu" && Array.isArray(section.content.items) ? section.content.items.length : 0;
+
 const PublicSectionKindSchema = z.enum(["markdown", "menu", "notice", "links"]);
 
 export const PublicSectionSchema = z.object({
@@ -406,6 +478,33 @@ export const PublicExceptionSchema = z.object({
 });
 export type PublicException = z.infer<typeof PublicExceptionSchema>;
 
+/** A stretch the venue is open, between two instants. */
+const PublicWindowSchema = z.object({ startsAt: z.string(), endsAt: z.string() });
+export type PublicWindow = z.infer<typeof PublicWindowSchema>;
+
+/**
+ * What the public page says about now, as facts its words are made of: open until a time, opening later today, or
+ * closed for the rest of the day; what comes next; and today's exception. Windows that touch or overlap read as one.
+ */
+export const PublicNowSchema = z.object({
+  /** Today in the Venue's time zone. */
+  date: DateKeySchema,
+  state: z.enum(["open", "later", "closed"]),
+  /** While open: when the venue closes. */
+  until: z.string().nullable(),
+  /** Today's windows that have not ended yet, whatever opens them: regular hours, a special opening, or staffed shifts. */
+  today: z.array(PublicWindowSchema),
+  /** Tomorrow's windows. */
+  tomorrow: z.array(PublicWindowSchema),
+  /** The first window on a later day than today, within the days the status looks ahead. */
+  next: PublicWindowSchema.nullable(),
+  /** Today's closed day or special opening. */
+  exception: PublicExceptionSchema.nullable(),
+  /** Today's regular hours as the week has them, also on a day an exception replaces them. */
+  regular: z.array(PublicWindowSchema),
+});
+export type PublicNow = z.infer<typeof PublicNowSchema>;
+
 export const PublicStatusSchema = z.object({
   venue: VenueSchema,
   open: z.boolean(),
@@ -417,6 +516,7 @@ export const PublicStatusSchema = z.object({
   upcomingOpenings: z.array(PublicOpeningSchema),
   /** Closed days and special openings of the next {@link PUBLIC_EXCEPTION_DAYS} days, today included, by date. */
   upcomingExceptions: z.array(PublicExceptionSchema),
+  now: PublicNowSchema,
   openingRules: z.array(OpeningRuleSchema),
   sections: z.array(PublicSectionSchema),
 });

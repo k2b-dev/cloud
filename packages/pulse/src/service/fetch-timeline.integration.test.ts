@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
@@ -63,19 +62,6 @@ suiteFor("database", "valkey")("Pulse fetch timeline", () => {
     if (!result.ok) throw new Error("Missing access scope");
     return result.data;
   };
-
-  test("a metrics source in the list carries its last 30 minutes, one slot per minute; a push source none", async () => {
-    const list = await listSources(baseId, scope(), { now: NOW });
-    if (!list.ok) throw new Error("The list is not readable");
-    const server = list.data.find((source) => source.name === "Server");
-    const shop = list.data.find((source) => source.name === "Shop");
-    expect(server?.fetches).toHaveLength(30);
-    expect(server?.fetches?.[29]).toBe("ok");
-    expect(server?.fetches?.[28]).toBe("bad");
-    expect(server?.fetches?.[8]).toBe("ok");
-    expect(server?.fetches?.filter((slot) => slot !== "none")).toHaveLength(3);
-    expect(shop && "fetches" in shop).toBe(false);
-  });
 
   test("paging through the sources misses none and repeats none while a source starts failing between two pages", async () => {
     // four more sources, created one after the other; pages of two
@@ -144,8 +130,8 @@ suiteFor("database", "valkey")("Pulse fetch timeline", () => {
     const [server] = await sql<{ short_id: string }[]>`SELECT short_id FROM pulse.sources WHERE id = ${sourceId}::uuid`;
     const entry = async (kind: string, at: string, data: Record<string, unknown>, actor: Record<string, unknown> | null) =>
       sql`INSERT INTO pulse.base_activity(base_id, kind, actor, data, at)
-        VALUES (${baseId}::uuid, ${kind}, (${JSON.stringify(actor)}::jsonb #>> '{}')::jsonb,
-          (${JSON.stringify(data)}::jsonb #>> '{}')::jsonb, ${at}::timestamptz)`;
+        VALUES (${baseId}::uuid, ${kind}, ${JSON.stringify(actor)}::text::jsonb,
+          ${JSON.stringify(data)}::text::jsonb, ${at}::timestamptz)`;
     const me = { kind: "user", id: memberId, name: "Fetch member" };
     await entry("source.created", "2026-11-03T08:30:00Z", { sourceId: server!.short_id, name: "Server" }, me);
     await entry("source.updated", "2026-11-18T10:05:00Z", { sourceId: server!.short_id, name: "Server" }, me);
@@ -161,24 +147,29 @@ suiteFor("database", "valkey")("Pulse fetch timeline", () => {
     expect((await sourceHistory({ baseId: otherBaseId, sourceId, user: scope() })).ok).toBe(false);
   });
 
-  test("the figures read today's fetches in 48 half-hour slots of the base's day, with one statement per page load", async () => {
-    const meter = await meterSql();
-    try {
-      let figures: Awaited<ReturnType<typeof sourceFigures>> | undefined;
-      const fetchReads = (statements: string[]) => statements.filter((text) => text.includes("pulse:fetches-today"));
-      // the first load reads the day once; a refresh within five minutes reads it from the cache
-      expect(fetchReads(await meter.during(async () => (figures = await sourceFigures(baseId, scope(), NOW))))).toHaveLength(1);
-      expect(fetchReads(await meter.during(() => sourceFigures(baseId, scope(), NOW)))).toHaveLength(0);
-      if (!figures?.ok) throw new Error("The figures are not readable");
-      const today = figures.data.fetchesToday;
-      // 10:42 in Berlin: 10:40 and 10:41 (one failed) in slot 21, 10:20 and 10:00 in slot 20, yesterday 23:30 not today
-      expect(today).toMatchObject({ ok: 4, failed: 1 });
-      expect(today?.slots).toHaveLength(48);
-      expect(today?.slots[21]).toBe("bad");
-      expect(today?.slots[20]).toBe("ok");
-      expect(today?.slots.filter((slot) => slot !== "none")).toHaveLength(2);
-    } finally {
-      await meter.close();
-    }
+  test("the figures name the sources that need attention, failing ones first, then the overdue ones", async () => {
+    await sql`UPDATE pulse.sources SET last_error = 'timeout', last_error_at = '2026-11-25T09:40:30Z'
+      WHERE base_id = ${baseId}::uuid AND name = 'Server'`;
+    await sql`UPDATE pulse.sources SET stale_since = '2026-11-25T09:30:00Z', expect_every_seconds = 900,
+      last_data_at = '2026-11-25T09:15:00Z' WHERE base_id = ${baseId}::uuid AND name = 'Shop'`;
+    const figures = await sourceFigures(baseId, scope(), NOW);
+    if (!figures.ok) throw new Error("The figures are not readable");
+    const states = figures.data.attention.map((source) => source.state);
+    // every failing source stands before the first overdue one
+    expect(states.lastIndexOf("error")).toBeLessThan(states.indexOf("stale"));
+    expect(figures.data.attention.find((source) => source.name === "Server")).toMatchObject({
+      state: "error",
+      error: "timeout",
+      since: "2026-11-25T09:40:30.000Z",
+    });
+    expect(figures.data.attention.find((source) => source.name === "Shop")).toMatchObject({
+      state: "stale",
+      since: "2026-11-25T09:30:00.000Z",
+      lastDataAt: "2026-11-25T09:15:00.000Z",
+      expectEverySeconds: 900,
+    });
+    expect(figures.data.staleCount).toBe(1);
+    expect(figures.data.failingCount).toBe(states.filter((state) => state === "error").length);
+    expect(figures.data.newestAt).toBe("2026-11-25T09:15:00.000Z");
   });
 });

@@ -13,8 +13,9 @@ export type StartScreenProps = {
 };
 
 /**
- * Pulse before the first base: no sidebar, only the lead sentence and the way to begin in the middle of the page
- * (approved mockup empty-start-tiles v4). An admin whose bases are being deleted follows them under it.
+ * Pulse before the first base: no sidebar, only the way to begin in the middle of the page. Pulse has one way to begin,
+ * an empty base, so the start has no cards to choose from; the ways to the first source wait in the empty base. An
+ * admin whose bases are being deleted follows them under it, since no sidebar names them here.
  */
 export default function StartScreen(props: StartScreenProps) {
   const t = usePulseMessages();
@@ -27,9 +28,6 @@ export default function StartScreen(props: StartScreenProps) {
       {/* k2b-ui gap: rows in a centred Pane draw their lines short of the column's edges; with deletions to follow the
           start stands at the top of the column, so their rows reach its edges */}
       <Pane label={words().startLabel} center={props.deleting.length === 0}>
-        {/* k2b-ui gap: start tiles (#4505): Leere Base, Server überwachen, Werte per HTTP senden, Website-Besuche.
-            Until they land the lead line is the Empty's own sentence, so sign, sentence and deed stand as one group;
-            with the tiles it returns as the centred line above them. */}
         <Empty
           icon="activity-heartbeat"
           text={words().firstBaseLead}

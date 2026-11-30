@@ -11,6 +11,10 @@ export type WorkspaceRouteState = {
   queryId?: string;
   /** On `sources`: the fired alert the list marks. On `sql`: the alert whose SQL the console opens. */
   alertId?: string;
+  /** On `sources`: where the shown page of the list starts (`?offset=`), so reload and back show the same rows. */
+  offset?: number;
+  /** On `sql`: where the shown page of the saved queries beside the console starts (`?queries=`). */
+  queriesOffset?: number;
   sql?: string;
   params?: Record<string, string>;
   settings?: PulseSettingsTab;
@@ -51,8 +55,12 @@ export const readWorkspacePathState = (path: string, baseId: string): WorkspaceR
   if (!view || view === "sources") {
     state = { view: "sources", sourceId: decode(id ?? "") };
     if (!state.sourceId && validAlert) state.alertId = validAlert;
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (Number.isSafeInteger(offset) && offset > 0) state.offset = offset;
   } else if (view === "sql") {
     state = { view: "sql", sourceId: "", queryId: decode(id ?? ""), sql: undefined, params: {} };
+    const queriesOffset = Number(url.searchParams.get("queries") ?? 0);
+    if (Number.isSafeInteger(queriesOffset) && queriesOffset > 0) state.queriesOffset = queriesOffset;
     if (!state.queryId && validAlert) state.alertId = validAlert;
     if (!state.queryId && !state.alertId) state.sql = "";
     if (`${url.pathname}${url.search}`.length <= MAX_PULSE_WORKSPACE_HREF_LENGTH) {
@@ -83,6 +91,7 @@ export const buildPulseWorkspaceHref = ({ baseId, state }: WorkspaceHrefOptions)
         : base;
   const search = new URLSearchParams();
   if (state.settings) search.set("settings", state.settings);
+  if (state.view === "sql" && state.queriesOffset) search.set("queries", String(state.queriesOffset));
   if (state.view === "sql" && state.alertId && !state.queryId) search.set("alert", state.alertId);
   if (state.view === "sources" && state.alertId && !state.sourceId) search.set("alert", state.alertId);
   const fallback = `${path}${search.size ? `?${search}` : ""}`;

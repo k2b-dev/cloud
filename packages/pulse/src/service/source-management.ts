@@ -3,14 +3,13 @@ import type { RequestActor, ServiceAccount, ServiceAccountCredential, User } fro
 import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
 import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
-import { FETCH_TICKS, type FetchSlot, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
+import { ATTENTION_SOURCES, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
 import { type AccessScope, requireBaseAccess, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
-import { fetchesToday, fetchTicks } from "./fetch-timeline";
 import { checkScrapeTarget } from "./scrape-target";
-import { sourceCounts } from "./source-counts";
+import { SOURCE_HOURS_MAX_SOURCES, sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
 import { EMPTY_SOURCE_REJECTIONS, sourceRejectionSummaries } from "./source-rejections";
 import { SourceExpectationSchema } from "./source-staleness";
@@ -218,14 +217,10 @@ export const listSources = async (
     OFFSET ${offset}
   `;
   const now = params.now ?? new Date();
-  const counts = await sourceCounts(baseId, now, params.signal);
+  // a page of the list also draws each source's input per hour, in one aggregate for the page
+  const counts = await sourceCounts(baseId, now, params.signal, rows.length <= SOURCE_HOURS_MAX_SOURCES ? rows.map((row) => row.id) : []);
   const rejections = await sourceRejectionSummaries(
     rows.map((row) => row.id),
-    now,
-  );
-  // the page's metrics sources' last minutes of fetches, in one read
-  const ticks = await fetchTicks(
-    rows.filter((row) => row.kind === "metrics").map((row) => row.id),
     now,
   );
   return ok(
@@ -233,7 +228,7 @@ export const listSources = async (
       ...withRejections(mapSource(row, now), rejections),
       seriesCount: counts.get(row.id)?.seriesCount ?? 0,
       todayCount: counts.get(row.id)?.todayCount ?? (counts.has("") ? 0 : null),
-      ...(row.kind === "metrics" ? { fetches: ticks.get(row.id) ?? Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none") } : {}),
+      ...(counts.get(row.id)?.hourly ? { hourly: counts.get(row.id)?.hourly } : {}),
     })),
   );
 };
@@ -261,41 +256,66 @@ export const sourceFigures = async (
 ): Promise<Result<SourceFigures>> => {
   const access = await requireBaseAccess(baseId, user, "read");
   if (!access.ok) return fail(access.error);
-  const [totals, failing, counts] = await Promise.all([
-    sql<{ total: number; active: number; failing: number; waiting: number; ids: string[]; metrics: string[]; timezone: string }[]>`
+  const [totals, attention, counts] = await Promise.all([
+    sql<{ total: number; active: number; failing: number; stale: number; waiting: number; newest: Date | null; ids: string[] }[]>`
       SELECT count(s.id)::int AS total,
         count(s.id) FILTER (WHERE s.enabled)::int AS active,
         count(s.id) FILTER (WHERE s.enabled AND s.last_error IS NOT NULL)::int AS failing,
+        count(s.id) FILTER (WHERE s.enabled AND s.last_error IS NULL AND s.stale_since IS NOT NULL)::int AS stale,
+        max(COALESCE(s.last_data_at, s.last_seen_at)) AS newest,
         count(s.id) FILTER (
           WHERE s.enabled AND s.last_error IS NULL AND s.last_data_at IS NULL AND s.last_seen_at IS NULL
         )::int AS waiting,
-        COALESCE(array_agg(s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS ids,
-        COALESCE(array_agg(s.id::text) FILTER (WHERE s.kind = 'metrics'), '{}') AS metrics,
-        b.timezone
+        COALESCE(array_agg(s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS ids
       FROM pulse.bases b
       LEFT JOIN pulse.sources s ON s.base_id = b.id AND NOT s.deleted
       WHERE b.id = ${baseId}::uuid
-      GROUP BY b.timezone`,
-    sql<{ id: string; name: string; since: Date | null }[]>`
-      SELECT short_id AS id, name, last_error_at AS since FROM pulse.sources
-      WHERE NOT deleted AND enabled AND last_error IS NOT NULL AND base_id = ${baseId}::uuid
-      ORDER BY last_error_at DESC NULLS LAST, name LIMIT 3`,
+      GROUP BY b.id`,
+    // the sources that need attention: failing ones first (newest failure first), then the ones overdue
+    sql<
+      {
+        id: string;
+        name: string;
+        kind: SourceKind;
+        last_error: string | null;
+        last_error_at: Date | null;
+        stale_since: Date | null;
+        last_data: Date | null;
+        expect_every_seconds: number | null;
+        expect_daily_by: string | null;
+      }[]
+    >`
+      SELECT short_id AS id, name, kind, last_error, last_error_at, stale_since,
+        COALESCE(last_data_at, last_seen_at) AS last_data, expect_every_seconds, expect_daily_by
+      FROM pulse.sources
+      WHERE NOT deleted AND enabled AND base_id = ${baseId}::uuid AND (last_error IS NOT NULL OR stale_since IS NOT NULL)
+      ORDER BY (last_error IS NULL), COALESCE(last_error_at, stale_since) DESC NULLS LAST, name
+      LIMIT ${ATTENTION_SOURCES}`,
     // the base's cached aggregate, the same one the page's list reads in this request
     sourceCounts(baseId, now, signal),
   ]);
   const ids = totals[0]?.ids ?? [];
   const known = counts.has("");
-  // a day that cannot be read leaves the figures standing without it
-  const fetches = await fetchesToday(baseId, totals[0]?.metrics ?? [], totals[0]?.timezone ?? "UTC", now).catch(() => null);
   return ok({
     total: totals[0]?.total ?? 0,
     active: totals[0]?.active ?? 0,
     failingCount: totals[0]?.failing ?? 0,
-    failing: failing.map((source) => ({ id: source.id, name: source.name, since: isoNullable(source.since) })),
+    staleCount: totals[0]?.stale ?? 0,
     waiting: totals[0]?.waiting ?? 0,
-    series: ids.reduce((sum, id) => sum + (counts.get(id)?.seriesCount ?? 0), 0),
+    attention: attention.map((source) => ({
+      id: source.id,
+      name: source.name,
+      kind: source.kind,
+      state: source.last_error ? ("error" as const) : ("stale" as const),
+      since: isoNullable(source.last_error ? source.last_error_at : source.stale_since),
+      error: source.last_error,
+      lastDataAt: isoNullable(source.last_data),
+      expectEverySeconds: source.expect_every_seconds,
+      expectDailyBy: source.expect_daily_by,
+    })),
+    newestAt: isoNullable(totals[0]?.newest ?? null),
+    readAt: now.toISOString(),
     today: known ? ids.reduce((sum, id) => sum + (counts.get(id)?.todayCount ?? 0), 0) : null,
-    fetchesToday: fetches,
   });
 };
 

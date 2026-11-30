@@ -46,6 +46,8 @@ const frame = `html,body{margin:0;height:100%}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
 @media (max-width:767px){.v2-shell{inset:52px 0 0 0}}
+/* as Cloud's shell on the phone (cloud/styles/global.css): an open detail's way back takes the phone bar's row */
+@media (max-width:767px){.v2-shell:has([data-k2-part="Back"]){inset:0}}
 solid-island,solid-client{display:contents}`;
 
 export type MailV2Server = {
@@ -197,6 +199,33 @@ document.documentElement.dataset.mailV2Ready='true';
         ]);
       if (url.pathname.endsWith("/compose-signature") && request.method === "POST")
         return Response.json({ html: null, text: MAIL_V2_SIGNATURE.text, mailHtml: null });
+      // the senders of a mailbox, for New message's choice: Kontakt has two, Personal none that is verified, and those of
+      // Archiv 2024 do not load
+      if (url.pathname.endsWith("/sender-identities")) {
+        const owner = url.pathname.split("/").at(-2);
+        if (owner === "Box005") return new Response(null, { status: 503 });
+        const sender = (id: string, label: string, fromAddress: string, isDefault: boolean) => ({
+          id,
+          label,
+          displayName: "Mira Solberg",
+          fromAddress,
+          status: "verified",
+          statusReason: null,
+          isDefault,
+        });
+        return Response.json(
+          owner === "Box001"
+            ? [
+                // the mailbox's own sender, the same the workspace's data brings (mail-shell fixture), so a draft from
+                // New message names it in its window
+                sender("00000000-0000-4000-8000-0000000000a1", "Kontakt", "kontakt@solberg-kramer.example", true),
+                sender("Send02", "Mira Solberg", "mira@solberg-kramer.example", false),
+              ]
+            : owner === "Box002"
+              ? [sender("Send03", "Rechnungen", "rechnung@solberg-kramer.example", true)]
+              : [],
+        );
+      }
       if (url.pathname.endsWith("/draft-seeds") && request.method === "POST") {
         const body: { origin: { input: Record<string, unknown> } } = await request.json();
         const input = body.origin.input;
@@ -212,7 +241,11 @@ document.documentElement.dataset.mailV2Ready='true';
             senderIdentityId: input.senderIdentityId,
             signatureTemplateId: MAIL_V2_SIGNATURE.id,
             quoteSource: input.quoteSource ?? null,
-            to: [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
+            // a new message takes the recipients it brings (an email link); a reply answers Holzwerk Brandt
+            to:
+              Array.isArray(input.to) && input.to.length > 0
+                ? input.to
+                : [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
             cc: [],
             bcc: [],
             subject: input.subject,

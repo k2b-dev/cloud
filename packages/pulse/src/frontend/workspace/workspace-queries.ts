@@ -28,6 +28,8 @@ export const createPulseWorkspaceQueries = (
   loadSources?: Accessor<boolean>,
   /** The words the source list is searched for on the server; settled, not every keystroke. */
   search?: Accessor<string>,
+  /** Where the shown page of the source list starts. */
+  offset?: Accessor<number>,
 ) => {
   const baseId = props.initialBaseId;
   // the open base alone: its store state and time zone; the sidebar's bases come once with the page
@@ -39,40 +41,37 @@ export const createPulseWorkspaceQueries = (
         status === 403 || status === 404 ? new BaseGone() : new Error(messageFromBody(body, "Request failed")),
       ),
   });
-  // One page of sources at a time, searched on the server; more pages come on request. The figures above the list
-  // cover all sources, so the list never needs all of them.
-  type SourcePage = { offset: number; items: PulseSource[] };
-  const pageSource = () => ({ baseId, q: (search?.() ?? "").trim() });
-  const pages = query.createInfinite<{ baseId: string; q: string }, SourcePage, number>({
+  // One page of sources, searched on the server; the next page replaces it, so the list never holds more than
+  // SOURCES_PAGE rows. The figures above the list cover all sources, so the list never needs all of them.
+  const pageSource = () => ({ baseId, q: (search?.() ?? "").trim(), offset: offset?.() ?? 0 });
+  const baseData = query.create({
     enabled: () => loadSources?.() ?? props.initialRouteState.view === "sources",
     source: pageSource,
-    isSameSource: (left, right) => left.baseId === right.baseId && left.q === right.q,
+    isSameSource: (left, right) => left.baseId === right.baseId && left.q === right.q && left.offset === right.offset,
     initial: props.initialQueryCoverage.baseData
-      ? { source: { baseId, q: (props.initialSearch ?? "").trim() }, pages: [{ offset: 0, items: props.initialSources }] }
+      ? {
+          source: { baseId, q: (props.initialSearch ?? "").trim(), offset: props.initialRouteState.offset ?? 0 },
+          data: props.initialSources,
+        }
       : undefined,
-    loadPage: async (page, { cursor, abortSignal }) => {
-      const offset = cursor ?? 0;
-      const query = new URLSearchParams({ limit: String(SOURCES_PAGE), offset: String(offset) });
+    load: (page, { abortSignal }) => {
+      const query = new URLSearchParams({ limit: String(SOURCES_PAGE), offset: String(page.offset) });
       if (page.q) query.set("q", page.q);
-      const items = await jsonFetch<PulseSource[]>(`/api/pulse/bases/${page.baseId}/sources?${query}`, { signal: abortSignal });
-      return { offset, items };
+      return jsonFetch<PulseSource[]>(`/api/pulse/bases/${page.baseId}/sources?${query}`, { signal: abortSignal });
     },
-    getNextCursor: (page) => (page.items.length === SOURCES_PAGE ? page.offset + SOURCES_PAGE : null),
   });
-  const baseData = {
-    ...pages,
-    data: (): PulseSource[] | undefined => (pages.pages().length ? pages.pages().flatMap((page) => page.items) : undefined),
-  };
   const figures = query.create({
     enabled: () => loadSources?.() ?? props.initialRouteState.view === "sources",
     source: () => baseId,
     initial: props.initialFigures ? { source: baseId, data: props.initialFigures } : undefined,
     load: (id, { abortSignal }) => jsonFetch<SourceFigures>(`/api/pulse/bases/${id}/sources/figures`, { signal: abortSignal }),
   });
+  // the open source when it stands on another page than the shown one (opened from a link), as the server read it
+  const openAlone = (id: string) => (props.initialOpenSource?.id === id ? props.initialOpenSource : undefined);
   const source = createMemo(() => ({
     baseId,
     sourceId: selectedSourceId(),
-    kind: baseData.data()?.find((item) => item.id === selectedSourceId())?.kind,
+    kind: (baseData.data()?.find((item) => item.id === selectedSourceId()) ?? openAlone(selectedSourceId()))?.kind,
   }));
   const initialId = props.initialRouteState.sourceId;
   const sourceDetail = query.create({
@@ -80,7 +79,11 @@ export const createPulseWorkspaceQueries = (
     initial:
       initialId && props.initialQueryCoverage.sourceDetail
         ? {
-            source: { baseId, sourceId: initialId, kind: props.initialSources.find((item) => item.id === initialId)?.kind },
+            source: {
+              baseId,
+              sourceId: initialId,
+              kind: (props.initialSources.find((item) => item.id === initialId) ?? openAlone(initialId))?.kind,
+            },
             data: {
               baseId,
               sourceId: initialId,

@@ -1,4 +1,5 @@
-import { openAccessDialog, principalLabel } from "@k2b/cloud/access/ui";
+import { principalLabel } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
@@ -122,7 +123,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       <V2WorkspaceNavigation label={t().appName} groups={groups()} />
       {nav.dialog()}
       <Workspace
-        sidebar={<Nav title={t().appName} icon="activity-heartbeat" search={nav.search()} groups={groups()} />}
+        sidebar={<Nav title={t().appName} icon="activity-heartbeat" groups={groups()} />}
         sidebarLabel={words().bases}
         // on the phone the head gives way, so saving stands as the floating main action while the form has changes
         primary={
@@ -464,7 +465,6 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     setEditing(true);
     let wrote = false;
     try {
-      // k2b-ui gap (#4207, openAccessDialog from @k2b/cloud/access/v2): the access dialog of the platform is not on v2 yet; it keeps its behaviour over this page.
       await openAccessDialog({
         target: { type: "pulse.base", id: props.base.id },
         resourceName: props.base.name,

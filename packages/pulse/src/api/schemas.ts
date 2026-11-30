@@ -2,13 +2,11 @@ import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema, ServiceAcco
 import { z } from "zod";
 import { BaseColorSchema, BaseIconSchema, BaseTimezoneSchema } from "../base-settings";
 import {
+  ATTENTION_SOURCES,
   BASE_PAGE_MAX,
-  FETCH_TICKS,
-  FETCHES_TODAY_SLOTS,
   METRIC_TYPES,
-  NAV_BASES,
-  NAV_DELETING_BASES,
   SOURCE_HOUR_MINUTES,
+  SOURCE_HOURS,
   SOURCE_KINDS,
   SOURCE_PAGE_MAX,
 } from "../contracts";
@@ -262,23 +260,6 @@ export const BasePageQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional().describe("Bases to skip, for the next page"),
   q: z.string().trim().max(200).optional().describe("Only bases whose name or description contains these words"),
 });
-export const NavQuerySchema = z.object({
-  q: z.string().trim().max(200).optional().describe("Only bases whose name contains these words"),
-});
-const NavBaseSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  icon: BaseIconSchema,
-  color: BaseColorSchema,
-  state: z
-    .enum(["ok", "failed", "deleting", "deletion-failed"])
-    .describe("`failed`: the store needs attention; `deleting` / `deletion-failed`: the deletion runs or waits for a retry"),
-});
-/** The sidebar's bases: lean entries, bounded like the sidebar itself. */
-export const NavSchema = z.object({
-  bases: z.array(NavBaseSchema).max(NAV_BASES),
-  deleting: z.array(NavBaseSchema).max(NAV_DELETING_BASES).describe("Bases in deletion the caller administers"),
-});
 export const SourcePageQuerySchema = z.object({
   limit: z.coerce
     .number()
@@ -294,39 +275,42 @@ export const SourceFiguresSchema = z.object({
   total: z.number().int().nonnegative(),
   active: z.number().int().nonnegative(),
   failingCount: z.number().int().nonnegative(),
-  failing: z
-    .array(z.object({ id: z.string(), name: z.string(), since: z.string().nullable() }))
-    .max(3)
-    .describe("The first three failing sources, newest failure first, with since when they fail"),
+  staleCount: z.number().int().nonnegative().describe("Enabled sources that do not fail but missed their expected delivery"),
   waiting: z.number().int().nonnegative().describe("Enabled sources that have never delivered"),
-  series: z.number().int().nonnegative(),
+  attention: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        kind: z.enum(SOURCE_KINDS),
+        state: z.enum(["error", "stale"]),
+        since: z.string().nullable(),
+        error: z.string().nullable(),
+        lastDataAt: z.string().nullable(),
+        expectEverySeconds: z.number().int().nullable(),
+        expectDailyBy: z.string().nullable(),
+      }),
+    )
+    .max(ATTENTION_SOURCES)
+    .describe(`The first ${ATTENTION_SOURCES} sources that need attention: failing ones first, newest failure first, then stale ones`),
+  newestAt: z.string().nullable().describe("When the newest values of any source came; null before the first"),
+  readAt: z.string().describe("The server's time of this answer, the reference for overdue sources"),
   today: z
     .number()
     .int()
     .nonnegative()
     .nullable()
     .describe("Values delivered today in the base's zone; null while the store cannot answer"),
-  fetchesToday: z
-    .object({
-      ok: z.number().int().nonnegative(),
-      failed: z.number().int().nonnegative(),
-      slots: z
-        .array(z.enum(["ok", "bad", "none"]))
-        .length(FETCHES_TODAY_SLOTS)
-        .describe('Half-hour slots from 00:00 in the base\'s zone: "bad" once one fetch failed, "none" without a fetch'),
-    })
-    .nullable()
-    .describe(`Today's fetches of the metrics sources in ${FETCHES_TODAY_SLOTS} half-hour slots of the base's day`),
 });
 
 export const SourceSchema = z.object({
   seriesCount: z.number().int().nonnegative().optional(),
   todayCount: z.number().int().nonnegative().nullable().optional(),
-  fetches: z
-    .array(z.enum(["ok", "bad", "none"]))
-    .max(FETCH_TICKS)
+  hourly: z
+    .array(z.number().int().nonnegative())
+    .length(SOURCE_HOURS)
     .optional()
-    .describe(`In lists, for metrics sources: the last ${FETCH_TICKS} minutes of fetches, oldest first`),
+    .describe(`In a page of the list (up to 100 sources): values in each of the last ${SOURCE_HOURS} hours, oldest first`),
   id: PulseShortIdSchema,
   baseId: PulseShortIdSchema,
   kind: z.enum(SOURCE_KINDS),

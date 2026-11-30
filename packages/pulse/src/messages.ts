@@ -174,7 +174,7 @@ export const pulseMessages = i18n.define({
       sqlLimitQueue: ({ baseSlots, cloudSlots, waiting, wait }: { baseSlots: string; cloudSlots: string; waiting: string; wait: string }) =>
         `Queue ${baseSlots} per base, ${cloudSlots} per Cloud, ${waiting} waiting, ${wait} s`,
       selectBase: "Switch base",
-      copySetupFailed: "Could not copy the command. Please try again.",
+      copySetupFailed: "Could not copy the command.",
       appName: "Pulse",
       scrapeTargetBlocked:
         "is an internal server and not released for this base. A Cloud admin can release it under Administration -> Pulse -> Internal targets.",
@@ -182,6 +182,7 @@ export const pulseMessages = i18n.define({
       scrapeHttpStatus: ({ status }: { status: string }) => `The endpoint answered with HTTP ${status}.`,
       start: "Start",
       backToPulse: "Back to Pulse",
+      noBaseAccessTitle: "No access to this base",
       publicLinkRemovedTitle: "This link is no longer valid",
       publicLinkRemovedDetail: "Shared Pulse dashboards were removed, so this link no longer shows any data.",
       retry: "Retry",
@@ -610,7 +611,7 @@ export const pulseMessages = i18n.define({
       sqlLimitQueue: ({ baseSlots, cloudSlots, waiting, wait }: { baseSlots: string; cloudSlots: string; waiting: string; wait: string }) =>
         `Warteschlange ${baseSlots} pro Basis, ${cloudSlots} pro Cloud, ${waiting} wartend, ${wait} s`,
       selectBase: "Basis wechseln",
-      copySetupFailed: "Der Befehl konnte nicht kopiert werden. Bitte versuche es erneut.",
+      copySetupFailed: "Der Befehl konnte nicht kopiert werden.",
       appName: "Pulse",
       scrapeTargetBlocked:
         "ist ein interner Server und für diese Basis nicht freigegeben. Ein Cloud-Admin kann ihn unter Verwaltung -> Pulse -> Interne Ziele freigeben.",
@@ -618,6 +619,7 @@ export const pulseMessages = i18n.define({
       scrapeHttpStatus: ({ status }) => `Der Endpunkt hat mit HTTP ${status} geantwortet.`,
       start: "Start",
       backToPulse: "Zurück zu Pulse",
+      noBaseAccessTitle: "Kein Zugriff auf diese Basis",
       publicLinkRemovedTitle: "Dieser Link gilt nicht mehr",
       publicLinkRemovedDetail: "Geteilte Pulse-Dashboards wurden entfernt. Dieser Link zeigt deshalb keine Daten mehr.",
       retry: "Erneut versuchen",

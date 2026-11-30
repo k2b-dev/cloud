@@ -7,7 +7,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../../lib/short-id";
 import { seedActiveBaseStore } from "../../service/base-store.test-fixture";
 import { adminFixtureIdentity } from "../../store/admin-identity.test-fixture";
-import { loadPulseQueriesPageData, loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
+import { loadPulseSettingsPageData, loadPulseWorkspacePageData } from "./page-data";
 
 /**
  * What each page of a base costs on the server: the statements of its one SSR load and the size of what its island
@@ -48,8 +48,8 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
         VALUES (${baseId}::uuid, ${sources[0]!.id}::uuid, ${at}::timestamptz, ${at}::timestamptz + interval '1 second', 600,
           ${index > 0}, 86)`;
     await sql`INSERT INTO pulse.base_activity(base_id, kind, actor, data)
-      VALUES (${baseId}::uuid, 'source.created', ${JSON.stringify({ kind: "user", id: memberId, name: "Page member" })}::jsonb,
-        ${JSON.stringify({ sourceId: server, name: "Server" })}::jsonb)`;
+      VALUES (${baseId}::uuid, 'source.created', ${JSON.stringify({ kind: "user", id: memberId, name: "Page member" })}::text::jsonb,
+        ${JSON.stringify({ sourceId: server, name: "Server" })}::text::jsonb)`;
   });
   afterAll(async () => {
     if (baseId) await sql`DELETE FROM pulse.bases WHERE id=${baseId}::uuid`;
@@ -94,11 +94,11 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       open: await measure("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${server}`, loadPulseWorkspacePageData),
       push: await measure("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${shop}`, loadPulseWorkspacePageData),
       sql: await measure("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
-      queries: await measure("/app/pulse/:baseId/queries", `/app/pulse/${base}/queries`, (c) => loadPulseQueriesPageData(c, 50)),
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
-    // the statements of one load with warm caches (27.11.2026); a new read per row or a repeated read shows up here
-    const pinned: Record<keyof typeof pages, number> = { sources: 23, open: 31, push: 32, sql: 11, queries: 12, settings: 10 };
+    // the statements of one load with warm caches (29.11.2026: SQL reads the saved queries beside the console, a page
+    // and its total); a new read per row or a repeated read shows up here
+    const pinned: Record<keyof typeof pages, number> = { sources: 22, open: 30, push: 31, sql: 13, settings: 10 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])
@@ -131,5 +131,60 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
     const ten = await measure("/app/pulse/:baseId", `/app/pulse/${base}`, loadPulseWorkspacePageData);
     expect((ten.result as { workspaceProps: { initialSources: unknown[] } }).workspaceProps.initialSources).toHaveLength(10);
     expect(ten.statements.length).toBe(three.statements.length);
+  }, 60_000);
+
+  test("the list reads the page from the address, and a source on another page opens beside it, read alone", async () => {
+    type Props = { workspaceProps: { initialSources: { id: string }[]; initialOpenSource?: { id: string } } };
+    const later = await measure("/app/pulse/:baseId", `/app/pulse/${base}?offset=2`, loadPulseWorkspacePageData);
+    const all = await measure("/app/pulse/:baseId", `/app/pulse/${base}`, loadPulseWorkspacePageData);
+    const firstIds = (all.result as Props).workspaceProps.initialSources.map((source) => source.id);
+    expect((later.result as Props).workspaceProps.initialSources.map((source) => source.id)).toEqual(firstIds.slice(2));
+    const open = await measure(
+      "/app/pulse/:baseId/sources/:sourceId",
+      `/app/pulse/${base}/sources/${server}?offset=500`,
+      loadPulseWorkspacePageData,
+    );
+    const props = (open.result as Props & { kind: string }).workspaceProps;
+    expect({ kind: (open.result as { kind: string }).kind, rows: props.initialSources.length, open: props.initialOpenSource?.id }).toEqual({
+      kind: "ok",
+      rows: 0,
+      open: server,
+    });
+  }, 60_000);
+
+  test("someone without access to the base gets 403 from every page of it, and nothing that names the base or its people", async () => {
+    const [stranger] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users(uid, provider, profile, display_name)
+      VALUES (${`page-stranger-${crypto.randomUUID()}`}, 'local', 'user', 'Page stranger') RETURNING id`;
+    try {
+      const identity = adminFixtureIdentity(stranger!.id, false);
+      const load = async (pattern: string, path: string, loader: (c: Context<AuthContext>) => Promise<unknown>) => {
+        let result: unknown;
+        await new Hono<AuthContext>()
+          .use("*", async (c, next) => {
+            c.set("actor", identity.actor);
+            c.set("accessSubject", identity.accessSubject);
+            await next();
+          })
+          .get(pattern, async (c) => {
+            result = await loader(c);
+            return c.text("ok");
+          })
+          .request(`https://cloud.example.test${path}`);
+        return result;
+      };
+      const pages = [
+        await load("/app/pulse/:baseId", `/app/pulse/${base}`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/sources/:sourceId", `/app/pulse/${base}/sources/${server}`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
+        await load("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
+      ];
+      // the error is all a page gets: no base name, no members, no admins
+      for (const page of pages) expect(page).toEqual({ kind: "error", status: 403 });
+      expect(JSON.stringify(pages)).not.toContain("Werkstatt");
+      expect(JSON.stringify(pages)).not.toContain("Page member");
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${stranger!.id}::uuid`;
+    }
   }, 60_000);
 });

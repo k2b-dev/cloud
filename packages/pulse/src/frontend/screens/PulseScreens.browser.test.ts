@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { NAV_BASES, NAV_DELETING_BASES, type PulseBase } from "../../contracts";
+import { NAV_BASES, NAV_DELETING_BASES } from "../../contracts";
 import { SOURCES_PAGE } from "../workspace/source-page";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
 import {
@@ -17,17 +17,15 @@ import {
   fixtureDeletingBases,
   fixtureHistoryFor,
   fixtureMinutesFor,
+  fixtureQueries,
   fixtureScrapesFor,
   fixtureSources,
-  manyBases,
   manySources,
-  navEntryOf,
 } from "./fixtures";
 import { type Crumb, renderPulseShell } from "./pulse-shell.browser-fixture";
 
-// The main paths of Pulse on v2 in Chromium (WebKit through the shared launcher): start with a first base, find a
-// base in the sidebar, follow and resume a deletion, open,
-// add, edit and remove a source, run SQL, open a saved query, save settings, plus the layout rules at 1440 and
+// The main paths of Pulse on v2 in Chromium (WebKit through the shared launcher): start with a first base, follow and
+// resume a deletion, open, add, edit and remove a source, run SQL, open a saved query, save settings, plus the layout rules at 1440 and
 // 390 px and the worst-case and 1,000-row states. The harness renders each page from its address; this test
 // answers the APIs with invented data.
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -176,26 +174,15 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
       json: fixtureBase({ id: "z9Yx8Wv7", name: String((call.body as { name?: string })?.name ?? "") }),
     });
   if (call.path === "/api/pulse/bases") return route.fulfill({ json: fixtureBases });
-  // the sidebar's search as the server answers it: the first NAV_BASES whose name holds the words, among all bases
-  if (call.path === "/api/pulse/nav") {
-    const words = url.searchParams.get("q")?.toLowerCase() ?? "";
-    const named = (bases: PulseBase[]) => bases.filter((base) => base.name.toLowerCase().includes(words));
-    return route.fulfill({
-      json: {
-        bases: named(variant === "huge" ? manyBases(1000) : fixtureBases)
-          .slice(0, NAV_BASES)
-          .map(navEntryOf),
-        deleting: named(fixtureDeletingBases).map(navEntryOf),
-      },
-    });
-  }
   // a failed deletion runs again
   if (call.method === "POST" && call.path === "/api/pulse/bases/g6Ts3vL8/retry")
     return route.fulfill({ json: { ...fixtureDeletingBases[1]!, store: { ...fixtureDeletingBases[1]!.store, state: "deleting" } } });
   if (call.path === base && call.method === "GET")
     return route.fulfill({ json: { ...fixtureBases[0], outage: { unavailable: false, since: null } } });
   if (call.path === base && call.method === "PATCH") return route.fulfill({ json: { ...fixtureBases[0], ...(call.body as object) } });
-  if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources()) });
+  if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources(), serverNow) });
+  if (call.path === `${base}/queries` && call.method === "GET")
+    return route.fulfill({ json: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null } });
   // the list endpoint as the server answers it: searched by name, one page from the offset
   if (call.path === `${base}/sources` && call.method === "GET") {
     const words = url.searchParams.get("q")?.toLowerCase() ?? "";
@@ -260,9 +247,12 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
 
 /** The sources the API answers with: the page's variant decides, as the harness does for the first picture. */
 let variant = "normal";
+/** The server's time the figures answer with; a test moves it on to see what a later refresh shows. */
+let serverNow = FIXTURE_NOW;
 const allSources = () => (variant === "huge" ? manySources(1000) : variant === "empty" ? [] : fixtureSources);
 const open = async (view: View, address: string, options: { variant?: string; override?: Parameters<typeof answer>[2] } = {}) => {
   variant = options.variant ?? "normal";
+  serverNow = FIXTURE_NOW;
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -305,17 +295,34 @@ const shoot = async (tab: Page, name: string) => {
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 
 describe("Pulse on v2", () => {
-  test("a base with more sources than a page loads the next page by offset and counts all of them", async () => {
-    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
+  test("a base with more sources than a page shows one page at a time, the next page replaces it and the address keeps it", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
     try {
-      expect(await tab.getByText(`${SOURCES_PAGE} von 1.000 Zeilen sichtbar`).isVisible()).toBe(true);
-      await tab.getByRole("button", { name: "Weitere laden" }).click();
-      await tab
-        .locator('[data-k2-part="Table"]')
-        .getByText(`Quelle ${2 * SOURCES_PAGE}`, { exact: true })
-        .waitFor();
-      expect(calls.some((call) => call.path.endsWith("/sources") && call.query?.get("offset") === String(SOURCES_PAGE))).toBe(true);
-      expect(await tab.getByText(`${2 * SOURCES_PAGE} von 1.000 Zeilen sichtbar`).isVisible()).toBe(true);
+      const rows = tab.locator('[data-k2-part="Table"] tbody tr');
+      await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.getByRole("link", { name: "Nächste Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await tab.waitForSelector('body[data-ready="true"]');
+      const table = tab.locator('[data-k2-part="Table"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      // the next page replaces the rows: the DOM holds one page, not two
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      expect(await table.getByText("Quelle 1", { exact: true }).count()).toBe(0);
+      await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
+      // an opened source keeps its page in the address, so the list beside it, reload and back show the same rows
+      await table.getByText(`Quelle ${SOURCES_PAGE + 2}`, { exact: true }).click();
+      await tab.waitForURL((url) => url.pathname.includes("/sources/") && url.searchParams.get("offset") === String(SOURCES_PAGE));
+      await tab.waitForSelector('body[data-ready="true"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.goBack();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      await tab.getByRole("link", { name: "Vorige Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      await table.getByText("Quelle 1", { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -330,23 +337,23 @@ describe("Pulse on v2", () => {
       await tab.locator('[data-k2-part="Table"]').getByText("Switch Halle 1").waitFor({ state: "detached" });
       await settled(tab);
       expect(calls.some((call) => call.path.endsWith("/sources") && call.query?.get("q") === "drucker")).toBe(true);
-      expect(await tab.locator('[data-k2-part="Table"]').getByText("Drucker Halle 2").isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Table"]').getByText("Drucker Halle 2").waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   });
 
-  test("before the first base the start creates one with Neue Basis and opens it", async () => {
+  test("before the first base Pulse shows only the way to begin and creates a base", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/pulse");
     try {
-      expect(await tab.getByText("Leg deine erste Basis an").isVisible()).toBe(true);
+      await tab.getByText("Leg deine erste Basis an").waitFor({ state: "visible" });
       // no sidebar before the first base: the start is the whole page
       expect(await tab.locator('[data-k2-part="Nav"]').count()).toBe(0);
-      await tab.getByRole("button", { name: "Neue Basis" }).click();
+      await tab.getByRole("button", { name: "Neue Basis" }).first().click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
-      expect(await dialog.getByText("Pflichtfeld.").isVisible()).toBe(true);
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
       expect(writes(calls)).toEqual([]);
       await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlhaus");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
@@ -355,57 +362,6 @@ describe("Pulse on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
-    }
-  }, 60_000);
-
-  test("the sidebar's search finds a base beyond the first 50 through the server, once per pause in typing", async () => {
-    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
-    try {
-      const sidebar = tab.locator('[data-k2-part="Nav"]');
-      // the sidebar lists the first NAV_BASES of the 1,000; base 777 is not among them
-      expect(await sidebar.getByRole("link", { name: "Basis 777", exact: true }).count()).toBe(0);
-      const words = "Basis 777";
-      await sidebar.getByRole("searchbox", { name: "Basen durchsuchen…" }).pressSequentially(words);
-      await sidebar.getByRole("link", { name: words, exact: true }).waitFor();
-      const asked = () => calls.filter((call) => call.path === "/api/pulse/nav").map((call) => call.query?.get("q"));
-      // the server answers the whole words; a pause in typing asks, not every key
-      expect(asked().at(-1)).toBe(words);
-      expect(asked().length).toBeLessThan(words.length);
-      expect(await sidebar.getByRole("link", { name: "Basis 1", exact: true }).count()).toBe(0);
-      // Escape clears the search and the first bases stand again, without asking the server
-      const before = asked().length;
-      await sidebar.getByRole("searchbox", { name: "Basen durchsuchen…" }).press("Escape");
-      await sidebar.getByRole("link", { name: "Basis 1", exact: true }).waitFor();
-      expect(asked()).toHaveLength(before);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("the sidebar's search filters bases and deletions in place, says when nothing matches and clears from there", async () => {
-    for (const view of [wide, desktop]) {
-      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`);
-      try {
-        const sidebar = tab.locator('[data-k2-part="Nav"]');
-        const answered = tab.waitForResponse((response) => response.url().includes("/api/pulse/nav"));
-        await sidebar.getByRole("searchbox", { name: "Basen durchsuchen…" }).fill("lager");
-        // at once from the loaded bases, then from the server's answer: the base and the deletion that match
-        await sidebar.getByRole("link", { name: /Solaranlage Lager/ }).waitFor();
-        expect(await sidebar.getByRole("link", { name: /Altes Lager/ }).isVisible()).toBe(true);
-        expect(await sidebar.getByRole("link", { name: /Webshop/ }).count()).toBe(0);
-        await answered;
-        await settled(tab);
-        await shoot(tab, `sidebar-search-${view.width}`);
-        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
-        await sidebar.getByRole("searchbox", { name: "Basen durchsuchen…" }).fill("zzz");
-        await sidebar.getByRole("button", { name: "Keine passenden Basen" }).click();
-        await sidebar.getByRole("link", { name: /Webshop/ }).waitFor();
-        expect(await sidebar.getByRole("searchbox", { name: "Basen durchsuchen…" }).inputValue()).toBe("");
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
-      }
     }
   }, 60_000);
 
@@ -431,6 +387,23 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
+  test("Letzter Eingang measures against the server time of each refresh: on time first, overdue after the clock moved", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      const row = tab.locator('[data-k2-part="Table"] tbody tr', { hasText: "Switch Halle 1" });
+      // the first render reads the same time the server rendered with: on time, no relative time, nothing red
+      await row.getByText("10:41", { exact: true }).waitFor({ state: "visible" });
+      expect(await row.getByText(/10:41 · vor/).count()).toBe(0);
+      // the server's clock moves past two intervals of the source (60 s each); the next refresh brings it along
+      serverNow = "2026-11-25T09:45:00.000Z";
+      await row.getByText("10:41 · vor 4 Minuten").waitFor({ timeout: 15_000 });
+      expect(await row.locator('[data-k2-part="Text"][data-tone="bad"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a source opens beside the list from its row and closes back to the list", async () => {
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
     try {
@@ -442,7 +415,7 @@ describe("Pulse on v2", () => {
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s7Ee8Ff9`);
       await settled(tab);
       const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
-      expect(await detail.getByText("http://10.0.0.12:9100/metrics").isVisible()).toBe(true);
+      await detail.getByText("http://10.0.0.12:9100/metrics").waitFor({ state: "visible" });
       await shoot(tab, "source-open-1440");
       expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
       await detail.getByRole("link", { name: "Quelldetails schließen" }).click();
@@ -457,16 +430,16 @@ describe("Pulse on v2", () => {
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`);
     try {
       const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
-      expect(await detail.getByText("1 aktiv").isVisible()).toBe(true);
+      await detail.getByText("1 aktiv").waitFor({ state: "visible" });
       // the keys and the command live in the connect flow, not in the detail
       expect(await detail.getByText("curl").count()).toBe(0);
       await detail.getByRole("button", { name: "Verbinden" }).click();
       const dialog = tab.getByRole("dialog", { name: "Webshop-Ereignisse verbinden" });
       await dialog.waitFor();
       for (const step of ["1 · API-Schlüssel anlegen", "2 · Werte senden", "3 · Prüfen"]) {
-        expect(await dialog.getByText(step).isVisible()).toBe(true);
+        await dialog.getByText(step).waitFor({ state: "visible" });
       }
-      expect(await dialog.getByText("Webshop-Backend").isVisible()).toBe(true);
+      await dialog.getByText("Webshop-Backend").waitFor({ state: "visible" });
       await shoot(tab, "source-connect-1440");
       await dialog.getByRole("button", { name: "Fertig" }).click();
       await dialog.waitFor({ state: "hidden" });
@@ -486,8 +459,8 @@ describe("Pulse on v2", () => {
       await shoot(tab, "source-open-390");
       expect(await tab.locator(':text-is("Drucker Halle 2"):visible').count()).toBeGreaterThan(0);
       const back = tab.getByRole("link", { name: "Quellen" }).first();
-      expect(await back.isVisible()).toBe(true);
-      expect(await tab.getByRole("button", { name: "Jetzt abrufen" }).isVisible()).toBe(true);
+      await back.waitFor({ state: "visible" });
+      await tab.getByRole("button", { name: "Jetzt abrufen" }).waitFor({ state: "visible" });
       expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
       // the way back is a tap too, and leads to the list
       await back.tap();
@@ -506,7 +479,7 @@ describe("Pulse on v2", () => {
       await dialog.getByRole("radio", { name: /abrufen|Pull|Pulse ruft/i }).click();
       await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
-      expect(await dialog.getByText("Pflichtfeld.").isVisible()).toBe(true);
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
       await dialog.getByRole("textbox", { name: /Endpunkt|URL/ }).fill("https://kuehlung.example/metrics");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s9Zz8Yy7`);
@@ -552,7 +525,7 @@ describe("Pulse on v2", () => {
       await settled(tab);
       const run = writes(calls).find((call) => call.path.endsWith("/sql"));
       expect(run?.body).toMatchObject({ params: { kind: "order" } });
-      expect(await tab.locator('[data-k2-part="Table"]').getByText("30").isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
       expect(errors).toEqual([]);
@@ -561,16 +534,14 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  test("a saved query opens in the console from its row", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/queries`);
+  test("a saved query opens in the console from its menu, Gespeicherte Abfragen", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql`);
     try {
-      await tab
-        .getByRole("link", { name: /CPU je Stunde/ })
-        .first()
-        .click();
+      await tab.getByRole("button", { name: "Gespeicherte Abfragen" }).click();
+      await tab.getByRole("menuitem", { name: /CPU je Stunde/ }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sql/q1Ab2Cd3`);
       await settled(tab);
-      expect(await tab.getByText("CPU je Stunde, letzter Tag").first().isVisible()).toBe(true);
+      await tab.getByText("CPU je Stunde, letzter Tag").first().waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -624,7 +595,6 @@ describe("Pulse on v2", () => {
       // the failing source open: its cause, hour and fetches at every width
       `/app/pulse/${baseId}/sources/s7Ee8Ff9`,
       `/app/pulse/${baseId}/sql/q1Ab2Cd3`,
-      `/app/pulse/${baseId}/queries`,
       `/app/pulse/${baseId}/settings`,
       `/app/pulse/${baseId}/settings/members`,
       `/app/pulse/${baseId}/settings/retention`,
@@ -655,6 +625,62 @@ describe("Pulse on v2", () => {
     expect(found).toEqual([]);
   }, 300_000);
 
+  test("every state word stands whole at 1440, 1024 and 390, and the sources table spans its pane", async () => {
+    const found: string[] = [];
+    for (const view of [desktop, tablet, phone])
+      for (const address of [`/app/pulse/${baseId}`, `/app/pulse/${baseId}/sources/s7Ee8Ff9`]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const cut = await tab.evaluate(
+            (words) => {
+              const out: string[] = [];
+              for (const element of document.querySelectorAll<HTMLElement>('[data-k2-part="Text"]')) {
+                const text = element.textContent?.trim() ?? "";
+                if (!words.some((word) => text === word || text.startsWith(`● ${word}`))) continue;
+                if (element.scrollWidth > element.clientWidth + 1) out.push(`${text}: cut in its own box`);
+                // the nearest box that clips it must hold its whole width
+                for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+                  const style = getComputedStyle(box);
+                  if (style.overflowX === "visible" && style.textOverflow !== "ellipsis") continue;
+                  if (element.getBoundingClientRect().right > box.getBoundingClientRect().right + 1)
+                    out.push(`${text}: cut by ${box.tagName}`);
+                  break;
+                }
+              }
+              return out;
+            },
+            ["Noch keine Daten", "Fehler", "Pausiert", "Liefert", "Veraltet"],
+          );
+          found.push(...cut.map((entry) => `${view.width} ${address}: ${entry}`));
+          if (view === desktop && !address.includes("/sources/")) {
+            // the table reaches the end of its pane: no room is left after its last column (concept v3, image 01)
+            const gap = await tab.evaluate(() => {
+              const table = document.querySelector('[data-k2-part="Table"] table');
+              const pane = document.querySelector('[data-k2-part="Table"]')?.closest('[data-k2-part="Pane"]');
+              return table && pane ? pane.getBoundingClientRect().right - table.getBoundingClientRect().right : -1;
+            });
+            if (gap > 2 || gap < 0) found.push(`${view.width}: the table ends ${gap} px before its pane`);
+            // the hourly bars stand at the end of their cell, under the end-aligned title, not left in the wide rest
+            const loose = await tab.evaluate(() =>
+              [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] td:last-child svg')]
+                .map((drawing) => {
+                  const cell = drawing.closest("td");
+                  if (!cell) return -1;
+                  const end = cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
+                  return Math.round(end - drawing.getBoundingClientRect().right);
+                })
+                .filter((room) => room < 0 || room > 1),
+            );
+            if (loose.length) found.push(`${view.width}: hourly bars stand ${loose.join(", ")} px before their cell's end`);
+          }
+          found.push(...errors.map((error) => `${view.width} ${address}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 120_000);
+
   test("worst-case names, endpoints and counts keep their rows and break nothing (break-ui)", async () => {
     const found: string[] = [];
     // the worst names and counts, and a base without any source
@@ -684,21 +710,25 @@ describe("Pulse on v2", () => {
   }, 180_000);
 
   test("1,000 bases and 1,000 sources are ready in time and scroll", async () => {
-    const { context, tab, errors, ready } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
-    try {
-      const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
-      // k2b-ui gap: v2 Table does not virtualize yet (lane MW), so the DOM grows with the rows; the time budget holds.
-      console.log(`[scale] /app/pulse/${baseId}: ready ${ready} ms, ${nodes} elements`);
-      expect(ready).toBeLessThan(1500);
-      // the sidebar stays bounded however many bases there are: the first ones and the deletions, the rest by search
-      const entries = await tab.locator('[data-k2-part="Nav"] [data-k2-part="Nav.Item"]').count();
-      expect(entries).toBeLessThanOrEqual(NAV_BASES + NAV_DELETING_BASES);
-      await tab.mouse.move(700, 500);
-      await tab.mouse.wheel(0, 20_000);
-      await settled(tab);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
+    for (const address of [`/app/pulse/${baseId}`]) {
+      const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
+      try {
+        const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
+        // k2b-ui gap: v2 Table does not virtualize yet (lane MW); the list shows one page, so the DOM holds that page only
+        const rows = await tab.locator('[data-k2-part="Table"] tbody tr').count();
+        console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements, ${rows} rows`);
+        expect(rows).toBeLessThanOrEqual(SOURCES_PAGE);
+        expect(ready).toBeLessThan(1500);
+        // the sidebar stays bounded however many bases there are: the first ones and the deletions their admin follows
+        const entries = await tab.locator('[data-k2-part="Nav"] [data-k2-part="Nav.Item"]').count();
+        expect(entries).toBeLessThanOrEqual(NAV_BASES + NAV_DELETING_BASES);
+        await tab.mouse.move(700, 500);
+        await tab.mouse.wheel(0, 20_000);
+        await settled(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 120_000);
 });

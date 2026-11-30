@@ -14,9 +14,9 @@ Pulse opens the base you used last. If you can no longer open it, Pulse opens th
 
 ## Read a base
 
-The sidebar lists your bases. Choose a base to open it. **Search bases...** above the list finds every base you can open, also bases that the list does not show. The **+** next to **Bases** creates a new base.
+The sidebar lists your bases. Choose a base to open it. The **+** next to **Bases** creates a new base.
 
-A base opens on **Sources**. The tabs in the head hold **Sources**, **SQL**, and **Saved queries**. **Settings** is in the **...** menu.
+A base opens on **Sources**. The tabs in the head hold **Sources** and **SQL**; the saved queries stand beside the SQL console. **Settings** is in the **...** menu.
 
 **Sources** lists all sources with their state and newest data. The list refreshes every 5 seconds; focus and scroll position stay. Select a row to open its details on the right. **Source** creates a new source; you need edit access for it.
 

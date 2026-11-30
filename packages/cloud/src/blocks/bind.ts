@@ -45,7 +45,12 @@ export function bindView(view: unknown, data: unknown, options: { maxBytes?: num
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
       if (Object.hasOwn(value, "from")) {
         if (!chartLists.has(key)) throw new Error("blocks_binding_position");
-        return list(value, key === "series" || key === "references" || key === "thresholds" || key === "groups" ? 8 : BLOCK_LIMITS.rows);
+        return list(
+          value,
+          key === "series" || key === "references" || key === "thresholds" || key === "groups"
+            ? BLOCK_LIMITS.chartSeries
+            : BLOCK_LIMITS.chartValues,
+        );
       }
       return Object.fromEntries(Object.entries(value).map(([name, child]) => [name, chart(child, name, depth + 1)]));
     }
@@ -58,6 +63,7 @@ export function bindView(view: unknown, data: unknown, options: { maxBytes?: num
     if (node.kind === "Section") return { ...node, children: node.children.map((child) => bind(child, depth + 1)) };
     if (node.kind === "Table") return { ...node, rows: list(node.rows, BLOCK_LIMITS.rows) };
     if (node.kind === "Cards") return { ...node, items: list(node.items, BLOCK_LIMITS.rows) };
+    if (node.kind === "Explorer") return { ...node, rows: list(node.rows, BLOCK_LIMITS.chartMarks) };
     if (node.kind === "Choice") return { ...node, options: list(node.options, BLOCK_LIMITS.rows) };
     if (node.kind === "Stats") return { ...node, items: list(node.items, BLOCK_LIMITS.stats) };
     if (node.kind === "Detail") return { ...node, items: list(node.items, BLOCK_LIMITS.details) };

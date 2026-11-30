@@ -21,7 +21,6 @@ import {
   worstDeletingBases,
   worstSources,
 } from "./fixtures";
-import QueriesScreen from "./QueriesScreen";
 import SettingsScreen from "./SettingsScreen";
 import SourcesScreen from "./SourcesScreen";
 import SqlScreen from "./SqlScreen";
@@ -83,18 +82,21 @@ const screen = (): JSX.Element => {
     const route = readWorkspacePathState(`${path}${location.search}`, baseId);
     const query = item ? (fixtureQueries.find((entry) => entry.id === item) ?? null) : null;
     if (query) route.sql = undefined;
-    return <SqlScreen {...frame} route={route} snapshot={{ limits: sqlTestLimits, query, error: null }} canWrite />;
-  }
-  if (view === "queries")
     return (
-      <QueriesScreen
+      <SqlScreen
         {...frame}
-        page={{ items: fixtureQueries, total: fixtureQueries.length, nextOffset: null }}
-        offset={0}
-        authors={fixtureAuthors}
-        dateConfig={{ timeZone: "Europe/Berlin", locale: "de" }}
+        route={route}
+        snapshot={{ limits: sqlTestLimits, query, error: null }}
+        saved={{
+          page: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null },
+          offset: 0,
+          authors: fixtureAuthors,
+          timeZone: "Europe/Berlin",
+        }}
+        canWrite
       />
     );
+  }
   if (view === "settings") {
     const tab = PULSE_SETTINGS_TABS.find((entry) => entry === item) ?? "general";
     return (
@@ -110,9 +112,14 @@ const screen = (): JSX.Element => {
       />
     );
   }
+  const offset = Number(params.get("offset") ?? 0);
   return (
     <SourcesScreen
-      {...sourcesProps({ open: view === "sources" ? (item ?? "") : "", sources })}
+      {...sourcesProps({
+        open: view === "sources" ? (item ?? "") : "",
+        sources,
+        offset: Number.isSafeInteger(offset) && offset > 0 ? offset : 0,
+      })}
       initialNav={nav}
       initialSearch={params.get("q") ?? ""}
     />

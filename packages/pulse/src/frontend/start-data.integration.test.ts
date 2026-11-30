@@ -4,9 +4,9 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import baseRoutes from "../api/routes/bases";
 import type { PulseNav } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { baseNav } from "../service/base-nav";
 import { seedActiveBaseStore } from "../service/base-store.test-fixture";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { loadPulseWorkspacePageData } from "./[baseId]/page-data";
@@ -15,8 +15,8 @@ import { loadPulseStart } from "./start-data";
 
 /**
  * Where `/app/pulse` leads and what it costs: the remembered base while the person may read it, else the newest one,
- * else the start with the deletions its admin follows; one statement each way. The sidebar's search route and the
- * page of a base in deletion are bounded and pinned the same way.
+ * else the start with the deletions its admin follows; one statement each way. The sidebar's read and the page of a
+ * base in deletion are bounded and pinned the same way.
  */
 suiteFor("database", "valkey")("Pulse start", () => {
   const people: string[] = [];
@@ -128,37 +128,26 @@ suiteFor("database", "valkey")("Pulse start", () => {
     expect(first.statements).toHaveLength(1);
   }, 60_000);
 
-  test("the sidebar's search route answers in one statement, bounded, and names deletions only to their admins", async () => {
-    const identity = adminFixtureIdentity(member, false);
-    const app = new Hono<AuthContext>()
-      .use("*", async (c, next) => {
-        c.set("actor", identity.actor);
-        c.set("accessSubject", identity.accessSubject);
-        await next();
-      })
-      .route("/api/pulse", baseRoutes);
-    const ask = async (q: string) => (await app.request(`/api/pulse/nav?q=${encodeURIComponent(q)}`)).json() as Promise<PulseNav>;
-    await ask("werkstatt");
+  test("the sidebar reads its bases and the deletions its admin follows in one statement", async () => {
+    // the person as every page reads them: their own grants
+    const scope = { id: member };
+    await baseNav(scope);
     const meter = await meterSql();
     try {
-      let answer: PulseNav | undefined;
+      let nav: PulseNav | undefined;
       const statements = await meter.during(async () => {
-        answer = await ask("werkstatt");
+        nav = await baseNav(scope);
       });
       expect(statements).toHaveLength(1);
       // (among this suite's bases: another suite may share one of its own with everyone for a moment)
-      expect(answer?.bases.filter((entry) => [older, newest].includes(entry.id)).map((entry) => entry.name)).toEqual([
+      expect(nav?.bases.filter((entry) => [older, newest, foreign, deleting].includes(entry.id)).map((entry) => entry.name)).toEqual([
         "Werkstatt neu",
         "Werkstatt alt",
       ]);
-      expect(answer?.deleting).toEqual([]);
+      expect(nav?.deleting.map((entry) => [entry.name, entry.state])).toEqual([["Altes Lager", "deleting"]]);
     } finally {
       await meter.close();
     }
-    // the deletion the member administers matches its own name; a search with % or _ matches them literally
-    expect((await ask("lager")).deleting.map((entry) => [entry.name, entry.state])).toEqual([["Altes Lager", "deleting"]]);
-    expect((await ask("%")).bases).toEqual([]);
-    expect((await app.request(`/api/pulse/nav?q=${"x".repeat(201)}`)).status).toBe(400);
   }, 60_000);
 
   test("a base in deletion is its admin's page in a pinned number of statements, and gone for readers", async () => {

@@ -1,11 +1,8 @@
 import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import {
-  FETCH_TICKS,
-  FETCHES_TODAY_SLOTS,
-  type FetchesToday,
+  ATTENTION_SOURCES,
   type FetchMinute,
-  type FetchSlot,
   NAV_BASES,
   NAV_DELETING_BASES,
   type PulseBase,
@@ -22,7 +19,7 @@ import type { BaseAttention } from "../../service/base-attention";
 import type { SavedQuery } from "../../service/saved-queries";
 import type { BaseStoreStatus } from "../../store/admin-contracts";
 import { SOURCES_PAGE } from "../workspace/source-page";
-import type { QueryAuthor } from "./QueriesScreen";
+import type { QueryAuthor } from "./SavedQueries";
 import type { SourcesScreenProps } from "./SourcesScreen";
 
 /** Invented data for the v2 screens' tests and previews: no real names, hosts or values. */
@@ -213,20 +210,12 @@ const status = (patch: Partial<PulseSource["status"]> = {}): PulseSource["status
   ...patch,
 });
 
-/**
- * A metrics source's last minutes of fetches as the list reads them: every minute fine, none while paused, every
- * minute failed while it fails (the printer has not answered since yesterday evening). Push sources record none.
- */
-const fetchesOf = (source: PulseSource): PulseSource => {
-  if (source.kind !== "metrics" || "fetches" in source) return source;
-  const slot: FetchSlot = !source.enabled ? "none" : source.lastError ? "bad" : "ok";
-  return { ...source, fetches: Array.from({ length: FETCH_TICKS }, () => slot) };
-};
+/** A day of input per hour, oldest first: quieter at night, busier by day (10:42 now, so the last hour is young). */
+const STEADY_DAY = [60, 52, 48, 40, 34, 30, 28, 30, 36, 44, 54, 60, 62, 64, 60, 58, 56, 54, 58, 62, 64, 66, 62, 30];
+/** No values in any hour: a source that never delivered, or one paused all day. */
+const FLAT_DAY = Array.from({ length: 24 }, () => 0);
 
-export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource =>
-  fetchesOf(fixtureSource0(patch));
-
-const fixtureSource0 = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource => ({
+export const fixtureSource = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "name">): PulseSource => ({
   baseId: "b7Kq2mX9",
   kind: "metrics",
   enabled: true,
@@ -241,6 +230,7 @@ const fixtureSource0 = (patch: Partial<PulseSource> & Pick<PulseSource, "id" | "
   status: status(),
   seriesCount: 1_284,
   todayCount: 712_480,
+  hourly: STEADY_DAY,
   lastSeenAt: "2026-11-25T09:41:00.000Z",
   lastError: null,
   lastErrorAt: null,
@@ -257,6 +247,8 @@ export const fixtureSources: PulseSource[] = [
   fixtureSource({
     id: "s7Ee8Ff9",
     name: "Drucker Halle 2",
+    // fine until 10:40, nothing since
+    hourly: [...STEADY_DAY.slice(0, 22), 64, 12],
     endpointUrl: "http://10.0.0.12:9100/metrics",
     createdAt: "2026-11-03T08:30:00.000Z",
     status: status({ newestDataAt: "2026-11-25T09:39:00.000Z", lastError: TIMEOUT, lastErrorAt: "2026-11-25T09:40:00.000Z" }),
@@ -265,24 +257,24 @@ export const fixtureSources: PulseSource[] = [
     lastSeenAt: "2026-11-25T09:42:00.000Z",
     seriesCount: 86,
     todayCount: 55_040,
-    // fine all morning, three timeouts since 10:40
-    fetches: [...Array.from({ length: FETCH_TICKS - 3 }, (): FetchSlot => "ok"), "bad", "bad", "bad"],
   }),
   fixtureSource({
     id: "s5Hh6Ll7",
     name: "Hallenlicht",
+    hourly: FLAT_DAY,
     endpointUrl: "http://10.0.0.44:9100/metrics",
     status: status({ newestDataAt: null }),
     lastSeenAt: null,
     seriesCount: 0,
     todayCount: 0,
     createdAt: "2026-11-25T09:31:00.000Z",
-    fetches: Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none"),
   }),
   fixtureSource({
     id: "s0Gg1Hh2",
     name: "Wechselrichter",
     enabled: false,
+    // paused yesterday at 17:05
+    hourly: [...STEADY_DAY.slice(0, 6), ...Array.from({ length: 18 }, () => 0)],
     scrapeIntervalSeconds: 300,
     seriesCount: 212,
     todayCount: 0,
@@ -416,50 +408,35 @@ export const fixtureApiKeys: ResourceApiKey[] = [
   },
 ];
 
-/** The figures the server reads for a list of sources: the same sums over all of them. */
-export const figuresOf = (sources: PulseSource[]): SourceFigures => {
+/** The figures the server reads for a list of sources: the same sums over all of them, read at `readAt`. */
+export const figuresOf = (sources: PulseSource[], readAt = FIXTURE_NOW): SourceFigures => {
   const failing = sources.filter((source) => source.enabled && source.status.lastError);
+  const stale = sources.filter((source) => source.enabled && !source.status.lastError && source.staleSince);
+  const newest = sources
+    .map((source) => source.status.newestDataAt ?? source.lastSeenAt)
+    .filter((at): at is string => at !== null)
+    .sort()
+    .at(-1);
   return {
     total: sources.length,
     active: sources.filter((source) => source.enabled).length,
     failingCount: failing.length,
-    failing: failing.slice(0, 3).map((source) => ({ id: source.id, name: source.name, since: source.lastErrorAt })),
+    staleCount: stale.length,
     waiting: sources.filter((source) => source.enabled && !source.lastError && !source.status.newestDataAt && !source.lastSeenAt).length,
-    series: sources.reduce((sum, source) => sum + (source.seriesCount ?? 0), 0),
+    attention: [...failing, ...stale].slice(0, ATTENTION_SOURCES).map((source) => ({
+      id: source.id,
+      name: source.name,
+      kind: source.kind,
+      state: source.status.lastError ? ("error" as const) : ("stale" as const),
+      since: source.status.lastError ? source.lastErrorAt : source.staleSince,
+      error: source.status.lastError,
+      lastDataAt: source.status.newestDataAt ?? source.lastSeenAt,
+      expectEverySeconds: source.expectEverySeconds,
+      expectDailyBy: source.expectDailyBy,
+    })),
+    newestAt: newest ?? null,
     today: sources.reduce((sum, source) => sum + (source.todayCount ?? 0), 0),
-    fetchesToday: fetchesTodayOf(sources),
-  };
-};
-
-/**
- * Today's fetches as the server sums them: every enabled metrics source fetches once per interval since midnight in
- * the base's zone (10:42 now, so 21 full half hours and 13 minutes of the next), failing ones fail every time.
- */
-const fetchesTodayOf = (sources: PulseSource[]): FetchesToday => {
-  const minutes = 10 * 60 + 42;
-  const SLOT = (24 * 60) / FETCHES_TODAY_SLOTS;
-  const counts = Array.from({ length: FETCHES_TODAY_SLOTS }, (_, index) => {
-    // the slot of now counts the minute now too (a fetch at 10:42 is today's), like the minute slots of the list
-    const span = Math.max(0, Math.min(SLOT, minutes + 1 - index * SLOT));
-    const bucket = { ok: 0, failed: 0 };
-    for (const source of sources) {
-      if (source.kind !== "metrics" || !source.enabled) continue;
-      const every = source.scrapeIntervalSeconds ?? 60;
-      // minutes since midnight in Berlin (23:00 UTC the evening before) when the source began to fail
-      const failsFrom = source.lastErrorAt
-        ? (Date.parse(source.lastErrorAt) - Date.parse("2026-11-24T23:00:00.000Z")) / 60_000
-        : Number.POSITIVE_INFINITY;
-      const from = index * SLOT;
-      const failedMinutes = Math.max(0, Math.min(span, from + span - failsFrom));
-      bucket.ok += Math.round(((span - failedMinutes) * 60) / every);
-      bucket.failed += Math.round((failedMinutes * 60) / every);
-    }
-    return bucket;
-  });
-  return {
-    ok: counts.reduce((sum, bucket) => sum + bucket.ok, 0),
-    failed: counts.reduce((sum, bucket) => sum + bucket.failed, 0),
-    slots: counts.map((bucket) => (bucket.failed > 0 ? "bad" : bucket.ok > 0 ? "ok" : "none")),
+    readAt,
   };
 };
 
@@ -485,7 +462,7 @@ export const navEntryOf = (base: PulseBase): PulseBaseNav => {
 };
 
 export const sourcesProps = (
-  options: { open?: string; sources?: PulseSource[]; alerts?: BaseAttention["alerts"]; storeDown?: boolean } = {},
+  options: { open?: string; sources?: PulseSource[]; alerts?: BaseAttention["alerts"]; storeDown?: boolean; offset?: number } = {},
 ): SourcesScreenProps => {
   const sources = options.sources ?? fixtureSources;
   const open = options.open ?? "";
@@ -493,9 +470,9 @@ export const sourcesProps = (
     initialNav: fixtureNav(),
     initialBase: fixtureBases[0]!,
     initialBaseId: fixtureBases[0]!.id,
-    initialRouteState: { view: "sources", sourceId: open },
-    // the server sends the first page of sources; the figures cover all of them
-    initialSources: sources.slice(0, SOURCES_PAGE),
+    initialRouteState: { view: "sources", sourceId: open, ...(options.offset ? { offset: options.offset } : {}) },
+    // the server sends the page of sources from the offset; the figures cover all of them
+    initialSources: sources.slice(options.offset ?? 0, (options.offset ?? 0) + SOURCES_PAGE),
     initialSettings: { maxRawRetentionDays: 365, admins: ["Jana Petersen"] },
     initialPermissions: { write: true, admin: true },
     initialAttention: {
@@ -682,11 +659,11 @@ export const worstSources: PulseSource[] = [
   fixtureSource({
     id: "w7Ee8Ff9",
     name: "X",
+    hourly: FLAT_DAY,
     status: status({ newestDataAt: null }),
     lastSeenAt: null,
     seriesCount: 0,
     todayCount: 0,
-    fetches: Array.from({ length: FETCH_TICKS }, (): FetchSlot => "none"),
   }),
 ];
 

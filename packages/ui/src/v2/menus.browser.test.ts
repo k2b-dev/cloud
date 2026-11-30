@@ -86,7 +86,6 @@ const closed = (page: Page, selector: string) => page.waitForFunction((s) => !do
 test("server markup: the menu's button is named and says it opens a menu; no popup is sent", () => {
   expect(markup).toContain('aria-label="Weitere Aktionen"');
   expect(markup).toContain('aria-haspopup="menu"');
-  expect(markup).toContain("data-keep");
   expect(markup).not.toContain("k2-menu");
   expect(markup).not.toContain("k2-pop");
 });
@@ -422,7 +421,7 @@ test("popover: a panel of 280 px under the start of its button with a title; Esc
     await page.getByRole("checkbox", { name: "Nur eilige" }).click();
     await page.keyboard.press("Escape");
     await closed(page, ".k2-pop");
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Filter");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Filter");
   });
 });
 
@@ -574,8 +573,9 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
 
 test("toast: at the bottom in the middle with Undo; Undo runs and closes it", async () => {
   await withPage(async (page) => {
-    // an empty region is no open popover: a page that lets an open popover take Escape first still gets it
-    await page.waitForFunction(() => document.querySelector('[data-slot="toast-region"][popover]') !== null);
+    // the toaster loads with the first toast, so before it there is no region and no open popover: a page that lets an
+    // open popover take Escape first still gets it
+    expect(await page.evaluate(() => document.querySelector('[data-slot="toast-region"]'))).toBeNull();
     expect(await page.evaluate(() => document.querySelector(":popover-open"))).toBeNull();
     // and Escape reaches the page untouched (Mail closes its reader with it)
     await page.evaluate(() => {

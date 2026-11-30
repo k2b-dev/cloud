@@ -55,7 +55,7 @@ const withPage = async (which: Case, run: (page: Page) => Promise<void>, width =
   await page.route("http://head-media.test/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style><script>window.__k2Case = ${JSON.stringify(which)};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style><script>window.__k2HeadMediaCase = ${JSON.stringify(which)};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
     }),
   );
   try {
@@ -91,7 +91,7 @@ test("on the phone 'Ansicht' stands at the end of the bar, inside the window and
     "closed",
     async (page) => {
       const button = ansicht(page);
-      expect(await button.isVisible()).toBe(true);
+      await button.waitFor({ state: "visible" });
       const box = (await button.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(390);
       expect(
@@ -211,8 +211,8 @@ test("menu entries in their data colour: a dot or the symbol, readable on the me
 
 test("on the desktop the display is a menu of its own beside the order, and the phone's menu stays away", async () => {
   await withPage("list", async (page) => {
-    expect(await page.locator(".k2-fbar-view").isVisible()).toBe(false);
-    expect(await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).isVisible()).toBe(true);
+    await page.locator(".k2-fbar-view").waitFor({ state: "hidden" });
+    await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).waitFor({ state: "visible" });
     // choosing the grid shows the grid
     await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).click();
     await settled(page);
@@ -555,12 +555,10 @@ test("the open file shows a large preview 4:3 from edge to edge, and the list le
   });
 });
 
-// rows of two lines in a narrow list pane (1024) and on the phone (390, where a row with a mark is 56 with a mark of 40)
-for (const [width, size] of [
-  [1024, "32x32"],
-  [390, "40x40"],
-] as const)
-  test(`in rows of two lines a file keeps its thumbnail beside its box at ${width} px`, async () => {
+// rows of two lines in a narrow list pane (1024) and on the phone (390): a table people choose rows of shows its box
+// there always, in the place of the face or the mark (#4604: the box takes the lead's place, nothing moves)
+for (const width of [1024, 390])
+  test(`in rows of two lines a file people can choose shows its box in the lead's place at ${width} px`, async () => {
     await withPage(
       "list",
       async (page) => {
@@ -572,18 +570,17 @@ for (const [width, size] of [
         const lead = await page.locator(".k2-table-phone .k2-row", { hasText: "Ansicht Front Eiche.jpg" }).evaluate((row) => {
           const element = row.querySelector(":scope > .k2-row-lead")!;
           const box = element.querySelector(".k2-mark")!.getBoundingClientRect();
-          const mark = element.querySelector(".k2-mk")!.getBoundingClientRect();
           const text = row.querySelector(".k2-row-title")!.getBoundingClientRect();
           const edge = row.getBoundingClientRect();
           return {
-            side: mark.left > box.right,
-            mark: `${mark.width}x${mark.height}`,
-            middle: Math.abs(box.top + box.height / 2 - (mark.top + mark.height / 2)) < 1,
-            // box, mark and name stand in this order inside the row
-            order: box.left >= edge.left && text.left >= mark.right && text.right <= edge.right + 0.5,
+            box: box.width > 0,
+            // the box stands alone in the lead: no thumbnail beside it
+            alone: element.querySelector(".k2-mk") === null,
+            // box and name stand in this order inside the row
+            order: box.left >= edge.left && text.left >= box.right && text.right <= edge.right + 0.5,
           };
         });
-        expect(lead).toEqual({ side: true, mark: size, middle: true, order: true });
+        expect(lead).toEqual({ box: true, alone: true, order: true });
       },
       width,
     );
@@ -907,8 +904,8 @@ test("a deep path with a chip after it gives way before the deeds; the chip is r
   await withPage(
     "path-chip",
     async (page) => {
-      expect(await page.locator("[data-slot='head'] .k2-inline > .k2-path").isVisible()).toBe(false);
-      expect(await page.locator("[data-slot='head'] .k2-inline > .k2-chip").isVisible()).toBe(true);
+      await page.locator("[data-slot='head'] .k2-inline > .k2-path").waitFor({ state: "hidden" });
+      await page.locator("[data-slot='head'] .k2-inline > .k2-chip").waitFor({ state: "visible" });
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     },
@@ -920,8 +917,8 @@ test("on the phone a deep path gives way to the shell's bar, and the head keeps 
   await withPage(
     "path",
     async (page) => {
-      expect(await page.locator(".k2-path[aria-label='Ort']").isVisible()).toBe(false);
-      expect(await page.getByRole("searchbox", { name: "In diesem Ordner" }).isVisible()).toBe(true);
+      await page.locator(".k2-path[aria-label='Ort']").waitFor({ state: "hidden" });
+      await page.getByRole("searchbox", { name: "In diesem Ordner" }).waitFor({ state: "visible" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -1017,51 +1014,63 @@ test("on the phone a row without a mark keeps its 60 px", async () => {
   );
 });
 
-test("beside the phone a row's mark is 32 again", async () => {
+// beside the phone a picture of a thing is 32 again (the phone's rows give it 40); the file list's rows show their box
+// in its place (#4604), so the table's cells carry the thumbnails here
+test("beside the phone a file's thumbnail is 32 again", async () => {
   await withPage(
     "list",
     async (page) => {
       const mark = await page
-        .locator(".k2-row[data-mark] > .k2-row-lead > .k2-mk")
+        .locator(".k2-table td > .k2-cell-lead > .k2-mk[data-preview]")
         .first()
         .evaluate((element) => element.getBoundingClientRect().width);
       expect(mark).toBe(32);
     },
-    1024,
+    1440,
   );
 });
 
-for (const width of [1440, 1024, 800, 390])
+// the deeds bar of the open file in the flow of its column: its end on a line of its own where it has no room, never
+// under its deeds, every deed whole, inside its pane and in sight of the window
+const flowBar = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector(".k2-pane[data-detail] .k2-scroll > .k2-bar")!;
+    const end = bar.querySelector(".k2-bar-end")!.getBoundingClientRect();
+    const deeds = [...bar.querySelectorAll(".k2-bar-start .k2-btn")].map((button) => button.getBoundingClientRect());
+    const pane = bar.closest(".k2-pane")!.getBoundingClientRect();
+    return {
+      apart: deeds.every((deed) => end.left >= deed.right || end.top >= deed.bottom || end.bottom <= deed.top),
+      inside: [end, ...deeds].every((box) => box.right <= Math.min(pane.right, innerWidth) + 0.5),
+      whole: [...bar.querySelectorAll<HTMLElement>(".k2-bar-start .k2-btn")].every(
+        (button) => button.scrollWidth <= button.clientWidth + 1,
+      ),
+    };
+  });
+
+for (const width of [1440, 1024, 390])
   test(`a bar in the flow of a column puts its end on a line of its own where it has no room, never under its deeds (Files, ${width})`, async () => {
     await withPage(
       "list",
       async (page) => {
-        const found = await page.evaluate(() => {
-          const bar = document.querySelector(".k2-pane[data-detail] .k2-scroll > .k2-bar")!;
-          const end = bar.querySelector(".k2-bar-end")!.getBoundingClientRect();
-          const deeds = [...bar.querySelectorAll(".k2-bar-start .k2-btn")].map((button) => button.getBoundingClientRect());
-          const pane = bar.closest(".k2-pane")!.getBoundingClientRect();
-          return {
-            apart: deeds.every((deed) => end.left >= deed.right || end.top >= deed.bottom || end.bottom <= deed.top),
-            // inside its pane and in sight of the window
-            inside: [end, ...deeds].every((box) => box.right <= Math.min(pane.right, innerWidth) + 0.5),
-            // every deed keeps its whole label
-            whole: [...bar.querySelectorAll<HTMLElement>(".k2-bar-start .k2-btn")].every(
-              (button) => button.scrollWidth <= button.clientWidth + 1,
-            ),
-          };
-        });
-        // at 800 the detail column itself reaches past the window (878–951 in 800): MW's item of the narrow detail, not
-        // this bar's; there the bar keeps its deeds apart and whole
-        expect({ width, ...found }).toEqual({ width, apart: true, inside: width !== 800, whole: true });
-        // at 800 the detail stands at its narrowest; the actions of its sections are another place (MW)
-        if (width === 800) return;
+        expect({ width, ...(await flowBar(page)) }).toEqual({ width, apart: true, inside: true, whole: true });
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect(layout.problems).toEqual([]);
       },
       width,
     );
   });
+
+// At 800 px the detail column itself reaches past the window (#4521): the bar keeps its deeds apart and whole, but its
+// end is out of sight. Turn this into a plain test when #4521 is fixed.
+test.failing("a bar in the flow of a column stays in sight of an 800 px window (Files, #4521)", async () => {
+  await withPage(
+    "list",
+    async (page) => {
+      expect({ width: 800, ...(await flowBar(page)) }).toEqual({ width: 800, apart: true, inside: true, whole: true });
+    },
+    800,
+  );
+});
 
 test("in a dialog on the phone a notice of many lines keeps its height above the next field, and a chip longer than its line ends with '…' inside the dialog", async () => {
   await withPage(

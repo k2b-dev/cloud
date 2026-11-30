@@ -6,8 +6,9 @@ import StartScreen from "./screens/StartScreen.island";
 import { loadPulseStart } from "./start-data";
 
 /**
- * Pulse has no list of bases: the sidebar's switcher and search reach every base. `/app/pulse` (old `?q=` links too)
- * opens the base worked in last, else the newest; only before the first base it shows the start.
+ * Pulse has no list of bases (headless concept v3): the sidebar reaches every base. `/app/pulse` (old `?q=` links too)
+ * opens the base worked in last, else the newest base the person can read, in the sidebar's one bounded statement;
+ * only before the first base it shows the start.
  */
 export default ssr<AuthContext>(async (c) => {
   const start = await loadPulseStart(c);

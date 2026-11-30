@@ -15,11 +15,12 @@ const { default: StartScreen } = await import("./StartScreen");
 const { default: DeletingScreen } = await import("./DeletingScreen");
 const { default: SourcesScreen } = await import("./SourcesScreen");
 const { default: SqlScreen } = await import("./SqlScreen");
-const { default: QueriesScreen } = await import("./QueriesScreen");
 const { default: SettingsScreen } = await import("./SettingsScreen");
 const { default: AdminScreen } = await import("../admin/AdminScreen");
 const { fixtureAdminBases, fixtureAdminNav, fixturePolicy, fixtureTargets } = await import("../admin/admin-fixtures");
-const { fixtureAuthors, fixtureBases, fixtureNav, fixtureQueries, sourcesProps } = await import("./fixtures");
+const { FIXTURE_NOW, figuresOf, fixtureAuthors, fixtureBases, fixtureNav, fixtureQueries, fixtureSources, sourcesProps } = await import(
+  "./fixtures"
+);
 const { sqlTestLimits } = await import("../workspace/sql-test-fixtures");
 
 const dom = createDomTestHarness();
@@ -61,9 +62,8 @@ describe("Pulse pages on the server", () => {
     expect(admin.text).toContain("Erneut versuchen");
   });
 
-  test("the sidebar of a base lists the bases with their search and the deletions under Wird gelöscht", () => {
+  test("the sidebar of a base lists the bases and the deletions under Wird gelöscht", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps()));
-    expect(page.fields).toContain("Basen durchsuchen…");
     expect(page.text).toContain("Wird gelöscht");
     expect(page.text).toContain("Altes Lager");
     expect(page.text).not.toContain("Alle Basen");
@@ -79,14 +79,38 @@ describe("Pulse pages on the server", () => {
     expect(page.loading).toBe(0);
   });
 
-  test("sources lead with the hero and its exceptions, the table and the open source with its cause and hour", () => {
+  test("each source row says when its last values came: overdue with how long ago, a new one never, a fine one its time", () => {
+    const page = render(() => createComponent(SourcesScreen, sourcesProps()));
+    expect(page.text).toContain("Letzter Eingang");
+    // the printer's last values came at 10:39, three fetches of one minute ago
+    expect(page.text).toContain("10:39 · vor 3 Minuten");
+    // the hall light has never delivered; the switch delivered at 10:41, within its interval
+    expect(page.text).toContain("noch nie");
+    expect(page.text).toContain("10:41");
+    expect(page.text).not.toContain("10:41 · vor");
+    // the phone's second line answers the same: the kind and the last input
+    expect(page.text).toContain("Metrikendpunkt · letzter Eingang 10:41");
+    // under each name on the desktop: the kind and how often it fetches or is expected (concept v3, image 01)
+    expect(page.text).toContain("Metrikendpunkt · alle 60 s");
+    // and each row draws its input per hour over the last day, named in words for assistive technology
+    expect(page.text).toContain("Eingang je Stunde");
+  });
+
+  test("the sources head says whether everything arrives, then what needs attention, the list and the open source", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps({ open: "s7Ee8Ff9" })));
-    expect(page.text).toContain("2.193.522");
-    expect(page.text).toContain("Werte heute");
-    // the alerts stand as one exception in the hero, not as a block above the list
-    expect(page.text).toContain("Alarme");
-    expect(page.text).not.toContain("Braucht Aufmerksamkeit");
+    // the printer fails: one source needs attention; the newest values came a minute ago, the day's entries summed
+    expect(page.text).toContain("1 Quelle braucht Aufmerksamkeit");
+    expect(page.text).toContain("letzter Eingang vor 1 Minute");
+    expect(page.text).toContain("Einträge heute");
+    // the attention list names the failing source and the fired alerts; the alerts have no block of their own
+    expect(page.text).toContain("Braucht Aufmerksamkeit");
+    expect(page.text).toContain("Drucker Halle 2: seit 10:40 kommt nichts an");
+    expect(page.text).toContain("Alarm „CPU Werkstatt“ ausgelöst");
+    expect(page.text).not.toContain("Werte heute");
+    // the open source: its state line and the red block of what does not arrive, with the reason (concept v3, image 02)
+    expect(page.text).toContain("Was nicht ankommt");
     expect(page.text).toContain("Liefert seit 10:40 keine Werte");
+    expect(page.text).toContain("angelegt von Felix Thal");
     expect(page.text).toContain("Werte je Minute");
     // the address stands in the open source, breakable at its slashes
     expect(page.text).toContain("10.0.0.12:9100");
@@ -95,48 +119,63 @@ describe("Pulse pages on the server", () => {
     expect(page.loading).toBe(0);
   });
 
-  test("the alerts open from the hero's exception as their list with its deeds", () => {
-    const props = sourcesProps();
-    const page = render(() =>
-      createComponent(SourcesScreen, {
-        ...props,
-        initialRouteState: { ...props.initialRouteState, alertId: props.initialAttention!.alerts[0]!.reference },
-      }),
-    );
-    expect(page.text).toContain("Braucht Aufmerksamkeit");
-    expect(page.text).toContain("Alarm „CPU Werkstatt“ ausgelöst");
+  test("every source delivering and no alert: the head says all arrive and nothing needs attention", () => {
+    const sources = fixtureSources.filter((source) => source.enabled && !source.status.lastError && source.status.newestDataAt);
+    const props = sourcesProps({ sources, alerts: [] });
+    const page = render(() => createComponent(SourcesScreen, { ...props, initialFigures: figuresOf(sources, FIXTURE_NOW) }));
+    expect(page.text).toContain(`Alle ${sources.length} Quellen empfangen`);
+    expect(page.text).not.toContain("Braucht Aufmerksamkeit");
   });
 
-  test("a store that does not answer says so above the sources", () => {
+  test("someone who only reads the base sees no deed they cannot take, and the line that says why", () => {
+    const props = sourcesProps({ open: "s7Ee8Ff9" });
+    const page = render(() => createComponent(SourcesScreen, { ...props, initialPermissions: { write: false, admin: false } }));
+    expect(page.text).toContain("Du kannst diese Basis lesen.");
+    expect(page.text).not.toContain("Neue Quelle");
+    expect(page.text).not.toContain("Jetzt abrufen");
+    // what the source is and why it fails still stand
+    expect(page.text).toContain("Liefert seit 10:40 keine Werte");
+  });
+
+  test("a base without sources says so in its head and offers the ways to its first data", () => {
+    const page = render(() => createComponent(SourcesScreen, sourcesProps({ sources: [], alerts: [] })));
+    expect(page.text).toContain("Noch keine Daten in „Betrieb Werkstatt Nord“");
+    expect(page.text).toContain("Woher kommen die Daten?");
+    expect(page.text).toContain("Ein Server oder Skript sendet sie");
+    expect(page.text).toContain("Pulse holt Messwerte ab");
+  });
+
+  test("a store that does not answer is the head's sentence, with what it means for new data", () => {
     const page = render(() => createComponent(SourcesScreen, sourcesProps({ storeDown: true, alerts: [] })));
     expect(page.text).toContain("Datenspeicher nicht erreichbar");
+    expect(page.text).not.toContain("Quellen empfangen");
+    // the list is from before the store went away: nothing in it asks for a deed (concept v3, image 10)
     expect(page.text).not.toContain("Braucht Aufmerksamkeit");
   });
 
   test("the SQL console renders the draft from the address with its parameter", () => {
     const route = { view: "sql" as const, sourceId: "", sql: "SELECT :host", params: { host: "srv-01" } };
     const page = render(() =>
-      createComponent(SqlScreen, { ...frame, route, snapshot: { limits: sqlTestLimits, query: null, error: null }, canWrite: true }),
-    );
-    expect(page.text).toContain("Neue Abfrage");
-    expect(page.text).toContain(":host");
-    expect(page.text).toContain("Ausführen");
-    expect(page.loading).toBe(0);
-  });
-
-  test("saved queries list their SELECT line and page through the address", () => {
-    const page = render(() =>
-      createComponent(QueriesScreen, {
+      createComponent(SqlScreen, {
         ...frame,
-        page: { items: fixtureQueries, total: 63, nextOffset: 50 },
-        offset: 0,
-        authors: fixtureAuthors,
-        dateConfig: { timeZone: "Europe/Berlin", locale: "de" },
+        route,
+        snapshot: { limits: sqlTestLimits, query: null, error: null },
+        saved: {
+          page: { items: fixtureQueries, total: 63, nextOffset: 50 },
+          offset: 0,
+          authors: fixtureAuthors,
+          timeZone: "Europe/Berlin",
+        },
+        canWrite: true,
       }),
     );
-    expect(page.text).toContain("/ 63");
-    expect(page.text).toContain("SELECT toStartOfMinute(ts) AS time, host, avg(value) AS cpu");
-    expect(page.text).toContain("Nächste Seite");
+    expect(page.text).toContain("Neue Abfrage");
+    // the saved queries stand beside the console, one page of them
+    expect(page.text).toContain("Gespeicherte Abfragen");
+    // the saved queries are the console's menu (its entries open with it), not a list on the page
+    expect(page.text).not.toContain("CPU je Stunde, letzter Tag");
+    expect(page.text).toContain(":host");
+    expect(page.text).toContain("Ausführen");
     expect(page.loading).toBe(0);
   });
 

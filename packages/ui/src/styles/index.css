@@ -385,7 +385,9 @@
   .k2b-ui *::backdrop {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
+    /* auto: 0s for a timed animation; one on a scroll timeline (a sticky column's edge) keeps following the scroll */
     animation-duration: 0s !important;
+    animation-duration: auto !important;
     animation-delay: 0s !important;
     scroll-behavior: auto !important;
   }
@@ -433,6 +435,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   transition-duration: 0s !important;
   transition-delay: 0s !important;
   animation-duration: 0s !important;
+  animation-duration: auto !important;
   animation-delay: 0s !important;
   scroll-behavior: auto !important;
 }
@@ -4653,8 +4656,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and turns 2 px in the focus
-   colour while writing; the padding gives back the extra pixel, so no text moves. Every entry is flush on one edge
+/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and takes the focus colour
+   while writing, as wide as before, so no text moves and no stripe appears. Every entry is flush on one edge
    11 px after the line: an 18 px avatar, name, role, and time in one line, the text below; replies are not indented.
    Text lines are 19 px, so a short comment with the reply line is exactly as high as the writing field. */
 .k2b-ui .k2b-discussion-thread {
@@ -4671,11 +4674,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   line-height: 1.1875rem;
   outline: none;
 }
-.k2b-ui .k2b-discussion-thread[data-writing] {
-  padding-inline-start: 0.625rem;
-  /* field-edges: allow a rail beside the text being written, not a field edge */
-  border-inline-start: 2px solid var(--k2b-edge-focus);
-}
+.k2b-ui .k2b-discussion-thread[data-writing] { border-inline-start-color: var(--k2b-edge-focus); }
 .k2b-ui .k2b-discussion-thread:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-width); }
 .k2b-ui .k2b-discussion-thread__list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .k2b-ui .k2b-discussion-thread__list:empty { display: none; }

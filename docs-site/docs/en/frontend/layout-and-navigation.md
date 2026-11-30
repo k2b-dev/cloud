@@ -302,9 +302,10 @@ brings its own head, so the shell's row of the way up stays hidden above it.
 
 On a signed-in phone the search of a v2 page's head sits in the phone bar, as
 in the approved Mail mockup: the bar's search button, named “Search”, opens the
-head's search field (`Input type="search"`), which opens over the head and
-brings the phone's keyboard; Escape folds it away with its words and returns
-the focus to the button, however the field got it. The Tab key reaches the
+head's search field (`HeadSearch`), which opens over the head and brings the
+phone's keyboard; Escape leaves it with its words and returns the focus to the
+button, however the field got it. Empty, the field folds away; its words keep
+it open over the head. The Tab key reaches the
 field only through that button. The head keeps its room for its views. The global
 search then leads the app menu (the ⠿ sheet) as its first entry, “Search
 everywhere”. Without such a field, or while an open detail hides the head, the
@@ -333,19 +334,32 @@ focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
 Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
-weights 400, 500, and 600 next to its stylesheets. The first frame therefore
-uses the final font, and text does not re-wrap and move the page when the font
-arrives. Other faces load when the page first uses them and appear with
-`font-display: swap`: bold (700), italic, IBM Plex Mono, and scripts outside
-Latin. Keep them out of lines whose wrapping decides where the rest of a page
-sits, especially on a vertically centered page.
+weights 400, 500, and 600 next to its stylesheets, and Core serves every face
+with `font-display: optional`. A face that is ready for the first frame is the
+one the page shows. A face that arrives later never replaces the fallback on a
+page already shown, so text does not re-wrap and no button changes its width.
+WebKit can set text it lays out later in such a face, such as an island's
+first render, so the page head checks the first frame before it is painted,
+in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
+Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+faces out of its stylesheets and stays in the fallback, the faces that made
+the frame included. Every font stack then goes on to what follows Plex in it,
+so an app's own font stays as it is. Other faces are not checked. The next
+full page load finds the faces in the browser cache. A page that swaps
+its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
+keeps the document, so a face that missed the first frame stays in the fallback
+there until the next full load. Other faces load when a page first uses them:
+bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+Latin. On a first visit they can stay in the fallback font until the next full
+load. The `@k2b/ui` preset itself keeps `font-display: swap` for
+applications outside Cloud that do not preload its faces.
 
 The Tabler icon font loads when a page uses icons, after its stylesheet is read. The template does not preload the full icon font. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.
 
 An application preloads the font files of the `@k2b/ui` release that its
 `@k2b/cloud` version depends on, and Core serves the files of its own release.
 When a font update changes the files between those two releases, the preloads
-return 404, and the page shows the fallback font until Plex loads. Update
+return 404, and a first visit shows the fallback font. Update
 `@k2b/cloud` to Core's release to preload the right files again.
 
 Do not reproduce Cloud chrome inside application content.
@@ -545,8 +559,50 @@ layout then adds no wrapper around the content. The older corner values
 `top-left`, `top-right`, `bottom-left`, and `bottom-right` are deprecated and
 behave like the default.
 
-The application remains responsible for its one semantic `main` landmark and
-all page styling. Do not add a second language or theme control or a second
+Set `ui="v2"` (provisional, like `@k2b/ui/v2`) when the page is built with
+`@k2b/ui/v2`, such as a venue's public programme, a public form, a share or a
+kiosk screen. The layout then puts the content in the `main` landmark as the
+v2 scope in the application's colours, as `Layout ui="v2"` does, with no Cloud
+chrome. Such a page links Core's `/public/v2.css` in place of `global.css`: v2
+and Cloud's v2 additions without v1, Tailwind and the shell (about 17 KB instead
+of about 165 KB with Brotli). Its footer keeps the legal links, and the language
+and theme choices become v2 menus. The page still loads the fonts, the icons and
+the application's own `app.css`, for drawings inside a `Canvas`. The content fills the window above the footer: return one `Workspace`
+without a sidebar, with the brand and the one task in its head. With
+`preferences={false}`, a kiosk screen takes the whole window and its `Pane`
+scrolls inside. The k2b-ui recipe `public-page` shows such a page and its kiosk
+state. Beside a Core from before `v2.css` the page keeps that Core's
+`global.css` and the v1 footer, and its content stays v2; see
+[Upgrade Core before v2 visitor pages](/en/docs/operations/deployment-requirements#upgrade-core-before-v2-visitor-pages).
+
+```tsx
+<MinimalLayout c={c} ui="v2">
+  <VenueProgramme />
+</MinimalLayout>
+```
+
+By default the content spans the window. Set `measure` to stand it in one
+centered card instead: `measure="page"` for a page such as a programme, at
+most 1200 px wide, and `measure="task"` for one task such as a feedback form,
+at most 560 px wide. From 768 px the card stands on the page's canvas, 48 px
+below the top of the window, and ends with its content; the `Workspace` is the
+card, with its thin edge and rounded corners, so no second box surrounds it.
+The card's edge closes its content, so the last line in each column gives way.
+The window's own background is the canvas too, so pulling past the end of
+the page shows no strip of another color.
+Below 768 px the content keeps the full width and the normal text edge, as
+without a measure. The measure is a rule of Core's `v2.css` on the server's
+markup, so nothing moves while the page loads. Beside a Core from before
+`v2.css` the content spans the window.
+
+```tsx
+<MinimalLayout c={c} ui="v2" measure="task">
+  <FeedbackForm />
+</MinimalLayout>
+```
+
+Without `ui`, the application remains responsible for its one semantic `main`
+landmark and all page styling. Do not add a second language or theme control or a second
 legal-links footer to the page. Do not use `MinimalLayout` as an
 access-control signal: route middleware, public grants, and share-token
 validation remain separate server responsibilities.
@@ -589,7 +645,7 @@ The Core sign-in, password, and consent pages use the same class.
 Authenticated users change the theme or language from the profile menu and
 can open `/me` for the remaining profile settings. While the installation runs
 the Cloud app (the `pwa` application), the menu also shows **App**, which
-leads to `/me/app`, where people pair and remove devices. From 768 px the
+leads to `/me/security`, where people pair and remove devices. From 768 px the
 menu starts with **Hide sidebar** or **Show sidebar** and its shortcut. A
 section without a heading follows with **Privacy screen** and its shortcut
 (computers with a mouse or touchpad only) and the **Shared workstation**
@@ -776,7 +832,8 @@ authorized registry.
 
 ## Provide global app bar shortcuts
 
-Administrators open **Administration → App bar** (`/admin/rail`) to create,
+Administrators open **Administration → Apps → Navigation** (`/admin/apps/navigation`;
+the old address `/admin/rail` leads there) to create,
 edit, reorder, or remove global shortcuts. Each shortcut points to an available
 app or a link with a title and icon.
 
@@ -876,7 +933,7 @@ data:
 </AdminLayout>
 
 // StorageScreen.tsx (island)
-<AdminWorkspace nav={props.nav} head={<Bar start={<Text type="body">{t().storage}</Text>} />}>
+<AdminWorkspace nav={props.nav} head={<Bar end={<Button variant="primary" icon="plus" label={t().add} href="?bucket=new" />} />}>
   <Pane label={t().storage}>…</Pane>
 </AdminWorkspace>
 ```
@@ -890,11 +947,13 @@ not fit; on the phone it leaves the page and the phone bar's title opens it as
 the shell's menu, from the first render. `scroll`, `contentClass` and `ownMain`
 do not apply to a v2 admin page.
 
-The admin sidebar shows the overview, then **Set up** (base settings, storage,
-sign-in, outgoing mail, email templates, announcements, AI), then
-**Operations** (apps, app bar, maintenance mode, Observability, People), then
-app-owned groups, and last **Settings per app** with one entry per app's
-`adminHref`.
+The admin sidebar shows **Set up** (base settings, storage, sign-in, outgoing
+mail with its email templates, announcements, AI), then **Operations** (apps
+with their navigation, maintenance mode, Observability, People), then app-owned
+groups, and last **Settings per app** with one entry per app's `adminHref`.
+`/admin` has no page of its own. It opens the Observability overview where
+Gateway Ops serves it, and the Apps page otherwise, and keeps the parameters of
+the link.
 
 App-owned admin groups come from `adminNav` in the application declaration.
 A group may declare `section: "ai"` or `section: "observability"` to contribute

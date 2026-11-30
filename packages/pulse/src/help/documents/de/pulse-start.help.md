@@ -14,9 +14,9 @@ Pulse öffnet die Base, die du zuletzt benutzt hast. Wenn du sie nicht mehr öff
 
 ## Lies eine Base
 
-Die Seitenleiste zeigt deine Bases. Wähle eine Base, um sie zu öffnen. **Basen durchsuchen…** über der Liste findet jede Base, die du öffnen kannst, auch Bases, die die Liste nicht zeigt. Das **+** neben **Basen** legt eine neue Base an.
+Die Seitenleiste zeigt deine Bases. Wähle eine Base, um sie zu öffnen. Das **+** neben **Basen** legt eine neue Base an.
 
-Eine Base öffnet **Quellen**. Die Tabs im Kopf enthalten **Quellen**, **SQL** und **Gespeicherte Abfragen**. **Einstellungen** steht im Menü **…**.
+Eine Base öffnet **Quellen**. Die Tabs im Kopf enthalten **Quellen** und **SQL**; die gespeicherten Abfragen stehen neben der SQL-Konsole. **Einstellungen** steht im Menü **…**.
 
 **Quellen** zeigt alle Quellen mit Zustand und neuesten Daten. Die Liste aktualisiert sich alle 5 Sekunden; Fokus und Scrollposition bleiben. Wähle eine Zeile, um ihre Details rechts zu öffnen. **Quelle** legt eine neue Quelle an; dafür brauchst du Zugriff **Bearbeiten**.
 

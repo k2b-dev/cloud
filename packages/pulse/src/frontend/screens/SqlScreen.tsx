@@ -1,16 +1,19 @@
 import { navigateTo } from "@k2b/ssr/nav";
 import { AutocompleteEditor, Chart, highlightSql, useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Canvas, Chip, Dialog, Empty, Field, Inline, Input, Notice, Pane, Section, Table, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { PulseNav } from "../../contracts";
 import { usePulseMessages } from "../use-messages";
 import { buildPulseWorkspaceHref, readWorkspacePathState, type WorkspaceRouteState } from "../workspace/routes";
+import { QUERIES_PER_PAGE } from "../workspace/source-page";
+import { sqlClient } from "../workspace/sql-client";
 import { createSqlConsoleController, type SqlStatusBand, sqlConsoleInitialState } from "../workspace/sql-console-controller";
 import { readSqlDraftHistory, sqlDraftHistoryState } from "../workspace/sql-draft-history";
 import { sqlResultChart } from "../workspace/sql-result-chart";
 import type { PulseWorkspaceProps } from "../workspace/types";
 import BaseFrame from "./BaseFrame";
 import { useScreenMessages } from "./messages";
+import { SavedQueriesMenu } from "./SavedQueries";
 import { PulseChartTone } from "./sources-drawings";
 
 export const EXAMPLE_SQL =
@@ -26,6 +29,8 @@ export type SqlScreenProps = {
   sourceCount: number;
   route: WorkspaceRouteState;
   snapshot: PulseWorkspaceProps["initialSql"];
+  /** The page of saved queries beside the console, read with the page. */
+  saved?: PulseWorkspaceProps["initialSaved"];
   canWrite: boolean;
 };
 
@@ -39,6 +44,8 @@ export default function SqlScreen(props: SqlScreenProps) {
   const words = useScreenMessages();
   const locale = useLocale();
   const lifetime = new AbortController();
+  // the console's address as it stands, so a page of the saved queries keeps the draft
+  const [currentRoute, setCurrentRoute] = createSignal<WorkspaceRouteState>(props.route);
   onCleanup(() => lifetime.abort());
   const base = () => ({ id: props.baseId, name: props.baseName });
   const [linkTooLong, setLinkTooLong] = createSignal(false);
@@ -56,7 +63,9 @@ export default function SqlScreen(props: SqlScreenProps) {
     onRouteChange: (state) => {
       // Editing is not navigation: the editor, its caret and a running query stay.
       const settings = readWorkspacePathState(window.location.href, props.baseId).settings;
-      const route = { ...state, settings };
+      // the page of saved queries beside the console stays in the address while the draft changes
+      const route = { ...state, settings, queriesOffset: props.saved?.offset || undefined };
+      setCurrentRoute(route);
       const href = buildPulseWorkspaceHref({ baseId: props.baseId, state: route });
       setLinkTooLong(state.sql !== undefined && !new URL(href, window.location.origin).searchParams.has("sql"));
       window.history.replaceState(sqlDraftHistoryState(window.history.state, props.baseId, route), "", href);
@@ -164,6 +173,22 @@ export default function SqlScreen(props: SqlScreenProps) {
     c.setSql(EXAMPLE_SQL);
     c.setParameter("bucket", "1h");
   };
+  // the saved queries beside the console: the page the server read, read again after a save or a delete
+  const savedOffset = () => props.saved?.offset ?? 0;
+  const [savedPage, setSavedPage] = createSignal(props.saved?.page ?? null);
+  createEffect(
+    on(
+      () => `${c.chosenQuery()?.id ?? ""}:${c.chosenQuery()?.revision ?? ""}`,
+      () => {
+        void sqlClient
+          .list(props.baseId, { limit: QUERIES_PER_PAGE, offset: savedOffset() }, lifetime.signal)
+          .then(setSavedPage)
+          // the list keeps what it showed; the console's own notice says what failed
+          .catch(() => undefined);
+      },
+      { defer: true },
+    ),
+  );
   const askAssistant = {
     label: t().sqlAskAssistant,
     icon: "sparkles",
@@ -192,6 +217,23 @@ export default function SqlScreen(props: SqlScreenProps) {
           <Bar
             start={
               <Inline>
+                {/* the saved queries are the console's menu (concept v3, image 11), one page of them at a time */}
+                <SavedQueriesMenu
+                  page={savedPage()}
+                  offset={savedOffset()}
+                  authors={props.saved?.authors ?? {}}
+                  timeZone={props.saved?.timeZone ?? "UTC"}
+                  current={c.chosenQuery()?.id}
+                  queryHref={(queryId) =>
+                    buildPulseWorkspaceHref({
+                      baseId: props.baseId,
+                      state: { view: "sql", queryId, queriesOffset: savedOffset() || undefined },
+                    })
+                  }
+                  pageHref={(offset) =>
+                    buildPulseWorkspaceHref({ baseId: props.baseId, state: { ...currentRoute(), queriesOffset: offset || undefined } })
+                  }
+                />
                 <Text weight="medium">{c.chosenQuery()?.name ?? t().sqlNewQuery}</Text>
                 <Show when={c.hasUnsavedChanges() && c.chosenQuery()}>
                   <Text type="meta" muted>

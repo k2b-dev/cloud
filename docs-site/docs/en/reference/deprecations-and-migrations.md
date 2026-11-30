@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # Deprecations and migrations
@@ -19,8 +19,8 @@ are now retired without transfer; follow [Studio retirement](/en/docs/operations
 readable base that changed most recently. Only before the first base does it
 show a page of its own, with **New base**.
 
-- Old `/app/pulse?q=` links open a base the same way; to find a base, use
-  **Search bases...** in the sidebar. It asks `GET /api/pulse/nav?q=`.
+- Old `/app/pulse?q=` links open a base the same way. The sidebar lists the
+  first 50 bases; to find another one by name, use `GET /api/pulse/bases?q=`.
 - A base in deletion stays in its administrators' sidebar under **Being
   deleted**. Its page shows the deletion's state and **Retry**.
 - Scripts that read all bases keep using `GET /api/pulse/bases`.
@@ -50,6 +50,23 @@ request, newest first. Before, it returned every source of the base.
   page by one; dedupe by `id`.
 - To find sources by name, pass `q`.
 - A `limit` above 500 answers `400`.
+
+## The Venue list returns one page
+
+`GET /api/venue/venues` returns at most 100 venues per request, newest first.
+Before, it returned every venue the caller could read, ordered by name.
+
+- To read further, page with `limit` (1 to 100, default 100) and `offset`. A
+  page shorter than `limit` is the last one.
+- The order is stable while venues are renamed or edited, so paging misses
+  none and repeats none. A venue added or removed between two pages shifts
+  the next page by one, so deduplicate by `id`.
+- To find a venue by name or slug, pass `q`.
+- A `limit` above 100 answers `400`.
+
+The response keeps its shape, `{ "venues": [...] }`. `cld venue list` pages
+through all venues for you. A command that takes a venue by name or slug
+searches for it with `q`.
 
 ## The log list keeps its filters in new address parameters
 
@@ -731,6 +748,39 @@ the current values and versions of one settings group for administrators.
 Operators: no migration is needed. Update bookmarks and links in your own
 runbooks.
 
+## Observability infrastructure and settings are two records
+
+**Administration → Observability** now shows Postgres, Valkey and NATS as one
+**Infrastructure** record, and alerts, the health check and retention as one
+**Settings** record. The pages run on UI v2 inside the administration sidebar,
+where the area's sections stand one level in under Observability. The
+infrastructure overview shows each backend in its own section; a backend that
+answers slowly loads in its section without holding the others back. The old
+addresses redirect with their query:
+
+| Before | Now |
+| --- | --- |
+| `/admin/observability/postgres` | `/admin/observability/infrastructure/postgres` |
+| `/admin/observability/valkey` | `/admin/observability/infrastructure/valkey` |
+| `/admin/observability/nats` | `/admin/observability/infrastructure/nats` |
+| `/admin/observability/nats/access` | `/admin/observability/infrastructure/nats-access` |
+| `/admin/observability/alerts` | `/admin/observability/settings` |
+| `/admin/observability/health-check` | `/admin/observability/settings/general` |
+| `/admin/observability/retention` | `/admin/observability/settings/general` |
+| `/admin/observability/settings/health-check` | `/admin/observability/settings/general` |
+| `/admin/observability/settings/retention` | `/admin/observability/settings/general` |
+
+List filters live in the address in the v2 form (`q=` for the search,
+`sort=<field>.<direction>`); old filter parameters lead to the same list. An
+alert opens beside the list at `/admin/observability/settings?webhook=<id>`,
+and `?webhook=new` opens the form for a new one. The health check and the
+retention of operational data share one form with one Save in the record's
+second area, `/admin/observability/settings/general`. In the sidebar the record
+is called **Alerts and retention**.
+
+Operators: no migration is needed. Update bookmarks and links in your own
+runbooks.
+
 ## Observability is one administration area with new addresses
 
 **Administration → Observability** is now one area: the sidebar shows one
@@ -992,8 +1042,8 @@ Cloud app sessions receive `403 BROWSER_SIGN_IN_REQUIRED` for those writes.
 An older browser sign-in receives `403 REAUTHENTICATE`.
 
 Automation that created personal API keys using an OAuth token or another API
-key must stop doing so. Create the key in **Developer → API keys**
-(`/me/developer`) after signing in again in the browser, then provide it to the
+key must stop doing so. Create the key in **Security & devices → API keys**
+(`/me/security`) after signing in again in the browser, then provide it to the
 integration through its credential store. Resource and standalone
 service-account keys keep their existing rules.
 
