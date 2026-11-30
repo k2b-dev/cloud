@@ -35,6 +35,7 @@ import {
   SearchStreamLineSchema,
 } from "./search/schemas";
 import { createSearchPreviewRoutes, type SearchPreviewDependencies } from "./search-preview";
+import { createSearchRecentRoutes } from "./search-recent";
 
 const log = logger("search");
 const SearchProviderResultSchema = capabilityResultSchema(UniversalSearchDataSchema);
@@ -112,7 +113,8 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
   const fetchProvider = dependencies.fetch ?? globalThis.fetch;
   const router = new Hono<AuthContext>()
     .use("/search/*", noTransform())
-    .route("/", createSearchPreviewRoutes(dependencies, PROVIDER_TIMEOUT_MS));
+    .route("/", createSearchPreviewRoutes(dependencies, PROVIDER_TIMEOUT_MS))
+    .route("/", createSearchRecentRoutes({ authenticate: dependencies.authenticate }, PROVIDER_TIMEOUT_MS));
   return router.use(dependencies.authenticate ?? auth.requireRole("authenticated")).get(
     "/search",
     describeRoute({

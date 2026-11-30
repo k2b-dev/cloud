@@ -82,6 +82,7 @@ import { migrate as removeCapabilitiesApp } from "./migrate/core/remove-capabili
 import { migrate as removeFaqApp } from "./migrate/core/remove-faq-app";
 import { migrate as migrateRoomAccessEvents } from "./migrate/core/room-access-events";
 import { migrate as migrateScreenPreferences } from "./migrate/core/screen-preferences";
+import { migrate as migrateSearchRecent } from "./migrate/core/search-recent";
 import { migrate as migrateSettings } from "./migrate/core/settings";
 import { migrate as migrateStorageBuckets } from "./migrate/core/storage-buckets";
 import { migrate as migrateWorkflows } from "./migrate/core/workflows";
@@ -170,6 +171,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "rail-preferences", run: migrateRailPreferences },
     { name: "panel-context-consent", run: migratePanelContextConsent },
     { name: "file-chooser-places", run: migrateFileChooserPlaces },
+    { name: "search-recent", run: migrateSearchRecent },
     { name: "rail-shortcuts", run: migrateRailShortcuts },
     { name: "screen-preferences", run: migrateScreenPreferences },
     { name: "app-approval", run: migrateAppApproval },
