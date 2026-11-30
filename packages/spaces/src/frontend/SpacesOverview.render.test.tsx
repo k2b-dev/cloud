@@ -112,7 +112,7 @@ describe("Spaces overview", () => {
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");
     // The item's mark and name stand where the quotes were.
-    expect(textOf(html)).toContain("Sofie hat Ship overview erledigt");
+    expect(textOf(html)).toContain("Sofie erledigte Ship overview");
     expect(textOf(html)).not.toContain("Completed");
   });
 
@@ -150,7 +150,7 @@ describe("Spaces overview", () => {
   test("puts the item's name where the sentence names it, also when the deed says the same word", () => {
     // "completed “completed”": the title is the slot of the message, not the first place its words appear.
     expect(textOf(render(null, "en", { itemTitle: "completed" }))).toContain("Sofie completed completed");
-    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("Sofie hat erledigt erledigt");
+    expect(textOf(render(null, "de", { itemTitle: "erledigte" }))).toContain("Sofie erledigte erledigte");
   });
 
   test("keeps the whole sentence when a Space's name contains the sign that marks the title's place", () => {
