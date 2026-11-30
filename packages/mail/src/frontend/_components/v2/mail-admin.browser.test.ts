@@ -316,7 +316,8 @@ describe("Admin › Mail › Kept on v2", () => {
     try {
       const rows = page.getByRole("list", { name: "Aufbewahrte Unterhaltungen" });
       await rows.getByText("Kündigung Mietvertrag Lindenstraße 14").waitFor();
-      expect(await page.getByRole("table").isVisible()).toBe(false);
+      // no table on the phone: the role query sees only what is shown (and the rows above have arrived)
+      expect(await page.getByRole("table").count()).toBe(0);
       await rows.getByRole("checkbox", { name: "Gewährleistung Lastenrad LR-2207" }).tap();
       await page.getByText("1 ausgewählt").waitFor();
       expect(await overflow(page)).toBeLessThanOrEqual(0);

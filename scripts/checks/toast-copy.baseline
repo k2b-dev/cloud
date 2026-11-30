@@ -176,9 +176,6 @@ packages/grids/src/frontend/custom-app/document-preview.ts | untitled | reason
 packages/ipa-hosts/src/frontend/EditHost.island.tsx | untitled | t().hostAdded
 packages/ipa-hosts/src/frontend/EditHost.island.tsx | untitled | t().hostRemoved
 packages/ipa-hosts/src/frontend/HostSettings.island.tsx | untitled | t().scheduleUpdated
-packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().downloadStarted
-packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().stopKeepingDone
-packages/mail/src/frontend/_components/MailAdminKeptTable.island.tsx | untitled | t().downloadStarted
 packages/mail/src/frontend/_components/MailCalendarInvitation.tsx | untitled | result.outcome === "created" ? messages().eventAdded : result.outcome === "unchanged" ? messages().eventUpToDate : messages().eventUpdated
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().providerConnectedSendingPending
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().readyToSend({ address: identity.fromAddress })
