@@ -37,7 +37,7 @@ writeFileSync(
   `import { onMount, onCleanup } from "solid-js";
   import { installPageSwap } from ${navPath};
   export default function Rail(props) {
-    onMount(() => { onCleanup(installPageSwap(${values.prefetch ? '{ prefetch: { generationCookie: "sg" } }' : "{}"})); document.documentElement.dataset.ready = "yes"; });
+    onMount(() => { onCleanup(installPageSwap(${values.prefetch ? '{ generationCookie: "sg", prefetch: true }' : "{}"})); document.documentElement.dataset.ready = "yes"; });
     return <nav>{props.links.map((href) => <a href={href}>{href}</a>)}</nav>;
   }`,
 );

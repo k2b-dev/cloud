@@ -76,7 +76,9 @@ build, mount runtime, or adapters reaches every application: also run the
   show a page without the server's check at the click. A state change
   (write, form submission, bfcache return) makes it stale until the commit,
   and so does a `Nav-Generation` header that differs from the host's
-  generation cookie (or is missing); the swap then fetches again.
+  generation cookie (or is missing); the swap then fetches again. With a
+  generation cookie, every swap commit compares header and cookie and loads
+  the document on a mismatch, so no retry or traversal can bypass it.
 
 ## Build pipeline
 

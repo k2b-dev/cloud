@@ -1,7 +1,7 @@
 import { disposeIslands, islandsPending, mountIslands, onIslandMount } from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
-import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
+import { installPrefetch, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave } from "./nav-veto";
 
 type SwapState = {
@@ -36,6 +36,7 @@ type SwapState = {
   /** A vetoed traversal on its way back to the entry of `page`, the page shown at the veto. */
   rollback?: { page: string; position: number; key?: string; restored: () => void };
   prefetch?: Prefetcher;
+  generationCookie?: string;
 };
 const documentKey = Symbol.for("@k2b/ssr/nav-document");
 const shared: typeof globalThis & {
@@ -325,6 +326,7 @@ const preloadModules = (fetched: Document): void => {
  * - `history`: history moved under the swap or its rollback, so only a document load matches the URL;
  * - `history-limit`: the browser refused or dropped the swap's history write, because the page wrote history too
  *   often (WebKit allows 100 writes per 10 seconds);
+ * - `session`: the fetched page names another session generation than the browser's generation cookie now holds;
  * - `error`: any other unexpected failure.
  */
 export type SwapFallbackReason =
@@ -340,6 +342,7 @@ export type SwapFallbackReason =
   | "commit"
   | "history"
   | "history-limit"
+  | "session"
   | "error";
 /** `detail` of the `ssr:nav-fallback` window event. `url` is the requested URL: hosts must strip it before reporting. */
 export type SwapFallbackDetail = { reason: SwapFallbackReason; url: string; status?: number };
@@ -357,11 +360,18 @@ export type PageSwapOptions = {
    */
   timeout?: number;
   /**
-   * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
-   * duration for the server. Only the click of that press uses the answer, and only while `generationCookie` still
-   * holds the session generation the answer names in its `Nav-Generation` header. Off by default.
+   * The cookie that holds the browser's session generation. The server gives it a new value with every session
+   * change and names the generation each page was rendered under in its `Nav-Generation` header. Every swap then
+   * commits only while both are equal (both missing counts as equal: no session changed); otherwise it loads the
+   * document once.
    */
-  prefetch?: { generationCookie: string };
+  generationCookie?: string;
+  /**
+   * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
+   * duration for the server. Only the click of that press uses the answer, and only while the generation cookie holds
+   * the generation the answer names. Needs `generationCookie`; off by default.
+   */
+  prefetch?: boolean;
 };
 
 /**
@@ -798,7 +808,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
     return { url, scope: context.scope };
   };
-  if (options.prefetch) state.prefetch = installPrefetch(prefetchTarget, inScope, options.prefetch.generationCookie);
+  if (options.generationCookie !== undefined) state.generationCookie = options.generationCookie;
+  if (options.prefetch && options.generationCookie) state.prefetch = installPrefetch(prefetchTarget, inScope, options.generationCookie);
   shared[swapKey] = state;
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
@@ -966,6 +977,11 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
     }
     if (!active()) return;
     if (prefetched?.stale(page)) return restart();
+    // Every swap, first try or retry, early or not: a page of another session generation never commits.
+    if (state.generationCookie !== undefined && page.generation !== readCookie(state.generationCookie)) {
+      fail("session");
+      return;
+    }
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {
