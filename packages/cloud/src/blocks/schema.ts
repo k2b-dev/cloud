@@ -79,6 +79,98 @@ const height = z.enum(["sm", "md", "lg"]).optional();
 /** Titles and labels as the shared description panels hold them. */
 const panelTitle = z.string().min(1).max(160).regex(/\S/);
 export const blockShortLabel = z.string().min(1).max(80).regex(/\S/);
+const formField = { name: fieldName, label, required: z.boolean().optional(), hint: label.optional() };
+export const ViewFormFieldSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...formField,
+      kind: z.literal("text"),
+      /** Use the shared matcher. Never pass this raw to HTML input.pattern: its v-flag semantics differ. */
+      pattern: z.string().max(200).optional(),
+      /** String lengths count UTF-16 code units, as HTML maxlength does. */
+      minLength: z.number().int().min(0).max(200).optional(),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(200).optional(),
+      placeholder: label.optional(),
+      value: z.string().max(200).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("multiline"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("markdown"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("number"),
+      min: z.number().finite().optional(),
+      max: z.number().finite().optional(),
+      step: z.number().finite().positive().optional(),
+      unit: blockShortLabel.optional(),
+      value: z.number().finite().optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("choice"),
+      mode: z.enum(["one", "many"]),
+      options: z
+        .array(z.strictObject({ value: text, label }))
+        .min(1)
+        .max(BLOCK_LIMITS.rows),
+      value: z.union([text, z.array(text).max(BLOCK_LIMITS.rows)]).optional(),
+    }),
+  ])
+  .superRefine((field, ctx) => {
+    if (field.kind === "text" && (field.minLength ?? 0) > (field.maxLength ?? 200))
+      ctx.addIssue({ code: "custom", path: ["minLength"], message: "Minimum length exceeds maximum length" });
+    if (field.kind === "number" && field.min !== undefined && field.max !== undefined && field.min > field.max)
+      ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
+    if (field.kind === "choice" && new Set(field.options.map((option) => option.value)).size !== field.options.length)
+      ctx.addIssue({ code: "custom", path: ["options"], message: "Option values must be unique" });
+  });
+export type ViewFormField = z.infer<typeof ViewFormFieldSchema>;
+export const ViewFormSchema = z
+  .strictObject({
+    kind: z.literal("Form"),
+    id: fieldName,
+    title: label,
+    description: text.optional(),
+    fields: z.array(ViewFormFieldSchema).min(1).max(BLOCK_LIMITS.fields),
+    submit: label,
+    then: z.union([
+      z.strictObject({
+        query: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.query\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+      z.strictObject({
+        action: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.action\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+    ]),
+    input: z.record(fieldName, z.unknown()).optional(),
+  })
+  .superRefine((form, ctx) => {
+    const names = new Set<string>();
+    for (const [index, field] of form.fields.entries()) {
+      if (names.has(field.name)) ctx.addIssue({ code: "custom", path: ["fields", index, "name"], message: "Duplicate field name" });
+      names.add(field.name);
+      if (form.input && Object.hasOwn(form.input, field.name))
+        ctx.addIssue({ code: "custom", path: ["input", field.name], message: "Fixed input overlaps a form field" });
+    }
+  });
+export type ViewForm = z.infer<typeof ViewFormSchema>;
 /** A table's number format; units belong in the column label, as the shared tables show them. */
 const tableFormat = z
   .strictObject({
@@ -494,6 +586,7 @@ const image = z.strictObject({
 });
 const boundLeaf = z.union([
   ...sharedLeaves,
+  ViewFormSchema,
   table,
   detail,
   pageLeaf.options[5],
@@ -542,6 +635,7 @@ type Bindable<T> = T extends readonly (infer V)[]
 export type BindableChartDescription = Bindable<CodeChartDescription>;
 const inputLeaf = z.union([
   ...sharedLeaves,
+  ViewFormSchema,
   table.extend({ rows: z.union([table.shape.rows, BlockBindingSchema]) }),
   detail.extend({ items: z.union([detail.shape.items, BlockBindingSchema]) }),
   pageLeaf.options[6].extend({ items: z.union([pageLeaf.options[6].shape.items, BlockBindingSchema]) }),

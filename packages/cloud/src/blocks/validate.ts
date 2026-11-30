@@ -7,6 +7,7 @@ import { codeOwnPath } from "../contracts/code-routes";
 import { blockDataAtPath } from "./bind";
 import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
 import { checkExplorer } from "./explorer";
+import { checkFormFields } from "./forms";
 import { withoutForeignReferenceTitles } from "./references";
 import {
   BLOCK_LIMITS,
@@ -160,10 +161,32 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   }
 
   if (!Array.isArray(value)) throw new Error("blocks_tree");
+  // Walk the raw, data-only tree before Zod parses it. Reject excess forms/fields before any semantic work.
+  let rawNodes = 0,
+    rawForms = 0,
+    rawFields = 0;
+  const preflight = (entries: unknown[], depth: number): void => {
+    for (const entry of entries) {
+      if (++rawNodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
+      const kind = blockDataAtPath(entry, ["kind"]);
+      if (kind === "Form" && entry && typeof entry === "object" && Object.hasOwn(entry, "then")) {
+        if ((host !== "result" && host !== "preview") || ++rawForms > 1) throw new Error("blocks_host");
+        const fields = blockDataAtPath(entry, ["fields"]);
+        if (Array.isArray(fields)) rawFields += fields.length;
+        if (rawFields > BLOCK_LIMITS.fields) throw new Error("blocks_limit");
+      }
+      if (kind === "Section") {
+        const children = blockDataAtPath(entry, ["children"]);
+        if (Array.isArray(children)) preflight(children, depth + 1);
+      }
+    }
+  };
+  preflight(value, 1);
   const blocks = value.map((node) => BlockSchema.parse(node));
   assertNoDroppedBlockKeys(value, blocks);
   let nodes = 0,
     choices = 0,
+    forms = 0,
     drafts = 0;
   const ids = new Set<string>();
   const selectors: string[] = [];
@@ -179,7 +202,13 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       if (host === "page") throw new Error("blocks_host");
       checkExplorerBlock(node);
     }
-    if (node.kind === "Form" || node.kind === "Button") {
+    if (node.kind === "Form" && "then" in node) {
+      if ((host !== "result" && host !== "preview") || ++forms > 1) throw new Error("blocks_host");
+      const kind = "query" in node.then ? "query" : "action";
+      const identity = "query" in node.then ? node.then.query : node.then.action;
+      if (!identity.startsWith(`${ctx.appId}.${kind}.`)) throw new Error("blocks_then_capability");
+      checkFormFields(node);
+    } else if (node.kind === "Form" || node.kind === "Button") {
       if (host !== "page") throw new Error("blocks_host");
       codeOwnPath(ctx.codeId ?? ctx.appId, node.action);
       if (node.kind === "Form") uniqueFields(node.fields);

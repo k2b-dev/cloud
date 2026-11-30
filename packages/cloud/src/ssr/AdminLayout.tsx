@@ -9,6 +9,7 @@ import AdminSidebar from "./AdminSidebar";
 import Layout from "./Layout";
 import { platformMessages } from "./platform-messages";
 import { getDisplayRuntimeContext, type RuntimeContext } from "./runtime";
+import { requireShellData } from "./shell-preload";
 
 type Breadcrumb = { title: string; href?: string };
 type AdminLayoutContext = {
@@ -45,6 +46,7 @@ type Props = {
 export default function AdminLayout(props: Props) {
   // Keep children lazy so Layout installs the request locale before rendering them.
   const { c, title, scroll = true } = props;
+  requireShellData(c);
   const locale = getLocale(c);
   const t = platformMessages.resolve([locale]).t;
   const url = new URL(c.req.raw.url);

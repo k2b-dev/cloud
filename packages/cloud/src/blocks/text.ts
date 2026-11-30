@@ -160,23 +160,47 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
           .filter(Boolean)
           .join("\n");
       case "Form":
+        if ("then" in node)
+          return [
+            node.title,
+            node.description,
+            ...node.fields.map((field) => {
+              const selected = (value: string) =>
+                field.kind === "choice" ? (field.options.find((option) => option.value === value)?.label ?? value) : value;
+              const value =
+                field.kind === "choice" && field.value !== undefined
+                  ? Array.isArray(field.value)
+                    ? field.value.map(selected)
+                    : selected(field.value)
+                  : field.value;
+              return `${field.label} (${field.kind}): ${plain(value)}`;
+            }),
+            node.submit,
+          ]
+            .filter(Boolean)
+            .join("\n");
+        // Code page forms retain their existing text representation.
+        return [
+          node.title,
+          ...node.fields.map(
+            (field) =>
+              `${field.label}: ${plain(field.type === "select" ? (field.options?.find((option) => option.value === field.value)?.label ?? field.value) : field.value)}`,
+          ),
+        ].join("\n");
       case "Draft":
         return [
-          node.kind === "Form" ? node.title : undefined,
-          ...(node.kind === "Draft"
-            ? (node.context ?? []).map(
-                (entry) =>
-                  `${entry.label}: ${
-                    typeof entry.value === "string"
-                      ? entry.value
-                      : entry.value
-                          .map((person) =>
-                            person.name && person.address ? `${person.name} <${person.address}>` : person.name || person.address || "",
-                          )
-                          .join(", ")
-                  }`,
-              )
-            : []),
+          ...(node.context ?? []).map(
+            (entry) =>
+              `${entry.label}: ${
+                typeof entry.value === "string"
+                  ? entry.value
+                  : entry.value
+                      .map((person) =>
+                        person.name && person.address ? `${person.name} <${person.address}>` : person.name || person.address || "",
+                      )
+                      .join(", ")
+              }`,
+          ),
           ...node.fields.map(
             (field) =>
               `${field.label}: ${plain(field.type === "select" ? (field.options?.find((option) => option.value === field.value)?.label ?? field.value) : field.value)}`,
@@ -287,7 +311,7 @@ export function blocksSummary(blocks: readonly Block[]): string {
         descriptions.push(`link ${quote(node.label)}`);
         break;
       case "Form":
-        descriptions.push(`form ${quote(node.title)}`);
+        descriptions.push("then" in node ? `open form ${quote(node.title)} (${node.fields.length} fields)` : `form ${quote(node.title)}`);
         break;
       case "Button":
         descriptions.push(`button ${quote(node.label)}`);
