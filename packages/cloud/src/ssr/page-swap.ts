@@ -49,6 +49,8 @@ export type PageSwapParts = {
   kind: "app" | "anonymous";
   user: string | null;
   appSession: boolean;
+  /** The browser session: a sign-in, an account switch and a renewal start another one, and its pages load as documents. */
+  session: string | null;
   locale: string;
   theme: "light" | "dark" | undefined;
   build: string;
@@ -58,6 +60,18 @@ export type PageSwapParts = {
 /** Opaque identity of the document that stays around the replaced content column. */
 export const pageSwapSignature = (parts: PageSwapParts): string =>
   createHash("sha256")
-    .update(JSON.stringify([parts.app, parts.kind, parts.user, parts.appSession, parts.locale, parts.theme, parts.build, parts.shell]))
+    .update(
+      JSON.stringify([
+        parts.app,
+        parts.kind,
+        parts.user,
+        parts.appSession,
+        parts.session,
+        parts.locale,
+        parts.theme,
+        parts.build,
+        parts.shell,
+      ]),
+    )
     .digest("hex")
     .slice(0, 32);

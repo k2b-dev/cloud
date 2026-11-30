@@ -749,3 +749,40 @@ test("options locked by the full address say why and what to do, visibly and to 
     expect((await option.getAttribute("aria-describedby"))?.split(" ")).toContain(id);
   });
 });
+
+test("“+ Filter” is a quiet word without frame or chevron; it tints under the pointer and keeps its focus ring", async () => {
+  await withPage(articles, async (page) => {
+    const add = page.locator(".k2-fbar-add .k2-btn");
+    const look = () =>
+      add.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const chevron = element.querySelector(":scope > .k2-icon:last-child:not(:first-child)");
+        return {
+          border: style.borderTopColor,
+          background: style.backgroundColor,
+          chevron: chevron ? getComputedStyle(chevron).display : "none",
+          ring: style.boxShadow,
+        };
+      });
+    const quiet = await look();
+    expect(quiet.border).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.chevron).toBe("none");
+    // the statements stay chips
+    expect(
+      await page
+        .locator(".k2-fbar-flow .k2-stmt")
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
+    await hoverInPlace(add);
+    await settled(page);
+    expect((await look()).background).not.toBe("rgba(0, 0, 0, 0)");
+    await page.mouse.move(0, 0);
+    await add.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect((await look()).ring).not.toBe("none");
+  });
+});
