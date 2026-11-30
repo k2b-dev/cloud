@@ -1,0 +1,321 @@
+import { describe, expect, test } from "bun:test";
+import { unwrap } from "../result";
+import { type DatevAccountLabelsBatch, type DatevMasterDataBatch, type DatevMasterDataHeader, datev } from "./index";
+
+const header: DatevMasterDataHeader = {
+  consultantNumber: "29098",
+  clientNumber: "55003",
+  fiscalYearStart: "2026-01-01",
+  accountLength: 4,
+  createdAt: "2026-11-29T12:34:56.789Z",
+  chartOfAccounts: "04",
+  label: "Stammdaten",
+  applicationInformation: "Example",
+};
+const master = (): DatevMasterDataBatch => ({
+  header,
+  rows: [
+    {
+      account: "10001",
+      accountType: "debtor",
+      recipientType: "2",
+      companyName: 'Büro; "Möbel" €',
+      shortName: "Büro",
+      euCountry: "DE",
+      vatId: "123456789",
+      street: "Straße 1",
+      postalCode: "01234",
+      city: "Köln",
+      country: "DE",
+      email: "info@example.com",
+      iban: "DE89370400440532013000",
+      customerNumber: "K-1",
+      taxNumber: "123/456/78901",
+      diverseAccount: false,
+    },
+    { account: "70001", accountType: "creditor", recipientType: "1", lastName: "Weiß", firstName: "Jürgen", diverseAccount: true },
+    { account: "60000", accountType: "debtor", recipientType: "0", unspecifiedName: "Unbekannt" },
+  ],
+});
+const labels = (): DatevAccountLabelsBatch => ({
+  header,
+  rows: [
+    { account: "4400", label: 'Büro; "Möbel" €', languageId: "de-DE", longLabel: "Aufwendungen für Möbel und Büro" },
+    { account: "10001", label: "Weiß", languageId: "de-DE" },
+  ],
+});
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const bytes = (value: string) => new TextEncoder().encode(`\uFEFF${value}`);
+const csv = (input = master()) => text(unwrap(datev.masterData.serialize(input)).bytes).split("\r\n");
+
+// Hand-coded bytes, not a UTF-8 TextEncoder disguised as a code-page fixture.
+const umlauts = new Map([
+  ["ä", 0xe4],
+  ["ö", 0xf6],
+  ["ü", 0xfc],
+  ["ß", 0xdf],
+  ["€", 0x80],
+]);
+function cp1252(value: string): Uint8Array {
+  return Uint8Array.from(
+    Array.from(value, (char) => {
+      const encoded = umlauts.get(char) ?? char.charCodeAt(0);
+      if (encoded > 255) throw new Error(`Test fixture character is not supported: ${char}`);
+      return encoded;
+    }),
+  );
+}
+
+describe("DATEV master data 16/5 and account labels 20/3", () => {
+  test("round trips typed rows, quoting, Unicode, flags and deterministic headers", () => {
+    const batch = master();
+    const file = unwrap(datev.masterData.serialize(batch));
+    expect([...file.bytes.slice(0, 3)]).toEqual([239, 187, 191]);
+    expect(file.rowCount).toBe(3);
+    expect(datev.masterData.parse(file.bytes)).toEqual({ header, rows: batch.rows, issues: [], encoding: "utf-8" });
+    expect(unwrap(datev.masterData.serialize(batch)).bytes).toEqual(file.bytes);
+    const labelBatch = labels();
+    expect(datev.accountLabels.parse(unwrap(datev.accountLabels.serialize(labelBatch)).bytes)).toEqual({
+      header,
+      rows: labelBatch.rows,
+      issues: [],
+      encoding: "utf-8",
+    });
+  });
+
+  test("writes 31 header fields, empty period/booking fields and all 254 positional columns", () => {
+    const batch = master();
+    batch.rows[0]!.companyName = "Company";
+    const [metadata, headings, first, second] = csv(batch);
+    expect(metadata).toStartWith('"EXTF";700;16;"Debitoren/Kreditoren";5;20261129123456789;');
+    const fields = metadata!.split(";");
+    expect(fields).toHaveLength(31);
+    expect(fields.slice(14, 16)).toEqual(["", ""]);
+    expect(fields.slice(18, 22)).toEqual(["", "", "", '""']);
+    expect(fields[26]).toBe('"04"');
+    expect(headings!.split(";")).toHaveLength(254);
+    const row = first!.split(";");
+    expect(row).toHaveLength(254);
+    expect(row.slice(0, 10)).toEqual(["10001", '"Company"', "", "", "", "", '"2"', '"Büro"', '"DE"', '"123456789"']);
+    expect(row[15]).toBe('"Straße 1"');
+    expect(row[17]).toBe('"01234"');
+    expect(row[18]).toBe('"Köln"');
+    expect(row[19]).toBe('"DE"');
+    expect(row[32]).toBe('"info@example.com"');
+    expect(row[44]).toBe('"DE89370400440532013000"');
+    expect(row[98]).toBe('"K-1"');
+    expect(row[99]).toBe('"123/456/78901"');
+    expect(row[104]).toBe("0");
+    expect(row[253]).toBe("");
+    expect(second!.split(";")[104]).toBe("1");
+    const labelCsv = text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n");
+    expect(labelCsv[0]).toContain(';20;"Kontenbeschriftungen";3;');
+    expect(labelCsv[1]).toBe("Konto;Kontobeschriftung;SprachId;Kontenbeschriftung lang");
+    expect(labelCsv[2]).toBe('4400;"Büro; ""Möbel"" €";"de-DE";"Aufwendungen für Möbel und Büro"');
+  });
+
+  test("reads the independent, unmodified official DATEV CP1252 sample exports offline", async () => {
+    const masterBytes = await Bun.file(
+      new URL("../../examples/fixtures/datev-master-data/EXTF_DebKred_Stamm.csv", import.meta.url),
+    ).bytes();
+    const parsed = datev.masterData.parse(masterBytes);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.encoding).toBe("windows-1252");
+    expect(parsed.header).toMatchObject({ accountLength: 4, chartOfAccounts: "03", fiscalYearStart: "2024-01-01" });
+    expect(parsed.rows).toHaveLength(4);
+    expect(parsed.rows[0]).toMatchObject({
+      account: "10000",
+      accountType: "debtor",
+      companyName: "Möbel Testgruber",
+      city: "Nürnberg",
+      customerNumber: "KDN 12345",
+    });
+    const labelBytes = await Bun.file(
+      new URL("../../examples/fixtures/datev-master-data/EXTF_Sachkontobeschriftungen.csv", import.meta.url),
+    ).bytes();
+    const parsedLabels = datev.accountLabels.parse(labelBytes);
+    expect(parsedLabels.issues).toEqual([]);
+    expect(parsedLabels.rows).toHaveLength(52);
+    expect(parsedLabels.rows[0]).toEqual({
+      account: "691",
+      label: "Teilzahlungskredit Citan Kastenwagen",
+      languageId: "de-DE",
+      longLabel: "Teilzahlungskredit Citan Kastenwagen",
+    });
+  });
+
+  test("detects real CP1252/Latin-1 bytes and UTF-8 BOM for both formats", () => {
+    const masterBatch = { header, rows: [{ account: "10000", accountType: "debtor" as const, companyName: "ä ö ü ß €" }] };
+    const labelBatch = { header, rows: [{ account: "4400", label: "ä ö ü ß €", languageId: "de-DE" as const }] };
+    for (const batch of [masterBatch, labelBatch]) {
+      const api = "companyName" in batch.rows[0]! ? "masterData" : "accountLabels";
+      const original =
+        api === "masterData" ? unwrap(datev.masterData.serialize(masterBatch)) : unwrap(datev.accountLabels.serialize(labelBatch));
+      const encoded = cp1252(text(original.bytes));
+      expect([...encoded]).toContain(0x80);
+      const parsed = datev[api].parse(encoded);
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.encoding).toBe("windows-1252");
+      expect(parsed.rows).toEqual(batch.rows);
+      expect(datev[api].parse(original.bytes).encoding).toBe("utf-8");
+      const latin1 = cp1252(text(original.bytes).replace("ä ö ü ß €", "ä ö ü ß"));
+      expect(datev[api].parse(latin1).issues).toEqual([]);
+      expect(JSON.stringify(datev[api].parse(latin1).rows)).toContain("ä ö ü ß");
+    }
+  });
+
+  test("checks header marker, category, version, dates, account length and column shape", () => {
+    for (const [api, original] of [
+      [datev.masterData, csv()],
+      [datev.accountLabels, text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n")],
+    ] as const) {
+      for (const [index, value, field] of [
+        [0, '"OTHER"', "marker"],
+        [1, "510", "version"],
+        [2, "21", "category"],
+        [3, '"Other"', "name"],
+        [4, "99", "formatVersion"],
+        [13, "3", "accountLength"],
+        [13, "04", "accountLength"],
+        [12, "20260230", "fiscalYearStart"],
+        [5, "20260230123456789", "createdAt"],
+        [14, "20260101", "periodStart"],
+        [15, "20261231", "periodEnd"],
+      ] as const) {
+        const changed = [...original];
+        const fields = changed[0]!.split(";");
+        fields[index] = value;
+        changed[0] = fields.join(";");
+        const parsed = api.parse(bytes(changed.join("\r\n")));
+        expect(parsed.header).toBeNull();
+        expect(parsed.rows).toEqual([]);
+        expect(parsed.issues).toContainEqual(expect.objectContaining({ line: 1, field }));
+      }
+      const dtvf = [...original];
+      dtvf[0] = dtvf[0]!.replace('"EXTF"', '"DTVF"');
+      expect(api.parse(bytes(dtvf.join("\r\n"))).issues).toEqual([]);
+      const truncated = [...original];
+      truncated[1] = "Konto";
+      expect(api.parse(bytes(truncated.join("\r\n"))).issues).toContainEqual(expect.objectContaining({ line: 2, field: "columns" }));
+      expect(api.parse(bytes("")).header).toBeNull();
+    }
+  });
+
+  test("validates before writing: account range, exact person-account length and header sharing", () => {
+    for (const accountLength of [4, 5, 6, 7, 8]) {
+      for (const first of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+        const accountType = first <= 6 ? ("debtor" as const) : ("creditor" as const);
+        const account = `${first}${"0".repeat(accountLength)}`;
+        const batch = { header: { ...header, accountLength }, rows: [{ account, accountType }] };
+        expect(datev.masterData.validate(batch).ok).toBe(true);
+        for (const changed of [account.slice(1), `${account}0`])
+          expect(datev.masterData.validate({ ...batch, rows: [{ account: changed, accountType }] }).ok).toBe(false);
+        expect(datev.masterData.validate({ ...batch, rows: [{ account, accountType: first <= 6 ? "creditor" : "debtor" }] }).ok).toBe(
+          false,
+        );
+      }
+    }
+    for (const account of ["00000", "01234", "4400", "100000", "A0000"])
+      expect(datev.masterData.validate({ header, rows: [{ account, accountType: "debtor" }] }).ok).toBe(false);
+    expect(datev.accountLabels.validate({ ...labels(), rows: [{ account: "100000", label: "Test", languageId: "de-DE" }] }).ok).toBe(false);
+    for (const api of [datev.masterData, datev.accountLabels]) {
+      expect(unwrap(api.validateHeader(header))).toEqual(header);
+      expect(api.validateHeader({ ...header, rows: [] }).ok).toBe(false);
+      expect(api.validate({ header, rows: [] }).ok).toBe(false);
+      expect(api.serialize({ header, rows: [] }).ok).toBe(false);
+      expect(api.validateHeader({ ...header, periodStart: "2026-01-01" }).ok).toBe(false);
+    }
+  });
+
+  test("enforces every supported field length and name/recipient relationship", () => {
+    for (const [field, length, extra] of [
+      ["companyName", 50, {}],
+      ["lastName", 30, { recipientType: "1" }],
+      ["firstName", 30, { recipientType: "1" }],
+      ["unspecifiedName", 50, { recipientType: "0" }],
+      ["shortName", 15, {}],
+      ["vatId", 13, {}],
+      ["street", 36, {}],
+      ["city", 30, {}],
+      ["email", 60, {}],
+      ["iban", 34, {}],
+      ["customerNumber", 15, {}],
+      ["taxNumber", 20, {}],
+    ] as const) {
+      const row = { account: "10000", accountType: "debtor", ...extra };
+      expect(datev.masterData.validate({ header, rows: [{ ...row, [field]: "x".repeat(length) }] }).ok).toBe(true);
+      for (const check of [datev.masterData.validate, datev.masterData.serialize]) {
+        // validate() accepts unknown; the rejected runtime input deliberately exceeds the contract.
+        const checked = check({ header, rows: [{ account: "10000", accountType: "debtor", ...extra, [field]: "x".repeat(length + 1) }] });
+        expect(checked.ok).toBe(false);
+        if (!checked.ok) expect(checked.error.issues[0]!.path).toEqual(["rows", 0, field]);
+      }
+    }
+    for (const [field, length] of [
+      ["label", 40],
+      ["longLabel", 300],
+    ] as const) {
+      const row = { ...labels().rows[0]!, [field]: "x".repeat(length) };
+      expect(datev.accountLabels.validate({ header, rows: [row] }).ok).toBe(true);
+      for (const check of [datev.accountLabels.validate, datev.accountLabels.serialize]) {
+        const checked = check({ header, rows: [{ ...row, [field]: "x".repeat(length + 1) }] });
+        expect(checked.ok).toBe(false);
+        if (!checked.ok) expect(checked.error.issues[0]!.path).toEqual(["rows", 0, field]);
+      }
+    }
+    for (const patch of [
+      { lastName: "Wrong" },
+      { recipientType: "1" },
+      { recipientType: "0" },
+      { companyName: "bad\nname" },
+      { shortName: "\ud800" },
+      { recipientType: "9" },
+      { postalCode: "AB123" },
+      { euCountry: "XYZ" },
+      { country: "de" },
+    ])
+      expect(datev.masterData.validate({ ...master(), rows: [{ ...master().rows[0]!, ...patch }] }).ok).toBe(false);
+  });
+
+  test("reports line and field for bad rows and continues after quotes, controls, width and account errors", () => {
+    const original = csv();
+    const good = original[2]!;
+    const cells = good.replace('"Büro; ""Möbel"" €"', '"Company"').split(";");
+    const account = [...cells];
+    account[0] = "100000";
+    const flag = [...cells];
+    flag[104] = "2";
+    const longName = [...cells];
+    longName[1] = `"${"x".repeat(51)}"`;
+    const control = [...cells];
+    control[1] = '"bad\tname"';
+    const rows = [account.join(";"), flag.join(";"), longName.join(";"), '10001;"unterminated', control.join(";"), "10001;too;short", good];
+    const parsed = datev.masterData.parse(bytes([original[0], original[1], ...rows, ""].join("\r\n")));
+    expect(parsed.rows).toEqual([master().rows[0]!]);
+    expect(parsed.issues.map(({ line, field }) => ({ line, field }))).toEqual([
+      { line: 3, field: "account" },
+      { line: 4, field: "diverseAccount" },
+      { line: 5, field: "companyName" },
+      { line: 6, field: "companyName" },
+      { line: 7, field: "companyName" },
+      { line: 8, field: "row" },
+    ]);
+    expect(parsed.issues[2]!.path).toEqual(["rows", 2, "companyName"]);
+    for (const ending of ["\n", "\r", "\r\n"])
+      expect(datev.masterData.parse(bytes([original[0], original[1], good].join(ending))).rows).toEqual([master().rows[0]!]);
+  });
+
+  test("account label errors retain the next row, and invalid UTF-8 is isolated to its physical line", () => {
+    const lines = text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n");
+    const invalid = '4400;"Label";"fr-FR";""';
+    const parsed = datev.accountLabels.parse(bytes([lines[0], lines[1], invalid, lines[3], ""].join("\r\n")));
+    expect(parsed.rows).toEqual([labels().rows[1]!]);
+    expect(parsed.issues).toContainEqual(expect.objectContaining({ line: 3, field: "languageId", path: ["rows", 0, "languageId"] }));
+    const valid = bytes([lines[0], lines[1], '4400;"BAD";"de-DE";', lines[3], ""].join("\r\n"));
+    const offset = text(valid).indexOf("BAD") + 3; // Account for the three BOM bytes omitted by TextDecoder.
+    valid[offset] = 0xff;
+    const recovered = datev.accountLabels.parse(valid);
+    expect(recovered.rows).toEqual([labels().rows[1]!]);
+    expect(recovered.issues).toContainEqual(expect.objectContaining({ line: 3, field: "encoding" }));
+  });
+});
