@@ -29,21 +29,11 @@ export default function FilesAdmin(props: FilesAdminProps) {
   const activity = () => (props.data.view === "activity" ? props.data : undefined);
   return (
     <Switch>
-      <Match when={storages()}>
-        {(data) => <Storages nav={props.nav} clock={props.clock} {...data()} />}
-      </Match>
-      <Match when={shares()}>
-        {(data) => <Shares nav={props.nav} clock={props.clock} {...data()} />}
-      </Match>
-      <Match when={templates()}>
-        {(data) => <Templates nav={props.nav} clock={props.clock} {...data()} />}
-      </Match>
-      <Match when={settings()}>
-        {(data) => <SettingsView nav={props.nav} {...data()} />}
-      </Match>
-      <Match when={activity()}>
-        {(data) => <Activity nav={props.nav} {...data()} />}
-      </Match>
+      <Match when={storages()}>{(data) => <Storages nav={props.nav} clock={props.clock} {...data()} />}</Match>
+      <Match when={shares()}>{(data) => <Shares nav={props.nav} clock={props.clock} {...data()} />}</Match>
+      <Match when={templates()}>{(data) => <Templates nav={props.nav} clock={props.clock} {...data()} />}</Match>
+      <Match when={settings()}>{(data) => <SettingsView nav={props.nav} {...data()} />}</Match>
+      <Match when={activity()}>{(data) => <Activity nav={props.nav} {...data()} />}</Match>
     </Switch>
   );
 }

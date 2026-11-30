@@ -1,9 +1,29 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigate as commitHistory } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { Avatar, Bar, Button, Canvas, HeadSearch, Icon, Loading, Menu, type MenuEntry, type NavProps, Pane, Text, useLocale } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  HeadSearch,
+  Icon,
+  Loading,
+  Menu,
+  type MenuEntry,
+  type NavProps,
+  Pane,
+  Text,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
-import { type ActivityBasesPage, ActivityBasesPageSchema, type ActivityEntry, type ActivityPage, type HistoryAction } from "../../activity-contracts";
+import {
+  type ActivityBasesPage,
+  ActivityBasesPageSchema,
+  type ActivityEntry,
+  type ActivityPage,
+  type HistoryAction,
+} from "../../activity-contracts";
 import { apiClient } from "../../api/client";
 import {
   type AdminActivityBase,
@@ -16,8 +36,8 @@ import {
   adminItem,
   adminPlaceDescriber,
   adminTime,
-  adminWho,
   adminWhat,
+  adminWho,
   entryBase,
   loadAdminBaseLabels,
 } from "../admin-history";
@@ -81,7 +101,9 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   };
   const resetFilters = () => change({ baseId: undefined, actor: undefined, action: undefined, when: undefined });
   const loadBases: AdminBasesLoader = async (input, signal) =>
-    ActivityBasesPageSchema.parse(await read(await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } }), t().failed));
+    ActivityBasesPageSchema.parse(
+      await read(await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } }), t().failed),
+    );
 
   const [labels, setLabels] = createSignal<AdminActivityBase[]>([...(props.bases?.items ?? []), ...(props.baseLabels ?? [])]);
   const byBinding = createMemo(() => new Map(labels().map((base) => [base.bindingId, base])));
@@ -99,7 +121,11 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
         : undefined,
     loadPage: async (key, { cursor, abortSignal }) => ({
       source: key,
-      page: await loadActivity({ ...activityRequest(filters(), { now: props.now, timeZone: props.timeZone }), ...(cursor ? { cursor } : {}) }, abortSignal, h().errorTitle),
+      page: await loadActivity(
+        { ...activityRequest(filters(), { now: props.now, timeZone: props.timeZone }), ...(cursor ? { cursor } : {}) },
+        abortSignal,
+        h().errorTitle,
+      ),
     }),
     getNextCursor: (result: { source: string; page: ActivityPage }) => result.page.next,
   });
@@ -126,7 +152,8 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
         metadata = controller;
         void loadAdminBaseLabels(entries(), labels(), filters().baseId, loadBases, controller.signal)
           .then((loaded) => {
-            if (!controller.signal.aborted) setLabels((known) => [...new Map([...known, ...loaded].map((base) => [base.bindingId, base])).values()]);
+            if (!controller.signal.aborted)
+              setLabels((known) => [...new Map([...known, ...loaded].map((base) => [base.bindingId, base])).values()]);
           })
           .catch(() => undefined);
       },
@@ -163,7 +190,11 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       title: h().filterBase,
       choice: filters().baseId ?? "",
       onChoose: (value) => (value === "search-bases" ? void chooseBase() : change({ baseId: value || undefined })),
-      items: [{ label: a().allBases, value: "" }, ...baseOptions().map((base) => ({ label: base.label, value: base.value })), { label: a().baseSearchMore, value: "search-bases" }],
+      items: [
+        { label: a().allBases, value: "" },
+        ...baseOptions().map((base) => ({ label: base.label, value: base.value })),
+        { label: a().baseSearchMore, value: "search-bases" },
+      ],
     },
     {
       title: h().filterWho,
@@ -190,7 +221,9 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const chips = () =>
     [
       filters().baseId ? { key: h().filterBase, value: placeLabel(), clear: () => change({ baseId: undefined }) } : null,
-      filters().actor ? { key: h().filterWho, value: people()[filters().actor!] ?? h().selectedPerson, clear: () => change({ actor: undefined }) } : null,
+      filters().actor
+        ? { key: h().filterWho, value: people()[filters().actor!] ?? h().selectedPerson, clear: () => change({ actor: undefined }) }
+        : null,
       filters().action ? { key: h().filterWhat, value: whatLabel(filters().action!), clear: () => change({ action: undefined }) } : null,
       filters().when ? { key: h().filterWhen, value: whenLabel(filters().when!), clear: () => change({ when: undefined }) } : null,
     ].filter((chip) => chip !== null);

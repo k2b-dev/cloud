@@ -1,6 +1,20 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, confirm, createDraft, Icon, Input, type NavProps, Pane, Select, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Check,
+  confirm,
+  createDraft,
+  Icon,
+  Input,
+  type NavProps,
+  Pane,
+  Select,
+  UnsavedBar,
+  useLocale,
+  useToast,
+} from "@k2b/ui/v2";
 import { createEffect, createSignal, type JSX, on, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { Area, Availability, Configuration, PublicConfiguration, RootSummary } from "../../contracts";
@@ -68,7 +82,10 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
   };
   const [resetting, setResetting] = createSignal(false);
   const reset = async () => {
-    if (resetting() || !(await confirm({ title: t().resetQuestion, description: t().resetText, confirm: t().resetConfiguration, cancel: t().cancel })))
+    if (
+      resetting() ||
+      !(await confirm({ title: t().resetQuestion, description: t().resetText, confirm: t().resetConfiguration, cancel: t().cancel }))
+    )
       return;
     setResetting(true);
     try {
@@ -117,29 +134,61 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
         </span>
         {t().paths}
         <span class="fa-muted">
-          · {t().pathsSummary({ prefix: value()[pathProps.area].prefix, homes: value()[pathProps.area].homes, groups: value()[pathProps.area].groups, archive: value()[pathProps.area].archive })}
+          ·{" "}
+          {t().pathsSummary({
+            prefix: value()[pathProps.area].prefix,
+            homes: value()[pathProps.area].homes,
+            groups: value()[pathProps.area].groups,
+            archive: value()[pathProps.area].archive,
+          })}
         </span>
       </summary>
       <Row
         label={t().prefix}
         hint={t().prefixHint}
-        control={<Input label={t().prefix} value={value()[pathProps.area].prefix} onInput={(next) => setArea(pathProps.area, "prefix", next)} spellcheck={false} />}
+        control={
+          <Input
+            label={t().prefix}
+            value={value()[pathProps.area].prefix}
+            onInput={(next) => setArea(pathProps.area, "prefix", next)}
+            spellcheck={false}
+          />
+        }
       />
       <Row
         label={t().homesPath}
         hint={t().relativeHint}
-        control={<Input label={t().homesPath} value={value()[pathProps.area].homes} onInput={(next) => setArea(pathProps.area, "homes", next)} spellcheck={false} />}
+        control={
+          <Input
+            label={t().homesPath}
+            value={value()[pathProps.area].homes}
+            onInput={(next) => setArea(pathProps.area, "homes", next)}
+            spellcheck={false}
+          />
+        }
       />
       <Row
         label={t().groupsPath}
         hint={t().relativeHint}
-        control={<Input label={t().groupsPath} value={value()[pathProps.area].groups} onInput={(next) => setArea(pathProps.area, "groups", next)} spellcheck={false} />}
+        control={
+          <Input
+            label={t().groupsPath}
+            value={value()[pathProps.area].groups}
+            onInput={(next) => setArea(pathProps.area, "groups", next)}
+            spellcheck={false}
+          />
+        }
       />
       <Row
         label={t().archivePathSetting}
         hint={t().relativeHint}
         control={
-          <Input label={t().archivePathSetting} value={value()[pathProps.area].archive} onInput={(next) => setArea(pathProps.area, "archive", next)} spellcheck={false} />
+          <Input
+            label={t().archivePathSetting}
+            value={value()[pathProps.area].archive}
+            onInput={(next) => setArea(pathProps.area, "archive", next)}
+            spellcheck={false}
+          />
         }
       />
     </details>
@@ -174,17 +223,34 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
               <Row
                 label={t().address}
                 hint={t().filegateAddressHint}
-                control={<Input type="url" label={t().address} value={value().url} placeholder="http://filegate:4000" onInput={(next) => draft.set("url", next)} spellcheck={false} />}
+                control={
+                  <Input
+                    type="url"
+                    label={t().address}
+                    value={value().url}
+                    placeholder="http://filegate:4000"
+                    onInput={(next) => draft.set("url", next)}
+                    spellcheck={false}
+                  />
+                }
               />
               <Row
                 label={t().token}
-                hint={props.configuration.unreadable ? t().tokenUnreadable : props.configuration.tokenConfigured ? t().tokenPresent : t().tokenMissing}
+                hint={
+                  props.configuration.unreadable
+                    ? t().tokenUnreadable
+                    : props.configuration.tokenConfigured
+                      ? t().tokenPresent
+                      : t().tokenMissing
+                }
                 control={
                   <Input
                     type="password"
                     label={t().token}
                     value={value().token}
-                    placeholder={props.configuration.tokenConfigured && !props.configuration.unreadable ? "••••••••••••" : t().tokenPlaceholder}
+                    placeholder={
+                      props.configuration.tokenConfigured && !props.configuration.unreadable ? "••••••••••••" : t().tokenPlaceholder
+                    }
                     autocomplete="new-password"
                     onInput={(next) => draft.set("token", next)}
                   />
@@ -213,7 +279,14 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
               <Row
                 label={t().root}
                 hint={t().rootHint}
-                control={<Input label={t().root} value={value().cloud.root} onInput={(next) => setArea("cloud", "root", next)} spellcheck={false} />}
+                control={
+                  <Input
+                    label={t().root}
+                    value={value().cloud.root}
+                    onInput={(next) => setArea("cloud", "root", next)}
+                    spellcheck={false}
+                  />
+                }
               />
               <Row
                 toggle
@@ -267,7 +340,14 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
               <Row
                 label={t().root}
                 hint={t().freeipaRootHint}
-                control={<Input label={t().root} value={value().freeipa.root} onInput={(next) => setArea("freeipa", "root", next)} spellcheck={false} />}
+                control={
+                  <Input
+                    label={t().root}
+                    value={value().freeipa.root}
+                    onInput={(next) => setArea("freeipa", "root", next)}
+                    spellcheck={false}
+                  />
+                }
               />
               <Row
                 toggle

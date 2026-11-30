@@ -57,7 +57,14 @@ const admin = {
   managesGroupIds: [],
   ipa: null,
 };
-const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates, ...fixtures.activityStates, ...fixtures.machineStates };
+const states = {
+  ...fixtures.storageStates,
+  ...fixtures.shareStates,
+  ...fixtures.templateStates,
+  ...fixtures.settingsStates,
+  ...fixtures.activityStates,
+  ...fixtures.machineStates,
+};
 type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof admin } };
 const server = new Hono<Env>()
   .use(async (c, next) => {
@@ -196,18 +203,25 @@ for (const state of Object.keys(states))
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // nothing reaches past the screen's edge: long names and paths are cut with an ellipsis
-        const wide = await page.locator(".fa").first().evaluate((root) =>
-          [...root.querySelectorAll<HTMLElement>("*")]
-            .filter((element) => {
-              if (element.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1 || element.getClientRects().length === 0) return false;
-              // what a clipping box around it cuts (an ellipsis) does not reach past the edge
-              for (let box = element.parentElement; box && box !== root; box = box.parentElement)
-                if (getComputedStyle(box).overflowX !== "visible") return false;
-              return true;
-            })
-            .map((element) => element.className || element.tagName)
-            .slice(0, 5),
-        );
+        const wide = await page
+          .locator(".fa")
+          .first()
+          .evaluate((root) =>
+            [...root.querySelectorAll<HTMLElement>("*")]
+              .filter((element) => {
+                if (
+                  element.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1 ||
+                  element.getClientRects().length === 0
+                )
+                  return false;
+                // what a clipping box around it cuts (an ellipsis) does not reach past the edge
+                for (let box = element.parentElement; box && box !== root; box = box.parentElement)
+                  if (getComputedStyle(box).overflowX !== "visible") return false;
+                return true;
+              })
+              .map((element) => element.className || element.tagName)
+              .slice(0, 5),
+          );
         expect({ width, wide }).toEqual({ width, wide: [] });
         await expectations[state]?.(page, phone);
         expect(errors).toEqual([]);

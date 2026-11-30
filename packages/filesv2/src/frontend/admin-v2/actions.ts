@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { apiClient } from "../../api/client";
-import { type AdminBrowseResult, type Area, type ArchiveEntry, ErrorSchema, type FileEntry, type InventoryEntry } from "../../contracts";
+import { type AdminBrowseResult, type ArchiveEntry, type Area, ErrorSchema, type FileEntry, type InventoryEntry } from "../../contracts";
 
 type ResponseLike = { ok: boolean; json: () => Promise<unknown> };
 
@@ -59,7 +59,10 @@ export const storageActions = (fallback: string) => ({
     ),
   root: (kind: "refresh" | "rebuild", area: Area) =>
     act(
-      () => (kind === "refresh" ? apiClient.admin.root.refresh.$post({ json: { area } }) : apiClient.admin.root.rebuild.$post({ json: { area } })),
+      () =>
+        kind === "refresh"
+          ? apiClient.admin.root.refresh.$post({ json: { area } })
+          : apiClient.admin.root.rebuild.$post({ json: { area } }),
       fallback,
     ),
 });

@@ -137,7 +137,8 @@ export const filesAdminMessages = i18n.define({
       loading: "Loading …",
       // delete
       deleteDirectory: "Delete directory for good",
-      deleteDirectoryText: ({ name }: { name: string }) => `The directory of ${name} and everything in it is deleted. This cannot be undone.`,
+      deleteDirectoryText: ({ name }: { name: string }) =>
+        `The directory of ${name} and everything in it is deleted. This cannot be undone.`,
       deleteEntry: "Delete for good",
       deleteEntryText: ({ name }: { name: string }) => `${name} is deleted. This cannot be undone.`,
       typePath: "Type the full path to confirm",
@@ -161,7 +162,8 @@ export const filesAdminMessages = i18n.define({
       failed: "Failed",
       // failures
       unreachable: "Filegate cannot be reached",
-      unreachableText: "No root answers for this area. Check the address and token of the connection and whether the area is on. You can still manage shares.",
+      unreachableText:
+        "No root answers for this area. Check the address and token of the connection and whether the area is on. You can still manage shares.",
       openSettings: "Open settings",
       tryAgain: "Try again",
       // shares
@@ -184,7 +186,8 @@ export const filesAdminMessages = i18n.define({
       revoke: "Revoke",
       revokeLink: "Revoke link",
       revokeQuestion: ({ name }: { name: string }) => `Revoke ${name}?`,
-      revokeText: "The link stops working for everyone. Files already uploaded stay in their storage. A revoked link cannot be switched on again, only a new one created.",
+      revokeText:
+        "The link stops working for everyone. Files already uploaded stay in their storage. A revoked link cannot be switched on again, only a new one created.",
       folder: "Folder",
       created: "Created",
       accessesValue: ({ count, when }: { count: string; when: string }) => `${count} · last ${when}`,
@@ -197,9 +200,11 @@ export const filesAdminMessages = i18n.define({
       linkGone: "The link address is shown only when it is made and cannot be read here again.",
       unknownStorage: "Unknown storage",
       sharesEmpty: "No public links yet",
-      sharesEmptyText: "Links come from the storages through Share. Here you see and revoke all of them, also when their makers no longer have access.",
+      sharesEmptyText:
+        "Links come from the storages through Share. Here you see and revoke all of them, also when their makers no longer have access.",
       uploadsBudget: ({ size }: { size: string }) => `These uploads hold ${size} of upload budget until it is clear whether they arrived.`,
-      uploadsText: "A missing receipt does not mean the upload failed. Check the transfer on the original storage server. The regular reconciliation only frees sessions that are confirmed expired or cancelled.",
+      uploadsText:
+        "A missing receipt does not mean the upload failed. Check the transfer on the original storage server. The regular reconciliation only frees sessions that are confirmed expired or cancelled.",
       file: "File",
       session: "Session",
       reason: "Reason",
@@ -241,7 +246,8 @@ export const filesAdminMessages = i18n.define({
       save: "Save",
       saved2: "Saved",
       templatesEmpty: "No templates yet",
-      templatesEmptyText: "A template is a file from which people make new files in their storages, such as an offer or minutes. You decide who may use it.",
+      templatesEmptyText:
+        "A template is a file from which people make new files in their storages, such as an offer or minutes. You decide who may use it.",
       noTemplatesSearch: ({ search }: { search: string }) => `No template is called like "${search}".`,
       modifiedOn: ({ when }: { when: string }) => `changed ${when}`,
       allPeople: "Everyone",
@@ -293,7 +299,8 @@ export const filesAdminMessages = i18n.define({
       cloudStorages: "Cloud storages",
       cloudStoragesLead: "Personal storages and group folders for Cloud accounts. New files belong to the Filegate system user.",
       freeipaStorages: "FreeIPA storages",
-      freeipaStoragesLead: "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
+      freeipaStoragesLead:
+        "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
       active: "Active",
       areaUnavailable: "Not available on this installation.",
       rootHint: "Name of the storage area in Filegate, not a path on the server.",
@@ -379,7 +386,9 @@ export const filesAdminMessages = i18n.define({
       unixExecution: "Unix-Ausführung",
       checked: ({ when }) => `geprüft ${when}`,
       failedHomes: ({ count }) =>
-        count === 1 ? "1 persönliches Verzeichnis konnte nicht angelegt werden" : `${count} persönliche Verzeichnisse konnten nicht angelegt werden`,
+        count === 1
+          ? "1 persönliches Verzeichnis konnte nicht angelegt werden"
+          : `${count} persönliche Verzeichnisse konnten nicht angelegt werden`,
       waitingHomes: ({ count }) => (count === 1 ? "1 persönliches Verzeichnis wartet" : `${count} persönliche Verzeichnisse warten`),
       view: "Ansehen",
       lastReconcile: ({ when, count }) => `Letzter Abgleich ${when} · ${count} geprüft`,
@@ -463,7 +472,8 @@ export const filesAdminMessages = i18n.define({
       deleteVersion: ({ when }) => `Version vom ${when} endgültig löschen`,
       loading: "Wird geladen …",
       deleteDirectory: "Verzeichnis endgültig löschen",
-      deleteDirectoryText: ({ name }) => `Das Verzeichnis von ${name} und alles darin wird gelöscht. Das lässt sich nicht rückgängig machen.`,
+      deleteDirectoryText: ({ name }) =>
+        `Das Verzeichnis von ${name} und alles darin wird gelöscht. Das lässt sich nicht rückgängig machen.`,
       deleteEntry: "Endgültig löschen",
       deleteEntryText: ({ name }) => `${name} wird gelöscht. Das lässt sich nicht rückgängig machen.`,
       typePath: "Gib zur Bestätigung den vollständigen Pfad ein",
@@ -603,7 +613,8 @@ export const filesAdminMessages = i18n.define({
       ownerHint: "Ein Agent oder ein eigenständiges Dienstkonto besitzt die Ablage. Ihre Dateien gehören dem Systembenutzer von Filegate.",
       createStorage: "Ablage erstellen",
       machinesEmpty: "Noch keine Maschinenablage",
-      machinesEmptyText: "Eine Maschinenablage ist eine eigene Ablage für einen Agenten oder ein Dienstkonto, mit Berechtigungen je Ordner.",
+      machinesEmptyText:
+        "Eine Maschinenablage ist eine eigene Ablage für einen Agenten oder ein Dienstkonto, mit Berechtigungen je Ordner.",
       wrongOwner: "Nur ein Agent oder ein eigenständiges Dienstkonto kann eine Maschinenablage besitzen.",
       filegate: "Filegate",
       connected: ({ root }) => `Verbunden · Root ${root}`,
@@ -662,7 +673,8 @@ export const filesAdminMessages = i18n.define({
         "Meist wurde sie mit einem anderen APP_SECRET gespeichert. Dateien läuft bis dahin mit den Standardwerten unten. Gib alle Werte und den Filegate-Token neu ein und speichere, oder setze die Konfiguration zurück. Beides gilt für alle Dateien-Instanzen.",
       resetConfiguration: "Konfiguration zurücksetzen",
       resetQuestion: "Konfiguration von Dateien zurücksetzen?",
-      resetText: "Alle Werte gehen auf ihre Standards zurück, und der gespeicherte Token wird entfernt. Das gilt für alle Dateien-Instanzen.",
+      resetText:
+        "Alle Werte gehen auf ihre Standards zurück, und der gespeicherte Token wird entfernt. Das gilt für alle Dateien-Instanzen.",
     },
   },
 });

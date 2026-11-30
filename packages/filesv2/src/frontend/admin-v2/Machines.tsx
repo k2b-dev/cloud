@@ -33,7 +33,9 @@ const endpoint = apiClient.admin["machine-storage"];
  * "+ Maschinenablage" in the head makes a new one. Ported from cloud-dev/files-admin-v2 v2 (screen 05); before, this
  * lived folded away in the settings.
  */
-export default function Machines(props: MachinesData & { location: AdminLocation; creating: boolean; onCreating: (open: boolean) => void }) {
+export default function Machines(
+  props: MachinesData & { location: AdminLocation; creating: boolean; onCreating: (open: boolean) => void },
+) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const toast = useToast();
@@ -62,7 +64,11 @@ export default function Machines(props: MachinesData & { location: AdminLocation
   const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
   const create = async () => {
     const picked = owner()[0];
-    if (!picked || picked.principal.type !== "service_account" || !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")) {
+    if (
+      !picked ||
+      picked.principal.type !== "service_account" ||
+      !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")
+    ) {
       toast(t().wrongOwner, { status: "bad" });
       return;
     }
@@ -86,7 +92,10 @@ export default function Machines(props: MachinesData & { location: AdminLocation
     // a Code account never manages: the level stops at write, as in every share dialog
     const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
     const done = await run(async () =>
-      read(await endpoint[":id"].grants.$post({ param: { id: storage.id }, json: { principal, path: path().trim(), permission } }), t().failed),
+      read(
+        await endpoint[":id"].grants.$post({ param: { id: storage.id }, json: { principal, path: path().trim(), permission } }),
+        t().failed,
+      ),
     );
     if (done) {
       setGranting(false);
@@ -97,8 +106,18 @@ export default function Machines(props: MachinesData & { location: AdminLocation
   };
   const revoke = async (storage: MachineStorage, entry: MachineGrant) => {
     const name = entry.displayName ?? t().unknownAccount;
-    if (!(await confirm({ title: t().revokeGrantQuestion({ name }), description: entry.path || "/", confirm: t().revokeGrant, cancel: t().cancel }))) return;
-    await run(async () => read(await endpoint[":id"].grants[":accessId"].$delete({ param: { id: storage.id, accessId: entry.id } }), t().failed));
+    if (
+      !(await confirm({
+        title: t().revokeGrantQuestion({ name }),
+        description: entry.path || "/",
+        confirm: t().revokeGrant,
+        cancel: t().cancel,
+      }))
+    )
+      return;
+    await run(async () =>
+      read(await endpoint[":id"].grants[":accessId"].$delete({ param: { id: storage.id, accessId: entry.id } }), t().failed),
+    );
   };
   const grantSign = (entry: MachineGrant) => (
     <span class="fa-sign" data-kind={entry.principal.type === "service_account" ? "bot" : undefined} aria-hidden="true">
@@ -138,7 +157,11 @@ export default function Machines(props: MachinesData & { location: AdminLocation
                           <span class="fa-sign" data-kind="bot" aria-hidden="true">
                             <Icon name="robot" />
                           </span>
-                          <a class="fa-open fa-ttl fa-trunc" href={href({ open: storage.id })} aria-current={storage.id === props.location.open ? "true" : undefined}>
+                          <a
+                            class="fa-open fa-ttl fa-trunc"
+                            href={href({ open: storage.id })}
+                            aria-current={storage.id === props.location.open ? "true" : undefined}
+                          >
                             {t().storageOf({ owner: storage.owner.name })}
                           </a>
                         </div>
@@ -171,7 +194,9 @@ export default function Machines(props: MachinesData & { location: AdminLocation
                 <Show when={props.location.after}>
                   <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
                 </Show>
-                <Show when={props.storages.next}>{(next) => <Button href={href({ after: next(), open: undefined })}>{t().more}</Button>}</Show>
+                <Show when={props.storages.next}>
+                  {(next) => <Button href={href({ after: next(), open: undefined })}>{t().more}</Button>}
+                </Show>
               </div>
             </Show>
           </div>
@@ -195,9 +220,7 @@ export default function Machines(props: MachinesData & { location: AdminLocation
                       <Button variant="ghost" icon="x" label={t().close} href={href({ open: undefined })} />
                     </div>
                   </div>
-                  <p class="fa-hint fa-small">
-                    {t().ownershipNoAccess}
-                  </p>
+                  <p class="fa-hint fa-small">{t().ownershipNoAccess}</p>
                 </div>
                 <div class="fa-dsec">
                   <h2>

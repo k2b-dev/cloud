@@ -26,8 +26,8 @@ import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { downloadEntry, fullPath, storageActions } from "./actions";
 import { type AdminClock, useAdminFormat } from "./format";
-import { filesAdminMessages } from "./messages";
 import Machines, { type MachinesData } from "./Machines";
+import { filesAdminMessages } from "./messages";
 import Versions from "./Versions";
 
 export type StoragesData = {
@@ -135,7 +135,13 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
     setArchiving(row);
   };
   // a deletion for good: the full path is typed before the button takes it
-  const [deleting, setDeleting] = createSignal<{ title: string; text: string; path: string; deed: () => Promise<"done" | "pending">; archive?: InventoryEntry }>();
+  const [deleting, setDeleting] = createSignal<{
+    title: string;
+    text: string;
+    path: string;
+    deed: () => Promise<"done" | "pending">;
+    archive?: InventoryEntry;
+  }>();
   const [typed, setTyped] = createSignal("");
   const startDelete = (next: NonNullable<ReturnType<typeof deleting>>) => {
     setTyped("");
@@ -150,16 +156,30 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       archive: row.actions.archive ? row : undefined,
     });
   const deleteArchive = (row: ArchiveEntry) =>
-    startDelete({ title: t().deleteDirectory, text: t().deleteDirectoryText({ name: row.name }), path: row.path, deed: () => actions.deleteArchive(row) });
+    startDelete({
+      title: t().deleteDirectory,
+      text: t().deleteDirectoryText({ name: row.name }),
+      path: row.path,
+      deed: () => actions.deleteArchive(row),
+    });
   const deleteEntry = (browse: AdminBrowseResult, entry: FileEntry) =>
-    startDelete({ title: t().deleteEntry, text: t().deleteEntryText({ name: entry.name }), path: fullPath(browse, entry), deed: () => actions.deleteEntry(browse, entry) });
+    startDelete({
+      title: t().deleteEntry,
+      text: t().deleteEntryText({ name: entry.name }),
+      path: fullPath(browse, entry),
+      deed: () => actions.deleteEntry(browse, entry),
+    });
   const [versionsOf, setVersionsOf] = createSignal<FileEntry>();
   const [creatingMachine, setCreatingMachine] = createSignal(false);
 
   const directoryMenu = (row: InventoryEntry): MenuEntry[] => [
     { label: t().details, icon: "info-circle", href: href({ open: row.name, pane: undefined }) },
-    ...(row.actions.browse ? [{ label: t().viewContent, icon: "folder-open", href: href({ name: row.name, path: "", after: undefined, open: undefined }) }] : []),
-    ...(row.actions.create && row.status !== "missing" ? [{ label: t().create, icon: "folder-plus", onClick: () => void create(row) }] : []),
+    ...(row.actions.browse
+      ? [{ label: t().viewContent, icon: "folder-open", href: href({ name: row.name, path: "", after: undefined, open: undefined }) }]
+      : []),
+    ...(row.actions.create && row.status !== "missing"
+      ? [{ label: t().create, icon: "folder-plus", onClick: () => void create(row) }]
+      : []),
     ...(row.actions.adopt && row.status !== "unassigned" ? [{ label: t().adopt, icon: "link", onClick: () => void adopt(row) }] : []),
     ...(row.actions.archive ? [{ label: t().archiveAction, icon: "archive", onClick: () => startArchive(row) }] : []),
     ...(row.actions.retire ? [{ label: t().retire, icon: "player-pause", onClick: () => void retire(row) }] : []),
@@ -199,7 +219,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
     {
       title: t().filterState,
       choice: location().status ?? "",
-      onChoose: (value) => navigateTo(href({ status: (value || undefined) as InventoryState | undefined, after: undefined, open: undefined })),
+      onChoose: (value) =>
+        navigateTo(href({ status: (value || undefined) as InventoryState | undefined, after: undefined, open: undefined })),
       items: [{ label: t().allStates, value: "" }, ...STATES.map((state) => ({ label: stateWord(state), value: state }))],
     },
   ];
@@ -211,22 +232,34 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           items={[
             {
               label: t().people,
-              href: adminHref({ ...location(), view: "directories", kind: "users" }, { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined }),
+              href: adminHref(
+                { ...location(), view: "directories", kind: "users" },
+                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+              ),
               current: view() === "directories" && location().kind === "users",
             },
             {
               label: t().groups,
-              href: adminHref({ ...location(), view: "directories", kind: "groups" }, { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined }),
+              href: adminHref(
+                { ...location(), view: "directories", kind: "groups" },
+                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+              ),
               current: view() === "directories" && location().kind === "groups",
             },
             {
               label: t().machines,
-              href: adminHref({ ...location(), view: "machines" }, { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined }),
+              href: adminHref(
+                { ...location(), view: "machines" },
+                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+              ),
               current: view() === "machines",
             },
             {
               label: t().archive,
-              href: adminHref({ ...location(), view: "archive" }, { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined }),
+              href: adminHref(
+                { ...location(), view: "archive" },
+                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+              ),
               current: view() === "archive",
             },
           ]}
@@ -242,7 +275,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 {
                   title: t().area,
                   choice: location().area,
-                  onChoose: (value) => navigateTo(href({ area: value as "cloud" | "freeipa", after: undefined, open: undefined, pane: undefined })),
+                  onChoose: (value) =>
+                    navigateTo(href({ area: value as "cloud" | "freeipa", after: undefined, open: undefined, pane: undefined })),
                   items: [
                     { label: t().cloud, value: "cloud" },
                     { label: t().freeipa, value: "freeipa" },
@@ -285,7 +319,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
     <Show when={result().root}>
       {(root) => {
         const used = () => (root().capacity > 0 ? Math.round(((root().capacity - root().available) / root().capacity) * 100) : 0);
-        const flag = (label: string, value: boolean | undefined) => `${label} ${value === undefined ? t().unknown : value ? t().on : t().off}`;
+        const flag = (label: string, value: boolean | undefined) =>
+          `${label} ${value === undefined ? t().unknown : value ? t().on : t().off}`;
         return (
           <div class="fa-hero">
             <div class="fa-fig">
@@ -321,11 +356,23 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 </Button>
               </span>
               <span class="fa-only-phone">
-                <Button icon="refresh" label={t().checkAgain} disabled={busy()} onClick={() => void run(() => actions.root("refresh", location().area))} />
+                <Button
+                  icon="refresh"
+                  label={t().checkAgain}
+                  disabled={busy()}
+                  onClick={() => void run(() => actions.root("refresh", location().area))}
+                />
               </span>
               <Menu
                 label={t().moreActions}
-                items={[{ label: t().rebuildIndex, icon: "database-cog", disabled: !root().indexEnabled || busy(), onClick: () => void rebuild() }]}
+                items={[
+                  {
+                    label: t().rebuildIndex,
+                    icon: "database-cog",
+                    disabled: !root().indexEnabled || busy(),
+                    onClick: () => void rebuild(),
+                  },
+                ]}
               />
             </div>
             <div class="fa-hnote">
@@ -389,7 +436,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   );
   const Detail = (detailProps: { row: InventoryEntry }) => {
     const row = () => detailProps.row;
-    const problem = () => row().status === "conflict" || row().status === "missing" || row().status === "orphaned" || row().status === "unknown";
+    const problem = () =>
+      row().status === "conflict" || row().status === "missing" || row().status === "orphaned" || row().status === "unknown";
     return (
       <>
         <div class="fa-rhead">
@@ -533,7 +581,9 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <Avatar name={item.username ?? t().homesUnknownAccount} decorative />
                     <span class="fa-ttl fa-trunc">{item.username ?? t().homesUnknownAccount}</span>
                     <span class="fa-sp" />
-                    <State tone={item.state === "failed" ? "bad" : item.state === "inactive" ? "quiet" : "warn"}>{homesWord(item.state)}</State>
+                    <State tone={item.state === "failed" ? "bad" : item.state === "inactive" ? "quiet" : "warn"}>
+                      {homesWord(item.state)}
+                    </State>
                   </div>
                   <div class="fa-hint fa-small">
                     <Show when={item.state === "failed" && item.errorCode}>
@@ -549,7 +599,10 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           </Show>
           <Show when={(homes()?.counts.auto_create_off ?? 0) > 0 || (homes()?.counts.not_configured ?? 0) > 0}>
             <p>
-              <a class="fa-lnk" href={adminHref({ ...location(), view: "settings" }, { open: undefined, pane: undefined, q: undefined, status: undefined })}>
+              <a
+                class="fa-lnk"
+                href={adminHref({ ...location(), view: "settings" }, { open: undefined, pane: undefined, q: undefined, status: undefined })}
+              >
                 {t().homesOpenSettings}
               </a>
             </p>
@@ -600,7 +653,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 <td data-fit="">
                   <div class="fa-cell">
                     {sign(row)}
-                    <a class="fa-open fa-ttl fa-trunc" href={href({ open: row.name, pane: undefined })} aria-current={row.name === location().open ? "true" : undefined}>
+                    <a
+                      class="fa-open fa-ttl fa-trunc"
+                      href={href({ open: row.name, pane: undefined })}
+                      aria-current={row.name === location().open ? "true" : undefined}
+                    >
                       {displayName(row)}
                     </a>
                   </div>
@@ -624,7 +681,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       </table>
       <For each={rows()}>
         {(row) => (
-          <a class="fa-prow" href={href({ open: row.name, pane: undefined })} data-dim={row.status === "retired" || row.status === "legacy" ? "" : undefined}>
+          <a
+            class="fa-prow"
+            href={href({ open: row.name, pane: undefined })}
+            data-dim={row.status === "retired" || row.status === "legacy" ? "" : undefined}
+          >
             {sign(row)}
             <div class="fa-pb">
               <div class="fa-l1">{displayName(row)}</div>
@@ -723,9 +784,19 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       <Menu
                         label={t().actionsFor({ name: row.name })}
                         items={[
-                          ...(row.state === "archived" ? [{ label: t().viewContent, icon: "folder-open", href: href({ archiveId: row.id, path: "", after: undefined }) }] : []),
+                          ...(row.state === "archived"
+                            ? [
+                                {
+                                  label: t().viewContent,
+                                  icon: "folder-open",
+                                  href: href({ archiveId: row.id, path: "", after: undefined }),
+                                },
+                              ]
+                            : []),
                           ...(row.canRestore ? [{ label: t().restore, icon: "restore", onClick: () => void restore(row) }] : []),
-                          ...(row.canDelete ? [{ label: t().deleteForever, icon: "trash", danger: true, onClick: () => deleteArchive(row) }] : []),
+                          ...(row.canDelete
+                            ? [{ label: t().deleteForever, icon: "trash", danger: true, onClick: () => deleteArchive(row) }]
+                            : []),
                         ]}
                       />
                     </span>
@@ -788,7 +859,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                   {t().trash}
                 </Button>
               </Show>
-              <Button variant="ghost" icon="x" label={t().close} href={href({ name: undefined, archiveId: undefined, path: "", after: undefined })} />
+              <Button
+                variant="ghost"
+                icon="x"
+                label={t().close}
+                href={href({ name: undefined, archiveId: undefined, path: "", after: undefined })}
+              />
             </div>
           </div>
           <nav class="fa-crumbs" aria-label={t().breadcrumbs}>
@@ -853,13 +929,20 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       <Show when={!entry.directory}>
                         <span class="fa-ra">
                           <Show when={browse().versioningEnabled}>
-                            <Button variant="ghost" icon="history" label={t().versionsOf({ name: entry.name })} onClick={() => setVersionsOf(entry)} />
+                            <Button
+                              variant="ghost"
+                              icon="history"
+                              label={t().versionsOf({ name: entry.name })}
+                              onClick={() => setVersionsOf(entry)}
+                            />
                           </Show>
                           <Button
                             variant="ghost"
                             icon="download"
                             label={t().downloadName({ name: entry.name })}
-                            onClick={() => void downloadEntry(browse(), entry, t().failed).catch((error) => toast(error.message, { status: "bad" }))}
+                            onClick={() =>
+                              void downloadEntry(browse(), entry, t().failed).catch((error) => toast(error.message, { status: "bad" }))
+                            }
                           />
                         </span>
                       </Show>{" "}
@@ -924,7 +1007,10 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <AdminIssue code={issue()} /> {t().unreachableText}
                   </div>
                   <div class="fa-acts">
-                    <Button variant="primary" href={adminHref({ ...location(), view: "settings" }, { open: undefined, q: undefined, status: undefined })}>
+                    <Button
+                      variant="primary"
+                      href={adminHref({ ...location(), view: "settings" }, { open: undefined, q: undefined, status: undefined })}
+                    >
                       {t().openSettings}
                     </Button>
                     <Button icon="refresh" href={href({})}>
@@ -1020,13 +1106,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
             <div class="fa-pathbox">{deleting()?.path}</div>
           </div>
         </Canvas>
-        <Input
-          label={t().typePath}
-          value={typed()}
-          onInput={setTyped}
-          spellcheck={false}
-          autocomplete="off"
-        />
+        <Input label={t().typePath} value={typed()} onInput={setTyped} spellcheck={false} autocomplete="off" />
         <Show when={typed() && typed() !== deleting()?.path}>
           <Text tone="bad">{t().pathMismatch}</Text>
         </Show>

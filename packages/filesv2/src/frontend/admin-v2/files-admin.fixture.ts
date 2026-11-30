@@ -1,5 +1,13 @@
 import type { ActivityBase, ActivityEntry, ActivitySide, HistoryAction } from "../../activity-contracts";
-import type { AdminBrowseResult, AdminResult, ArchiveEntry, InventoryEntry, InventoryState, PublicConfiguration, ShareView } from "../../contracts";
+import type {
+  AdminBrowseResult,
+  AdminResult,
+  ArchiveEntry,
+  InventoryEntry,
+  InventoryState,
+  PublicConfiguration,
+  ShareView,
+} from "../../contracts";
 import { type AdminLocation, AdminLocationSchema } from "../admin-location";
 import type { FilesAdminData } from "./FilesAdmin.island";
 
@@ -9,7 +17,16 @@ export const fixtureNow = "2026-11-30T09:40:00.000Z";
 export const configuration: PublicConfiguration = {
   activityRetentionDays: 365,
   url: "http://filegate:4000",
-  cloud: { enabled: true, root: "cloud", prefix: "", homes: "homes", groups: "groups", archive: "archive", autoCreate: true, autoArchive: true },
+  cloud: {
+    enabled: true,
+    root: "cloud",
+    prefix: "",
+    homes: "homes",
+    groups: "groups",
+    archive: "archive",
+    autoCreate: true,
+    autoArchive: true,
+  },
   freeipa: { enabled: true, root: "ipa-home", prefix: "", homes: "home", groups: "groups", archive: "archive", autoCreate: true },
   collabora: { url: "https://office.example.org", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
   tokenConfigured: true,
@@ -163,11 +180,41 @@ export const browse: AdminBrowseResult = {
     { name: "Archiv 2025", path: "Projekte/Archiv 2025", directory: true, size: 0, modified: "2026-01-12T08:14:00.000Z" },
     { name: "Küche Lindqvist", path: "Projekte/Küche Lindqvist", directory: true, size: 0, modified: "2026-11-30T09:40:00.000Z" },
     { name: "Vorlagen", path: "Projekte/Vorlagen", directory: true, size: 0, modified: "2026-11-03T15:02:00.000Z" },
-    { name: "Angebot 2026-118.pdf", path: "Projekte/Angebot 2026-118.pdf", directory: false, size: 248_000, modified: "2026-11-30T09:31:00.000Z" },
-    { name: "Materialliste.xlsx", path: "Projekte/Materialliste.xlsx", directory: false, size: 41_000, modified: "2026-11-30T07:50:00.000Z" },
-    { name: "Ansicht Front Eiche.jpg", path: "Projekte/Ansicht Front Eiche.jpg", directory: false, size: 3_200_000, modified: "2026-11-30T08:42:00.000Z" },
-    { name: "Aufmaß Küche Lindqvist.dxf", path: "Projekte/Aufmaß Küche Lindqvist.dxf", directory: false, size: 1_100_000, modified: "2026-11-29T09:40:00.000Z" },
-    { name: "Notizen Kundentermin.md", path: "Projekte/Notizen Kundentermin.md", directory: false, size: 6_000, modified: "2026-11-29T11:09:00.000Z" },
+    {
+      name: "Angebot 2026-118.pdf",
+      path: "Projekte/Angebot 2026-118.pdf",
+      directory: false,
+      size: 248_000,
+      modified: "2026-11-30T09:31:00.000Z",
+    },
+    {
+      name: "Materialliste.xlsx",
+      path: "Projekte/Materialliste.xlsx",
+      directory: false,
+      size: 41_000,
+      modified: "2026-11-30T07:50:00.000Z",
+    },
+    {
+      name: "Ansicht Front Eiche.jpg",
+      path: "Projekte/Ansicht Front Eiche.jpg",
+      directory: false,
+      size: 3_200_000,
+      modified: "2026-11-30T08:42:00.000Z",
+    },
+    {
+      name: "Aufmaß Küche Lindqvist.dxf",
+      path: "Projekte/Aufmaß Küche Lindqvist.dxf",
+      directory: false,
+      size: 1_100_000,
+      modified: "2026-11-29T09:40:00.000Z",
+    },
+    {
+      name: "Notizen Kundentermin.md",
+      path: "Projekte/Notizen Kundentermin.md",
+      directory: false,
+      size: 6_000,
+      modified: "2026-11-29T11:09:00.000Z",
+    },
     { name: "Lieferplan.pdf", path: "Projekte/Lieferplan.pdf", directory: false, size: 512_000, modified: "2026-11-28T19:00:00.000Z" },
   ],
 };
@@ -180,8 +227,20 @@ export const storageStates: Record<string, () => FilesAdminData> = {
   "ablagen-detail": () => ({ view: "storages", location: at({ open: "ina.berg" }), result: result(people), archives: null, browse: null }),
   anlage: () => ({ view: "storages", location: at({ pane: "homes" }), result: result(people), archives: null, browse: null }),
   gruppen: () => ({ view: "storages", location: at({ kind: "groups" }), result: result(groups), archives: null, browse: null }),
-  archiv: () => ({ view: "storages", location: at({ view: "archive" }), result: result([]), archives: { items: archives, next: null }, browse: null }),
-  "archiv-leer": () => ({ view: "storages", location: at({ view: "archive" }), result: result([]), archives: { items: [], next: null }, browse: null }),
+  archiv: () => ({
+    view: "storages",
+    location: at({ view: "archive" }),
+    result: result([]),
+    archives: { items: archives, next: null },
+    browse: null,
+  }),
+  "archiv-leer": () => ({
+    view: "storages",
+    location: at({ view: "archive" }),
+    result: result([]),
+    archives: { items: [], next: null },
+    browse: null,
+  }),
   "ablagen-inhalt": () => ({
     view: "storages",
     location: at({ name: "mira.sommer", path: "Projekte" }),
@@ -189,14 +248,24 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     archives: null,
     browse,
   }),
-  fehler: () => ({ view: "storages", location: at({}), result: { ...result([]), root: null, issue: "unavailable" }, archives: null, browse: null }),
+  fehler: () => ({
+    view: "storages",
+    location: at({}),
+    result: { ...result([]), root: null, issue: "unavailable" },
+    archives: null,
+    browse: null,
+  }),
   // break-ui: long and unbreakable names, unknown counts, a search without a match
   worst: () => ({
     view: "storages",
     location: at({ q: "x" }),
     result: {
       ...result([
-        entry("Maximiliane Alexandra von Hohenzollern-Sigmaringen-Wittelsbach", "maximiliane.alexandra.vonhohenzollernsigmaringenwittelsbach", "conflict"),
+        entry(
+          "Maximiliane Alexandra von Hohenzollern-Sigmaringen-Wittelsbach",
+          "maximiliane.alexandra.vonhohenzollernsigmaringenwittelsbach",
+          "conflict",
+        ),
         entry("李小龍", "li.xiaolong", "existing"),
         entry("X", "x", "missing"),
       ]),
@@ -241,10 +310,29 @@ const share = (
 export const shares: ShareView[] = [
   share("Fotos Küche Lindqvist", "download", true, "Werkstatt", "Mira Sommer", 14, "2026-11-30T09:02:00.000Z", "2026-12-06T22:59:00.000Z"),
   share("Unterlagen Steuerberatung", "inbox", true, "Buchhaltung", "Ada Renz", 3, "2026-11-29T15:20:00.000Z", "2026-12-23T22:59:00.000Z"),
-  share("Angebot 2026-118", "download", false, "Persönlich (Felix Thal)", "Felix Thal", 2, "2026-11-30T10:40:00.000Z", "2026-12-29T22:59:00.000Z"),
+  share(
+    "Angebot 2026-118",
+    "download",
+    false,
+    "Persönlich (Felix Thal)",
+    "Felix Thal",
+    2,
+    "2026-11-30T10:40:00.000Z",
+    "2026-12-29T22:59:00.000Z",
+  ),
   share("Bewerbungen Ausbildung", "inbox", true, "Personal", "Sara Yilmaz", 41, "2026-11-30T07:15:00.000Z", null),
   share("Messe-Pressemappe", "download", false, "Messe 2027", "Jonas Kern", 128, "2026-11-28T10:00:00.000Z", "2026-12-02T22:59:00.000Z"),
-  share("Lieferplan November", "download", false, "Einkauf", "Einkaufshelfer", 6, "2026-11-26T10:00:00.000Z", "2026-11-27T22:59:00.000Z", "expired"),
+  share(
+    "Lieferplan November",
+    "download",
+    false,
+    "Einkauf",
+    "Einkaufshelfer",
+    6,
+    "2026-11-26T10:00:00.000Z",
+    "2026-11-27T22:59:00.000Z",
+    "expired",
+  ),
   share("Prüfbericht Hebebühne", "download", false, "Werkstatt", "Ben Schulz", 9, "2026-11-12T10:00:00.000Z", null, "revoked"),
   share("Altes Logo", "download", false, "", "Paul Hahn", 0, null, "2026-10-01T22:59:00.000Z", "expired"),
 ];
@@ -269,15 +357,30 @@ export const uploads = [
   },
 ];
 export const shareStates: Record<string, () => FilesAdminData> = {
-  freigaben: () => ({ view: "shares", location: at({ view: "shares" }), shares: { items: shares, next: null }, uploads: { items: uploads, next: null } }),
+  freigaben: () => ({
+    view: "shares",
+    location: at({ view: "shares" }),
+    shares: { items: shares, next: null },
+    uploads: { items: uploads, next: null },
+  }),
   "freigaben-detail": () => ({
     view: "shares",
     location: at({ view: "shares", open: shares[1]!.id }),
     shares: { items: shares, next: null },
     uploads: { items: uploads, next: null },
   }),
-  uploads: () => ({ view: "shares", location: at({ view: "shares", tab: "uploads" }), shares: { items: shares, next: null }, uploads: { items: uploads, next: null } }),
-  "freigaben-leer": () => ({ view: "shares", location: at({ view: "shares" }), shares: { items: [], next: null }, uploads: { items: [], next: null } }),
+  uploads: () => ({
+    view: "shares",
+    location: at({ view: "shares", tab: "uploads" }),
+    shares: { items: shares, next: null },
+    uploads: { items: uploads, next: null },
+  }),
+  "freigaben-leer": () => ({
+    view: "shares",
+    location: at({ view: "shares" }),
+    shares: { items: [], next: null },
+    uploads: { items: [], next: null },
+  }),
 };
 
 const template = (name: string, filename: string, size: number, names: string[], count: number, updatedAt: string) => ({
@@ -303,7 +406,13 @@ export const templateStates: Record<string, () => FilesAdminData> = {
 };
 
 export const settingsStates: Record<string, () => FilesAdminData> = {
-  einstellungen: () => ({ view: "settings", configuration, availability: { localLinuxEnabled: true, freeipaEnabled: true }, root: result([]).root, issue: null }),
+  einstellungen: () => ({
+    view: "settings",
+    configuration,
+    availability: { localLinuxEnabled: true, freeipaEnabled: true },
+    root: result([]).root,
+    issue: null,
+  }),
   "einstellungen-unlesbar": () => ({
     view: "settings",
     configuration: { ...configuration, unreadable: true },
@@ -343,7 +452,14 @@ const full = (base: ActivityBase, name: string): ActivitySide => ({
   size: 120_000,
   revision: null,
 });
-const event = (time: string, who: string | null, kind: ActivityEntry["actor"]["kind"], action: HistoryAction, base: ActivityBase, name: string): ActivityEntry => ({
+const event = (
+  time: string,
+  who: string | null,
+  kind: ActivityEntry["actor"]["kind"],
+  action: HistoryAction,
+  base: ActivityBase,
+  name: string,
+): ActivityEntry => ({
   id: crypto.randomUUID(),
   action,
   state: "done",
@@ -396,7 +512,10 @@ export const activityStates: Record<string, () => FilesAdminData> = {
     retentionDays: 365,
     bases: { items: bases, next: null },
     baseLabels: bases,
-    initial: { filters: { action: "item.purge", when: "7" }, page: activityPage(activityEntries.filter((entry) => entry.action === "item.purge")) },
+    initial: {
+      filters: { action: "item.purge", when: "7" },
+      page: activityPage(activityEntries.filter((entry) => entry.action === "item.purge")),
+    },
   }),
   "aktivitaet-leer": () => ({
     view: "activity",
@@ -442,7 +561,13 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             displayName: "Rechnungs-Agent",
             serviceAccountKind: "agent",
           },
-          { id: crypto.randomUUID(), principal: { type: "group", groupId: crypto.randomUUID() }, permission: "read", path: "Ausgang", displayName: "Buchhaltung" },
+          {
+            id: crypto.randomUUID(),
+            principal: { type: "group", groupId: crypto.randomUUID() },
+            permission: "read",
+            path: "Ausgang",
+            displayName: "Buchhaltung",
+          },
         ],
         next: null,
       },

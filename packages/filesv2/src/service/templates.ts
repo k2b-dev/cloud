@@ -167,9 +167,7 @@ export function createTemplateService(files = filesService) {
       });
       // The administration also reads who may use each template: the first three names and the count, in the same
       // statement (through the template_access primary key), never one request per row.
-      const rows = await sql<
-        AdminRow[]
-      >`SELECT ${fields()}${
+      const rows = await sql<AdminRow[]>`SELECT ${fields()}${
         administrative
           ? sql`,
         (SELECT COUNT(*)::int FROM filesv2.template_access ta WHERE ta.template_id = t.id) AS access_count,
@@ -194,7 +192,9 @@ export function createTemplateService(files = filesService) {
           ? {
               ...view(row),
               access: {
-                names: (typeof row.access_names === "string" ? (JSON.parse(row.access_names) as string[]) : (row.access_names ?? [])).map(String),
+                names: (typeof row.access_names === "string" ? (JSON.parse(row.access_names) as string[]) : (row.access_names ?? [])).map(
+                  String,
+                ),
                 count: row.access_count,
               },
             }

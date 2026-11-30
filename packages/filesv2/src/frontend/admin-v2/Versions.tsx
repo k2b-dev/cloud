@@ -1,5 +1,5 @@
-import { Button, Canvas, Dialog, Icon, Input, Loading, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { query } from "@k2b/stdlib/solid";
+import { Button, Canvas, Dialog, Icon, Input, Loading, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
@@ -11,14 +11,22 @@ import { filesAdminMessages } from "./messages";
  * The saved versions of one file, in a dialog (cloud-dev/files-admin-v2 v2, screen 09): when, size, comment and who.
  * Only the administration deletes a version for good; it types the file's full path first, as for every deletion.
  */
-export default function Versions(props: { browse: AdminBrowseResult; entry: FileEntry | undefined; onClose: () => void; clock: AdminClock }) {
+export default function Versions(props: {
+  browse: AdminBrowseResult;
+  entry: FileEntry | undefined;
+  onClose: () => void;
+  clock: AdminClock;
+}) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const f = useAdminFormat(() => props.clock);
   const toast = useToast();
   const versions = query.create({
     enabled: () => !!props.entry,
-    source: () => (props.entry ? locator(props.browse, props.entry) : locator(props.browse, { name: "", path: "", directory: false, size: 0, modified: "" })),
+    source: () =>
+      props.entry
+        ? locator(props.browse, props.entry)
+        : locator(props.browse, { name: "", path: "", directory: false, size: 0, modified: "" }),
     load: async (source, { abortSignal }) =>
       read<FileVersion[]>(await apiClient.admin.versions.$get({ query: source }, { init: { signal: abortSignal } }), t().failed),
   });

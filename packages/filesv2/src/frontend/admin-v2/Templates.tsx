@@ -3,7 +3,23 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { formatBytes } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Bar, Button, Canvas, confirm, Dialog, Field, HeadSearch, Icon, Input, Menu, type NavProps, Pane, Text, useLocale, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Canvas,
+  confirm,
+  Dialog,
+  Field,
+  HeadSearch,
+  Icon,
+  Input,
+  Menu,
+  type NavProps,
+  Pane,
+  Text,
+  useLocale,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { TEMPLATE_LIMIT } from "../../document-assets";
@@ -78,7 +94,10 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
         // templates have one level, so there is nothing to change
         updateAccess: async () => {},
         revokeAccess: async (accessId) => {
-          await read(await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: template.id, accessId } }), t().failed);
+          await read(
+            await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: template.id, accessId } }),
+            t().failed,
+          );
         },
         signal: leaving.signal,
       });
@@ -90,7 +109,14 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
     }
   };
   const remove = async (template: FileTemplate) => {
-    if (!(await confirm({ title: t().deleteTemplateQuestion({ name: template.name }), description: t().deleteTemplateText, confirm: t().delete, cancel: t().cancel })))
+    if (
+      !(await confirm({
+        title: t().deleteTemplateQuestion({ name: template.name }),
+        description: t().deleteTemplateText,
+        confirm: t().delete,
+        cancel: t().cancel,
+      }))
+    )
       return;
     try {
       await read(await apiClient.templates.admin[":id"].$delete({ param: { id: template.id } }), t().failed);
@@ -136,10 +162,16 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
       const payload = file() ? await filePayload(file()!) : undefined;
       if (current === "new") {
         if (!payload) throw new Error(t().noFile);
-        await read(await apiClient.templates.admin.$post({ json: { ...payload, name: name().trim(), description: description() } }), t().failed);
+        await read(
+          await apiClient.templates.admin.$post({ json: { ...payload, name: name().trim(), description: description() } }),
+          t().failed,
+        );
       } else
         await read(
-          await apiClient.templates.admin[":id"].$patch({ param: { id: current.id }, json: { name: name().trim(), description: description(), file: payload } }),
+          await apiClient.templates.admin[":id"].$patch({
+            param: { id: current.id },
+            json: { name: name().trim(), description: description(), file: payload },
+          }),
           t().failed,
         );
       setEditing(undefined);
@@ -243,7 +275,14 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                           </span>
                         </td>
                         <td data-fit="">
-                          <Show when={accessText(template)} fallback={<span class="fa-state" data-tone="warn">{t().adminOnly}</span>}>
+                          <Show
+                            when={accessText(template)}
+                            fallback={
+                              <span class="fa-state" data-tone="warn">
+                                {t().adminOnly}
+                              </span>
+                            }
+                          >
                             {(text) => <span class="fa-trunc">{text()}</span>}
                           </Show>
                         </td>
@@ -279,7 +318,14 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                     <div class="fa-pb">
                       <div class="fa-l1">{template.name}</div>
                       <div class="fa-l2">
-                        <Show when={accessText(template)} fallback={<span class="fa-state" data-tone="warn">{t().adminOnly}</span>}>
+                        <Show
+                          when={accessText(template)}
+                          fallback={
+                            <span class="fa-state" data-tone="warn">
+                              {t().adminOnly}
+                            </span>
+                          }
+                        >
                           {(text) => text()}
                         </Show>{" "}
                         · {f.bytes(template.size)}
@@ -316,7 +362,12 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
             <Button disabled={saving()} onClick={() => setEditing(undefined)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" busy={saving()} disabled={!name().trim() || (editing() === "new" && !file())} onClick={() => void save()}>
+            <Button
+              variant="primary"
+              busy={saving()}
+              disabled={!name().trim() || (editing() === "new" && !file())}
+              onClick={() => void save()}
+            >
               {t().save}
             </Button>
           </>

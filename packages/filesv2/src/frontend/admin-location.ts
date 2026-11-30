@@ -50,7 +50,12 @@ export function adminHref(location: AdminLocation, patch: Partial<AdminLocation>
   for (const key of ["view", "area", "kind", "after", "q", "status", "name", "archiveId", "path", "open", "pane", "tab"] as const) {
     const value = next[key];
     // the defaults stay out of the address, so the admin bar's entries match it
-    if (!value || (key === "view" && value === "directories") || (key === "area" && value === "cloud") || (key === "kind" && value === "users"))
+    if (
+      !value ||
+      (key === "view" && value === "directories") ||
+      (key === "area" && value === "cloud") ||
+      (key === "kind" && value === "users")
+    )
       continue;
     search.set(key, value);
   }

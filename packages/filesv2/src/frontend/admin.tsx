@@ -7,13 +7,13 @@ import { requestCall } from "../files-call";
 import { FilesError, filesService } from "../service";
 import { templateService } from "../service/templates";
 import type { TemplatePage } from "../template-contracts";
-import type { MachinesData } from "./admin-v2/Machines";
-import FilesAdmin from "./admin-v2/FilesAdmin.island";
-import { filesAdminMessages } from "./admin-v2/messages";
-import { filesAdminNav } from "./admin-v2/nav";
 import { adminActivityHref, loadAdminBaseLabels, parseAdminActivityFilters } from "./admin-history";
 import { AdminLocationSchema, type AdminSnapshot, adminHref } from "./admin-location";
 import { adminMessages } from "./admin-messages";
+import FilesAdmin from "./admin-v2/FilesAdmin.island";
+import type { MachinesData } from "./admin-v2/Machines";
+import { filesAdminMessages } from "./admin-v2/messages";
+import { filesAdminNav } from "./admin-v2/nav";
 import { activityRequest } from "./history-requests";
 
 export default ssr<AuthContext>(async (c) => {
@@ -68,7 +68,8 @@ export default ssr<AuthContext>(async (c) => {
       const open = location.open ? storages.items.find((storage) => storage.id === location.open) : undefined;
       machines = { storages, grants: open ? await filesService.storageGrants(requestCall(c), open.id) : undefined };
     }
-    if (location.view === "templates") templates = await templateService.list(requestCall(c), { q: location.q ?? "", after: location.after }, true);
+    if (location.view === "templates")
+      templates = await templateService.list(requestCall(c), { q: location.q ?? "", after: location.after }, true);
     if (activityFilters) {
       initial.now = new Date().toISOString();
       initial.activityBases = await filesService
@@ -99,7 +100,9 @@ export default ssr<AuthContext>(async (c) => {
     <AdminLayout
       c={c}
       ui="v2"
-      title={{ shares: v.shares, activity: v.activity, templates: v.templates, settings: v.settings }[location.view as "shares"] ?? v.storages}
+      title={
+        { shares: v.shares, activity: v.activity, templates: v.templates, settings: v.settings }[location.view as "shares"] ?? v.storages
+      }
     >
       <FilesAdmin
         nav={nav}
@@ -117,18 +120,23 @@ export default ssr<AuthContext>(async (c) => {
                 initial: initial.activity,
               }
             : location.view === "settings"
-            ? {
-                view: "settings",
-                configuration: initial.result.configuration,
-                availability: initial.result.availability,
-                root: initial.result.root,
-                issue: initial.result.issue,
-              }
-            : location.view === "templates"
-            ? { view: "templates", location, templates }
-            : location.view === "shares"
-            ? { view: "shares", location, shares: initial.shares ?? { items: [], next: null }, uploads: initial.uploads ?? { items: [], next: null } }
-            : { view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse, machines }
+              ? {
+                  view: "settings",
+                  configuration: initial.result.configuration,
+                  availability: initial.result.availability,
+                  root: initial.result.root,
+                  issue: initial.result.issue,
+                }
+              : location.view === "templates"
+                ? { view: "templates", location, templates }
+                : location.view === "shares"
+                  ? {
+                      view: "shares",
+                      location,
+                      shares: initial.shares ?? { items: [], next: null },
+                      uploads: initial.uploads ?? { items: [], next: null },
+                    }
+                  : { view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse, machines }
         }
       />
     </AdminLayout>

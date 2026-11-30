@@ -53,7 +53,11 @@ beforeAll(async () => {
       const url = new URL(request.url);
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
       if (url.pathname.startsWith("/api/")) {
-        sent.push({ method: request.method, path: url.pathname, body: request.method === "GET" ? null : await request.json().catch(() => null) });
+        sent.push({
+          method: request.method,
+          path: url.pathname,
+          body: request.method === "GET" ? null : await request.json().catch(() => null),
+        });
         return Response.json({ id: "op", state: "complete", path: "" });
       }
       const asset = assets.get(url.pathname.slice(1));

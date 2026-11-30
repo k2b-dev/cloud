@@ -1,6 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { SharePage, ShareView } from "../../contracts";
@@ -33,7 +33,14 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const [busy, setBusy] = createSignal(false);
   const revoke = async (share: ShareView) => {
     if (busy()) return;
-    if (!(await confirm({ title: t().revokeQuestion({ name: share.title }), description: t().revokeText, confirm: t().revoke, cancel: t().cancel })))
+    if (
+      !(await confirm({
+        title: t().revokeQuestion({ name: share.title }),
+        description: t().revokeText,
+        confirm: t().revoke,
+        cancel: t().cancel,
+      }))
+    )
       return;
     setBusy(true);
     try {
@@ -117,7 +124,10 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
               },
               ...(share().kind === "inbox"
                 ? [
-                    { label: t().limits, value: t().limitsValue({ file: f.bytes(share().maxFileSize), total: f.bytes(share().maxTotalSize) }) },
+                    {
+                      label: t().limits,
+                      value: t().limitsValue({ file: f.bytes(share().maxFileSize), total: f.bytes(share().maxTotalSize) }),
+                    },
                     { label: t().uploadedNames, value: share().showUploadNames ? t().namesShown : t().namesHidden },
                   ]
                 : []),
@@ -168,7 +178,11 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                     <td data-fit="">
                       <div class="fa-cell">
                         <Icon name={share.kind === "inbox" ? "upload" : "download"} label={kindWord(share)} />
-                        <a class="fa-open fa-ttl fa-trunc" href={href({ open: share.id })} aria-current={share.id === location().open ? "true" : undefined}>
+                        <a
+                          class="fa-open fa-ttl fa-trunc"
+                          href={href({ open: share.id })}
+                          aria-current={share.id === location().open ? "true" : undefined}
+                        >
                           {share.title}
                         </a>
                         <Show when={share.passwordProtected}>
@@ -181,10 +195,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                     </td>
                     <td class="fa-hide-det">
                       <div class="fa-cell">
-                        <Show
-                          when={share.createdByKind}
-                          fallback={<Avatar name={share.createdBy} decorative />}
-                        >
+                        <Show when={share.createdByKind} fallback={<Avatar name={share.createdBy} decorative />}>
                           <span class="fa-sign" data-kind="bot" aria-hidden="true">
                             <Icon name="robot" />
                           </span>
@@ -354,11 +365,20 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
             <Tabs
               label={t().shareTabs}
               items={[
-                { label: t().publicLinks, href: adminHref({ ...location(), view: "shares" }, { tab: undefined, open: undefined, after: undefined }), current: !uploadsTab() },
+                {
+                  label: t().publicLinks,
+                  href: adminHref({ ...location(), view: "shares" }, { tab: undefined, open: undefined, after: undefined }),
+                  current: !uploadsTab(),
+                },
                 {
                   label: t().unresolvedUploads,
                   // the count only while there are some; "50+" when the first page is full
-                  count: props.uploads.items.length > 0 ? (props.uploads.next ? `${props.uploads.items.length}+` : props.uploads.items.length) : undefined,
+                  count:
+                    props.uploads.items.length > 0
+                      ? props.uploads.next
+                        ? `${props.uploads.items.length}+`
+                        : props.uploads.items.length
+                      : undefined,
                   href: adminHref({ ...location(), view: "shares" }, { tab: "uploads", open: undefined, after: undefined }),
                   current: uploadsTab(),
                 },
