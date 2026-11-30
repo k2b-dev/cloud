@@ -23,6 +23,7 @@ import type { UserFilesCall } from "./activity";
 import { currentMachine, filesScope, machineActor } from "./machine-access";
 
 type Row = { id: string; name: string; description: string; filename: string; size: number; updated_at: Date };
+type AdminRow = Row & { access_names: string[] | string | null; access_count: number };
 const view = (row: Row): FileTemplate => ({
   id: row.id,
   name: row.name,
@@ -164,13 +165,41 @@ export function createTemplateService(files = filesService) {
           authenticatedOnly: sql`a.authenticated_only`,
         },
       });
-      const rows = await sql<
-        Row[]
-      >`SELECT ${fields()} FROM filesv2.templates t WHERE (${input.after ?? null}::uuid IS NULL OR t.id > ${input.after ?? null}::uuid)
+      // The administration also reads who may use each template: the first three names and the count, in the same
+      // statement (through the template_access primary key), never one request per row.
+      const rows = await sql<AdminRow[]>`SELECT ${fields()}${
+        administrative
+          ? sql`,
+        (SELECT COUNT(*)::int FROM filesv2.template_access ta WHERE ta.template_id = t.id) AS access_count,
+        COALESCE((SELECT json_agg(p.name) FROM (
+          SELECT COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, CASE WHEN a.authenticated_only THEN '*' END, '') AS name
+          FROM filesv2.template_access ta
+          JOIN auth.access a ON a.id = ta.access_id
+          LEFT JOIN auth.users u ON u.id = a.user_id
+          LEFT JOIN auth.groups g ON g.id = a.group_id
+          LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          WHERE ta.template_id = t.id
+          ORDER BY CASE WHEN a.group_id IS NOT NULL THEN 0 WHEN a.authenticated_only THEN 1 ELSE 2 END, 1
+          LIMIT 3
+        ) p), '[]'::json) AS access_names`
+          : sql`, NULL AS access_names, 0 AS access_count`
+      } FROM filesv2.templates t WHERE (${input.after ?? null}::uuid IS NULL OR t.id > ${input.after ?? null}::uuid)
       AND position(lower(${input.q}) in lower(t.name)) > 0
       AND (${administrative} OR EXISTS(SELECT 1 FROM filesv2.template_access ta JOIN auth.access a ON a.id=ta.access_id WHERE ta.template_id=t.id AND ${principal} AND a.permission IN ('read','write','admin')))
       ORDER BY t.id LIMIT 51`;
-      return { items: rows.slice(0, 50).map(view), next: rows.length > 50 ? rows[49]!.id : null };
+      const item = (row: AdminRow): FileTemplate =>
+        administrative
+          ? {
+              ...view(row),
+              access: {
+                names: (typeof row.access_names === "string" ? (JSON.parse(row.access_names) as string[]) : (row.access_names ?? [])).map(
+                  String,
+                ),
+                count: row.access_count,
+              },
+            }
+          : view(row);
+      return { items: rows.slice(0, 50).map(item), next: rows.length > 50 ? rows[49]!.id : null };
     },
     async get(call: UserFilesCall, id: string, administrative = false) {
       const actor = call.actor;

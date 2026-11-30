@@ -73,7 +73,8 @@ export async function loadCodeArea(input: {
     limits:
       sec === "limits"
         ? await attempt(async () => {
-            const entries = await buildEntries("core", locale);
+            // The registry read already resolves every group; select both Core and platform limits from it once.
+            const entries = await buildEntries(undefined, locale);
             return limitKeys.flatMap((key) => entries.filter((entry) => entry.key === key));
           })
         : null,
