@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-10-30
+updated: 2026-11-30
 ---
 
 # NATS operations
@@ -246,7 +246,8 @@ schedule point to that schedule.
 
 ## Alert on dead letters and broker health
 
-Configure health webhooks under **Observability → Alerts & webhooks**. The existing
+Configure health webhooks under **Observability → Alerts & webhooks**; [Alert webhooks](/en/docs/operations/alert-webhooks)
+explains their signatures and how a receiver verifies them. The existing
 `gateway.health_check_schedule` setting controls evaluation; its default is
 every five minutes. The webhook's scope, minimum status, change behavior, and
 repeat settings still apply.

@@ -25,6 +25,7 @@ Internal webhook targets require the operator to set `GATEWAY_OPS_WEBHOOK_ALLOWE
 - **Repeat interval:** An unresolved warning or error repeats only after the configured interval. The interval must be at least one minute and at most thirty days.
 - **Timeout:** The delivery timeout must be at least one and at most thirty seconds. A failed delivery updates the last error and the failure count of the webhook.
 - **Payload:** A GET delivery sends a ping request. A POST delivery sends JSON with the mode and the gateway health report for the scope.
+- **Signature:** Every delivery carries the Standard Webhooks headers `webhook-id`, `webhook-timestamp`, and `webhook-signature`, signed with the secret of the alert. Cloud shows the secret once, when the alert is created; **Renew secret** shows a new one, and the previous one also signs for 24 hours. The operations documentation, page **Alert webhooks**, shows how a receiver verifies them.
 :::
 
 :::info Know the limits of the diagnostics
