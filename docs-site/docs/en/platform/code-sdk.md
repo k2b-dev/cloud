@@ -389,7 +389,7 @@ Cloud's name stands there. A page is at most 128 KiB of HTML.
 ### The frame
 
 Cloud never serves the page as a document of its own origin. It puts the HTML
-into an `iframe` with `srcdoc` and `sandbox="allow-scripts allow-forms"`, so
+into an `iframe` with `srcdoc` and `sandbox="allow-scripts allow-forms allow-modals"`, so
 the page runs in an opaque origin: no Cloud cookie, storage or DOM, no popup,
 and no navigation of the Cloud window. Its policy comes before the page's
 first byte:
