@@ -15,10 +15,11 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, type JSX, on, Show } from "solid-js";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { Area, Availability, Configuration, PublicConfiguration, RootSummary } from "../../contracts";
 import { read } from "./actions";
+import { Disclosure, SettingRow, State } from "./drawing";
 import { filesAdminMessages } from "./messages";
 
 export type SettingsData = {
@@ -99,51 +100,25 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     }
   };
   const available = (area: Area) => area === "cloud" || props.availability.freeipaEnabled;
-  const filegateState = () =>
-    props.configuration.unreadable ? (
-      <span class="fa-state" data-tone="warn">
-        {t().defaults}
-      </span>
-    ) : props.issue || !props.root ? (
-      <span class="fa-state" data-tone="warn">
-        {t().notConnected}
-      </span>
-    ) : (
-      <span class="fa-state" data-tone="quiet">
-        {t().connected({ root: props.root.name })}
-      </span>
-    );
+  const filegateState = (): { tone: "warn" | "quiet"; text: string } =>
+    props.configuration.unreadable
+      ? { tone: "warn", text: t().defaults }
+      : props.issue || !props.root
+        ? { tone: "warn", text: t().notConnected }
+        : { tone: "quiet", text: t().connected({ root: props.root.name }) };
 
-  /** One setting row: name and hint on the left, the control at a fixed width on the right. */
-  const Row = (rowProps: { label: string; hint?: JSX.Element; control: JSX.Element; toggle?: boolean }) => (
-    <div class="fa-srow" data-switch={rowProps.toggle ? "" : undefined}>
-      <div>
-        <div class="fa-l">{rowProps.label}</div>
-        <Show when={rowProps.hint}>
-          <div class="fa-d">{rowProps.hint}</div>
-        </Show>
-      </div>
-      <div class="fa-ctl">{rowProps.control}</div>
-    </div>
-  );
   const Paths = (pathProps: { area: Area }) => (
-    <details class="fa-disc">
-      <summary>
-        <span class="fa-chev">
-          <Icon name="chevron-right" />
-        </span>
-        {t().paths}
-        <span class="fa-muted">
-          ·{" "}
-          {t().pathsSummary({
-            prefix: value()[pathProps.area].prefix,
-            homes: value()[pathProps.area].homes,
-            groups: value()[pathProps.area].groups,
-            archive: value()[pathProps.area].archive,
-          })}
-        </span>
-      </summary>
-      <Row
+    <Disclosure
+      chevron={<Icon name="chevron-right" />}
+      title={t().paths}
+      summary={t().pathsSummary({
+        prefix: value()[pathProps.area].prefix,
+        homes: value()[pathProps.area].homes,
+        groups: value()[pathProps.area].groups,
+        archive: value()[pathProps.area].archive,
+      })}
+    >
+      <SettingRow
         label={t().prefix}
         hint={t().prefixHint}
         control={
@@ -155,7 +130,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
           />
         }
       />
-      <Row
+      <SettingRow
         label={t().homesPath}
         hint={t().relativeHint}
         control={
@@ -167,7 +142,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
           />
         }
       />
-      <Row
+      <SettingRow
         label={t().groupsPath}
         hint={t().relativeHint}
         control={
@@ -179,7 +154,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
           />
         }
       />
-      <Row
+      <SettingRow
         label={t().archivePathSetting}
         hint={t().relativeHint}
         control={
@@ -191,7 +166,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
           />
         }
       />
-    </details>
+    </Disclosure>
   );
 
   return (
@@ -218,9 +193,11 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
             <section class="fa-sec" aria-labelledby="fa-set-filegate">
               <div class="fa-sec-h">
                 <h2 id="fa-set-filegate">{t().filegate}</h2>
-                <span class="fa-stline">{filegateState()}</span>
+                <span class="fa-stline">
+                  <State tone={filegateState().tone}>{filegateState().text}</State>
+                </span>
               </div>
-              <Row
+              <SettingRow
                 label={t().address}
                 hint={t().filegateAddressHint}
                 control={
@@ -234,7 +211,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 label={t().token}
                 hint={
                   props.configuration.unreadable
@@ -262,7 +239,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                 <h2 id="fa-set-cloud">{t().cloudStorages}</h2>
               </div>
               <p class="fa-lead">{t().cloudStoragesLead}</p>
-              <Row
+              <SettingRow
                 toggle
                 label={t().active}
                 hint={available("cloud") ? undefined : t().areaUnavailable}
@@ -276,7 +253,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 label={t().root}
                 hint={t().rootHint}
                 control={
@@ -288,7 +265,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 toggle
                 label={t().autoCreate}
                 hint={t().autoCreateHint}
@@ -302,7 +279,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 toggle
                 label={t().autoArchive}
                 hint={t().autoArchiveHint}
@@ -323,7 +300,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                 <h2 id="fa-set-freeipa">{t().freeipaStorages}</h2>
               </div>
               <p class="fa-lead">{t().freeipaStoragesLead}</p>
-              <Row
+              <SettingRow
                 toggle
                 label={t().active}
                 hint={available("freeipa") ? undefined : t().areaUnavailable}
@@ -337,7 +314,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 label={t().root}
                 hint={t().freeipaRootHint}
                 control={
@@ -349,7 +326,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 toggle
                 label={t().freeipaAutoCreate}
                 hint={t().freeipaAutoCreateHint}
@@ -374,7 +351,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   </span>
                 </span>
               </div>
-              <Row
+              <SettingRow
                 label={t().address}
                 hint={t().collaboraAddressHint}
                 control={
@@ -388,7 +365,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   />
                 }
               />
-              <Row
+              <SettingRow
                 label={t().documentFormat}
                 control={
                   <Select
@@ -410,7 +387,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   {t().internalAddresses}
                   <span class="fa-muted">· {t().internalSummary}</span>
                 </summary>
-                <Row
+                <SettingRow
                   label={t().internalUrl}
                   hint={t().internalUrlHint}
                   control={
@@ -424,7 +401,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                     />
                   }
                 />
-                <Row
+                <SettingRow
                   label={t().wopiOrigin}
                   hint={t().wopiOriginHint}
                   control={
@@ -444,7 +421,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
               <div class="fa-sec-h">
                 <h2 id="fa-set-activity">{t().activity}</h2>
               </div>
-              <Row
+              <SettingRow
                 label={t().activityKeep}
                 hint={t().activityKeepHint}
                 control={

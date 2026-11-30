@@ -238,31 +238,22 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       whatLabel,
       now: props.now,
     });
-  const sign = (entry: ActivityEntry) => {
+  /** Who acted, as a face to draw: a person's name, or the sign of a service and its tone. */
+  const signOf = (entry: ActivityEntry): { person?: string; icon: string; tone?: "warn" } => {
     const actor = actorOf(entry, h(), env());
-    if (actor.kind === "person" || actor.kind === "delegate") return <Avatar name={actor.person?.name ?? actor.label} decorative />;
-    return (
-      <span class="fa-sign" data-kind={actor.kind === "observed" ? "warn" : undefined} aria-hidden="true">
-        <Icon name={(actor.icon ?? "ti ti-user").replace(/^ti ti-/, "")} />
-      </span>
-    );
+    return {
+      person: actor.kind === "person" || actor.kind === "delegate" ? (actor.person?.name ?? actor.label) : undefined,
+      icon: (actor.icon ?? "ti ti-user").replace(/^ti ti-/, ""),
+      tone: actor.kind === "observed" ? "warn" : undefined,
+    };
   };
-  const what = (row: ReturnType<typeof rows>[number]) => {
-    const word = adminWhat(row, a());
-    if (row.lead.action === "item.purge")
-      return (
-        <span class="fa-state" data-tone="bad">
-          {word}
-        </span>
-      );
-    if (row.lead.action === "item.differs" || row.lead.action === "item.missing")
-      return (
-        <span class="fa-state" data-tone="warn">
-          {word}
-        </span>
-      );
-    return word;
-  };
+  /** The tone of what happened: a final deletion is bad, a deviation waits. */
+  const whatTone = (row: ReturnType<typeof rows>[number]) =>
+    row.lead.action === "item.purge"
+      ? "bad"
+      : row.lead.action === "item.differs" || row.lead.action === "item.missing"
+        ? "warn"
+        : undefined;
   const baseOf = (row: ReturnType<typeof rows>[number]) => {
     const base = entryBase(row.lead, byBinding());
     return base ? adminBaseLabel(base, a(), locale()) : a().unknownBase;
@@ -399,11 +390,28 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                                 </td>
                                 <td data-fit="">
                                   <div class="fa-cell">
-                                    {sign(row.lead)}
+                                    <Show
+                                      when={signOf(row.lead).person}
+                                      fallback={
+                                        <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                          <Icon name={signOf(row.lead).icon} />
+                                        </span>
+                                      }
+                                    >
+                                      {(name) => <Avatar name={name()} decorative />}
+                                    </Show>
                                     <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
                                   </div>
                                 </td>
-                                <td>{what(row)}</td>
+                                <td>
+                                  <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
+                                    {(tone) => (
+                                      <span class="fa-state" data-tone={tone()}>
+                                        {adminWhat(row, a())}
+                                      </span>
+                                    )}
+                                  </Show>
+                                </td>
                                 <td data-fit="">
                                   <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
                                 </td>
@@ -431,7 +439,16 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                       <For each={group.rows}>
                         {(row) => (
                           <div class="fa-prow">
-                            {sign(row.lead)}
+                            <Show
+                              when={signOf(row.lead).person}
+                              fallback={
+                                <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                  <Icon name={signOf(row.lead).icon} />
+                                </span>
+                              }
+                            >
+                              {(name) => <Avatar name={name()} decorative />}
+                            </Show>
                             <div class="fa-pb">
                               <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
                               <div class="fa-l2">
