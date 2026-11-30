@@ -5,6 +5,8 @@ export const CODE_REQUEST_LIMITS = Object.freeze({
   bodyBytes: 8 * 1024,
   publicBodyBytes: 4 * 1024,
   responseBytes: 128 * 1024,
+  // Half the response envelope leaves room for base64 expansion and the lease proof.
+  fileChunkBytes: 64 * 1024,
   urlBytes: 2048,
   publicPerMinute: 20,
 });

@@ -22,6 +22,7 @@ const csrf = "session-bound";
 
 type Seen = { method: string; path: string; csrf: string | null; marker: string | null; body: string };
 /** `scripts`: the route's script grant. Most tests drive the page with its own scripts, so they run with it. */
+let failDownload: (() => void) | undefined;
 const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] as string[], scripts: true };
 /** The kit as hosting names it, from the files this test built. */
 let kit: CodeFrameKit;
@@ -131,13 +132,52 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
         marker: request.headers.get("X-Code-Page"),
         body: await request.text(),
       });
+      if (path === "/big.csv") return new Response("x".repeat(1024 * 1024));
+      if (path === "/failed.csv")
+        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/_download/failed` } });
+      if (path === "/_download/failed") {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(65536));
+            },
+            pull(controller) {
+              return new Promise<void>((resolve) => {
+                failDownload = () => {
+                  controller.error(new Error("code_file_size_limit"));
+                  resolve();
+                };
+              });
+            },
+          }),
+          { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=failed.csv" } },
+        );
+      }
       if (path === "/data") return Response.json({ rows: [{ name: "<b>Chair</b>" }] });
       if (path === "/echo") return Response.json({ method: request.method, body: state.seen.at(-1)!.body });
       // A file, as hosting answers c.file: always an attachment.
-      if (path === "/export.csv")
-        return new Response("item,total\nChair,2\n", {
-          headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename*=UTF-8''orders%20export.csv" },
-        });
+      if (path === "/export.csv" && request.headers.get("X-Code-Page") === "frame")
+        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/_download/export` } });
+      if (path === "/_download/export") {
+        let row = 0;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("id;name\n"));
+            },
+            pull(controller) {
+              let text = "";
+              const end = Math.min(100_000, row + 1000);
+              for (; row < end; row++) text += `${row};Inventory ${row}\n`;
+              controller.enqueue(new TextEncoder().encode(text));
+              if (row === 100_000) controller.close();
+            },
+          }),
+          {
+            headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename*=UTF-8''orders%20export.csv" },
+          },
+        );
+      }
       if (path === "/moved") return Response.redirect(new URL(`/code/${codeId}/second`, url), 303);
       if (path === "/refuse") return Response.json({ code: "code_csrf_required" }, { status: 403 });
       // Elsewhere on the Cloud: a side panel app's route, and a same-origin redirect into another Code.
@@ -186,7 +226,7 @@ const open = async (home: string): Promise<{ page: Page; frame: () => Frame }> =
 };
 /** Waits for a text in the page's frame, across the frame being replaced by the next page. */
 const textIn = async (frame: () => Frame, selector: string, text: string, timeout = 5000) => {
-  for (const started = Date.now(); Date.now() - started < timeout; await Bun.sleep(100))
+  for (const started = performance.now(); performance.now() - started < timeout; await Bun.sleep(100))
     if (
       (await frame()
         ?.textContent(selector, { timeout: 200 })
@@ -373,8 +413,42 @@ test("a link to a file route saves the file under the route's name", async () =>
   try {
     const download = page.waitForEvent("download");
     await frame().click("#export");
-    expect((await download).suggestedFilename()).toBe("orders export.csv");
+    const saved = await download;
+    expect(saved.suggestedFilename()).toBe("orders export.csv");
+    expect(await saved.failure()).toBeNull();
+    const path = await saved.path();
+    expect(path).not.toBeNull();
+    expect((await Bun.file(path!).text()).split("\n")).toHaveLength(100_002);
+    expect(state.seen.filter((request) => request.path === "/export.csv")).toHaveLength(1);
+    expect(state.seen.some((request) => request.path === "/_download/export")).toBe(true);
     expect(await page.locator("iframe").first().getAttribute("title")).toBe("Export");
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("a file failure after headers is a failed native download", async () => {
+  const { page, frame } = await open('<title>Export</title><a id="export" href="./failed.csv">Export</a>');
+  try {
+    const pending = page.waitForEvent("download");
+    await frame().click("#export");
+    const download = await pending;
+    expect(failDownload).toBeDefined();
+    failDownload!();
+    expect(await download.failure()).not.toBeNull();
+  } finally {
+    failDownload?.();
+    failDownload = undefined;
+    await page.close();
+  }
+}, 20_000);
+
+test("a page fetch of a large file fails with the existing answer bound", async () => {
+  const { page, frame } = await open(
+    '<title>Fetch</title><p id="out"></p><script type="module">document.getElementById("out").textContent = await fetch("./big.csv").then(() => "unexpected success", error => error.message);</script>',
+  );
+  try {
+    await textIn(frame, "#out", "code_answer_too_large");
   } finally {
     await page.close();
   }

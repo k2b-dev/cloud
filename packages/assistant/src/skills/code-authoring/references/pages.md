@@ -24,6 +24,12 @@ routes always get `null`, including for signed-in visitors.
 - Read data on the server and check `c.user` there. The browser is for interaction: filtering what is shown,
   charts, downloads, asking before an action.
 - Plain links and forms need no script. Reach for `fetch("./…")` only when the page updates part of itself.
+- For a large file, link to an own route that returns `c.file(stream, { name, type })`.
+  Start from [Inventarliste als CSV](template-inventory-csv.md) or [DATEV-Export für September](template-datev-export.md).
+  A stream can be a `ReadableStream`, an async iterable or an iterable of text/byte chunks. Cloud downloads it
+  through the browser without passing bytes into the frame or running the route twice. Keep the source paginated;
+  the operator's file-byte, wall-clock and SDK-call limits apply. A failed stream fails the download.
+  `fetch("./export.csv")` still reads a bounded answer and rejects oversized files with `code_answer_too_large`.
 - Write own addresses relative to the page: `./orders`, `../`. An address that starts with `/` names the Cloud's
   root, outside this Code, and leads nowhere.
 - Add a GET test case for every page, and fix every `error` in its `page.findings` before you submit

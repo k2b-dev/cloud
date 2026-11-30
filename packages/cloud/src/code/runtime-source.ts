@@ -242,6 +242,48 @@ const inlineJson = value => {
   if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
   return htmlValue(text.replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"));
 };
+// One transport chunk, independent of file size. Pulling the next chunk advances the source.
+function fileStream(body) {
+  const reader = body instanceof ReadableStream ? body.getReader() : null;
+  let released = false;
+  const closeReader = async () => {
+    if (!reader || released) return;
+    released = true;
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  };
+  const source = reader ? { async *[Symbol.asyncIterator]() {
+    try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
+    finally { await closeReader(); }
+  } } : body;
+  const chunks = (async function* () {
+    let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
+    for await (const value of source) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array))
+        throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
+      // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
+      const parts = typeof value === "string" ? (function* () {
+        for (let start = 0; start < value.length;) {
+          let end = Math.min(start + 16384, value.length);
+          if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+          yield new TextEncoder().encode(value.slice(start, end)); start = end;
+        }
+      })() : [value];
+      for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {
+        const size = Math.min(buffer.length - used, bytes.length - offset);
+        buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
+        if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      }
+    }
+    if (used) yield buffer.subarray(0, used);
+  })();
+  return new ReadableStream({
+    async pull(controller) {
+      try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
+      catch (error) { controller.error(error); }
+    },
+    async cancel() { await closeReader(); await chunks.return(); },
+  }, { highWaterMark: 0 });
+}
 const __codeSdk = Object.freeze({
   html, raw, inlineJson,
   namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
@@ -277,12 +319,11 @@ const __codeSdk = Object.freeze({
         file: (body, options = {}) => {
           const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
           const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
-          const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
-          if (!bytes) throw new CodeError("code_file_body", 500, "c.file takes text, a Uint8Array or an ArrayBuffer.");
-          if (bytes.byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
-          let binary = "";
-          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-          return output({ kind: "file", status: 200, name, type, body: btoa(binary) });
+          const bytes = body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          const source = bytes ? [bytes] : typeof body === "string" ? [body] : body;
+          if (!source || !(source instanceof ReadableStream) && typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function")
+            throw new CodeError("code_file_body", 500, "c.file takes text, bytes or a stream of text and bytes.");
+          return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
         },
       };
       const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");

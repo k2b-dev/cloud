@@ -211,6 +211,23 @@ export const CODE_SETTINGS = {
       translations: { de: { label: "Wanduhr je Lauf (ms)", description: "Maximale verstrichene Zeit eines Code-Versuchs." } },
     },
   },
+  "core.code.file_bytes": {
+    kind: "number",
+    integer: true,
+    min: 1,
+    max: Number.MAX_SAFE_INTEGER,
+    default: 300 * 1024 * 1024,
+    label: "File download bytes per run",
+    description: "Maximum generated file bytes. Default budget: 1 MiB/s for the default five-minute wall clock.",
+    presentation: {
+      translations: {
+        de: {
+          label: "Dateidownload je Lauf (Bytes)",
+          description: "Maximale Dateigröße. Standardbudget: 1 MiB/s für fünf Minuten Laufzeit.",
+        },
+      },
+    },
+  },
   "core.code.database_bytes": {
     kind: "number",
     integer: true,

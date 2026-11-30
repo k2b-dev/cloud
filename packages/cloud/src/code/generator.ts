@@ -1,3 +1,4 @@
+import { DatevCsvHeaderSchema, DatevPostingSchema, datevCsv } from "@k2b/stdlib/finance";
 import { z } from "zod";
 import { stableJsonValue } from "../_internal/capability-schemas";
 import { type CapabilityManifest, CLOUD_RESOURCE_ID_MAX_LENGTH, CloudResourceRefSchema } from "../contracts/capabilities";
@@ -162,6 +163,16 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
   ];
   const methods = new Map<CodeSdkOperation, string>();
   const shapes = { types: new Map<string, string>(), names: new Set<string>() };
+  const datevHeader = schemaTypes(z.toJSONSchema(DatevCsvHeaderSchema), "DatevCsvHeader", [], shapes);
+  const datevPosting = schemaTypes(z.toJSONSchema(DatevPostingSchema), "DatevPosting", [], shapes);
+  declarations.push(
+    ...datevHeader.declarations,
+    ...datevPosting.declarations,
+    `export type DatevCsvHeader = ${datevHeader.type};`,
+    `export type DatevPosting = ${datevPosting.type};`,
+    "export type CodeDatevCsv = { header: string; row(row: DatevPosting): string };",
+    "export declare function datevCsv(header: DatevCsvHeader): CodeDatevCsv;",
+  );
   // Selecting other apps must not change the canonical exported alias for an operation.
   const rootsByApp = new Map<string, Map<string, string>>();
   // Preserve the app boundary and every path separator. Encoding raw hyphens and
@@ -313,6 +324,10 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   if (options.mode !== "code_run") declarations.push("export declare const db: CodeDatabase;");
   declarations.push("export declare const logger: CodeLogger;");
   const runtimeExports = [
+    // Canonicalize the dependency-free formatter so source and bundled generators produce the same SDK hash.
+    new Bun.Transpiler({ loader: "js", minifyWhitespace: true }).transformSync(
+      `export const datevCsv = ${datevCsv.toString().replace(/^function\s+\w+\(/, "function (")};`,
+    ),
     "export const { html, raw, inlineJson } = __codeSdk;",
     "export const logger = __codeSdk.logger;",
     "export const secrets = __codeSdk.secrets;",
@@ -366,6 +381,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     appMethods: manifest.appMethods,
     events: manifest.events.map(({ type, version, place }) => ({ type, version, place })),
     htmlBytes: CODE_REQUEST_LIMITS.responseBytes,
+    fileChunkBytes: CODE_REQUEST_LIMITS.fileChunkBytes,
     databaseMessages: CODE_DATABASE_MESSAGES,
   };
   return {

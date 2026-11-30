@@ -37,7 +37,7 @@ describe("request idle timeout", () => {
     }
   }, 30_000);
 
-  test.each([0, -1, 1.5, NaN, Infinity, REQUEST_IDLE_TIMEOUT_MAX_SECONDS + 1])("rejects an invalid timeout: %s", async (seconds) => {
+  test.each([-1, 1.5, NaN, Infinity, REQUEST_IDLE_TIMEOUT_MAX_SECONDS + 1])("rejects an invalid timeout: %s", async (seconds) => {
     const app = new Hono();
     app.onError((error, c) => {
       expect(error).toBeInstanceOf(RangeError);
@@ -52,6 +52,7 @@ describe("request idle timeout", () => {
 
   test("is a no-op without a Bun server", async () => {
     const app = new Hono().get("/", (c) => {
+      setRequestTimeout(c, 0);
       setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
       setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
       return c.text("ok");

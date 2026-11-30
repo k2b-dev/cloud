@@ -153,15 +153,6 @@ export default function CodePageFrame(props: {
       shownAt = location.href;
       host.dispatchEvent(new CustomEvent(CODE_PAGE_CHANGED_EVENT));
     };
-    /** Saves a file a route answered with, under the name the route gave it. */
-    const save = async (response: Response) => {
-      const name = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([await read(response)], { type: response.headers.get("Content-Type") ?? "" }));
-      link.download = name ? decodeURIComponent(name) : "download";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 0);
-    };
 
     /** A link, a form or a navigation of the page: its own route's answer is the next page, or a file to save. */
     const navigate = async (message: Request, mode: "push" | "replace" = "push") => {
@@ -191,7 +182,16 @@ export default function CodePageFrame(props: {
       const ticket = ++generation;
       try {
         const response = await send(target.url, message, "frame");
-        if (/^attachment/i.test(response.headers.get("Content-Disposition") ?? "")) return void (await save(response));
+        const download = response.headers.get("X-Code-Download");
+        if (download) {
+          const url = resolveFrameTarget(props.codeId, location.origin, absolute(download));
+          if (url?.kind !== "own") throw new Error("code_request_refused");
+          const link = document.createElement("a");
+          link.href = url.url;
+          link.download = "";
+          link.click();
+          return;
+        }
         const body = new TextDecoder().decode(await read(response));
         if (response.headers.get("X-Code-Page") === "frame") {
           const answer = FrameAnswerSchema.parse(JSON.parse(body));
@@ -232,8 +232,8 @@ export default function CodePageFrame(props: {
           response.headers.get("X-Code-Answer") === "html" ? "text/html; charset=utf-8" : (response.headers.get("Content-Type") ?? "");
         const value = { status: response.status, url: answered, redirected: response.redirected, contentType, body: body.buffer };
         if (port === active) port.postMessage({ type: "result", id: message.id, value }, [body.buffer]);
-      } catch {
-        refuse("code_request_failed");
+      } catch (error) {
+        refuse(error instanceof Error && error.message === "code_answer_too_large" ? "code_answer_too_large" : "code_request_failed");
       } finally {
         aborts.delete(message.id);
         requests--;

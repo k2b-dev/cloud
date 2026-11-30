@@ -478,7 +478,10 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
         await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
     }
     await settleRun(claims.runId, outcome, limits, db);
+    if (run?.trigger === "path" && outcome !== "succeeded")
+      await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id=${claims.runId}::uuid`;
   });
+  if (outcome !== "succeeded") await (await import("./file-channel")).closeCodeFile(claims.runId);
   aiLive.wake();
 }
 /** Bounded crash recovery runs on every Core replica; SKIP LOCKED permits safe competing reconcilers. */

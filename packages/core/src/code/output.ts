@@ -259,8 +259,7 @@ function withDrops(state: State, dropped: { lines: number; bytes: number }): Cod
  * still require the app proof and durable lease check. No JWT/JWKS/settings read
  * belongs here. CAS fences racing replicas, generations and terminal settlement.
  */
-export async function receiveCodeOutput(proof: RunnerLeaseProof, raw: CodeOutputBatch) {
-  const batch = CodeOutputBatchSchema.parse(raw);
+export async function requireCodeOutputLease(proof: RunnerLeaseProof) {
   const previous = await redis.get(key(proof.runId));
   if (!previous) throw new RunnerLeaseLostError();
   const state = StateSchema.parse(JSON.parse(previous));
@@ -274,6 +273,12 @@ export async function receiveCodeOutput(proof: RunnerLeaseProof, raw: CodeOutput
     Math.min(expires, Math.floor(state.deadlineAt / 1000) * 1000) <= now
   )
     throw new RunnerLeaseLostError();
+  return { state, previous };
+}
+export async function receiveCodeOutput(proof: RunnerLeaseProof, raw: CodeOutputBatch) {
+  const batch = CodeOutputBatchSchema.parse(raw);
+  const { state, previous } = await requireCodeOutputLease(proof);
+  const now = Date.now();
   const claims = { runId: proof.runId, generation: proof.generation, codeId: state.codeId };
   if (batch.seq <= state.inputSeq) return;
   const limited = state.lastAt > 0 && now - state.lastAt < CODE_OUTPUT_INTERVAL_MS;

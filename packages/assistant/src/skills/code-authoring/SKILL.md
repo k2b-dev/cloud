@@ -219,6 +219,8 @@ the real checker. Adapt names, IDs and texts; keep the structure.
 | Template | Owner | What it shows |
 | --- | --- | --- |
 | [Dashboard page](references/template-dashboard-page.md) | mailbox | Key figures, a chart and a table from live Mail data; reloads after new mail |
+| [Inventarliste als CSV](references/template-inventory-csv.md) | personal | A link downloads a streamed inventory CSV |
+| [DATEV-Export für September](references/template-datev-export.md) | personal | A link downloads September postings as streamed DATEV CSV |
 | [Form app](references/template-form-app.md) | personal | Form with validation that creates a Space task, confirmation page |
 | [Survey](references/template-survey.md) | personal | Public form without the Cloud layout that files each answer as a Space task |
 | [Table with filters](references/template-table-filters.md) | personal | A table with a search in the address, a quick filter in the browser and a CSV export |

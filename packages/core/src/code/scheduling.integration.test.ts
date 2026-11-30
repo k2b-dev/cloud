@@ -35,9 +35,10 @@ import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
 import { createCodeBridgeHost, requireCodeRunFence } from "./bridge";
 import { claimCodeWork } from "./dispatch";
+import { closeCodeFile, codeFileBody, openCodeFile, receiveCodeFile } from "./file-channel";
 import { receiveCodeOutput, replayCodeOutput } from "./output";
 import * as ownerTransport from "./owner-transport";
-import { codeRequestVersion, requestCodeRoute } from "./requests";
+import { codeRequestVersion, finishCodeRequest, requestCodeRoute } from "./requests";
 import {
   claimCodeJob,
   completeCodeJob,
@@ -136,12 +137,15 @@ suiteFor(
     route = false,
     reply: "json" | "page" | "invalid" = "json",
     once?: { at: string; timeZone?: string } | { cron: string; timeZone?: string },
+    sourceOverride?: string,
   ) {
     const codeId = `c_c13${String(++ordinal).padStart(5, "0")}`;
     const files = { "code.ts": "fixture" },
-      bundle = route
-        ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"html",status:200,body:"<title>Fixture</title><p>Hello</p>"}' : '{kind:"html",status:201,body:"<p>Not a checked answer</p>"}'}; } export {page as "route:GET:/"};`
-        : "export async function weekly() {}";
+      bundle =
+        sourceOverride ??
+        (route
+          ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"html",status:200,body:"<title>Fixture</title><p>Hello</p>"}' : '{kind:"html",status:201,body:"<p>Not a checked answer</p>"}'}; } export {page as "route:GET:/"};`
+          : "export async function weekly() {}");
     const manifest: CodeCheckedVersionManifest = {
       version: 1,
       entry: "code.ts",
@@ -298,6 +302,51 @@ suiteFor(
     }
   });
 
+  test("file deadline exhaustion is recorded as a wall-clock failure", async () => {
+    const code = await fixture();
+    await enqueueMany(code, 1);
+    const lease = await take();
+    await sql`UPDATE code.runs SET trigger='path',deadline_at=clock_timestamp()-interval '1 millisecond' WHERE id=${lease.runId}::uuid`;
+    await finishCodeRequest(lease.runId, true);
+    expect(await state(lease.runId)).toMatchObject({ state: "failed", outcome: "wall_clock_limit" });
+  });
+
+  test("file chunk acknowledgement has a zero-statement SQL budget", async () => {
+    const code = await fixture();
+    await enqueueMany(code, 1);
+    const lease = await take();
+    const proof = { runId: lease.runId, generation: lease.generation, token: lease.token };
+    await openCodeFile(lease.runId, lease.deadlineAt, 1024 * 1024);
+    await receiveCodeFile(
+      { ...proof, seq: 0, calls: 0, head: { kind: "file", status: 200, name: "x.csv", type: "text/csv", body: "" } },
+      AbortSignal.timeout(2000),
+    );
+    const body = codeFileBody({
+      file: { runId: lease.runId, deadlineAt: lease.deadlineAt, calls: 0 },
+      signal: AbortSignal.timeout(2000),
+      authorize: async () => {},
+      settled: async () => {},
+      finish: async () => {},
+    });
+    const reader = body.getReader();
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const sending = receiveCodeFile(
+          { ...proof, seq: 1, calls: 0, chunk: Buffer.alloc(65536, 65).toString("base64") },
+          AbortSignal.timeout(2000),
+        );
+        expect((await reader.read()).value?.byteLength).toBe(65536);
+        await sending;
+      });
+      expect(statements).toEqual([]);
+    } finally {
+      await reader.cancel();
+      await closeCodeFile(lease.runId);
+      await meter.close();
+    }
+  });
+
   test("SQL budget of runner job setup and heartbeat", async () => {
     await sql`INSERT INTO code.jobs(kind,owner_id,input,input_bytes,output_bytes,deadline_at)
       VALUES('check',${owner}::uuid,'{}',2,1024,clock_timestamp()+interval '1 minute')`;
@@ -424,6 +473,144 @@ suiteFor(
         setSystemTime(slot);
       }
     }, 15_000);
+  for (const mode of ["complete", "limit", "cancel"] as const)
+    test(`file stream: ${mode}, through SDK, Runner and hosting`, async () => {
+      const { mkdtempSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const { Hono } = await import("hono");
+      const server = await import("@k2b/cloud/server");
+      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      const root = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
+      registerSsrTestPlugin({ dev: true, rootDir: root });
+      const { createCodeHostingRoutes } = await import("./hosting");
+      const sdk = generateCodeSdk([], { mode: "personal" });
+      const bundle =
+        sdk.runtime +
+        String.raw`
+let produced = 0;
+app.get("/", c => c.file((async function* () {
+  yield "id;name\r\n";
+  for (let i = 0; i < 100000; i++) { produced++; yield i + ";Inventory " + i + "\r\n"; }
+})(), { name: "inventory.csv", type: "text/csv" }));
+export async function fileRoute(input, cloud) { __codeSdk.bind(cloud); return __codeSdk.run("route:GET:/", input); }
+export { fileRoute as "route:GET:/" };
+export const count = () => produced;
+`;
+      const code = await fixture(owner, false, true, "json", undefined, bundle);
+      if (mode === "limit") overrides.set("core.code.file_bytes", 65536);
+      const rate = spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
+        id,
+        check: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
+        checkOrThrow: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
+      }));
+      const registry = spyOn(cloud, "getApp").mockResolvedValue(null);
+      let largest = 0,
+        requests = 0,
+        producedAtFirstByte = 0;
+      const engine = new FixtureEngine(async () => {});
+      const bridge: RunnerBridge = {
+        configure: async () => ({
+          slots: 1,
+          pollMs: 1000,
+          retryMs: 1,
+          transportMs: 1000,
+          bundleBytes: 1024 * 1024,
+          cacheBytes: 1024 * 1024,
+          bridgeBytes: 256 * 1024,
+          bridgeConcurrency: 1,
+          processMemoryBytes: 128 * 1024 * 1024,
+        }),
+        fetch: (request, signal) => fetchCodeRuns(request, signal, { queue, sign }),
+        bundle: async () => bundle,
+        heartbeat: async (proof) => heartbeatCodeRun((await verifyCodeRunToken(proof.token, { issuer, key, now: new Date() }))!),
+        complete: async (proof) =>
+          completeCodeRun((await verifyCodeRunToken(proof.token, { issuer, key, now: new Date() }))!, proof.outcome, proof.response),
+        output: (proof) => receiveCodeOutput(proof, proof.batch),
+        file: async (proof, signal) => {
+          if (proof.chunk) largest = Math.max(largest, Buffer.from(proof.chunk, "base64").byteLength);
+          await receiveCodeFile(proof, signal);
+        },
+        call: async () => ({ ok: false, error: { code: "fixture_no_calls" } }),
+      };
+      const app = new Hono<import("@k2b/cloud/server").AuthContext>();
+      app.use("*", async (c, next) => {
+        c.set("actor", { kind: "user", user: person(owner) });
+        c.set("accessSubject", { type: "user", userId: owner });
+        c.set("credentialKind", "session");
+        c.set("sessionToken", c.req.header("X-Test-Session") ?? "file-fixture");
+        return next();
+      });
+      app.route(
+        "/",
+        createCodeHostingRoutes({
+          version: codeRequestVersion,
+          request: async (input) => {
+            requests++;
+            return requestCodeRoute(input);
+          },
+        }),
+      );
+      const publisher = createCodeRunOutbox(() => queue);
+      const runner = new Runner(bridge, engine, () => {});
+      const [clock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+      setSystemTime(clock!.now);
+      publisher.start();
+      const running = runner.start();
+      const cancel = new AbortController();
+      const cancelTimer = setTimeout(() => cancel.abort(), 20_000);
+      try {
+        const response = await app.request(`/code/${code.codeId}/`, { headers: { "X-Code-Page": "frame" }, signal: cancel.signal });
+        expect(response.status).toBe(204);
+        const url = response.headers.get("X-Code-Download");
+        expect(url).toStartWith(`/code/${code.codeId}/_download/`);
+        expect((await app.request(url!, { headers: { "X-Test-Session": "other-session" } })).status).toBe(404);
+        const download = await app.request(url!, { signal: cancel.signal });
+        expect(download.headers.get("Content-Disposition")).toContain("inventory.csv");
+        expect((await app.request(url!)).status).toBe(404);
+        const reader = download.body!.getReader();
+        const first = await reader.read();
+        expect(first.done).toBe(false);
+        const runId = (await sql<{ id: string }[]>`SELECT id FROM code.runs WHERE code_id=${code.codeId}`)[0]!.id;
+        const module = await import(`data:text/javascript;base64,${Buffer.from(bundle + "\n// " + runId).toString("base64")}`);
+        producedAtFirstByte = module.count();
+        expect(producedAtFirstByte).toBeLessThan(100000);
+        expect((await state(runId)).state).toBe("running");
+        if (mode === "cancel") {
+          await reader.cancel();
+        } else if (mode === "limit") {
+          await expect(reader.read()).rejects.toThrow();
+        } else {
+          let lines = new TextDecoder().decode(first.value).split("\n").length - 1;
+          while (true) {
+            const part = await reader.read();
+            if (part.done) break;
+            lines += new TextDecoder().decode(part.value).split("\n").length - 1;
+          }
+          expect(lines).toBe(100001);
+          expect(module.count()).toBe(100000);
+        }
+        expect(largest).toBeLessThanOrEqual(65536);
+        expect(requests).toBe(1);
+        runner.stop();
+        await running;
+        const run = await state(runId);
+        expect(run.state).toBe(mode === "complete" ? "succeeded" : mode === "cancel" ? "cancelled" : "failed");
+        const [row] = await sql<{ input: unknown; output: unknown }[]>`SELECT input,output FROM code.runs WHERE id=${runId}::uuid`;
+        expect(row).toEqual({ input: null, output: null });
+      } finally {
+        clearTimeout(cancelTimer);
+        cancel.abort();
+        runner.stop();
+        await running;
+        await publisher.stop();
+        rate.mockRestore();
+        registry.mockRestore();
+        rmSync(root, { recursive: true, force: true });
+        setSystemTime(slot);
+      }
+    }, 30000);
+
   test("harden visitor cancellation with a frozen, retained output window", async () => {
     const code = await fixture(owner, false, true);
     const cancel = new AbortController();

@@ -19,8 +19,9 @@ export type {
   CamtXmlElement,
 } from "./camt-types";
 export type { FinanceError, FinanceIssue, FinanceResult } from "./common";
-export { type DatevFile, datev } from "./datev";
+export { type DatevFile, datev, datevCsv } from "./datev";
 export type { DatevBatch, DatevHeader, DatevPosting } from "./datev-contracts";
+export { DatevCsvHeaderSchema, DatevPostingSchema } from "./datev-contracts";
 export { type DatevXmlFile, type DatevXmlFileDocument, datevXml } from "./datev-xml";
 export type {
   DatevXmlAccountsPayable,

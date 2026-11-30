@@ -1178,3 +1178,98 @@ describe("revalidation and client opt-out", () => {
     );
   });
 });
+
+test.each(["complete", "cancel", "error", "deadline"] as const)("Code file idle timeout follows stream lifetime: %s", async (mode) => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const timers: number[] = [];
+  const source = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        expect(init?.timeout).toBe(false);
+        return new Response(new ReadableStream<Uint8Array>({ start: (c) => source.resolve(c) }), {
+          headers: {
+            "Content-Disposition": "attachment; filename=export.csv",
+            // real clock: this is a live transport deadline, not exported fixture data.
+            "X-Code-File-Deadline": String(Date.now() + (mode === "deadline" ? 30 : 25000)),
+            "Cache-Control": "no-transform",
+          },
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const response = await proxyRequest(
+      new Request("http://cloud.test/code/c_export/inventory.csv"),
+      buildRouteTable([{ prefix: "/", appId: "core", baseUrl: "http://core" }]),
+      createProxyStats(),
+      () => {},
+      null,
+      (_req, seconds) => timers.push(seconds),
+    );
+    expect(response.headers.has("X-Code-File-Deadline")).toBe(false);
+    expect(timers.at(-1)).toBe(0);
+    const reader = response.body!.getReader();
+    if (mode === "deadline") await expect(reader.read()).rejects.toThrow("code_file_deadline");
+    else if (mode === "cancel") await reader.cancel();
+    else {
+      const reading = reader.read();
+      if (mode === "complete") {
+        (await source.promise).close();
+        expect((await reading).done).toBe(true);
+      } else {
+        (await source.promise).error(new Error("file failed"));
+        await expect(reading).rejects.toThrow("file failed");
+      }
+    }
+    expect(timers.at(-1)).toBe(REQUEST_IDLE_TIMEOUT_SECONDS);
+  } finally {
+    upstream.mockRestore();
+    telemetry.mockRestore();
+  }
+});
+
+test("a quiet Code file remains open through the real gateway between CSV chunks", async () => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const app = new Hono().get("/code/c_export/inventory.csv", (c) => {
+    setRequestTimeout(c, 0);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("id;name\n"));
+        },
+        async pull(controller) {
+          // fixed wait: exceed the normal ten-second idle timeout, as the existing slow-handler transport test does.
+          await Bun.sleep(13_000);
+          controller.enqueue(new TextEncoder().encode("1;Chair\n"));
+          controller.close();
+          setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+        },
+      }),
+      {
+        headers: {
+          "Content-Disposition": "attachment; filename=inventory.csv",
+          "Cache-Control": "no-transform",
+          // real clock: a live deadline bounds the intentional thirteen-second silence.
+          "X-Code-File-Deadline": String(Date.now() + 25000),
+        },
+      },
+    );
+  });
+  const upstream = Bun.serve({ port: 0, fetch: app.fetch, idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS });
+  const table = buildRouteTable([{ prefix: "/", appId: "core", baseUrl: upstream.url.origin }]);
+  const gateway = Bun.serve({
+    port: 0,
+    idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+    fetch: (request, server) => proxyRequest(request, table, createProxyStats(), () => {}, null, server.timeout.bind(server)),
+  });
+  try {
+    const response = await fetch(new URL("/code/c_export/inventory.csv", gateway.url), { signal: AbortSignal.timeout(25_000) });
+    expect(await response.text()).toBe("id;name\n1;Chair\n");
+  } finally {
+    await gateway.stop(true);
+    await upstream.stop(true);
+    telemetry.mockRestore();
+  }
+}, 30_000);

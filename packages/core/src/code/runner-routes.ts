@@ -28,6 +28,7 @@ import { bodyLimit } from "hono/body-limit";
 import { createCodeBridgeHost, requireCodeRunFence } from "./bridge";
 import { callChatJob } from "./chat-runner";
 import { dispatchCodeDatabase } from "./database";
+import { receiveCodeFile } from "./file-channel";
 import { readCodeOwnOrigins } from "./origins";
 import { receiveCodeOutput } from "./output";
 import { completeCodeJob, heartbeatCodeJob, readCodeJobInput } from "./runner-jobs";
@@ -38,6 +39,23 @@ import { dispatchCodeSecretHttp } from "./secret-http";
 /** Private runner-only routes. Every Core replica uses the same lease fence and signing key ring. */
 export function createCodeRunnerRoutes(options: Pick<CodeRunnerDispatchDependencies, "appProof" | "token"> = {}) {
   const router = new Hono();
+  router.post(RUNNER_PATHS.file, bodyLimit({ maxSize: CODE_CHECK_LIMITS.outputBytes }), async (c) => {
+    c.header("Cache-Control", "no-store");
+    try {
+      const part = await c.req.json();
+      setRequestTimeout(c, 0);
+      await receiveCodeFile(part, c.req.raw.signal);
+      return c.body(null, 204);
+    } catch (error) {
+      if (error instanceof RunnerLeaseLostError) return c.json({ code: "runner_lease_lost" }, 409);
+      return c.json(
+        { code: error instanceof Error && error.message === "code_file_size_limit" ? error.message : "code_file_transfer_failed" },
+        413,
+      );
+    } finally {
+      setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+    }
+  });
   // The output-only channel compares the supervisor-held Core token with its
   // digest pinned at admission. The sandbox never receives this token. The
   // shared lease cache opens after durable admission and is refreshed only by app-authenticated

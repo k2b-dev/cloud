@@ -57,12 +57,21 @@ export type CodeContext<Variables extends object = {}> = {
   text(value: string, status?: number): Response;
   redirect(location: string, status?: number): Response;
   /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
-  file(body: string | Uint8Array | ArrayBuffer, options: { name: string; type?: string }): Response;
+  file(
+    body:
+      | string
+      | Uint8Array
+      | ArrayBuffer
+      | ReadableStream<string | Uint8Array>
+      | AsyncIterable<string | Uint8Array>
+      | Iterable<string | Uint8Array>,
+    options: { name: string; type?: string },
+  ): Response;
 };
 declare const __codeHtml: unique symbol;
 /**
  * A page made with the `html` tag. Return it from a route to show it: Cloud draws it in a sandboxed frame with the
- * kit's styles and the `cloud` browser bridge. A plain string is never a page.
+ * kit's styles and plain web links, forms and fetch. A plain string is never a page.
  */
 export type CodeHtml = { readonly [__codeHtml]: true };
 /** What a value inside `html` may be. Text is escaped; `html`, `raw()` and `inlineJson()` values are inserted as they are. */

@@ -288,7 +288,8 @@ test("POST, PUT, PATCH and DELETE require a CSRF token bound to this session and
 });
 /** What hosting answers the frame's host for a page with this HTML: Cloud's document, the title and the CSRF token. */
 const frameAnswer = (body: string, csrf: string | null) => ({
-  document: expect.stringContaining(`<body>${body}</body>`),
+  document: expect.stringContaining(body),
+  scripts: false,
   title: expect.any(String),
   csrf,
 });
@@ -551,7 +552,7 @@ test("a file a route answers with is always a sandboxed download, whoever asks f
     type: "text/html",
     body: Buffer.from("<script>alert(1)</script>").toString("base64"),
   });
-  for (const headers of [{}, { Accept: "text/html" }, { "X-Code-Page": "frame" }, { "X-Code-Page": "raw" }] as Record<string, string>[]) {
+  for (const headers of [{}, { Accept: "text/html" }, { "X-Code-Page": "raw" }] as Record<string, string>[]) {
     const response = await file.router.request(`/code/${codeId}/`, { headers });
     expect(response.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bestellungen März.csv")}`);
     expect(response.headers.get("Content-Security-Policy")).toBe("sandbox; default-src 'none'");

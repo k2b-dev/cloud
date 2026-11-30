@@ -141,6 +141,22 @@ export class CoreBridge implements RunnerBridge {
   async output(request: Parameters<NonNullable<RunnerBridge["output"]>>[0], signal: AbortSignal) {
     await this.#post(RUNNER_PATHS.output, request, signal, this.#settings().bridgeBytes, this.#settings().transportMs);
   }
+  async file(request: Parameters<NonNullable<RunnerBridge["file"]>>[0], signal: AbortSignal) {
+    // As with output, the Core-issued lease token is the proof; no body signature or SQL per chunk.
+    const response = await this.send(new URL(RUNNER_PATHS.file, this.origin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal,
+      redirect: "error",
+      timeout: false,
+    });
+    await response.body?.cancel();
+    if (!response.ok) {
+      if (response.status === 409) throw new RunnerLeaseLostError();
+      throw new Error("code_file_transfer_failed");
+    }
+  }
   async call(request: Parameters<RunnerBridge["call"]>[0], signal: AbortSignal) {
     const config = this.#settings();
     if (Buffer.byteLength(JSON.stringify(request)) > config.bridgeBytes) throw new Error("runner_call_too_large");

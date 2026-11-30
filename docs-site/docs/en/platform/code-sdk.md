@@ -428,7 +428,11 @@ Cloud's root, outside this Code. The Code's root without its slash moves to
   `min`, `maxlength` …); the answer becomes the next page, a redirect opens its
   page, and Back returns. A data answer shows as text.
 - `<a href="./export.csv">` to a route that answers with
-  `c.file(body, { name, type })`: the file is saved under its name.
+  `c.file(body, { name, type })`: the browser downloads the file under its name.
+  A form answered with a file does the same. File bytes never enter the frame;
+  Cloud hands the existing run to the browser without executing the route again.
+  `fetch("./export.csv")` retains its answer bound and fails with
+  `code_answer_too_large` if the file is too large.
 - `<meta http-equiv="refresh" content="5">` loads the page again after five
   seconds, for example while an export is prepared.
 - `alert()`, `confirm()` and `prompt()` work as everywhere.
@@ -1142,6 +1146,24 @@ Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
 or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
+
+`c.file` accepts text, a `Uint8Array`, an `ArrayBuffer`, a
+`ReadableStream<string | Uint8Array>`, or a synchronous/asynchronous iterable
+of text and byte chunks. Yield rows as they become available and keep source
+queries paginated. Cloud applies backpressure and does not collect the file.
+The operator's `core.code.file_bytes` and `core.code.wall_clock_ms` bound the
+download; a limit, source failure or cancellation fails the transfer visibly
+in the browser. A file is always an attachment, including when its media type
+is HTML. There is no page download API: use a link to an own route.
+
+For DATEV CSV, import `datevCsv`, `DatevCsvHeader` and `DatevPosting` from `@sdk`.
+`const csv = datevCsv(header)` returns `csv.header` (BOM, batch header and
+column names) and `csv.row(posting)` (one CRLF-terminated row). Both use the
+stdlib DATEV 700/13 EUR serializer. Supply validated accounting data; the row
+formatter refuses invalid fixed-cent amounts, directions, dates outside the
+period and accounts longer than the configured length plus one. Yield the
+header, then one formatted row at a time through `c.file`.
+
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
 `text()` and `formData()`. Core forwards only the request data and normalized content type, never
 incoming request headers, browser cookies or credentials.
@@ -1202,7 +1224,9 @@ Requests share runner slots and Code concurrency limits. Their eight-second
 budget includes queueing; busy admission returns 503 and a deadline returns
 504. Mutations are never automatically retried. JSON, plain text and
 URL-encoded bodies are supported, up to 8 KiB (4 KiB for public routes).
-Responses are at most 128 KiB. Public requests share a 20-per-minute limit per
+Non-file responses are at most 128 KiB. Streamed files retain the runner slot
+until completion and use the operator's file-byte and wall-clock limits.
+Public requests share a 20-per-minute limit per
 client network and per Code. The Code page lists route entrypoints and their
 last results; request runs appear in Runs with their timing and capability
 calls. Visitor input and response payloads are transient.

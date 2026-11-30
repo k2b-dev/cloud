@@ -7,12 +7,22 @@ import {
   matchCodeRoute,
 } from "@k2b/cloud/code";
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
-import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
+import {
+  auth,
+  getEffectiveGroups,
+  getLocale,
+  middleware,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  setRequestTimeout,
+  userFromActor,
+} from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
+import { type CodeFileTransfer, codeFileBody } from "./file-channel";
+import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
 import { codeFrameKit } from "./frame-kit";
 import { admitCodePage, isCodePageNavigation } from "./page-admission";
 import { codePageLabel } from "./page-provenance";
@@ -20,7 +30,16 @@ import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
 import { CodeRouteReadsUnavailable, checkCodeRouteReads } from "./page-reads";
 import { type CodePageHostingContext, codePageHandlers } from "./render-page";
 import { waitCodeRequest } from "./request-deadline";
-import { CodeRequestError, codeRequestVersion, requestCodeRoute } from "./requests";
+import {
+  awaitCodeRequestSettlement,
+  CodeRequestError,
+  type CodeRouteAnswer,
+  codeRequestVersion,
+  finishCodeRequest,
+  parseCodeRouteReads,
+  readCodeRequestReads,
+  requestCodeRoute,
+} from "./requests";
 import { checkCodeCsrf, codeCsrf, codePageVersionValue } from "./route-security";
 
 /** The route a request opens: the first route entrypoint that matches its method and path. */
@@ -125,6 +144,52 @@ export function createCodeHostingRoutes(
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
+  const downloadBinding = (c: Context) =>
+    codeDownloadBinding(c.get("sessionToken"), c.get("actor") ? userFromActor(c.get("actor"))?.id : undefined);
+  const fileResponse = (c: Context, answer: CodeRouteAnswer, route: { public: boolean; audience?: "owner-data" }) => {
+    if (answer.kind !== "file") throw new CodeRequestError("code_invalid_file", 503);
+    const file = answer.file;
+    let calls = file?.calls ?? 0;
+    const signal = file
+      ? AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(Math.max(1, file.deadlineAt - Date.now()))])
+      : c.req.raw.signal;
+    if (file) setRequestTimeout(c, 0);
+    const body = file
+      ? codeFileBody({
+          file,
+          signal,
+          authorize: async (next) => {
+            if (next === calls) return;
+            const checked = await (deps.checkReads ?? checkCodeRouteReads)({
+              reads: await readCodeRequestReads(file.runId),
+              route,
+              visitor: route.public ? null : auth.getAuthority(c),
+              locale: getLocale(c),
+              signal,
+            });
+            if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
+            calls = next;
+          },
+          settled: () => awaitCodeRequestSettlement(file.runId, signal),
+          finish: async (cancelled) => {
+            try {
+              await finishCodeRequest(file.runId, cancelled);
+            } finally {
+              setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+            }
+          },
+        })
+      : Buffer.from(answer.body, "base64");
+    if (c.req.method === "HEAD" && body instanceof ReadableStream) void body.cancel();
+    return c.newResponse(c.req.method === "HEAD" ? null : body, 200, {
+      ...(file ? { "X-Code-File-Deadline": String(file.deadlineAt) } : {}),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Type": codeFileType(answer.type),
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(answer.name)}`,
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    });
+  };
   // A page's relative addresses resolve against its URL, as on any website: `./orders` below `/code/<id>/` stays in
   // this Code, below `/code/<id>` it would not.
   router.on(["GET", "HEAD"], "/code/:codeId", (c) => {
@@ -132,6 +197,25 @@ export function createCodeHostingRoutes(
     return c.redirect(`${url.pathname}/${url.search}`, 308);
   });
   router.use("/code/:codeId/*", middleware.noTransform(), auth.requireRole("*"));
+  router.get("/code/:codeId/_download/:ticket", async (c) => {
+    const ticket = await takeCodeDownload(c.req.param("ticket"), c.req.param("codeId"), downloadBinding(c));
+    if (!ticket || ticket.head.kind !== "file") return c.json({ code: "code_download_expired" }, 404);
+    try {
+      const reads = parseCodeRouteReads(ticket.reads);
+      const checked = await (deps.checkReads ?? checkCodeRouteReads)({
+        reads,
+        route: ticket.route,
+        visitor: ticket.route.public ? null : auth.getAuthority(c),
+        locale: getLocale(c),
+        signal: c.req.raw.signal,
+      });
+      if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
+      return fileResponse(c, { ...ticket.head, reads, file: ticket.file }, ticket.route);
+    } catch {
+      if (ticket.file) await finishCodeRequest(ticket.file.runId, true);
+      return c.json({ code: "code_file_transfer_failed" }, 503);
+    }
+  });
   router.all(
     "/code/:codeId/*",
     async (c, next) => {
@@ -140,6 +224,7 @@ export function createCodeHostingRoutes(
       c.header("Vary", "X-Code-Page");
       const codeId = c.req.param("codeId");
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(CODE_REQUEST_LIMITS.timeoutMs)]);
+      let pendingFile: CodeFileTransfer | undefined;
       try {
         if (!["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"].includes(c.req.method))
           return c.json({ code: "code_request_method" }, 405);
@@ -201,7 +286,8 @@ export function createCodeHostingRoutes(
             codeId,
             versionId: version.versionId,
             entrypoint: selected.entrypoint,
-            signal,
+            signal: c.req.raw.signal,
+            headerSignal: signal,
             request: CodeRouteRequestSchema.parse({
               codeId,
               method: c.req.method,
@@ -215,6 +301,7 @@ export function createCodeHostingRoutes(
           }),
           signal,
         );
+        pendingFile = response.file;
         // G1: nothing the route answered leaves before the visitor's own right to read each resource it read is checked.
         const reads = await waitCodeRequest(
           (deps.checkReads ?? checkCodeRouteReads)({
@@ -229,16 +316,29 @@ export function createCodeHostingRoutes(
           if (error instanceof CodeRouteReadsUnavailable) throw new CodeRequestError("code_page_access_unavailable", 503);
           throw error;
         });
-        if (reads === "forbidden")
+        if (reads === "forbidden") {
+          if (response.file) await finishCodeRequest(response.file.runId, true);
           return isCodePageNavigation(c) ? await noAccessPage(c) : c.json({ code: "code_page_access_denied" }, 403);
+        }
         const marker = c.req.header("X-Code-Page");
         // A file is always a download, never a document of the Cloud origin, whoever asks for it.
-        if (response.kind === "file")
-          return c.newResponse(c.req.method === "HEAD" ? null : Buffer.from(response.body, "base64"), 200, {
-            "Content-Type": codeFileType(response.type),
-            "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(response.name)}`,
-            "Content-Security-Policy": "sandbox; default-src 'none'",
-          });
+        if (response.kind === "file") {
+          if (marker === "frame") {
+            const url = await offerCodeDownload(
+              {
+                codeId,
+                binding: downloadBinding(c),
+                head: { kind: "file", status: 200, name: response.name, type: response.type, body: response.body },
+                file: response.file,
+                reads: response.reads,
+                route: { public: selected.route.public, audience: selected.route.audience },
+              },
+              CODE_REQUEST_LIMITS.timeoutMs,
+            );
+            return c.body(null, 204, { "X-Code-Download": url });
+          }
+          return fileResponse(c, response, selected.route);
+        }
         // A page's own fetch reads a page's HTML as text, never as a document of the Cloud origin.
         if (response.kind === "html" && marker === "raw")
           return c.newResponse(c.req.method === "HEAD" ? null : response.body, 200, {
@@ -301,6 +401,7 @@ export function createCodeHostingRoutes(
           }),
         );
       } catch (error) {
+        if (pendingFile) await finishCodeRequest(pendingFile.runId, true);
         const failure = signal.aborted
           ? { code: "code_request_timeout", status: 504 as const }
           : error instanceof CodeRequestError

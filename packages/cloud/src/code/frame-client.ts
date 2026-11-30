@@ -90,7 +90,7 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     if (message.type === "result" && pending.has(message.id)) {
       const { resolve, reject } = pending.get(message.id);
       pending.delete(message.id);
-      return message.error ? reject(new TypeError("Failed to fetch")) : resolve(message.value);
+      return message.error ? reject(new TypeError(message.error === "code_answer_too_large" ? "code_answer_too_large" : "Failed to fetch")) : resolve(message.value);
     }
     if (message.type === "theme" && (message.theme === "light" || message.theme === "dark")) {
       root.dataset.theme = message.theme;

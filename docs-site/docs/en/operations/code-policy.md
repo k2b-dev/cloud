@@ -107,6 +107,7 @@ environment fallback. They complement the
 | Setting | Default | Accepted range |
 | --- | --- | --- |
 | `core.code.wall_clock_ms` | 300,000 ms (5 minutes) | 1–300,000 |
+| `core.code.file_bytes` | 300 MiB per generated download | 1–9,007,199,254,740,991 bytes |
 | `core.code.calls_per_run` | 200 bridge calls | 1–1,000 |
 | `core.code.calls_per_second` | 60 per Code | 1–1,000 |
 | `core.code.database_bytes` | 100 MiB per Code | 1 byte–1 GiB; reserved, no Code database in this release |
@@ -118,6 +119,27 @@ environment fallback. They complement the
 
 The database setting remains visible in administration but has no effect in this
 release: Code has no database.
+
+### Streamed file downloads
+
+Deploy Core, Runner and gateway together before submitting Code that passes streams to
+`c.file`. No migration or new environment variable is required. The file-byte
+default budgets 1 MiB/s for the default five-minute wall clock. Operators may
+set it independently; `core.code.wall_clock_ms` already bounds the complete
+attempt, including queueing, generation and a slow download. Initial route
+answers retain their eight-second deadline.
+
+Streaming retains the runner slot and the Code/owner concurrency admission
+until completion or cancellation. Data uses one acknowledged 64-KiB transfer
+slot per request, shared across Core replicas; file size does not increase
+memory or broker message sizes. SDK calls still consume their normal budgets.
+Core and gateway suspend their normal connection-idle timers while a file
+response is open; the run deadline cancels quiet sources and slow downloads.
+The normal connection timer is restored at completion or cancellation.
+No file bytes are stored in the run ledger. Closing or cancelling the download
+stops its run; exceeding a limit fails the transfer instead of producing a
+successful truncated download. A browser download offered by the page has
+eight seconds to begin and can be redeemed once with the same viewer session.
 
 All values except the AI budgets are whole numbers. The wall-clock maximum
 matches the Phase 1 runner budget. The call maximum preserves the existing run

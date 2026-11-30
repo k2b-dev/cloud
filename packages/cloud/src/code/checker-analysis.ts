@@ -1006,11 +1006,17 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
           ) &&
           !http &&
           // The page helpers only build HTML text; they call nothing.
-          !(declaration && ts.isFunctionDeclaration(declaration) && ["html", "raw", "inlineJson"].includes(declaration.name?.text ?? "")) &&
+          !(
+            declaration &&
+            ts.isFunctionDeclaration(declaration) &&
+            ["html", "raw", "inlineJson", "datevCsv"].includes(declaration.name?.text ?? "")
+          ) &&
           !(
             declarationOwner &&
             ts.isTypeAliasDeclaration(declarationOwner) &&
-            ["CodeContext", "CodeRequest", "CodeHttpResult", "CodeLogger", "CodeLogStep"].includes(declarationOwner.name.text)
+            ["CodeContext", "CodeRequest", "CodeHttpResult", "CodeLogger", "CodeLogStep", "CodeDatevCsv"].includes(
+              declarationOwner.name.text,
+            )
           )
         ) {
           report(node, "code_unresolved_call", t.detached_sdk_method2);
