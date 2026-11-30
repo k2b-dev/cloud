@@ -1000,4 +1000,8 @@ test.each(["write", "readonly"] as const)("%s: the note's pill holds the views a
   expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
   expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
   expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
+  // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
+  const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
+  expect(room).toHaveLength(mode === "write" ? 9 : 0);
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normal");
 });

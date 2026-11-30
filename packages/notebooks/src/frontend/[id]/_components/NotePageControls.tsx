@@ -200,16 +200,45 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   );
 }
 
+/** The editor's frequent tools in its pill's order (EditorToolbar `tools`); the wide ones leave beside the open details. */
+const ROOM_TOOLS: { icon: string; wideOnly?: boolean }[] = [
+  { icon: "ti-bold" },
+  { icon: "ti-italic" },
+  { icon: "ti-link" },
+  { icon: "ti-list", wideOnly: true },
+  { icon: "ti-checkbox" },
+  { icon: "ti-table" },
+  { icon: "ti-paperclip", wideOnly: true },
+  { icon: "ti-message-circle", wideOnly: true },
+  { icon: "ti-dots-vertical" },
+];
+
 /**
  * The pill as the server draws it, and in Read the only one: the page half, and in Write the room the editor's tools
  * take once it has loaded (the editor then draws the whole pill), so the pill keeps its width and place.
  */
 export default function NotePillRow(props: NotePageProps) {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div class="k2b-pill nb-pill" data-mode={props.mode}>
         <Show when={props.mode === "edit"}>
-          <span class="nb-pill-tools-room" aria-hidden="true" />
+          {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
+              shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
+          <span class="nb-pill-tools-room" aria-hidden="true">
+            <span class="nb-room-style">
+              {t().normalText}
+              <i class="ti ti-chevron-down" />
+            </span>
+            <For each={ROOM_TOOLS}>
+              {(tool) => (
+                <span class="nb-room-tool" data-wide-only={tool.wideOnly ? "" : undefined}>
+                  <i class={`ti ${tool.icon}`} />
+                </span>
+              )}
+            </For>
+          </span>
           <span class="nb-sep" aria-hidden="true" />
         </Show>
         <NotePagePill {...props} />
