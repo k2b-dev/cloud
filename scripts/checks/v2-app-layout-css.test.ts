@@ -351,7 +351,7 @@ test("ports nest: Canvas → a port → a port passes, an island in the chain is
   ]);
 });
 
-test("a component of the screen that the screen places only in a Canvas draws its ports there; exported or also used outside, it does not", async () => {
+test("a component of the screen that the screen places only in a Canvas draws its ports there; also used outside, or a port inside an exported component's primitive, it does not", async () => {
   const section = [
     "export const PortSection = (props: { title: string }) => (",
     '  <section class="vs-sec" data-port="">{props.title}</section>',
@@ -373,7 +373,7 @@ test("a component of the screen that the screen places only in a Canvas draws it
         'import { Canvas, Pane } from "@k2b/ui/v2";',
         'import { PortSection } from "./section.port";',
         'const Twice = () => <PortSection title="Zweimal" />;',
-        'export const Shared = () => <PortSection title="Exportiert" />;',
+        'export const Shared = () => <Pane label="y"><PortSection title="Exportiert" /></Pane>;',
         'export const Loose = () => <Pane label="x"><Canvas label="Plan"><Twice /><Shared /></Canvas><Twice /></Pane>;',
       ].join("\n"),
     }),
@@ -381,4 +381,30 @@ test("a component of the screen that the screen places only in a Canvas draws it
     ["packages/spaces/src/settings/Loose.tsx", 3, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
     ["packages/spaces/src/settings/Loose.tsx", 4, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
   ]);
+});
+
+test("a port at the root of an exported component is placed where that component is used, as Venue's guest page in its frame", async () => {
+  const body = [
+    "export const GuestBody = (props: { name: string }) => (",
+    '  <div class="vg-body" data-port="">{props.name}</div>',
+    ");",
+  ].join("\n");
+  expect(
+    await tree({
+      "packages/spaces/src/guest/guest-page.port.tsx": body,
+      "packages/spaces/src/guest/guest-page.tsx": [
+        'import { Button } from "@k2b/ui/v2";',
+        'import { Show } from "solid-js";',
+        'import { GuestBody } from "./guest-page.port";',
+        "export const GuestPage = (props: { name?: string }) => (",
+        '  <Show when={props.name} fallback={<Button href="/app">Zurück</Button>}>{(name) => <GuestBody name={name()} />}</Show>',
+        ");",
+        "function Wrapped() {",
+        '  return <GuestBody name="x" />;',
+        "}",
+        "export { Wrapped };",
+        'export default () => <GuestBody name="y" />;',
+      ].join("\n"),
+    }),
+  ).toEqual([]);
 });

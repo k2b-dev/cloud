@@ -38,7 +38,9 @@ import type { Finding, Rule } from "./rule";
  * `*.port.tsx` stands inside a `<Canvas>`, also in a file that does not use v2 itself, so a port never leaves its
  * drawing surface. Ports nest: a port file places other ports without a Canvas of its own, so the chain starts at a
  * Canvas and every link is a port (an island in that chain is named `*.port.island.tsx`). The check reads file names
- * only, so it stays static.
+ * only, so it stays static. A component of the file that the file itself places only in a Canvas passes that Canvas on
+ * to its ports; a port at the root of a component the file exports is placed where that component is used, as a
+ * `Canvas` is (a frame such as `<MinimalLayout reception>` places such a page).
  *
  * Limits: the rule reads one file and the local modules it imports directly. Layout written in a file without a v2
  * import, imperative styling outside a `ref` callback, and CSS that a v1 component brings along are not seen.
@@ -398,6 +400,18 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
   // A component of this file that it does not export, and that it places only inside a Canvas, draws in that Canvas:
   // the screen places it, as it places a port. Settled over the file, so such a component may place the next one.
   const named = exportedNames(sourceFile);
+  // Whether a node stands in a component the file exports: its users place what stands at its root.
+  const placedByUsers = (node: ts.Node) => {
+    let statement = node;
+    while (statement.parent && !ts.isSourceFile(statement.parent)) statement = statement.parent;
+    if (ts.isFunctionDeclaration(statement)) return exported(statement) || (statement.name !== undefined && named.has(statement.name.text));
+    if (ts.isVariableStatement(statement))
+      return (
+        exported(statement) ||
+        statement.declarationList.declarations.some((declaration) => ts.isIdentifier(declaration.name) && named.has(declaration.name.text))
+      );
+    return ts.isExportAssignment(statement);
+  };
   const localName = (node: ts.Node): string | undefined => {
     if (ts.isFunctionDeclaration(node) && node.name && !exported(node) && !named.has(node.name.text)) return node.name.text;
     if (
@@ -463,7 +477,7 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
         : ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
           ? ports.members.get(tag.expression.text)
           : undefined;
-      if (fromPort && !inCanvas && !port)
+      if (fromPort && !inCanvas && !port && !(context === "root" && placedByUsers(node)))
         hits.push({
           line: lineOf(tag),
           message: `<${tagText(tag)}> comes from the port ${fromPort} and stands outside a Canvas; a port draws its own markup, so its screen places it in one: <Pane><Canvas label="…"><${tagText(tag)} /></Canvas></Pane>`,
