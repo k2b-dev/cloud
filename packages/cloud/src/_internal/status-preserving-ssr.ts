@@ -16,6 +16,7 @@ const NAV_GENERATION_HEADER = "Nav-Generation";
 
 import type { CodeAdminCounts } from "../ssr/code-admin-counts";
 import { preloadDisplayApps } from "../ssr/runtime";
+import { readShellData, ShellDataNeeded } from "../ssr/shell-preload";
 import { measureServerPhase } from "./server-timing";
 
 type PageEnv<T extends object> = {
@@ -69,7 +70,17 @@ export const createStatusPreservingSsrHandler = <T extends object>(
         throw new Error("[ssr] ssr() render functions must be synchronous: return () => <Page />");
       }
 
-      const response = await measureServerPhase(context, "ssr_render", () => html(result, context.get("page") as T));
+      // The shell's data is read only for a page that shows the shell: its `Layout` stops the first render, before it
+      // drew anything, to ask for it (#4889). Both renders and the read are one measured phase, one Server-Timing entry.
+      const response = await measureServerPhase(context, "ssr_render", async () => {
+        try {
+          return await html(result, context.get("page") as T);
+        } catch (error) {
+          if (!(error instanceof ShellDataNeeded)) throw error;
+        }
+        await readShellData(context);
+        return html(result, context.get("page") as T);
+      });
       const headers: Record<string, string> = {};
       response.headers.forEach((value, key) => {
         headers[key] = value;
