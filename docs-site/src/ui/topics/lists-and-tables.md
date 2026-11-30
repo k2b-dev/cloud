@@ -76,7 +76,7 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 ### StatusRow
 
-Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Its `status`
+Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
 sources are up to date; the statement says it in words. On the phone the key figures stay, on a line of their own
 under the statement, and the row grows by it; a row without figures keeps its 52 px. A trend at the end (a `Spark`)

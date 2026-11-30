@@ -27,8 +27,9 @@ else {
       host,
     );
     const text = host.querySelector(".k2b-message-row__text")!;
-    // Not selectable, so never part of a selection: the code bar and the "edited" mark.
-    for (const chrome of text.querySelectorAll(".k2b-message-row__code-bar, .k2b-message-row__edited")) chrome.remove();
+    // Not selectable, so never part of a selection: the code bar, the "edited" mark and a web link's host.
+    for (const chrome of text.querySelectorAll(".k2b-message-row__code-bar, .k2b-message-row__edited, .k2b-text-link__host"))
+      chrome.remove();
     const content = text.textContent ?? "";
     stop();
     host.remove();

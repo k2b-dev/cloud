@@ -43,6 +43,12 @@ import { useWorkspaceMessages } from "./workspace-messages";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /**
+   * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
+   * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
+   * what is seen) and takes the place of the words and the count as the entry's name.
+   */
+  spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
   /** The open one. */
@@ -173,6 +179,43 @@ export type NavProps = {
   phone?: "page";
   /** Entries at the foot, such as "Hidden (2)". */
   foot?: readonly NavItem[];
+  /**
+   * What the open place uses of what it may, above the foot: a `NavQuota`, such as
+   * `<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />`. A part of its own, so a sidebar
+   * without one loads none of it.
+   */
+  quota?: JSX.Element;
+};
+
+export type NavQuotaProps = { label: string; value: number; of: number; text: string };
+
+/**
+ * What the open place uses of what it may, in the `quota` of a `Nav`: a storage of 100 GB, seats of a plan. Its name
+ * and the words ("38,2 von 100 GB") on one line, a bar under them in the app colour, amber from 75 % and red from 90 %.
+ */
+export const NavQuota = (props: NavQuotaProps) => {
+  const share = () => (props.of > 0 ? Math.max(0, Math.min(1, props.value / props.of)) : 0);
+  return (
+    <div
+      class="k2-nav-quota"
+      data-k2-part="Nav.Quota"
+      data-status={share() >= 0.9 ? "bad" : share() >= 0.75 ? "warn" : undefined}
+      role="meter"
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={props.of}
+      aria-valuenow={props.value}
+      aria-valuetext={props.text}
+    >
+      <span class="k2-nav-quota-line">
+        <span>{props.label}</span>
+        <span>{props.text}</span>
+      </span>
+      <span class="k2-nav-quota-track" style={custom({ "--k2-p": `${Math.round(share() * 1000) / 10}%` })}>
+        <i />
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -244,6 +287,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
+    aria-label={props.item.spokenLabel}
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
@@ -278,6 +322,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         class="k2-ni"
         data-k2-part="Nav.Item"
         data-fold=""
+        aria-label={props.item.spokenLabel}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
@@ -376,6 +421,7 @@ export const Nav = (props: NavProps) => {
           {list()}
         </div>
       </Show>
+      {props.quota}
       <Show when={props.foot?.length}>
         <div class="k2-nav-foot">
           <Index each={props.foot}>{(item) => <NavEntry item={item()} />}</Index>
@@ -848,6 +894,7 @@ const holdsContent = (resolved: ChildrenReturn) =>
 const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
+
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
