@@ -417,6 +417,19 @@ searching, its results, or **Mail: no matches for “invoice”**. A click or En
 selects a result; **Add** confirms it. While a new search waits for its first
 application, earlier results remain visible but cannot be selected.
 
+### Recently opened
+
+Core remembers what each person opens from the search, for the empty input.
+`POST /api/search/recent` with `{ "ref": { "type", "id" } }` records one
+open; Core keeps the 20 newest references per person, stores no title, and
+deletes them with the person. `GET /api/search/recent` lists the eight newest,
+each read through its Type's `reader` as the person when the list is shown:
+the title, icon, context, and `open` link are the ones the reader returns now.
+A resource the person can no longer read, a deleted one, and a reader that
+fails or does not answer in time are left out. `DELETE /api/search/recent`
+forgets everything the person opened. An application needs nothing for this
+beyond the reader its Type already declares.
+
 ## Open search from an application
 
 Use the public browser entry point instead of building a separate navigation
