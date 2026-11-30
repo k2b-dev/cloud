@@ -156,7 +156,9 @@ const picture = (page: Page) =>
         .filter(drawn)
         .map((more) => [
           (more as HTMLElement).innerText,
-          Array.from(more.querySelectorAll(".k2b-calendar-month__more-count")).filter(drawn).length,
+          // a count shows as `display: contents`, which has no box of its own
+          Array.from(more.querySelectorAll(".k2b-calendar-month__more-count")).filter((count) => getComputedStyle(count).display !== "none")
+            .length,
           ...place(more),
         ]),
     }));
