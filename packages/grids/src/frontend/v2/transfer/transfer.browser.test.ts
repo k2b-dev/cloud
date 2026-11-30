@@ -112,6 +112,24 @@ describe("a new base from a file", () => {
               "In RE-2026-00103 passt „Netto“ nicht zu „Positionen“.",
             );
           await expect(tab.getByText("Grids hat nichts angelegt.")).toBeTruthy();
+          // the notice stands whole: its frame is drawn on all four sides, and its bottom edge lies inside the dialog's
+          // scroller, never cut by it
+          const frame = await tab.evaluate(() => {
+            const notice = document.querySelector("[role=dialog] [data-k2-part=Notice]");
+            if (!notice) return null;
+            const style = getComputedStyle(notice);
+            const box = notice.getBoundingClientRect();
+            let clip = notice.parentElement;
+            while (clip && !/(auto|hidden|scroll)/.test(getComputedStyle(clip).overflowY)) clip = clip.parentElement;
+            return {
+              widths: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+              inside: clip
+                ? box.bottom <= clip.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(clip).paddingBottom) + 0.5
+                : true,
+            };
+          });
+          expect(frame?.widths).toEqual(["1px", "1px", "1px", "1px"]);
+          expect(frame?.inside).toBe(true);
           expect(await tab.getByRole("textbox", { name: "Name" }).count()).toBe(0);
           await tab.getByRole("button", { name: "Andere Datei" }).waitFor();
           await expectClean(tab, dialog);
