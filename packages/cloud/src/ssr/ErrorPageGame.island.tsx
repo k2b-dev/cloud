@@ -19,7 +19,13 @@ const pageHasTheKeys = (target: EventTarget | null): boolean => {
  * the words move to the top and stay reachable, the road runs below the ways out, and a round starts. There is one
  * game per page; it handles motion and keys itself from then on.
  */
-export default function ErrorPageGame(props: { t: MaintenanceGameTexts; keys: string; touch: string }) {
+export default function ErrorPageGame(props: {
+  t: MaintenanceGameTexts;
+  keys: string;
+  touch: string;
+  /** The Empfang's narrow form (cloud-dev/core-besucherseiten-v2, 34): a play sign, and the key drawn as a key cap. */
+  compact?: { key: string };
+}) {
   let game: MaintenanceGameController | undefined;
   let loading = false;
   const start = async () => {
@@ -53,5 +59,14 @@ export default function ErrorPageGame(props: { t: MaintenanceGameTexts; keys: st
     document.addEventListener("keydown", onKey);
     onCleanup(() => document.removeEventListener("keydown", onKey));
   });
-  return <ErrorScreen.Invite icon="robot" label={props.t.start} keys={props.keys} touch={props.touch} onClick={() => void start()} />;
+  return (
+    <ErrorScreen.Invite
+      icon={props.compact ? "player-play" : "robot"}
+      label={props.t.start}
+      keys={props.keys}
+      keyCap={props.compact?.key}
+      touch={props.touch}
+      onClick={() => void start()}
+    />
+  );
 }

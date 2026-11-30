@@ -74,12 +74,19 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
     // never a protocol-relative address: `//elsewhere.example/a` stays on this Cloud
     retryHref: `${c.req.path.replace(/^\/+/, "/")}${new URL(c.req.url).search}`,
     labels: { retry: t.retry, search: t.search, home: t.home },
-    game: offered ? <ErrorPageGame t={game()} keys={t.inviteKeys} touch={t.inviteTouch} /> : undefined,
+    game: offered ? (
+      <ErrorPageGame
+        t={game()}
+        keys={t.inviteKeys}
+        touch={t.inviteTouch}
+        compact={options.layout === "minimal" ? { key: t.inviteKey } : undefined}
+      />
+    ) : undefined,
   };
   return () =>
     options.layout === "minimal" ? (
       // a page outside the shell: the Empfang frame, the house's plate on top (cloud-dev/core-besucherseiten-v2, 34)
-      <MinimalLayout c={c} ui="v2" reception={{ width: "share" }}>
+      <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
         <PageErrorContent {...screen} compact />
       </MinimalLayout>
     ) : (

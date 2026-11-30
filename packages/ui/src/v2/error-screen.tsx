@@ -62,9 +62,23 @@ export type ErrorScreenInviteProps = {
   label: string;
   /** The invitation on a device with a pointer and keys: "Leertaste drücken, um dir die Zeit zu vertreiben". */
   keys: string;
+  /** The key the invitation names, drawn as a key cap where it stands in `keys`, such as "Leertaste". */
+  keyCap?: string;
   /** The invitation on a touch device: "Tippen, um dir die Zeit zu vertreiben". */
   touch: string;
   onClick: () => void;
+};
+
+/** The words of the invitation, the key they name as a key cap. */
+const InviteKeys = (props: { text: string; name?: string }) => {
+  const at = () => (props.name ? props.text.indexOf(props.name) : -1);
+  return (
+    <Show when={at() >= 0} fallback={props.text}>
+      {props.text.slice(0, at())}
+      <kbd class="k2-es-key">{props.name}</kbd>
+      {props.text.slice(at() + (props.name ?? "").length)}
+    </Show>
+  );
 };
 
 /**
@@ -76,7 +90,7 @@ const ErrorScreenInvite = (props: ErrorScreenInviteProps) => (
   <button type="button" class="k2-es-invite" data-k2-part="ErrorScreen.Invite" aria-label={props.label} onClick={props.onClick}>
     <Icon name={props.icon} />
     <span class="k2-es-invite-keys" aria-hidden="true">
-      {props.keys}
+      <InviteKeys text={props.keys} name={props.keyCap} />
     </span>
     <span class="k2-es-invite-touch" aria-hidden="true">
       {props.touch}
