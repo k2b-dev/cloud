@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { type ToastHandle, toast } from "@k2b/ui";
 
-type NoticeText = { message: string; action: string };
+type NoticeText = { title: string; message: string; action: string };
 
 /**
  * Shows that a soft refresh waits for the person's unsaved work: one notice with an action that tries again. Nav
@@ -14,8 +14,9 @@ export const installRefreshNotice = (text: () => NoticeText): (() => void) => {
   const deferred = (): void => {
     closing = false;
     if (notice) return;
-    const { message, action } = text();
+    const { title, message, action } = text();
     notice = toast(message, {
+      title,
       duration: 0,
       action: {
         label: action,

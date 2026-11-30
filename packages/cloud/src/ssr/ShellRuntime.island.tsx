@@ -117,7 +117,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   // A soft refresh that waits for unsaved work says so, with a way to try again.
   onMount(() => {
     if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;
-    onCleanup(installRefreshNotice(() => ({ message: t().newerDataAvailable, action: t().refreshPage })));
+    onCleanup(installRefreshNotice(() => ({ title: t().newerDataAvailable, message: t().newerDataWaits, action: t().refreshPage })));
   });
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));

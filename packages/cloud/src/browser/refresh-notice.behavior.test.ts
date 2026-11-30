@@ -8,7 +8,11 @@ let stop = () => {};
 beforeEach(async () => {
   dom = createDomTestHarness();
   const { installRefreshNotice } = await import("./refresh-notice");
-  stop = installRefreshNotice(() => ({ message: "Neuere Daten verfügbar", action: "Aktualisieren" }));
+  stop = installRefreshNotice(() => ({
+    title: "Neuere Daten verfügbar",
+    message: "Die Seite aktualisiert sich, sobald deine ungespeicherte Eingabe gespeichert oder verworfen ist.",
+    action: "Aktualisieren",
+  }));
 });
 afterEach(() => {
   stop();
