@@ -15,6 +15,11 @@ const rounding = z.enum(["half-up", "half-even", "toward-zero"]);
 const expression = z.string().max(2000);
 const options = z.array(z.string().min(1).max(200)).min(1).max(500);
 const column = { id, name: label, required: z.boolean().optional() };
+/** What a formula gives: the engine computes formulas only as money or decimal. */
+const FormulaResultSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("money"), currency, scale }).strict(),
+  z.object({ type: z.literal("decimal"), scale }).strict(),
+]);
 const ColumnSchema = z.discriminatedUnion("type", [
   z.object({ ...column, type: z.literal("text"), maxLength: z.number().int().min(1).max(1_000_000).optional() }).strict(),
   z.object({ ...column, type: z.literal("integer") }).strict(),
@@ -26,10 +31,7 @@ const ColumnSchema = z.discriminatedUnion("type", [
       ...column,
       type: z.literal("formula"),
       expression,
-      result: z.discriminatedUnion("type", [
-        z.object({ type: z.literal("money"), currency, scale }).strict(),
-        z.object({ type: z.literal("decimal"), scale }).strict(),
-      ]),
+      result: FormulaResultSchema,
       rounding,
     })
     .strict(),
@@ -58,7 +60,7 @@ const FieldSchema = z.discriminatedUnion("type", [
       search: z.string().max(200).optional(),
     })
     .strict(),
-  z.object({ ...field, type: z.literal("formula"), expression }).strict(),
+  z.object({ ...field, type: z.literal("formula"), expression, result: FormulaResultSchema, rounding }).strict(),
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);

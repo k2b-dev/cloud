@@ -60,7 +60,14 @@ function uiField(schema: BaseSchema, t: Table, f: Field, labels: Map<string, str
       return { ...base, type: f.type };
     case "decimal":
     case "money":
-      if (f.formula) return { ...base, type: "formula", expression: formulaWords(f.formula, labels) };
+      if (f.formula)
+        return {
+          ...base,
+          type: "formula",
+          expression: formulaWords(f.formula, labels),
+          result: f.type === "money" ? { type: "money", currency: f.currency, scale: scaleOf(f) } : { type: "decimal", scale: f.scale },
+          rounding: f.rounding ?? "half-up",
+        };
       return f.type === "decimal"
         ? { ...base, type: "decimal", scale: f.scale, ...(f.unit ? { unit: f.unit } : {}) }
         : { ...base, type: "money", currency: f.currency, ...(f.scale !== undefined ? { scale: f.scale } : {}) };
@@ -205,20 +212,10 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
       }
       case "formula": {
         const tree = formula(ui.expression, labels, { field: ui.id });
-        // Until the screen picks a result type, a formula keeps the type it has, or computes a decimal with 2 places.
-        const shape = prev && (prev.type === "money" || prev.type === "decimal") && prev.formula ? prev : undefined;
-        return tree === undefined
-          ? undefined
-          : shape?.type === "money"
-            ? {
-                ...base,
-                type: "money",
-                currency: shape.currency,
-                ...(shape.scale !== undefined ? { scale: shape.scale } : {}),
-                rounding: shape.rounding,
-                formula: tree,
-              }
-            : { ...base, type: "decimal", scale: shape?.scale ?? 2, rounding: shape?.rounding ?? "half-up", formula: tree };
+        if (tree === undefined) return undefined;
+        return ui.result.type === "money"
+          ? { ...base, type: "money", currency: ui.result.currency, scale: ui.result.scale, rounding: ui.rounding, formula: tree }
+          : { ...base, type: "decimal", scale: ui.result.scale, rounding: ui.rounding, formula: tree };
       }
       case "list": {
         const columnIds = new Set<string>();

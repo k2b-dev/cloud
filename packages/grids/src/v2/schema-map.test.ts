@@ -67,7 +67,9 @@ describe("v2 schema mapping", () => {
     });
     expect(t.fields.find((f) => f.name === "bezahlt")).toMatchObject({ type: "refsum", table: "zahlungen", ref: "rechnung", of: "betrag" });
     expect(t.fields.find((f) => f.name === "offen")).toMatchObject({
-      type: "decimal",
+      type: "money",
+      currency: "EUR",
+      scale: 2,
       formula: { op: "sub", args: [{ ref: "brutto" }, { ref: "bezahlt" }] },
     });
     expect(withoutIds(fieldsOfTable(schema, "rechnungen"))).toEqual(withoutIds(invoice));
