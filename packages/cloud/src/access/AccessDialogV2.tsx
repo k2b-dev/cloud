@@ -239,14 +239,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         lines={[state.nameOf(row()), line(row())]}
         current={revealed() === row().key}
         meta={state.isViewer(row()) ? t().you : undefined}
+        // the last manager can be neither lowered nor removed: a state with consequences, said as a dot and a word on
+        // the row's own line, so the name keeps its width on the phone
+        marks={
+          state.canEdit() && row().next && state.lastManagers().has(row().key) ? <Chip status="warn">{t().managesAlone}</Chip> : undefined
+        }
         href={row().display.serviceAccountHref}
         end={
           <>
             {chip(state.mark(row()))}
-            {/* the last manager can be neither lowered nor removed: a state with consequences, said as a dot and a word */}
-            <Show when={state.canEdit() && row().next && state.lastManagers().has(row().key) && !state.mark(row())}>
-              <Chip status="warn">{t().managesAlone}</Chip>
-            </Show>
             <Show
               when={row().next && state.canEdit()}
               fallback={
