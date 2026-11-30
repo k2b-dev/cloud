@@ -59,6 +59,9 @@ export class GridsBase {
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
       if (!f || !stored(t, f)) continue;
+      // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
+      if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
+        throw new GridsDbError(`${k} is not a whole number in range`, "range");
       out[k] = jsonField(f) ? JSON.stringify(v) : v;
     }
     return out;

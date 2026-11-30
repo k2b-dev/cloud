@@ -145,6 +145,32 @@ function formulaRefs(f: Formula, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Exact rationals have no size bound of their own (stdlib decimal review): a formula or rule tree
+ * is at most 8 levels deep (as Grids formulas today) and 64 nodes large. With constants of at most
+ * 27 digits, every exact intermediate stays below about 1,800 digits.
+ */
+const MAX_DEPTH = 8;
+const MAX_NODES = 64;
+function treeSize(node: Formula | Condition | { text: string }): { nodes: number; depth: number } {
+  const kids: (Formula | Condition | { text: string })[] =
+    "ref" in node || "const" in node || "text" in node
+      ? []
+      : node.op === "if"
+        ? [node.cond, node.then, node.else]
+        : node.op === "not"
+          ? [node.arg]
+          : "args" in node
+            ? node.args
+            : [];
+  const sizes = kids.map(treeSize);
+  return { nodes: 1 + sizes.reduce((n, s) => n + s.nodes, 0), depth: 1 + Math.max(0, ...sizes.map((s) => s.depth)) };
+}
+const tooLarge = (node: Formula | Condition) => {
+  const { nodes, depth } = treeSize(node);
+  return depth > MAX_DEPTH || nodes > MAX_NODES;
+};
+
 /** What shape alone cannot show: names that collide and references that do not resolve. */
 function meaningIssue(schema: BaseSchema): string | null {
   const tables = new Map(schema.tables.map((t) => [t.name, t]));
@@ -170,6 +196,9 @@ function meaningIssue(schema: BaseSchema): string | null {
         if (ref?.type !== "reference" || ref.table !== t.name || !numeric(child?.fields.find((x) => x.name === f.of)))
           return `${at} sums no number of records that point here`;
       }
+      if ("formula" in f && f.formula && tooLarge(f.formula)) return `${at} formula is too large`;
+      if (f.type === "list" && f.fields.some((x) => "formula" in x && !!x.formula && tooLarge(x.formula)))
+        return `${at} formula is too large`;
       if ("formula" in f && f.formula && formulaRefs(f.formula).some((r) => !numeric(field(r))))
         return `${at} uses an unknown or non-number field`;
       if (f.type === "list") {
@@ -196,6 +225,7 @@ function meaningIssue(schema: BaseSchema): string | null {
         return `${t.name} inverts an unknown column`;
     }
     if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
+    if ((t.rules.checks ?? []).some((c) => tooLarge(c.when))) return `${t.name} rule is too large`;
     const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {

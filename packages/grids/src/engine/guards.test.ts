@@ -120,6 +120,84 @@ describe("a schema from outside cannot change generated SQL", () => {
   });
 });
 
+// Constraints from the stdlib decimal review: exact rationals have no size bound of their own.
+describe("exact numbers stay bounded", () => {
+  const withFormula = (formula: unknown, rounding = "half-up") => ({
+    version: 1,
+    tables: [
+      {
+        name: "t",
+        label: "T",
+        fields: [
+          { name: "a", type: "decimal", scale: 2 },
+          { name: "x", type: "decimal", scale: 2, rounding, formula },
+        ],
+        rules: {},
+      },
+    ],
+  });
+  const nest = (depth: number): unknown => (depth === 0 ? { ref: "a" } : { op: "add", args: [nest(depth - 1), { const: "1" }] });
+  const wide = (n: number) => ({ op: "add", args: Array.from({ length: n }, () => ({ op: "mul", args: [{ ref: "a" }, { ref: "a" }] })) });
+
+  test("formulas and rules are at most 8 levels deep and 64 nodes large", () => {
+    expect(() => parseSchema(withFormula(nest(7)))).not.toThrow();
+    expect(() => parseSchema(withFormula(nest(8)))).toThrow(GridsDbError);
+    expect(() => parseSchema(withFormula(wide(21)))).not.toThrow();
+    expect(() => parseSchema(withFormula(wide(22)))).toThrow(GridsDbError);
+    const deepRule = {
+      version: 1,
+      tables: [
+        {
+          name: "t",
+          label: "T",
+          fields: [{ name: "a", type: "integer" }],
+          rules: {
+            checks: [
+              {
+                name: "r",
+                when: Array.from({ length: 9 }).reduce((c) => ({ op: "not", arg: c }), { op: "empty", ref: "a" }),
+                message: "m",
+              },
+            ],
+          },
+        },
+      ],
+    };
+    expect(() => parseSchema(deepRule)).toThrow(GridsDbError);
+  });
+
+  test("the formula surface offers no rounding stdlib lacks", () => {
+    for (const rounding of ["away-from-zero", "ceiling", "floor"])
+      expect(() => parseSchema(withFormula({ ref: "a" }, rounding))).toThrow(GridsDbError);
+    for (const op of ["round", "ceil", "floor", "abs", "neg"])
+      expect(() => parseSchema(withFormula({ op, args: [{ ref: "a" }] }))).toThrow(GridsDbError);
+    const negativeScale = {
+      version: 1,
+      tables: [{ name: "t", label: "T", fields: [{ name: "a", type: "decimal", scale: -2 }], rules: {} }],
+    };
+    expect(() => parseSchema(negativeScale)).toThrow(GridsDbError);
+  });
+
+  test("sums add stored, rounded values, never unrounded results", async () => {
+    const base = await GridsBase.create(new MemoryHost(), "sums", invoicesSchema, frozenClock());
+    const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
+    // 3 lines of 1 × 0.3333 €: each line rounds to 0.33 €, so the net is 0.99 €, not round(0.9999) = 1.00 €.
+    const lines = Array.from({ length: 3 }, (_, i) => ({ description: `Teil ${i + 1}`, qty: 1000, unit_price: 3333, vat_rate: 1900 }));
+    const id = await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines });
+    expect((await base.get("invoice", id))!.net_total).toBe(99);
+  });
+
+  test("numbers in cells are safe integers", async () => {
+    const base = await GridsBase.create(new MemoryHost(), "cells", invoicesSchema, frozenClock());
+    const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
+    const draft = { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines };
+    expect(await code(base.insert(anna, "invoice", { ...draft, vat_total: 2 ** 60 }))).toBe("range");
+    expect(await code(base.insert(anna, "invoice", { ...draft, vat_total: 1.5 }))).toBe("range");
+    const huge = [{ ...sampleLines[0]!, qty: 2 ** 60 }];
+    expect(await code(base.insert(anna, "invoice", { ...draft, lines: huge }))).toBe("list_lines");
+  });
+});
+
 describe("import reads only real tables", () => {
   test("a file whose audit table is a view is refused", async () => {
     const host = new MemoryHost();
