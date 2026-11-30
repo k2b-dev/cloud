@@ -61,7 +61,7 @@ const moneyField = z
     formula: formula.optional(),
   })
   .strict();
-const dateField = z.object({ ...base, type: z.literal("date") }).strict();
+const dateField = z.object({ ...base, type: z.literal("date"), time: z.boolean().optional() }).strict();
 const selectField = z.object({ ...base, type: z.literal("select"), options: z.array(z.string().min(1).max(200)).min(1).max(500) }).strict();
 const listField = z.union([textField, integerField, decimalField, moneyField, selectField]);
 const field = z.union([
@@ -74,6 +74,9 @@ const field = z.union([
   z.object({ ...base, type: z.literal("reference"), table: name }).strict(),
   z.object({ ...base, type: z.literal("person"), multiple: z.boolean().optional() }).strict(),
   z.object({ ...base, type: z.literal("file") }).strict(),
+  z.object({ ...base, type: z.literal("longtext") }).strict(),
+  z.object({ ...base, type: z.literal("boolean") }).strict(),
+  z.object({ ...base, type: z.literal("app"), app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }).strict(),
   z.object({ ...base, type: z.literal("sequence"), prefix: z.string().max(40), width: z.number().int().min(1).max(12) }).strict(),
   z
     .object({
@@ -101,6 +104,7 @@ const table = z
   .object({
     name: name.refine((n) => !n.startsWith("grids_")),
     label,
+    record: label.optional(),
     fields: z.array(field).max(500),
     rules: z
       .object({
