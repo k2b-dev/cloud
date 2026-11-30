@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { audit, decryptSecret, encryptSecret, logger, serviceAccounts } from "@k2b/cloud/services";
+import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
@@ -251,12 +251,17 @@ export const listPage = async (params: {
 /**
  * List all spaces for admin pages with a permission-entry count.
  */
+/** The administration's view beside all Spaces: those nobody can reach (`noaccess`: no access entry). */
+export type SpaceAdminView = "noaccess";
+
 export const listAdmin = async (params: {
   search?: string;
+  view?: SpaceAdminView;
   pagination: { limit: number; offset: number };
 }): Promise<{ items: SpaceAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const view = params.view ?? null;
 
   const rows = await sql<DbSpaceAdmin[]>`
     SELECT
@@ -274,6 +279,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(s.name) LIKE ${pattern}
     )
+    AND (${view}::text IS NULL OR NOT EXISTS (SELECT 1 FROM spaces.space_access va WHERE va.space_id = s.id))
     GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
     ORDER BY LOWER(s.name) ASC, s.created_at ASC
     LIMIT ${params.pagination.limit}
@@ -287,6 +293,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(s.name) LIKE ${pattern}
     )
+    AND (${view}::text IS NULL OR NOT EXISTS (SELECT 1 FROM spaces.space_access va WHERE va.space_id = s.id))
   `;
 
   return {
@@ -329,6 +336,76 @@ export const adminSummary = async (params: {
     orphaned: row?.orphaned ?? 0,
     totalPermissions: row?.total_permissions ?? 0,
   };
+};
+
+/** Who an access entry names, as the administration shows it in a stack: a person, a group, an account, everyone. */
+export type SpaceAdminPrincipal = {
+  kind: "user" | "group" | "service_account" | "authenticated";
+  id: string | null;
+  name: string;
+  avatarHash: string | null;
+};
+
+/** How many of a Space's access entries a row shows; its count says how many there are in all. */
+const ADMIN_STACK = 3;
+
+export type SpaceAdminActivity = {
+  spaceId: string;
+  /** Items not done yet, without the occurrences of a series. */
+  openItems: number;
+  /** When an item of the Space last changed; none for a Space without items. */
+  lastChangeAt: string | null;
+  /** The first who have access: people first, then groups and accounts, each by name. */
+  access: SpaceAdminPrincipal[];
+};
+
+type DbAdminPrincipal = { kind: SpaceAdminPrincipal["kind"]; id: string | null; name: string; avatar_hash: string | null };
+
+/**
+ * The open items, the last change and the first who have access of the Spaces on one page of the administration: one
+ * statement for the page (items through `idx_items_space`, access through the primary key of `space_access`).
+ */
+export const adminActivity = async (params: { spaceIds: string[] }): Promise<SpaceAdminActivity[]> => {
+  if (params.spaceIds.length === 0) return [];
+  const rows = await sql<{ id: string; open_items: number; last_change_at: Date | null; access: DbAdminPrincipal[] | string }[]>`
+    SELECT
+      s.id,
+      (SELECT COUNT(*)::int FROM spaces.items i WHERE i.space_id = s.id AND i.completed_at IS NULL AND i.recurring_event_id IS NULL) AS open_items,
+      (SELECT MAX(i.updated_at) FROM spaces.items i WHERE i.space_id = s.id) AS last_change_at,
+      COALESCE((
+        SELECT json_agg(json_build_object('kind', p.kind, 'id', p.id, 'name', p.name, 'avatar_hash', p.avatar_hash) ORDER BY p.rank, LOWER(p.name))
+        FROM (
+          SELECT
+            CASE WHEN a.user_id IS NOT NULL THEN 'user' WHEN a.group_id IS NOT NULL THEN 'group'
+              WHEN a.service_account_id IS NOT NULL THEN 'service_account' ELSE 'authenticated' END AS kind,
+            COALESCE(a.user_id, a.group_id, a.service_account_id) AS id,
+            COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, '') AS name,
+            u.avatar_hash,
+            CASE WHEN a.user_id IS NOT NULL THEN 0 WHEN a.group_id IS NOT NULL THEN 1 ELSE 2 END AS rank
+          FROM spaces.space_access spa
+          JOIN auth.access a ON a.id = spa.access_id
+          LEFT JOIN auth.users u ON u.id = a.user_id
+          LEFT JOIN auth.groups g ON g.id = a.group_id
+          LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          WHERE spa.space_id = s.id AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only)
+          ORDER BY rank, LOWER(COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, ''))
+          LIMIT ${ADMIN_STACK}
+        ) p
+      ), '[]'::json) AS access
+    FROM spaces.spaces s
+    WHERE s.id = ANY(${toPgUuidArray(params.spaceIds)}::uuid[])
+  `;
+  return rows.map((row) => ({
+    spaceId: row.id,
+    openItems: row.open_items,
+    lastChangeAt: row.last_change_at ? new Date(row.last_change_at).toISOString() : null,
+    access: (typeof row.access === "string" ? (JSON.parse(row.access) as DbAdminPrincipal[]) : row.access).map((principal) => ({
+      kind: principal.kind,
+      id: principal.id,
+      name: principal.name,
+      avatarHash: principal.avatar_hash,
+    })),
+  }));
 };
 
 /**

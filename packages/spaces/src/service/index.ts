@@ -95,10 +95,14 @@ export const spacesService = {
       member: access.getSpaceMemberPermission,
     },
     admin: {
-      list: async (config: { pagination?: PageParams; filter?: { query?: string } }): Promise<Paginated<spaces.SpaceAdminListItem>> => {
+      list: async (config: {
+        pagination?: PageParams;
+        filter?: { query?: string; view?: spaces.SpaceAdminView };
+      }): Promise<Paginated<spaces.SpaceAdminListItem>> => {
         const { page, perPage, offset } = paginate(config.pagination);
         const result = await spaces.listAdmin({
           search: config.filter?.query,
+          view: config.filter?.view,
           pagination: { limit: perPage, offset },
         });
         return {
@@ -110,6 +114,8 @@ export const spacesService = {
         };
       },
       summary: async (config: { filter?: { query?: string } }) => spaces.adminSummary({ search: config.filter?.query }),
+      /** The open items, the last change and the first who have access of one page's Spaces, in one statement. */
+      activity: spaces.adminActivity,
     },
   },
   column: {

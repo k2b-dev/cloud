@@ -1,0 +1,234 @@
+/* Ported under the MOCKUP-PORT standard (29.11.) from the approved administration list of Notebooks
+   (cloud-dev/notebooks-v2-admin v5, from cloud-dev/notebooks-v2-mockup screen 5): the same table for Spaces. Values
+   map to @k2b/ui v2 tokens where one exists. Mockup numbers without a token: the header row 34 px, the row 44 px (phone
+   58 px), the column widths 148 / 88 / 150 / 52 px, the stack overlap 3 px with its 2 px ring. Scope: `.sp-admin`,
+   inside the screen's Canvas; it reads tokens and never names a v2 class. */
+
+.sp-admin {
+  container: sp-admin / inline-size;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.sp-admin :where(p, b) {
+  margin: 0;
+}
+
+/* ── the table: one row per Space ── */
+.sp-ad-th,
+.sp-ad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px 88px 150px 52px;
+  align-items: center;
+}
+.sp-ad-th > *,
+.sp-ad-row > * {
+  padding: 0 12px;
+  min-width: 0;
+}
+.sp-ad-th > :first-child,
+.sp-ad-row > :first-child {
+  padding-left: var(--k2-edge);
+}
+.sp-ad-th > :last-child,
+.sp-ad-row > :last-child {
+  padding-right: calc(var(--k2-edge) - 8px);
+  justify-content: flex-end;
+}
+.sp-ad-th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  background: var(--k2-n50);
+  border-bottom: 1px solid var(--k2-line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.sp-ad-row {
+  min-height: 44px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.sp-ad-row:last-child {
+  border-bottom: 0;
+}
+.sp-ad-row:hover {
+  background: var(--k2-n50);
+}
+/* the column lines of the mockup's table: barely there; none before the menu */
+.sp-ad-row > * + *,
+.sp-ad-th > * + * {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.sp-ad-row > .sp-ad-act,
+.sp-ad-th > .sp-ad-act {
+  box-shadow: none;
+}
+.sp-ad-num {
+  justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sp-ad-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-ad-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sp-ad-title b {
+  font-weight: 500;
+  color: var(--k2-n950);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sp-ad-desc {
+  font-size: 12px;
+  color: var(--k2-n500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sp-ad-access {
+  gap: 6px;
+}
+/* the stack of faces, overlapping by 3 px with a 2 px ring in the row's ground */
+.sp-ad-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.sp-ad-stack > * {
+  box-shadow: 0 0 0 2px var(--k2-surface, #fff);
+  border-radius: 50%;
+}
+.sp-ad-stack > * + * {
+  margin-left: -3px;
+}
+.sp-ad-more,
+.sp-ad-quiet {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.sp-ad-nobody {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--k2-bad);
+}
+.sp-ad-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-bad-dot);
+}
+.sp-ad-when {
+  white-space: nowrap;
+}
+.sp-ad-pmeta {
+  display: none;
+}
+.sp-ad-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.sp-ad-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── pages, empty ── */
+.sp-ad-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--k2-edge);
+  border-top: 1px solid var(--k2-line);
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.sp-ad-pager > span {
+  margin-right: auto;
+}
+.sp-ad-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 56px var(--k2-edge) 64px;
+  text-align: center;
+  color: var(--k2-n600);
+}
+.sp-ad-empty p {
+  max-width: 360px;
+}
+
+/* ── a narrower list: the last change goes first, then the open items; the name keeps its room ── */
+@container sp-admin (max-width: 720px) {
+  .sp-ad-th,
+  .sp-ad-row {
+    grid-template-columns: minmax(0, 1fr) 148px 88px 52px;
+  }
+  .sp-ad-th > :nth-child(4),
+  .sp-ad-row > :nth-child(4) {
+    display: none;
+  }
+}
+
+/* ── the phone: two lines per Space, the head of the table goes, the menu stays at the end ── */
+@container sp-admin (max-width: 520px) {
+  .sp-ad-th {
+    display: none;
+  }
+  .sp-ad-row {
+    grid-template-columns: minmax(0, 1fr) 52px;
+    min-height: 58px;
+    padding: 9px 0;
+  }
+  .sp-ad-row > :not(.sp-ad-name, .sp-ad-act) {
+    display: none;
+  }
+  .sp-ad-name {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    row-gap: 1px;
+  }
+  .sp-ad-name > :first-child {
+    grid-row: 1 / span 2;
+  }
+  .sp-ad-desc {
+    display: none;
+  }
+  .sp-ad-pmeta {
+    display: block;
+    font-size: 12px;
+    color: var(--k2-n500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

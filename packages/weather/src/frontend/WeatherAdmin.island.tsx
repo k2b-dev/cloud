@@ -1,6 +1,19 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { readSettingsError, useLocale } from "@k2b/ui";
-import { Band, createDraft, Field, Input, type NavProps, Notice, Pane, Section, Text, UnsavedBar, useToast } from "@k2b/ui/v2";
+import { readSettingsError } from "@k2b/ui";
+import {
+  Band,
+  createDraft,
+  Field,
+  Input,
+  type NavProps,
+  Notice,
+  Pane,
+  Section,
+  Text,
+  UnsavedBar,
+  useLocale,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
