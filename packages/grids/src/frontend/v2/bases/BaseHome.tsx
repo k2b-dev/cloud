@@ -217,7 +217,7 @@ export default function BaseHome(props: BaseHomeProps) {
                             </Show>
                             <div>
                               <p>
-                                <b>{change.by.name}</b> {t().beforeRecord({ op: change.op })}{" "}
+                                <b>{shortName(change.by)}</b> {t().beforeRecord({ op: change.op })}{" "}
                                 <Show when={change.op !== "delete"} fallback={change.title ?? t().recordNo({ record: change.record })}>
                                   <a href={v2Paths.record(props.base.id, change.table, String(change.record))}>
                                     {change.title ?? t().recordNo({ record: change.record })}
