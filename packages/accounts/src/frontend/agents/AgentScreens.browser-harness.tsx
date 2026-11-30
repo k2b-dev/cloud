@@ -1,21 +1,14 @@
 import { render } from "solid-js/web";
-import type { AgentKeyOpen, AgentKeySort } from "./agent-keys";
-import { AgentScreenFixture } from "./agent-screens.fixture";
+import { AgentScreenFixture, type KeysState } from "./agent-screens.fixture";
 
-/** The agent screen for a browser test: `<html data-state>` names its state; the test answers the API. */
-type State = { screen: "agent"; keys?: "sample" | "empty" | "failed"; open?: AgentKeyOpen; sort?: AgentKeySort; active?: boolean };
+/** The agent's record for a browser test: `<html data-state>` names its state; the test answers the API. */
+type State = { screen: "agent"; keys?: KeysState; active?: boolean };
 
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = JSON.parse(document.documentElement.dataset.state ?? "{}") as State;
-render(
-  () => (
-    <AgentScreenFixture
-      keys={state.keys === "empty" ? [] : state.keys === "failed" ? null : undefined}
-      open={state.open}
-      sort={state.sort}
-      active={state.active}
-    />
-  ),
-  host,
-);
+render(() => <AgentScreenFixture keys={state.keys} active={state.active} />, host);
+
+// how long the screen took from the page's answer until its rows stood, for the test of a huge record
+const answered = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.responseEnd ?? 0;
+document.documentElement.dataset.ready = String(Math.round(performance.now() - answered));

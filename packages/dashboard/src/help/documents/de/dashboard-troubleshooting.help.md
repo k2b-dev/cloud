@@ -11,13 +11,13 @@ Dashboard verbindet Inhalte mehrerer Apps. Ein nicht verfügbares Widget darf da
 ## Häufige Symptome {icon="lifebuoy"}
 
 :::reference
-- **Ein Widget fehlt:** Wähle **Bearbeiten**, dann **Widget hinzufügen**, und suche es in der Galerie. Die Galerie zeigt nur Widgets, die du nutzen darfst; fehlt es dort, frage die Administration, ob seine App installiert ist und ob du Zugriff hast.
+- **Ein Widget fehlt:** Wähle **Anpassen**, dann **Widget hinzufügen**, und suche es in der Galerie. Die Galerie zeigt nur Widgets, die du nutzen darfst; fehlt es dort, frage die Administration, ob seine App installiert ist und ob du Zugriff hast.
 - **Ein Widget antwortet nicht:** Wähle in diesem Widget **Erneut versuchen**. Schlägt es wieder fehl, öffne die besitzende App und prüfe, ob sie läuft und du auf ihre Daten zugreifen kannst.
 - **Ein Widget lädt langsam:** Jedes Widget lädt für sich, die anderen erscheinen, sobald ihre Apps antworten. Nach einigen Sekunden sagt das Widget, dass seine App länger als sonst braucht; antwortet die App nicht rechtzeitig, zeigt es **Erneut versuchen**.
-- **Ein Widget zeigt „Kein Zugriff mehr“:** Dein Zugriff auf die App oder ihre Daten hat sich geändert. Entferne das Widget beim Bearbeiten oder bitte erneut um Zugriff.
+- **Ein Widget zeigt „Kein Zugriff mehr“:** Dein Zugriff auf die App oder ihre Daten hat sich geändert. Entferne das Widget beim Anpassen oder bitte erneut um Zugriff.
 - **Ein Widget zeigt „Gerade gibt es nichts anzuzeigen“:** Die App hat gerade keine Inhalte für dich. Das Widget behält seinen Platz und füllt sich wieder, sobald es etwas zu zeigen gibt.
-- **Ein neues Widget erscheint nicht von selbst:** Sobald du dein Board selbst angeordnet hast, warten neue Widgets in der Galerie unter **Vorschläge für dich**. **Standard** bringt dich zum Standard-Board zurück, das Vorschläge von selbst aufnimmt.
-- **Eine Verknüpfung fehlt:** App-Verknüpfungen können verschwinden, wenn sich der Zugriff auf die App ändert. Füge sie beim Bearbeiten wieder hinzu.
+- **Ein neues Widget erscheint nicht von selbst:** Sobald du dein Board selbst angeordnet hast, warten neue Widgets in der Galerie unter **Vorschläge für dich**. **Zurücksetzen** beim Anpassen bringt dich zum Standard-Board zurück, das Vorschläge von selbst aufnimmt.
+- **Eine Verknüpfung fehlt:** App-Verknüpfungen können verschwinden, wenn sich der Zugriff auf die App ändert. Füge sie mit **Verknüpfung** wieder hinzu.
 - **Ein eigener Link öffnet sich nicht:** Prüfe, ob es ein unterstützter relativer, HTTP(S)- oder mailto-Link ist und ob der Browser das Ziel zulässt.
 - **Änderungen erscheinen nur auf einem Gerät:** Lade die Seite auf dem anderen Gerät neu, nachdem du **Fertig** gewählt hast. Einstellungen angemeldeter Personen werden mit dem Konto gespeichert.
 :::

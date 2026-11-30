@@ -1,0 +1,445 @@
+/* MOCKUP PORT (29.11.): the account records (person, agent, API key account) from the approved mockup
+   cloud-dev/accounts-v2-mockup v4, screen 1 "Kontoakte" (taste-parts §4 Detail + mock.css), ported nearly 1:1.
+   Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number (listed in the PR).
+   It only reads tokens and never names a v2 class. Scope: `.ar-*`, inside the screens' Canvas. */
+
+.ar-head,
+.ar-body {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.ar-head :where(h1, h3, p, dl, dd, ul),
+.ar-body :where(h1, h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.ar-head :where(a),
+.ar-body :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.ar-head :focus-visible,
+.ar-body :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the tinted head: sign, name, one meta line, the facts under the name, the one problem, the tabs as its last row ── */
+.ar-head {
+  background: color-mix(in srgb, var(--k2-blue) 6%, var(--k2-surface));
+  border-bottom: 1px solid var(--k2-line);
+  padding: 20px 32px 0;
+}
+.ar-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.ar-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.ar-head .ar-top .ar-face > * {
+  width: 40px;
+  height: 40px;
+  font-size: 13px;
+}
+.ar-title {
+  min-width: 0;
+  flex: 1;
+}
+.ar-title h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-n950);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ar-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n600);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.ar-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.ar-acts {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.ar-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+  margin: 16px 0 0 54px;
+}
+.ar-facts dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.ar-facts dd {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--k2-n950);
+}
+.ar-facts dd small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.ar-problem {
+  margin: 14px 0 0 54px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--k2-warn-ink);
+}
+.ar-problem[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.ar-problem > i {
+  font-size: 16px;
+}
+.ar-tabs {
+  display: flex;
+  gap: 22px;
+  margin: 14px 0 0 54px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ar-tabs::-webkit-scrollbar {
+  display: none;
+}
+.ar-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 11px;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-n600);
+  white-space: nowrap;
+}
+.ar-tabs a > i {
+  font-size: 15px;
+}
+.ar-tabs a em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.ar-tabs a[aria-current="page"] {
+  color: var(--k2-n950);
+  border-color: var(--k2-blue);
+}
+.ar-tabs a:hover {
+  color: var(--k2-n950);
+}
+/* a head without tabs ends with its own padding */
+.ar-head:not(:has(.ar-tabs)) {
+  padding-bottom: 18px;
+}
+
+/* a state as dot and word */
+.ar-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ar-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.ar-state[data-tone="ok"]::before {
+  background: var(--k2-ok-dot);
+}
+.ar-state[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+.ar-state[data-tone="bad"]::before {
+  background: var(--k2-bad-dot);
+}
+.ar-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.ar-state[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+
+/* ── the body: "what it is" on the left, "what happened" on the right (340 px, only with content) ── */
+.ar-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.ar-main {
+  padding: 4px 32px 24px;
+  min-width: 0;
+}
+.ar-side {
+  border-left: 1px solid var(--k2-line);
+  padding: 4px 24px 24px;
+  min-width: 0;
+}
+.ar-sec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.ar-sec:first-child {
+  border-top: 0;
+}
+.ar-sec > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ar-sec > h3 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.ar-sec > h3 > .ar-more {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.ar-sec > h3 > .ar-act {
+  margin-left: auto;
+}
+
+/* details, label on the left (116 px) */
+.ar-kv {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: start;
+}
+.ar-kv dt {
+  padding: 7px 0;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.ar-kv dt {
+  line-height: 20px;
+}
+.ar-kv dd {
+  padding: 7px 0;
+  line-height: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  color: var(--k2-n950);
+  overflow-wrap: anywhere;
+}
+.ar-kv dd[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.ar-kv dd[data-missing] {
+  color: var(--k2-n500);
+}
+
+/* one line per group: sign, name strong, the source and the description quiet in the same line */
+.ar-lines {
+  list-style: none;
+}
+.ar-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.ar-line:first-child {
+  border-top: 0;
+}
+.ar-line > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.ar-line b {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+.ar-line .ar-quiet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--k2-n500);
+}
+.ar-line > a:hover b {
+  text-decoration: underline;
+}
+.ar-all {
+  display: inline-flex;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.ar-empty {
+  color: var(--k2-n500);
+}
+
+/* the history as sentences with the person's face */
+.ar-tl {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.ar-tli {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+}
+.ar-tli:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.ar-body .ar-tli > span > * {
+  width: 28px;
+  height: 28px;
+}
+.ar-tli p {
+  line-height: 1.45;
+  color: var(--k2-n800);
+}
+.ar-tli p b {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ar-tli small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+
+/* ── phone: facts wrap two by two, the side column stands under the main one ── */
+@media (max-width: 767px) {
+  .ar-head {
+    padding: 14px 16px 0;
+  }
+  .ar-face,
+  .ar-head .ar-top .ar-face > * {
+    width: 34px;
+    height: 34px;
+  }
+  .ar-title h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .ar-facts {
+    margin: 14px 0 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+  }
+  .ar-facts dd {
+    white-space: normal;
+  }
+  .ar-problem,
+  .ar-tabs {
+    margin-left: 0;
+  }
+  .ar-tabs {
+    margin-top: 12px;
+    gap: 20px;
+  }
+  .ar-body {
+    display: block;
+  }
+  .ar-main {
+    padding: 0 16px;
+  }
+  .ar-side {
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding: 4px 16px 24px;
+  }
+  .ar-kv {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .ar-line .ar-quiet[data-wide] {
+    display: none;
+  }
+}
+
+/* the copy button beside a value: small and quiet, as in the mockup */
+.ar-body .ar-kv .ar-copy {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  line-height: 1;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--k2-r-mark);
+  background: none;
+  color: var(--k2-n400);
+  font-size: 15px;
+  cursor: pointer;
+}
+.ar-body .ar-kv .ar-copy:hover {
+  color: var(--k2-n800);
+  background: var(--k2-n100);
+}
+
+/* parts that stand only on a wide or only on a narrow screen */
+.ar-narrow {
+  display: none;
+}
+@media (max-width: 767px) {
+  .ar-wide {
+    display: none;
+  }
+  .ar-narrow {
+    display: inline-flex;
+  }
+}

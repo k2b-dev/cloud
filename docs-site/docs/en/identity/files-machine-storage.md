@@ -19,8 +19,8 @@ file or folder path.
 
 ## Create storage and grant access
 
-In **Administration → Files → Settings → Machine storage**, choose an agent or
-standalone service account, then select **Create storage**. Files creates a
+In **Administration → Files → Storages → Machines**, select **Machine storage**,
+choose an agent or standalone service account, then select **Create storage**. Files creates a
 separate directory under the configured Cloud homes location using its existing
 Filegate service identity. Machine storage and its human grantees do not require
 local Linux identity provisioning. It neither allocates a Unix UID nor uses the

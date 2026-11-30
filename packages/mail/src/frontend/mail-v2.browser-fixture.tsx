@@ -1,6 +1,7 @@
+import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { LocaleProvider } from "@k2b/ui";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
-import type { DraftFolderItem, DraftFolderPage, ScheduledSendPage } from "../contracts";
+import type { DraftFolderItem, DraftFolderPage, MailDraft, ScheduledSendPage } from "../contracts";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
 import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
 import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
@@ -8,6 +9,7 @@ import { mailTestRow } from "./_components/mail-list-test-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
+import { MailComposePageV2 } from "./MailComposePageV2";
 import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "./MailDraftReviewV2";
 import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspacePilot from "./MailWorkspaceV2.island";
@@ -621,6 +623,97 @@ const composeIntent = (state: string | null): MailComposeIntentProps | undefined
       }
     : undefined;
 
+/**
+ * `?draftPage=pending|scheduled|sent|discarded`: the composer page of a draft where it stays on v2 (MailComposePageV2):
+ * one Gustav wrote that waits for the person's approval to send it, and one that is no longer a draft.
+ */
+const draftPage = (url: URL, now: number) => {
+  const state = url.searchParams.get("draftPage");
+  if (state !== "pending" && state !== "scheduled" && state !== "sent" && state !== "discarded") return null;
+  const identities = mailV2Data(url, now).identities;
+  const stamp = new Date(now - 20 * 60_000).toISOString();
+  const draft: MailDraft = {
+    id: "Drf001",
+    mailboxId: "Box001",
+    conversationId: "Demo05",
+    intent: "reply",
+    sourceMessageId: null,
+    derivedFromMessageId: null,
+    derivationKind: null,
+    quoteSource: null,
+    senderIdentityId: identities[0]?.id ?? "Sid001",
+    to: [{ name: "Architekturbüro Winter", address: "planung@architektur-winter.example" }],
+    cc: [{ name: "Jan Kroll", address: "jan@solberg-kramer.example" }],
+    bcc: [],
+    subject: "Re: Treppe Haus am Hang",
+    body: "Hallo Frau Winter,\n\ndie Stufenhöhe beträgt **17,8 cm** bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.\n\n- Lauflänge 3,40 m\n- Handlauf beidseitig\n\nViele Grüße\nMira Solberg",
+    format: "markdown",
+    priority: "normal",
+    requestDeliveryReceipt: false,
+    requestReadReceipt: false,
+    attachments: [
+      {
+        id: "Att001",
+        filename: "Treppe-Hang-v3.pdf",
+        contentType: "application/pdf",
+        byteLength: 412_000,
+        contentHash: "0".repeat(64),
+        position: 0,
+        createdAt: stamp,
+      },
+    ],
+    suggestion: false,
+    suggestedBy: null,
+    createdBy: { kind: "service_account", serviceAccountId: "sa-gustav", delegatedUserId: "user-mira" },
+    lastEditedBy: { kind: "service_account", serviceAccountId: "sa-gustav", delegatedUserId: "user-mira" },
+    lastEditedByDisplayName: state === "pending" ? "Gustav" : "Mira Solberg",
+    recoveryCopyCount: 0,
+    revision: 3,
+    state: state === "pending" ? "draft" : state,
+    deliveryClass: "normal",
+    signatureTemplateId: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  // the send Gustav asked for, as the platform's list reads it; the chat's title is chat content, not Mail's words
+  const chatTitle = "Antwort an Frau Winter";
+  const approvals: ApprovalPage =
+    state === "pending"
+      ? {
+          items: [
+            {
+              id: "00000000-0000-4000-8000-0000000000e1",
+              app: { id: "mail", name: "Mail", icon: "ti ti-mail" },
+              action: "draft.send",
+              assurance: "confirm",
+              sentence: "Mail: Den Entwurf „Re: Treppe Haus am Hang“ an Architekturbüro Winter senden",
+              // Mail's review of a send, as its capability presents it
+              review: {
+                locale: "de",
+                sentence: {
+                  action: "Antwort an Frau Winter senden",
+                  running: "Antwort wird gesendet",
+                  done: "Antwort gesendet",
+                  confirm: "Senden",
+                  decline: "Nicht senden",
+                },
+                slots: {},
+                ask: "sends",
+              },
+              requester: { kind: "chat", appId: "assistant", title: chatTitle, href: "/app/assistant?conversation=chat1" },
+              remember: { chat: false, always: false, website: false },
+              createdAt: stamp,
+              expiresAt: new Date(now + 23 * 60 * 60_000).toISOString(),
+            },
+          ],
+          nextCursor: null,
+          count: 1,
+          elsewhere: 0,
+        }
+      : { items: [], nextCursor: null, count: 0, elsewhere: 0 };
+  return { draft, identities, approvals };
+};
+
 export default function MailV2Fixture(props: {
   source: string;
   locale?: "en" | "de";
@@ -644,6 +737,21 @@ export default function MailV2Fixture(props: {
           title={pages.reviewChanged}
           description={pages.reviewChangedDescription}
           current={{ label: pages.openCurrentDraft, href: "/app/mail/Box001/drafts/Drf001" }}
+        />
+      </LocaleProvider>
+    );
+  const waiting = draftPage(url, props.now);
+  if (waiting)
+    return (
+      <LocaleProvider locale={locale}>
+        <MailComposePageV2
+          locale={locale}
+          mailbox={place.mailbox}
+          draft={waiting.draft}
+          identities={waiting.identities}
+          approvals={waiting.approvals}
+          link="/app/mail/Box001/compose/Drf001"
+          edit="/app/mail/Box001?conversation=Demo05&draft=Drf001"
         />
       </LocaleProvider>
     );

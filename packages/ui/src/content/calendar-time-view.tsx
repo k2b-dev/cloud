@@ -954,7 +954,6 @@ export const TimeBand = (props: {
   const now = () => view.nowIn(props.dayKey);
   const running = () => now() >= props.band.start && now() < props.band.end && Number.isFinite(now());
   const past = () => now() >= props.band.end;
-  const length = () => props.band.end - props.band.start;
   /** The drawn height from the band's start to `end` with `hourPx` to the hour; the open night is half as tall. */
   const pixelsTo = (end: number, hourPx: number) =>
     ((drawnMinute(end, wake(), props.expanded) - drawnMinute(visibleStart(), wake(), props.expanded)) / 60) * hourPx - 2;
@@ -1006,14 +1005,10 @@ export const TimeBand = (props: {
         "--k2b-calendar-accent": eventAccent(event()),
         "--k2b-calendar-lane": String(props.band.lane),
         "--k2b-calendar-lanes": String(props.band.lanes),
-        "--k2b-calendar-progress": running() ? `${(((now() - props.band.start) / length()) * 100).toFixed(1)}%` : undefined,
         top: `calc(${termsCss(top())} + 1px)`,
         height: `max(var(--k2b-calendar-band-min), calc(${termsCss(subtractTerms(bottom(), top()))} - 2px))`,
       }}
     >
-      <Show when={running()}>
-        <span class="k2b-calendar-band__fill" aria-hidden="true" />
-      </Show>
       <Show when={checked() !== undefined}>
         <TimeCheck view={view} event={event()} tabIndex={props.tabIndex === undefined ? undefined : -1} />
       </Show>
@@ -1323,7 +1318,6 @@ export const TimeGap = (props: {
             view.endKeyDraw();
           }}
         >
-          <i class="ti ti-plus" aria-hidden="true" />
           <span class="k2b-calendar-gap__text">{hit() ? hit()!.text : label()}</span>
         </button>
       </Show>
