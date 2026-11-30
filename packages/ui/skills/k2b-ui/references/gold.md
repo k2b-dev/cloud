@@ -85,8 +85,8 @@ and preview) and the edge on the open row.
 
 ### A mailbox: list and open conversation
 
-![Mail mailbox at 1440 px](../images/gold-mail-mailbox-1440.png)
-![Mail mailbox at 390 px](../images/gold-mail-mailbox-390.png)
+![Mail mailbox at 1440 px](../gold/mail-mailbox-1440.png)
+![Mail mailbox at 390 px](../gold/mail-mailbox-390.png)
 
 - **The hero answers the question.** "5 brauchen dich heute" with the
   incoming mail of 14 days as a small chart. That is the first thing the
@@ -101,8 +101,8 @@ and preview) and the edge on the open row.
 
 ### Settings of a policy: rows, a default, a context column
 
-![Code policy settings at 1440 px](../images/gold-code-policy-1440.png)
-![Code policy settings at 390 px](../images/gold-code-policy-390.png)
+![Code policy settings at 1440 px](../gold/code-policy-1440.png)
+![Code policy settings at 390 px](../gold/code-policy-390.png)
 
 - **Settings are rows, not a form letter.** The label and a one-line
   explanation stand on the left, the value on the right at a fixed width
@@ -114,8 +114,8 @@ and preview) and the edge on the open row.
 
 ### A note: room for the content, one floating tool
 
-![A note at 1440 px](../images/gold-notebooks-note-1440.png)
-![A note at 390 px](../images/gold-notebooks-note-390.png)
+![A note at 1440 px](../gold/notebooks-note-1440.png)
+![A note at 390 px](../gold/notebooks-note-390.png)
 
 - **Maximum room for the content.** There is no head that only repeats the
   place: the note starts with its title, and the sidebar shows where you

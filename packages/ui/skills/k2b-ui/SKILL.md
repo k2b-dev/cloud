@@ -64,13 +64,11 @@ and three gold references with what makes them 12/10: [gold](references/gold.md)
 - **identity**: the app's colour where it means something, a sign for every thing;
 - **density** of the gold references, at the numbers of the look;
 - **every state** drawn: empty, loading in its shape, failed, worst case;
-- **clean and flat**: 1 px lines in two weights, no box in a box, no
-  stripe or shadow, colour only for state; **nothing moves**;
+- **clean and flat**: 1 px lines, no box in a box, colour only for state; **nothing moves**;
 - **every width designed** (390 is not a squeezed desktop), real fonts.
 
-Self-review before showing: next to today's version, is it **visibly
-clearer**? If not, it is an MVP and does not go out. Clean but ordinary is
-a 9.
+Self-review: next to today's version, is it **visibly clearer**? If not,
+it is an MVP and does not go out (clean but ordinary is a 9).
 
 ## Without a mockup
 
