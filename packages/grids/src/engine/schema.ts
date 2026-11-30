@@ -176,6 +176,9 @@ function meaningIssue(schema: BaseSchema): string | null {
   const tables = new Map(schema.tables.map((t) => [t.name, t]));
   const dup = duplicate(schema.tables.map((t) => t.name));
   if (dup) return `table ${dup} twice`;
+  // SQLite's schema names and catalog: a table named like them could make a qualified name look harmless.
+  const sqliteName = schema.tables.find((t) => ["main", "temp"].includes(t.name) || t.name.startsWith("sqlite_"));
+  if (sqliteName) return `${sqliteName.name} is a reserved table name`;
   for (const t of schema.tables) {
     const field = (name: string) => t.fields.find((f) => f.name === name);
     const dupField = duplicate(t.fields.map((f) => f.name));

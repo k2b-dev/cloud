@@ -185,6 +185,21 @@ export function writePathsSuite(host: Host) {
         "WITH x AS (SELECT 1) DELETE FROM invoice",
         "ATTACH DATABASE ':memory:' AS other",
         "SELECT 1; DELETE FROM invoice",
+        // Schema-qualified targets name Grids tables behind an allowed-looking first word.
+        "UPDATE main.grids_meta SET value = '{}' WHERE key = 'schema'",
+        'UPDATE "main"."grids_context" SET actor = \'account:mallory\'',
+        "INSERT INTO main.grids_audit (at, actor, table_name, row_id, op) VALUES ('x', 'x', 'invoice', 1, 'insert')",
+        "UPDATE main.invoice SET order_ref = 'x'",
+        "UPDATE main . invoice SET order_ref = 'x'",
+        // A quote inside a quoted identifier must not hide a second statement or a CTE.
+        "SELECT \"x'\", (WITH RECURSIVE r(n) AS (SELECT 1) SELECT n FROM r) --'",
+        "SELECT 1 /* ; */",
+        "SELECT `id` FROM invoice",
+        "SELECT [id] FROM invoice",
+        // Callers read their tables only: no Grids tables, no pragma functions, no catalog.
+        "SELECT * FROM grids_audit",
+        "SELECT * FROM pragma_table_list",
+        "SELECT sql FROM sqlite_schema",
       ])
         expect(await raw(base, sql), sql).toBe("statement");
       expect((await base.get("invoice", invoice))!.id).toBe(invoice);
@@ -258,6 +273,8 @@ export function writePathsSuite(host: Host) {
           await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines }),
         );
       expect((await base.list(anna, "invoice", { after: invoice, limit: 2 })).map((r) => r.id)).toEqual(more.slice(0, 2));
+      for (const after of [-1, 1.5, Number.NaN, 2 ** 60])
+        expect(await code(base.list(anna, "invoice", { after })), String(after)).toBe("range");
       expect((await base.list(anna, "invoice", { limit: Number.NaN })).length).toBe(4);
       expect((await base.list(anna, "invoice", { limit: Number.POSITIVE_INFINITY })).length).toBe(4);
     });

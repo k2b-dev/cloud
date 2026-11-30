@@ -9,16 +9,24 @@ export type Actor = { id: string };
 /** Held only by this module: statements Grids writes itself (schema changes, generated DML). */
 const GRIDS: unique symbol = Symbol("grids");
 
-const FORBIDDEN = /\b(PRAGMA|ATTACH|DETACH|VACUUM|CREATE|DROP|ALTER|REINDEX|ANALYZE|WITH)\b/i;
-const TARGET = /^\s*(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)\s+"?([A-Za-z_]\w*)"?/i;
+const FORBIDDEN = /\b(PRAGMA|ATTACH|DETACH|VACUUM|CREATE|DROP|ALTER|REINDEX|ANALYZE|WITH)\b|grids_|pragma_|sqlite_/i;
+// The target is one plain name: no quotes (refused below) and no schema qualifier after it.
+const TARGET =
+  /^\s*(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)\s+([A-Za-z_]\w*)\b(?!\s*\.)/i;
+// The only Grids values a caller may read: the stamps of the running transaction.
+const STAMPS = /\(\s*SELECT\s+(?:now|actor)\s+FROM\s+grids_context(?:\s+WHERE\s+id\s*=\s*1)?\s*\)/gi;
 
-/** A caller's statement: one DML statement on one of the base's tables, or a SELECT. */
+/**
+ * A caller's statement: one INSERT, UPDATE or DELETE on one of the base's own tables, or a SELECT
+ * of them. String literals are blanked first; then quoted identifiers, comments and statement
+ * separators are refused outright (Grids builds its own statements and needs none of them), so
+ * nothing can hide a second statement, a CTE, a qualified name, a Grids table or a pragma.
+ */
 function callerStatement(schema: BaseSchema, st: Statement) {
-  // String literals cannot hide a keyword or a second statement.
-  const sql = st.sql.replace(/'(?:[^']|'')*'/g, "''");
+  const sql = st.sql.replace(/'(?:[^']|'')*'/g, "''").replace(STAMPS, "(?)");
   const target = TARGET.exec(sql)?.[1];
   const select = /^\s*SELECT\b/i.test(sql);
-  if (sql.includes(";") || FORBIDDEN.test(sql) || (!select && !schema.tables.some((t) => t.name === target)))
+  if (/["`\[;]|--|\/\*/.test(sql) || FORBIDDEN.test(sql) || (!select && !schema.tables.some((t) => t.name === target)))
     throw new GridsDbError("statement not allowed", "statement");
 }
 export type Row = Record<string, unknown>;
@@ -218,6 +226,7 @@ export class GridsBase {
     const params: (string | number)[] = [];
     // Keyset cursor: the next page starts after the last id of the previous one.
     if (opts.after !== undefined) {
+      if (!Number.isSafeInteger(opts.after) || opts.after < 0) throw new GridsDbError("after is not a record id", "range");
       where.push("r.id > ?");
       params.push(opts.after);
     }
@@ -330,6 +339,10 @@ function nextSchemaFor(base: GridsBase, step: ChangeType): BaseSchema {
   const from = t.fields.find((f) => f.name === step.field);
   if (!from || from.type !== "text") throw new GridsDbError("only a text field changes to a number", "schema");
   if ("formula" in step.to && step.to.formula) throw new GridsDbError("a changed field cannot become a formula", "schema");
+  // SQLite cannot drop a UNIQUE column, and finalising requires the field as it is: refuse before any backup.
+  if (from.unique) throw new GridsDbError(`${step.field} is unique; it cannot change its type`, "schema");
+  if (t.rules.finalise?.requires?.includes(step.field))
+    throw new GridsDbError(`finalising requires ${step.field}; change that rule first`, "schema");
   // Table rules are CHECKs on the table itself; one that reads this field must change first.
   if (JSON.stringify(t.rules).includes(`"ref":${JSON.stringify(step.field)}`))
     throw new GridsDbError(`a rule of ${t.name} uses ${step.field}; change the rule first`, "schema");

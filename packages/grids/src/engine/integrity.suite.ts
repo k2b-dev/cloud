@@ -217,6 +217,29 @@ export function integritySuite(host: Host) {
       expect(await code(dryRun(base, invalid))).toBe("schema");
     });
 
+    test("a type change on a unique or required-before-finalising field is refused before any backup", async () => {
+      const { base } = await fresh();
+      const unique = { op: "change_type" as const, table: "customer", field: "email", to: { name: "email", type: "integer" as const } };
+      expect(await code(dryRun(base, unique))).toBe("schema");
+      const needed: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "order",
+            label: "Auftrag",
+            fields: [
+              { name: "nr", type: "sequence", prefix: "A-", width: 3 },
+              { name: "ref", type: "text" },
+            ],
+            rules: { finalise: { sequenceField: "nr", requires: ["ref"] } },
+          },
+        ],
+      };
+      const other = await GridsBase.create(host, `int${n++}`, needed, frozenClock());
+      const step = { op: "change_type" as const, table: "order", field: "ref", to: { name: "ref", type: "integer" as const } };
+      expect(await code(dryRun(other, step))).toBe("schema");
+    });
+
     test("import refuses ids below 1 and negative revisions", async () => {
       const { base, invoice } = await fresh();
       const audit = await tampered(base, ["UPDATE grids_audit SET id = -1 WHERE id = (SELECT min(id) FROM grids_audit)"]);
