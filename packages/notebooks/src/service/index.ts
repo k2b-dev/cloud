@@ -233,6 +233,7 @@ export const notebooksService = {
     save: notes.save,
     isLocked: notes.isLocked,
     lock: notes.lock,
+    setAppearance: notes.setAppearance,
     getRoomAccessState: notes.getRoomAccessState,
     getYjsStateWithCursor: notes.getYjsStateWithCursor,
     deliverAtRestoreRevision: notes.deliverAtRestoreRevision,

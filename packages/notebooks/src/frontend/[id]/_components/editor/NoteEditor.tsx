@@ -38,6 +38,7 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
+import type { NoteLook } from "../../../../lib/note-appearance";
 import { extractHeadingLines, headingAtLine } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
@@ -152,6 +153,8 @@ type EditorInstanceProps = {
   liveDictation?: boolean;
   /** The page half of the tool pill and the phone's round button; the workspace draws them (NotePageControls). */
   pagePill?: () => JSX.Element;
+  /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
+  lookHead?: () => JSX.Element;
   pageSheet?: (comments: { open: number; onOpen: () => void }, writing: () => DropdownItem[]) => JSX.Element;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
@@ -177,6 +180,8 @@ type SoftNavigatedDetail = {
   backlinksTotal: number;
   relations: NoteDetailRelations;
   namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
+  /** The note's symbol and cover. */
+  look?: NoteLook;
 };
 
 type LoadedNote = {
@@ -619,6 +624,10 @@ function EditorInstance(
     (provider?.hasUnsentChanges() ?? false);
   /** Leaving waits only while this editor's own edits are on their way; an ended session has its own bar and prompt. */
   const holdsLeave = () => collabStarted() && !syncEnded.ended() && hasUnsentChanges();
+  /** Whether edits are on their way, as a signal for the pill's "Saving …" (EditorToolbar); set where the sync reports a change. */
+  const [unsent, setUnsent] = createSignal(false);
+  const followUnsent = () => setUnsent(hasUnsentChanges());
+  createEffect(on(device, followUnsent));
 
   // Normally the authorized Y.Doc loads before typing and the first keystroke is device-backed.
   // Explicit tab-only input during an outage stays in the editor until an authorized read succeeds.
@@ -642,6 +651,7 @@ function EditorInstance(
     undoManager?.stopCapturing();
     setCollabActive(true);
     syncState.unsentChanged();
+    followUnsent();
     syncEnded.refresh();
     notifySent();
   };
@@ -816,6 +826,7 @@ function EditorInstance(
     onConnectionChange: (value) => {
       setConnected(value);
       syncState.connectionChanged(value);
+      followUnsent();
       structureChanged();
     },
     onHistoryIncomplete: () => setHistoryIncomplete(true),
@@ -827,6 +838,7 @@ function EditorInstance(
       settleFirstEdits();
       if (!provider?.hasUnsentChanges()) setStorageExhausted(false);
       syncState.ready();
+      followUnsent();
       syncEnded.ready();
       structureChanged();
     },
@@ -838,6 +850,7 @@ function EditorInstance(
     onUnsentChange: () => {
       if (!provider?.hasUnsentChanges()) setStorageExhausted(false);
       syncState.unsentChanged();
+      followUnsent();
       syncEnded.refresh();
       structureChanged();
       notifySent();
@@ -1508,6 +1521,8 @@ function EditorInstance(
         tabIndex={-1}
         aria-label={props.readOnly || syncEnded.ended() ? t().readonlySurface : t().editorSurface}
       >
+        {/* The note's symbol and cover stand above its text, outside the document; they scroll away with it. */}
+        {props.lookHead?.()}
         <div ref={commentsHost} class="notebook-comments-host" style={{ "min-height": `${commentsExtent()}px` }}>
           <TextEditor
             label={props.readOnly || syncEnded.ended() ? t().readonlySurface : t().editorSurface}
@@ -1640,6 +1655,7 @@ function EditorInstance(
             <Show when={!props.readOnly}>
               <EditorToolbar
                 connected={!collabStarted() || connected()}
+                unsent={unsent()}
                 editor={editorState}
                 notebookId={props.notebookId}
                 noteId={props.noteId}

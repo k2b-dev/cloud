@@ -36,16 +36,22 @@ suite("the notebook page's SSR load", () => {
     const accessId = crypto.randomUUID();
     const notes = Array.from({ length: 14 }, (_, index) => ({ ...identity(), title: `Seite ${index + 1}` }));
     const [open, linked] = notes;
+    const cover = testShortId();
     const body = `# ${open!.title}\n\nSiehe [${linked!.title}](note://${linked!.shortId}) #lager #team`;
     try {
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
         VALUES (${userId}::uuid, ${`page-load-${userId}`}, 'local', 'user', 'Ada Renz')`;
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name, created_at, updated_at)
         VALUES (${notebook.id}::uuid, ${notebook.shortId}, 'Werkstatt', ${timestamp}::timestamptz, ${timestamp}::timestamptz)`;
+      // The open note carries a symbol and an image cover, and every other note a sign: the look rides the statements that
+      // read the notes anyway (the cover's attachment is checked inside the note's own read), so it adds none.
+      await sql`INSERT INTO notebooks.attachments (notebook_id, short_id, filename, mime_type, size_bytes, kind, content)
+        VALUES (${notebook.id}::uuid, ${cover}, 'rampe.png', 'image/png', 3, 'image', ${Buffer.from("abc")})`;
       for (const note of notes)
-        await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md, created_at, updated_at)
+        await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md, created_at, updated_at, icon, cover_kind, cover_value)
           VALUES (${note.id}::uuid, ${note.shortId}, ${notebook.id}::uuid, ${note.title},
-            ${note === open ? body : `# ${note.title}`}, ${timestamp}::timestamptz, ${timestamp}::timestamptz)`;
+            ${note === open ? body : `# ${note.title}`}, ${timestamp}::timestamptz, ${timestamp}::timestamptz,
+            ${note === open ? "emoji:📦" : "ti:truck"}, ${note === open ? "image" : null}, ${note === open ? cover : null})`;
       await reindexLinks(open!.id, body);
       await sql`INSERT INTO auth.access (id, user_id, permission) VALUES (${accessId}::uuid, ${userId}::uuid, 'write')`;
       await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebook.id}::uuid, ${accessId}::uuid)`;
@@ -76,7 +82,12 @@ suite("the notebook page's SSR load", () => {
         const statements = await meter.during(async () => {
           const response = await app.request(path, { headers });
           expect(response.status).toBe(200);
-          expect(await response.text()).toContain(open!.title);
+          const html = await response.text();
+          expect(html).toContain(open!.title);
+          // the first HTML draws the symbol and the cover, and the sidebar's rows their signs
+          expect(html).toContain('<span class="nb-emoji">📦</span>');
+          expect(html).toContain(`/attachments/${cover}/content`);
+          expect(html).toContain("ti ti-truck");
         });
         // the selected note is read once for the request
         expect(reads).toHaveBeenCalledTimes(1);
