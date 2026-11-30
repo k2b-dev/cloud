@@ -13,7 +13,7 @@ import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
-import { createBase, deleteBase, getBase, listBases, renameBase, restoreBackup } from "./bases";
+import { createBase, deleteBase, getBase, listBases, restoreBackup, updateBase } from "./bases";
 import { PlatformHost } from "./platform-store";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
@@ -96,7 +96,7 @@ describe("Grids v2 base directory", () => {
     if (!grant.ok) throw new Error(grant.error.message);
     const seen = await getBase(base.data.id, ben.caller);
     expect(seen.ok && seen.data.permission).toBe("read");
-    const rename = await renameBase(base.data.id, { name: "Lager Nord" }, ben.caller);
+    const rename = await updateBase(base.data.id, { name: "Lager Nord" }, ben.caller);
     expect(rename.ok ? 200 : rename.error.status).toBe(403);
     const sneak = await grantBaseAccess({
       baseId: base.data.id,
@@ -112,8 +112,24 @@ describe("Grids v2 base directory", () => {
     expect(lowered.ok ? 200 : lowered.error.status).toBe(409);
     const removed = await revokeBaseAccess({ baseId: base.data.id, accessId: own.id, caller: anna.caller });
     expect(removed.ok ? 200 : removed.error.status).toBe(409);
-    const renamed = await renameBase(base.data.id, { name: "Lager Nord" }, anna.caller);
+    const renamed = await updateBase(base.data.id, { name: "Lager Nord" }, anna.caller);
     expect(renamed.ok && renamed.data.name).toBe("Lager Nord");
+    // A base has an identity: it starts as a blue database; who manages it changes icon and colour, audited.
+    expect(renamed.ok && [renamed.data.icon, renamed.data.color]).toEqual(["database", "blue"]);
+    const dressed = await updateBase(base.data.id, { icon: "tool", color: "orange" }, anna.caller);
+    expect(dressed.ok && [dressed.data.name, dressed.data.icon, dressed.data.color]).toEqual(["Lager Nord", "tool", "orange"]);
+    const listed = await listBases(anna.caller);
+    expect(listed.ok && listed.data.find((b) => b.id === base.data.id)).toMatchObject({ icon: "tool", color: "orange" });
+    // Only icons of Cloud's catalogue: a well-formed name that draws nothing is refused like markup.
+    for (const icon of ["<svg>", "star-filled", "no-such-icon"]) {
+      const odd = await updateBase(base.data.id, { icon }, anna.caller);
+      expect(odd.ok ? 200 : odd.error.status, icon).toBe(400);
+    }
+    const readerDresses = await updateBase(base.data.id, { color: "red" }, ben.caller);
+    expect(readerDresses.ok ? 200 : readerDresses.error.status).toBe(403);
+    const [audited] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.v2_base.update' AND target_id = ${base.data.id}`;
+    expect(audited!.n).toBe(2);
   });
 
   baseTest("deleting a base removes its namespace, its grants and its directory row", async () => {
