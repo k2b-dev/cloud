@@ -202,7 +202,7 @@
   }
 }
 
-/* Type: four roles, three weights. Meta is quiet by itself. */
+/* Type: four roles and the hero's figure (once per screen), three weights. Meta is quiet by itself. */
 .k2-ui .k2-t-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
@@ -5451,6 +5451,9 @@
   display: block;
   min-width: 0;
   overflow: hidden;
+  /* the drawing's own layers stay inside it: a sticky part of a calendar (its hour gutter, z-index 6) never covers the
+     workspace's grip or a head beside it */
+  isolation: isolate;
 }
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
@@ -7006,6 +7009,55 @@
   font-weight: 600;
   margin: 0;
 }
+/* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
+   the title; the head then grows with them and starts at their top, never cut to the bar's height. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+/* the close button keeps its room at the top right, beside the first line of the name */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) > .k2-bar-end {
+  flex: none;
+  align-self: flex-start;
+}
+/* a long name wraps beside its sign and never runs under the close button */
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > :is(.k2-dialog-title, .k2-dialog-name) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] .k2-dialog-title {
+  line-height: 20px;
+}
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk + .k2-dialog-title {
+  padding-top: 6px;
+}
+.k2-ui .k2-dialog-name {
+  min-width: 0;
+}
+.k2-ui .k2-dialog-meta {
+  margin: 2px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog-body {
   padding: 0 0 12px;
   display: flex;
@@ -7517,10 +7569,16 @@
 
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
    Speichern" on a light floating card (the approved settings frames: one line, an edge and a shadow, no lines of the
-   frame). It stands last in its pane's column, sticks 22 px above the column's bottom in the middle
-   and, with less content than the column holds, sits at its bottom (auto margin). Being in the column, it keeps the
-   room of its own height at the end: scrolled to the end, the last row stands above it, and nothing moves when it
-   comes. On a narrow pane it spans the pane, 12 px from its edges and 16 px above the bottom and the safe area. */
+   frame), 22 px above the bottom of its pane, in the middle. It never covers what it is about: while it shows, the pane
+   keeps a room of its own at its bottom (the bar, 22 px under it and 12 px over it) and its column ends above that
+   room, so the last field is never under the bar, scrolled or not (Grids' record, design QA round 35). On a narrow
+   pane it spans the pane, 12 px from its edges and 16 px above the bottom and the safe area. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+  position: relative;
+  /* the bar (its control and 8 px around it), 12 px over it, and under it 22 px, or on a narrow pane 16 px and the
+     safe area, whichever is more */
+  padding-bottom: calc(var(--k2-h-control-small) + 16px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+}
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
   bottom: 22px;
@@ -7537,6 +7595,15 @@
   border-radius: 12px;
   box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
   font: var(--k2-t-row);
+}
+/* docked in the pane's room, out of the column's flow */
+.k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  white-space: nowrap;
 }
 .k2-ui .k2-unsaved-text > b {
   font-weight: 600;
@@ -7590,7 +7657,27 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
-
+  .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
+    left: 12px;
+    right: 12px;
+    translate: none;
+    margin: 0;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
+   bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
+   it scrolled to the end), and the pane keeps no room of its own. */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
+    position: static;
+    padding-bottom: 0;
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-unsaved {
+    position: sticky;
+    left: auto;
+    right: auto;
+  }
 }
 
 /* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
@@ -7675,6 +7762,36 @@
   font-weight: 500;
 }
 
+/* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
+   object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */
+.k2-ui .k2-pane-name {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.k2-ui .k2-pane-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-pane-name-rest {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-pane-name-text {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-rest {
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-text {
+  visibility: visible;
+}
 /* The deeds that cannot be taken back (DangerZone): a frame with a thin edge in the colour of wrong, a row per deed
    (title, sentence, its button at the end), lines in the same colour between the rows. In a column it stands on the
    text edge, as a flow part does; on a narrow screen the words wrap beside the button, which keeps its place. */
@@ -8368,6 +8485,127 @@
   }
   .k2-ui .k2-step-label {
     margin-top: 0;
+  }
+}
+
+/* ── ErrorScreen: a page that could not open (approved direction A "Zeichen", 26.11.) ───────────────────────────────── */
+/* The code as a large hairline numeral, alone (no sign on it), then title, sentence and the ways out, in the middle of
+   the pane; the foot (the waiting game's invitation) stands at the bottom. Its place is the game's stage too. */
+.k2-ui .k2-errorscreen {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 32px 20px;
+}
+.k2-ui .k2-es-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+  max-width: 640px;
+  margin: auto 0;
+}
+.k2-ui .k2-es-code {
+  font: 600 280px/1 var(--k2-font);
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: transparent;
+  -webkit-text-stroke: 1px var(--k2-n300);
+  margin: 0 0 4px;
+  user-select: none;
+}
+.k2-ui .k2-es-title {
+  color: var(--k2-text);
+  margin: 8px 0 0;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.k2-ui .k2-es-text {
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+  max-width: 54ch;
+  margin: 12px 0 0;
+  text-wrap: pretty;
+}
+.k2-ui .k2-es-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 28px;
+}
+.k2-ui .k2-es-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+/* the words stand above a layer that plays in the screen; on its stage the code steps aside, the words move to the
+   top, the foot gives way, and the layer has the room below the ways out */
+.k2-ui :is(.k2-es-stack, .k2-es-foot) {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-code {
+  display: none;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-stack {
+  margin: 0;
+}
+.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-foot {
+  visibility: hidden;
+}
+/* the invitation: a symbol and quiet words, no frame; the words fit the device (keys or a tap), both in the markup */
+.k2-ui .k2-es-invite {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--k2-h-control-small);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  cursor: pointer;
+}
+.k2-ui .k2-es-invite:hover {
+  color: var(--k2-text);
+}
+.k2-ui .k2-es-invite:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-es-invite-touch {
+  display: none;
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-es-invite-keys {
+    display: none;
+  }
+  .k2-ui .k2-es-invite-touch {
+    display: inline;
+  }
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-errorscreen {
+    padding: 32px 16px 16px;
+  }
+  .k2-ui .k2-es-code {
+    font-size: 168px;
+  }
+  .k2-ui .k2-es-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+    margin-top: 24px;
+  }
+  .k2-ui .k2-es-actions .k2-btn {
+    justify-content: center;
+    height: 40px;
   }
 }
 
