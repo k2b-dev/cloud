@@ -8,8 +8,60 @@ import { type DatevBatch, DatevBatchSchema, type DatevHeader, DatevHeaderSchema 
 export type DatevFile = { bytes: Uint8Array; rowCount: number; debitTotal: string; creditTotal: string };
 
 /** Incremental DATEV CSV formatter. Keep this function self-contained: the Code SDK embeds it without stdlib dependencies.
- * Inputs should already satisfy the DATEV schemas; batch/row formatting is shared with datev.serialize. */
+ * Validates the header once and each posting before formatting, without retaining previous rows. */
 export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row: (row: DatevBatch["rows"][number]) => string } {
+  const text = (value: unknown, max: number): value is string =>
+      typeof value === "string" && value.length <= max && /^[^\p{Cc}\p{Cs}]*$/u.test(value),
+    matches = (value: unknown, pattern: RegExp): value is string => typeof value === "string" && pattern.test(value),
+    date = (value: unknown): value is string =>
+      matches(value, /^20\d{2}-\d{2}-\d{2}$/) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
+    keys = (value: unknown, allowed: string[]) =>
+      value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => allowed.includes(key)),
+    optional = (value: unknown, check: (value: unknown) => boolean) => value === undefined || check(value),
+    account = (value: unknown) => matches(value, /^(?!0+$)\d{1,9}$/),
+    costCenter = (value: unknown) => text(value, 36) && /^[\p{L}\p{N}_ ]*$/u.test(value);
+  if (
+    !keys(batch, [
+      "format",
+      "currency",
+      "applicationInformation",
+      "consultantNumber",
+      "clientNumber",
+      "fiscalYearStart",
+      "accountLength",
+      "periodStart",
+      "periodEnd",
+      "label",
+      "finalize",
+      "createdAt",
+    ]) ||
+    batch.format !== "datev-700-13" ||
+    batch.currency !== "EUR" ||
+    !optional(batch.applicationInformation, (value) => text(value, 16)) ||
+    !matches(batch.consultantNumber, /^[1-9]\d{3,6}$/) ||
+    Number(batch.consultantNumber) < 1001 ||
+    !matches(batch.clientNumber, /^[1-9]\d{0,4}$/) ||
+    !date(batch.fiscalYearStart) ||
+    !date(batch.periodStart) ||
+    !date(batch.periodEnd) ||
+    !Number.isInteger(batch.accountLength) ||
+    batch.accountLength < 4 ||
+    batch.accountLength > 8 ||
+    !text(batch.label, 30) ||
+    !/^[\p{L}\p{N}_.\-/ ]+$/u.test(batch.label) ||
+    typeof batch.finalize !== "boolean" ||
+    !matches(batch.createdAt, /^20\d{2}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/) ||
+    !date(batch.createdAt.slice(0, 10))
+  )
+    throw Error("Invalid DATEV header.");
+  const fiscalEnd = new Date(batch.fiscalYearStart);
+  fiscalEnd.setUTCFullYear(fiscalEnd.getUTCFullYear() + 1);
+  if (
+    batch.periodStart < batch.fiscalYearStart ||
+    batch.periodEnd >= fiscalEnd.toISOString().slice(0, 10) ||
+    batch.periodStart > batch.periodEnd
+  )
+    throw Error("Invalid DATEV posting period.");
   const columns = [
       "Umsatz (ohne Soll/Haben-Kz)",
       "Soll/Haben-Kennzeichen",
@@ -148,8 +200,37 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
   return {
     header: `\uFEFF${renderHeader(batch)}\r\n${columns.join(";")}\r\n`,
     row(row) {
-      if (!/^(?:0|[1-9]\d{0,9})\.\d{2}$/.test(row.amount) || !/[1-9]/.test(row.amount) || !["S", "H"].includes(row.direction))
-        throw Error("Invalid DATEV amount or direction.");
+      if (
+        !keys(row, [
+          "amount",
+          "direction",
+          "account",
+          "counterAccount",
+          "documentDate",
+          "documentNumber",
+          "documentGuid",
+          "text",
+          "taxKey",
+          "costCenter1",
+          "costCenter2",
+        ]) ||
+        !matches(row.amount, /^(?:0|[1-9]\d{0,9})\.\d{2}$/) ||
+        !/[1-9]/.test(row.amount) ||
+        !["S", "H"].includes(row.direction) ||
+        !account(row.account) ||
+        !account(row.counterAccount) ||
+        !date(row.documentDate) ||
+        !text(row.documentNumber, 36) ||
+        !/^[A-Za-z0-9_$&%*+\-/]+$/.test(row.documentNumber) ||
+        !optional(row.documentGuid, (value) =>
+          matches(value, /^[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}$/),
+        ) ||
+        !optional(row.text, (value) => text(value, 60)) ||
+        !optional(row.taxKey, (value) => matches(value, /^\d{4}$/)) ||
+        !optional(row.costCenter1, costCenter) ||
+        !optional(row.costCenter2, costCenter)
+      )
+        throw Error("Invalid DATEV posting.");
       if (
         row.documentDate < batch.periodStart ||
         row.documentDate > batch.periodEnd ||
@@ -166,14 +247,14 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
 function serialize(input: DatevBatch): FinanceResult<DatevFile> {
   const checked = validate(DatevBatchSchema, input);
   if (!checked.ok) return checked;
-  const batch = checked.data;
+  const { rows, ...batch } = checked.data;
   const writer = datevCsv(batch);
-  const lines = batch.rows.map((row) => writer.row(row));
+  const lines = rows.map((row) => writer.row(row));
   return ok({
     bytes: new TextEncoder().encode(writer.header + lines.join("")),
-    rowCount: batch.rows.length,
-    debitTotal: total(batch.rows.filter((row) => row.direction === "S").map((row) => row.amount)),
-    creditTotal: total(batch.rows.filter((row) => row.direction === "H").map((row) => row.amount)),
+    rowCount: rows.length,
+    debitTotal: total(rows.filter((row) => row.direction === "S").map((row) => row.amount)),
+    creditTotal: total(rows.filter((row) => row.direction === "H").map((row) => row.amount)),
   });
 }
 

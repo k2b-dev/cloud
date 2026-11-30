@@ -48,6 +48,45 @@ function mockBridge(runs: RunnerLease[]) {
   return { bridge, completions, fetched, beats, bundles: () => bundles };
 }
 
+test("an idle file source fails within the per-chunk transport budget", async () => {
+  jest.setSystemTime(NOW);
+  const mock = mockBridge([lease({ kind: "request" })]);
+  mock.bridge.configure = async () => ({ ...config, transportMs: 100 });
+  mock.bridge.file = async () => {};
+  let cancelled = false;
+  let sourceController: ReadableStreamDefaultController<Uint8Array>;
+  const file = new ReadableStream<Uint8Array>({
+    start(controller) {
+      sourceController = controller;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const engine: RunnerEngine = {
+    load: async () => {},
+    run: async () => ({
+      outcome: "succeeded",
+      response: { kind: "file", status: 200, name: "idle.csv", type: "text/csv", body: "" },
+      file,
+    }),
+    kill: async () => {},
+    close: async () => {},
+  };
+  const runner = new Runner(mock.bridge, engine);
+  const running = runner.start();
+  try {
+    await waitFor(() => mock.completions.length > 0);
+    expect(mock.completions[0]?.outcome).toBe("failed");
+    expect(cancelled).toBe(true);
+  } finally {
+    if (!cancelled) sourceController!.close();
+    runner.stop();
+    await running;
+    jest.useRealTimers();
+  }
+});
+
 test("free slots bound admission, heartbeat carries the lease, stop drains without fetching", async () => {
   jest.setSystemTime(NOW);
   const mock = mockBridge([lease({ runId: "a", heartbeatMs: 5 }), lease({ runId: "b" }), lease({ runId: "c" })]);

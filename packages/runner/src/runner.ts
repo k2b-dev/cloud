@@ -288,7 +288,21 @@ export class Runner {
           try {
             while (true) {
               controller.signal.throwIfAborted();
-              const part = await reader.read();
+              const idle = AbortSignal.any([controller.signal, AbortSignal.timeout(this.#config.transportMs)]);
+              const abort = () => {
+                void reader.cancel().catch(() => undefined);
+              };
+              idle.addEventListener("abort", abort, { once: true });
+              const part = await (async () => {
+                try {
+                  if (idle.aborted) abort();
+                  const value = await reader.read();
+                  idle.throwIfAborted();
+                  return value;
+                } finally {
+                  idle.removeEventListener("abort", abort);
+                }
+              })();
               if (part.done) break;
               for (let offset = 0; offset < part.value.byteLength; offset += CODE_REQUEST_LIMITS.fileChunkBytes) {
                 await this.bridge.file(

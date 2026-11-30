@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { unwrap } from "../result";
+import { DatevCsvHeaderSchema, DatevPostingSchema } from "./datev-contracts";
 import { type DatevBatch, datev, datevCsv } from "./index";
 
 const renderDatevBatch = (input: DatevBatch) => unwrap(datev.serialize(input));
@@ -30,6 +31,102 @@ const input = () => ({
       costCenter1: "Finance",
     },
   ],
+});
+
+test("row formatter validates every posting field with seeded schema parity", () => {
+  const { rows, ...header } = input();
+  let seed = 4788;
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+  const values: unknown[] = [
+    undefined,
+    null,
+    true,
+    1,
+    "",
+    "1\r\n;9",
+    "x".repeat(200),
+    "\ud800",
+    "2026-02-30",
+    "2026-09-11",
+    "0000",
+    "0009",
+    "1.00",
+    "S",
+    "H",
+    "Büro; Miete",
+    "A1",
+    "E0A08953-FBAA-4054-AF36-993D5D68F040",
+  ];
+  const fields = Object.keys(DatevPostingSchema.shape);
+  const candidates: unknown[] = [
+    null,
+    [],
+    1,
+    { ...rows[0], extra: true },
+    { ...rows[0], account: "1\r\n;9" },
+    { ...rows[0], documentNumber: "x".repeat(200) },
+  ];
+  for (let i = 0; i < 2500; i++) {
+    const candidate: Record<string, unknown> = { ...rows[0] };
+    candidate[fields[next() % fields.length]!] = values[next() % values.length];
+    candidates.push(candidate);
+  }
+  for (const candidate of candidates) {
+    const checked = DatevPostingSchema.safeParse(candidate);
+    const year = checked.success ? checked.data.documentDate.slice(0, 4) : "2026";
+    const writer = datevCsv({
+      ...header,
+      accountLength: 8,
+      fiscalYearStart: `${year}-01-01`,
+      periodStart: `${year}-01-01`,
+      periodEnd: `${year}-12-31`,
+    });
+    let accepted = true;
+    try {
+      Reflect.apply(writer.row, undefined, [candidate]);
+    } catch {
+      accepted = false;
+    }
+    expect(accepted, JSON.stringify(candidate)).toBe(checked.success);
+  }
+});
+
+test("CSV header validates once with the same rules as its schema", () => {
+  const { rows: _, ...header } = input();
+  const values: unknown[] = [null, undefined, true, 4.5, "", "1\r\n;9", "x".repeat(200), "2026-02-30", "2026-09-11T12:34:56.789Z"];
+  for (const field of Object.keys(DatevCsvHeaderSchema.shape))
+    for (const value of values) {
+      const candidate = { ...header, [field]: value };
+      let accepted = true;
+      try {
+        Reflect.apply(datevCsv, undefined, [candidate]);
+      } catch {
+        accepted = false;
+      }
+      expect(accepted, field + ": " + JSON.stringify(value)).toBe(DatevCsvHeaderSchema.safeParse(candidate).success);
+    }
+});
+
+test("DATEV digit fields and GUIDs reject a trailing line terminator", () => {
+  const { rows, ...header } = input();
+  for (const patch of [
+    { account: "1\n" },
+    { counterAccount: "2\r\n" },
+    { taxKey: "0009\n" },
+    { documentGuid: "E0A08953-FBAA-4054-AF36-993D5D68F040\n" },
+  ]) {
+    const candidate = { ...rows[0]!, ...patch };
+    expect(DatevPostingSchema.safeParse(candidate).success).toBe(false);
+    expect(() => datevCsv(header).row(candidate)).toThrow();
+  }
+  for (const patch of [{ consultantNumber: "1001\n" }, { clientNumber: "1\n" }]) {
+    const candidate = { ...header, ...patch };
+    expect(DatevCsvHeaderSchema.safeParse(candidate).success).toBe(false);
+    expect(() => datevCsv(candidate)).toThrow();
+  }
 });
 
 test("row-wise DATEV output matches the standalone serializer without retaining postings", () => {

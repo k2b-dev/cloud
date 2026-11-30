@@ -16,7 +16,7 @@ import { z } from "zod";
 import { CodeDataError } from "./access";
 import { codeAdmissionLock } from "./admission";
 import type { CodeOwner } from "./contracts";
-import { type CodeFileTransfer, closeCodeFile, codeFileHeader, openCodeFile } from "./file-channel";
+import { type CodeFileTransfer, CodeFileTransferSchema, closeCodeFile } from "./file-channel";
 import { persistCodeOutput } from "./output";
 import { codeSettings } from "./settings";
 import { type CodeRow, codeRowOwner, findCode, insertCodeRun } from "./store";
@@ -158,29 +158,23 @@ export async function requestCodeRoute(input: {
     }
     signal.throwIfAborted();
     await db`UPDATE code.runs SET deadline_at=to_timestamp(${(started + timeoutMs) / 1000}) WHERE id=${id}::uuid`;
-    await openCodeFile(id, started + timeoutMs, fileBytes, signal);
     signal.throwIfAborted();
     return id;
   });
   let streaming = false;
   try {
     while (!signal.aborted) {
-      const file = await codeFileHeader(runId);
-      if (file) {
-        const [row] = await sql<{ reads: unknown }[]>`SELECT (${codeRunReadsQuery(runId)}) AS reads`;
-        signal.throwIfAborted();
-        streaming = true;
-        return {
-          ...file.head,
-          reads: parseCodeRouteReads(row?.reads),
-          file: { runId, deadlineAt: started + timeoutMs, calls: file.calls },
-        };
-      }
       if (Date.now() - started >= CODE_REQUEST_LIMITS.timeoutMs) throw new CodeRequestError("code_request_timeout", 504);
       // The same statement reads what the run read once it succeeded (G1), so the check costs no statement of its own.
       const [row] = await sql<{ state: string; output: unknown; reads: unknown }[]>`SELECT r.state,r.output,
-        CASE WHEN r.state='succeeded' THEN (${codeRunReadsQuery(runId)}) END AS reads
+        CASE WHEN r.state='succeeded' OR r.output::jsonb ? 'file' THEN (${codeRunReadsQuery(runId)}) END AS reads
         FROM code.runs r WHERE r.id=${runId}::uuid`;
+      const streamed = z.object({ head: CodeRouteResponseSchema, file: CodeFileTransferSchema }).safeParse(row?.output);
+      if (row && streamed.success && ["running", "succeeded"].includes(row.state)) {
+        signal.throwIfAborted();
+        streaming = true;
+        return { ...streamed.data.head, file: streamed.data.file, reads: parseCodeRouteReads(row.reads) };
+      }
       if (row?.state === "succeeded") {
         const response = CodeRouteResponseSchema.parse(row.output);
         if (response.kind === "file" && Buffer.from(response.body, "base64").byteLength > fileBytes)
@@ -206,32 +200,32 @@ export async function requestCodeRoute(input: {
 }
 
 /** Release admission and erase transient request data only after the last file byte or cancellation. */
-export async function finishCodeRequest(runId: string, status: "complete" | "cancelled" | "failed" | "timeout") {
-  await closeCodeFile(runId);
+export async function finishCodeRequest(runId: string, status: "complete" | "cancelled" | "failed" | "timeout", code?: string) {
+  const outcome =
+    code === "code_file_size_limit" || code === "code_download_expired"
+      ? code
+      : status === "cancelled"
+        ? "code_request_cancelled"
+        : status === "timeout"
+          ? "code_request_timeout"
+          : "code_file_transfer_failed";
   // Transient visitor input/output never becomes the Code page's retained payload. Calls keep their existing audit contract.
-  await sql.begin(async (db) => {
+  const streaming = await sql.begin(async (db) => {
     const [run] = await db<
-      { generation: number; console_output: unknown }[]
-    >`SELECT generation,console_output FROM code.runs WHERE id=${runId}::uuid FOR UPDATE`;
+      { generation: number; console_output: unknown; streaming: boolean }[]
+    >`SELECT generation,console_output,output::jsonb ? 'file' AS streaming FROM code.runs WHERE id=${runId}::uuid FOR UPDATE`;
     if (run && run.console_output === null) await persistCodeOutput(runId, db, run.generation);
     await db`UPDATE code.calls SET state='uncertain',ended_at=clock_timestamp(),result='{"ok":false,"error":{"code":"code_result_unknown"}}'::json
         WHERE run_id=${runId}::uuid AND state='running'`;
-    await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE ${status === "cancelled" ? "code_request_cancelled" : status === "timeout" ? "code_request_timeout" : "code_file_transfer_failed"} END ELSE outcome END,
+    await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE ${outcome} END WHEN state='failed' AND outcome IN('failed','code_file_transfer_failed') AND ${code === "code_file_size_limit"} THEN 'code_file_size_limit' ELSE outcome END,
       state=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() OR ${status === "failed" || status === "complete"} THEN 'failed' ELSE 'cancelled' END ELSE state END,
       ended_at=COALESCE(ended_at,clock_timestamp()),lease_expires_at=NULL,input='null'::jsonb,output=NULL WHERE id=${runId}::uuid`;
+    return run?.streaming;
   });
+  if (streaming) await closeCodeFile(runId);
 }
 
 export async function readCodeRequestReads(runId: string) {
   const [row] = await sql<{ reads: unknown }[]>`SELECT (${codeRunReadsQuery(runId)}) AS reads`;
   return parseCodeRouteReads(row?.reads);
-}
-export async function awaitCodeRequestSettlement(runId: string, signal: AbortSignal) {
-  while (!signal.aborted) {
-    const [row] = await sql<{ state: string }[]>`SELECT state FROM code.runs WHERE id=${runId}::uuid`;
-    if (row?.state === "succeeded") return;
-    if (row?.state !== "running") throw new CodeRequestError("code_file_transfer_failed", 503);
-    await new Promise<void>((resolve) => setTimeout(resolve, 10));
-  }
-  signal.throwIfAborted();
 }

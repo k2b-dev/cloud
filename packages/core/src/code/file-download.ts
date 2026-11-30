@@ -1,7 +1,7 @@
 import { redis } from "@k2b/cloud";
 import { CodeRouteResponseSchema } from "@k2b/cloud/code";
 import { z } from "zod";
-import { CodeFileTransferSchema } from "./file-channel";
+import { CodeFileTransferSchema, offerCodeFile } from "./file-channel";
 
 const TicketSchema = z.object({
   codeId: z.string(),
@@ -20,6 +20,7 @@ export const codeDownloadBinding = (session: string | undefined, actor: string |
 export async function offerCodeDownload(ticket: Ticket, timeoutMs: number) {
   const token = crypto.randomUUID();
   await redis.send("SET", [key(token), JSON.stringify(TicketSchema.parse(ticket)), "PX", String(timeoutMs)]);
+  if (ticket.file) await offerCodeFile(ticket.file, timeoutMs);
   return `/code/${encodeURIComponent(ticket.codeId)}/~download/${token}`;
 }
 export async function takeCodeDownload(token: string, codeId: string, binding: string) {

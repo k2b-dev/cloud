@@ -14,6 +14,28 @@ import { config } from "./fixtures";
 const NOW = Date.UTC(2030, 0, 2);
 const key: AppKey = { installationId: INSTALLATION_ID, keyId: KEY_ID, appId: "runner", seed: APP_KEY_FIXTURES[0].seed };
 
+test("file transport preserves its stable limit code and bounds each acknowledgement", async () => {
+  const send = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        expect(init?.timeout).toBe(config.transportMs);
+        return Response.json({ code: "code_file_size_limit" }, { status: 413 });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const bridge = new CoreBridge(key, "http://core.test");
+    send.mockImplementationOnce(Object.assign(async () => Response.json(config), { preconnect: fetch.preconnect }));
+    await bridge.configure(new AbortController().signal);
+    await expect(
+      bridge.file({ runId: INSTALLATION_ID, generation: 1, token: "proof", seq: 1, calls: 0, chunk: "QQ==" }, new AbortController().signal),
+    ).rejects.toThrow("code_file_size_limit");
+  } finally {
+    send.mockRestore();
+  }
+});
+
 test("mock Core receives real app-key signatures over each long-poll body with a fresh nonce", async () => {
   jest.setSystemTime(NOW);
   const nonces = new Set<unknown>();

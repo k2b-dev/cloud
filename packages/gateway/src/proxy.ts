@@ -238,7 +238,7 @@ export const proxyRequest = async (
         method: req.method,
         headers: fwdHeaders,
         body,
-        timeout: codeRoute ? false : REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
+        timeout: REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
         // A client disconnect cancels the upstream request, so the app's request signal aborts too.
         signal: codeRoute ? AbortSignal.any([req.signal, headersAbort.signal]) : req.signal,
         // Bun fetch decompresses upstream responses by default while preserving

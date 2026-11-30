@@ -31,7 +31,7 @@ async function* septemberCsv() {
       ["2026-09-01", "2026-09-30", after, 100],
     );
     if (rows.length === 0) return;
-    for (const row of rows) yield csv.row(row);
+    for (const { id: _id, ...posting } of rows) yield csv.row(posting);
     after = rows[rows.length - 1]!.id;
   }
 }

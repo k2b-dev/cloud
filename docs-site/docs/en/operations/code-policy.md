@@ -131,19 +131,31 @@ answers retain their eight-second deadline.
 
 Streaming retains the runner slot and the Code/owner concurrency admission
 until completion or cancellation. Data uses NATS request/reply with one
-acknowledged 64-KiB chunk in flight per request. The admitting Core replica
+acknowledged 64-KiB chunk in flight per request. The Core replica receiving the first file header
 holds that transient chunk; the consumer and runner may reach other replicas.
-A restart of the admitting replica fails its active downloads. File size does
+A restart of that replica fails its active downloads. File size does
 not increase memory or broker message sizes. Chunks are not retained in
 JetStream or Valkey; the one-use browser ticket remains a short-lived Valkey
 cache entry. SDK calls still consume their normal budgets.
 Core and gateway suspend their normal connection-idle timers while a file
-response is open; the run deadline cancels quiet sources and slow downloads.
+response is open. Each chunk acknowledgement and each active read has the
+`core.code.runner_transport_ms` idle budget (30 seconds by default); the
+existing run deadline also bounds generation and slow downloads.
 The normal connection timer is restored at completion or cancellation.
 No file bytes are stored in the run ledger. Closing or cancelling the download
 stops its run; exceeding a limit fails the transfer instead of producing a
 successful truncated download. A browser download offered by the page has
 eight seconds to begin and can be redeemed once with the same viewer session.
+An unclaimed ticket cancels its run when those eight seconds expire and clears
+the transient visitor input and output.
+
+Pausing Code or revoking its execution policy prevents new admissions; it does
+not interrupt an already admitted download. Subsequent SDK calls still check
+the current execution fence. A public route's slow reader occupies the same
+Code, owner and runner concurrency slots as a signed-in reader until completion,
+client cancellation, the chunk idle limit or the run deadline. Consider that
+shared capacity when exposing large public downloads; there is no minimum
+average transfer rate.
 
 All values except the AI budgets are whole numbers. The wall-clock maximum
 matches the Phase 1 runner budget. The call maximum preserves the existing run

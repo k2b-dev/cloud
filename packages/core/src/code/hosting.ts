@@ -21,7 +21,7 @@ import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared"
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
-import { type CodeFileTransfer, codeFileBody } from "./file-channel";
+import { awaitCodeFileSettlement, type CodeFileTransfer, codeFileBody } from "./file-channel";
 import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
 import { codeFrameKit } from "./frame-kit";
 import { admitCodePage, isCodePageNavigation } from "./page-admission";
@@ -31,7 +31,6 @@ import { CodeRouteReadsUnavailable, checkCodeRouteReads } from "./page-reads";
 import { type CodePageHostingContext, codePageHandlers } from "./render-page";
 import { waitCodeRequest } from "./request-deadline";
 import {
-  awaitCodeRequestSettlement,
   CodeRequestError,
   type CodeRouteAnswer,
   codeRequestVersion,
@@ -170,10 +169,10 @@ export function createCodeHostingRoutes(
             if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
             calls = next;
           },
-          settled: () => awaitCodeRequestSettlement(file.runId, signal),
-          finish: async (status) => {
+          settled: () => awaitCodeFileSettlement(file.runId, AbortSignal.any([signal, AbortSignal.timeout(file.idleMs)])),
+          finish: async (status, code) => {
             try {
-              await finishCodeRequest(file.runId, status);
+              await finishCodeRequest(file.runId, status, code);
             } finally {
               setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
             }

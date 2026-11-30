@@ -464,9 +464,13 @@ async function settleRun(runId: string, outcome: RunnerOutcome, limits: CodeRunL
 /** A reported failure before an Action can requeue within the ORIGINAL budgets; success is terminal. */
 export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: RunnerOutcome, response?: CodeRouteResponse): Promise<void> {
   const limits = await readCodeRunLimits();
+  let streaming = false;
   await sql.begin(async (db) => {
     await requireCodeRunFence(claims, db);
-    const [run] = await db<{ trigger: string }[]>`SELECT trigger FROM code.runs WHERE id=${claims.runId}::uuid`;
+    const [run] = await db<
+      { trigger: string; streaming: boolean }[]
+    >`SELECT trigger,output::jsonb ? 'file' AS streaming FROM code.runs WHERE id=${claims.runId}::uuid`;
+    streaming = run?.streaming === true;
     if (run?.trigger === "path") {
       const parsed = CodeRouteResponseSchema.safeParse(response);
       if (
@@ -474,14 +478,14 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
         (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data)) > CODE_REQUEST_LIMITS.responseBytes)
       )
         outcome = "failed";
-      if (outcome === "succeeded" && parsed.success)
+      if (outcome === "succeeded" && parsed.success && !streaming)
         await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
     }
     await settleRun(claims.runId, outcome, limits, db);
     if (run?.trigger === "path" && outcome !== "succeeded")
       await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id=${claims.runId}::uuid`;
   });
-  if (outcome !== "succeeded") await (await import("./file-channel")).closeCodeFile(claims.runId);
+  if (streaming) await (await import("./file-channel")).settleCodeFile(claims.runId, outcome);
   aiLive.wake();
 }
 /** Bounded crash recovery runs on every Core replica; SKIP LOCKED permits safe competing reconcilers. */
