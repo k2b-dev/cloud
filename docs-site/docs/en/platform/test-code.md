@@ -183,6 +183,8 @@ reports:
 - a missing `<title>` (`page_title`);
 - what the frame blocks: external images, scripts and styles
   (`page_external_resource`) and nested frames (`page_nested_frame`);
+- links and forms whose address starts with `/`, the Cloud's root outside
+  this Code, instead of `./` (`page_root_address`);
 - password or one-time-code fields (`page_credentials`);
 - what breaks a phone or the frame's height: fixed widths over 390 px outside a
   media query (`page_fixed_width`), `100vh` heights (`page_viewport_height`),

@@ -125,8 +125,20 @@ export async function analyzeCodePage(body: string): Promise<CodePageFinding[]> 
         findings.push({
           code: "page_external_resource",
           severity: "error",
-          message: `${tag} loads "${address.slice(0, 120)}", which the frame blocks; inline the file as a data: URL or SVG, or read data through cloud.fetch.`,
+          message: `${tag} loads "${address.slice(0, 120)}", which the frame blocks; inline the file as a data: URL or SVG, or read data from an own route with fetch("./…").`,
           target: tag,
+        });
+    }
+    // As on any website, "/x" is the Cloud's root, outside this Code; the page's own addresses are relative.
+    for (const element of document.body.querySelectorAll("a[href], area[href], form[action], [formaction]")) {
+      const attribute = element.hasAttribute("formaction") ? "formaction" : element.hasAttribute("action") ? "action" : "href";
+      const address = element.getAttribute(attribute) ?? "";
+      if (address.startsWith("/") && !address.startsWith("//"))
+        findings.push({
+          code: "page_root_address",
+          severity: "error",
+          message: `${attribute}="${address.slice(0, 120)}" names the Cloud's root, outside this Code; write it relative to the page, such as ".${address.slice(0, 120)}".`,
+          target: element.tagName.toLowerCase(),
         });
     }
     for (const input of document.body.querySelectorAll(

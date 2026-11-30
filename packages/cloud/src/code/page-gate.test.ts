@@ -7,7 +7,7 @@ test("a page written with the kit passes the gate", async () => {
   expect(
     await codes(`<title>Orders</title><main class="page"><h1>Orders</h1>
       <div class="stats"><div class="stat"><span>Open</span><strong>12</strong></div></div>
-      <form method="post" action="/orders"><label class="field"><span>Customer</span><input name="customer"></label>
+      <form method="post" action="./orders"><label class="field"><span>Customer</span><input name="customer"></label>
       <button class="btn primary">Add</button></form>
       <div class="scroll"><table class="table"><thead><tr><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
       <tbody><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr></tbody></table></div>
@@ -17,7 +17,7 @@ test("a page written with the kit passes the gate", async () => {
 
 test("the gate names what breaks a page: accessibility, the frame's limits and phone widths", async () => {
   const found = await codes(`<main><h1>Bad</h1>
-    <img src="https://example.com/a.png"><input name="q"><button></button><a href="/x"></a>
+    <img src="https://example.com/a.png"><input name="q"><button></button><a href="/x"></a><form action="/save"><button formaction="/other">Go</button></form>
     <input type="password" name="secret">
     <table><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr></table>
     <iframe src="https://example.com"></iframe>
@@ -28,6 +28,7 @@ test("the gate names what breaks a page: accessibility, the frame's limits and p
     "error:page_external_resource",
     "error:page_nested_frame",
     "error:page_credentials",
+    "error:page_root_address",
     "warning:page_wide_table",
     "error:page_fixed_width",
     "error:page_viewport_height",
@@ -40,6 +41,7 @@ test("the gate names what breaks a page: accessibility, the frame's limits and p
     expect(found).toContain(code);
   // A width inside a media query decides for itself where it applies.
   expect(found.filter((code) => code === "error:page_fixed_width")).toHaveLength(2);
+  expect(found.filter((code) => code === "error:page_root_address")).toHaveLength(3);
 });
 
 test("the gate never runs the page's scripts or loads anything", async () => {
