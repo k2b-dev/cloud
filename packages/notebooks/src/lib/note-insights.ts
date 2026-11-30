@@ -77,6 +77,43 @@ export type TaskProgress = {
 };
 
 const TASK_LINE_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/gm;
+const TASK_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/;
+
+/**
+ * An outline entry with what stands directly under its heading, up to the next heading of any level: its tasks, and a
+ * short fingerprint of its text, so two versions of a note can say which sections changed without sending the text.
+ */
+export type OutlineItem = TocItem & { tasks: TaskProgress; digest: string };
+
+/** FNV-1a over the text, in base 36: equal sections have equal digests; a change almost always changes it. */
+const digestOf = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+};
+
+/** The headings of `md` (from `extractHeadingLines`) with the tasks and the digest of the text directly under each. */
+export const outlineSections = (md: string | null, headings: readonly HeadingLine[]): OutlineItem[] => {
+  const lines = (md ?? "").split("\n");
+  return headings.map(({ line, ...item }, index) => {
+    const body = lines.slice(line, (headings[index + 1]?.line ?? lines.length + 1) - 1);
+    let done = 0;
+    let total = 0;
+    for (const text of body) {
+      const marker = text.match(TASK_REGEX)?.[1];
+      if (marker === undefined) continue;
+      total++;
+      if (marker !== " ") done++;
+    }
+    return { ...item, tasks: { done, total }, digest: digestOf(body.join("\n").trim()) };
+  });
+};
+
+/** The outline of a note with each section's tasks and digest; the details show it as a map of the note. */
+export const extractOutline = (md: string | null): OutlineItem[] => outlineSections(md, extractHeadingLines(md));
 
 export const extractTaskProgress = (md: string | null): TaskProgress => {
   if (!md) return { done: 0, total: 0 };

@@ -588,15 +588,19 @@ const NotebookBackupRunSchema = z.object({
   ),
 });
 
+const TaskProgressSchema = z.object({
+  done: z.number().int(),
+  total: z.number().int(),
+});
+
 const TocItemSchema = z.object({
   level: z.number().int(),
   text: z.string(),
   id: z.string(),
-});
-
-const TaskProgressSchema = z.object({
-  done: z.number().int(),
-  total: z.number().int(),
+  /** The tasks directly under the heading. */
+  tasks: TaskProgressSchema.optional(),
+  /** A fingerprint of the text directly under the heading: equal text, equal digest. */
+  digest: z.string().optional(),
 });
 
 const NamedBlockSummarySchema = z.object({

@@ -1,6 +1,6 @@
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { NoteAuthors } from "../lib/activity-actions";
-import { extractTaskProgress, extractTocFromMarkdown, type TaskProgress, type TocItem } from "../lib/note-insights";
+import { extractOutline, extractTaskProgress, type OutlineItem, type TaskProgress } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../lib/sidebar-filter";
@@ -26,7 +26,7 @@ export type SelectedNoteRouteState = {
   };
   noteAuthors: NoteAuthors;
   readonlyMode: boolean;
-  tocItems: TocItem[];
+  tocItems: OutlineItem[];
   taskProgress: TaskProgress;
   namedBlocks: NamedBlockSummary[];
   /** The first page of the notes that link here (`NOTE_LINKS_PAGE`); `backlinksTotal` counts them all. */
@@ -70,7 +70,7 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    tocItems: TocItem[];
+    tocItems: OutlineItem[];
     taskProgress: TaskProgress;
     attachments: PublicAttachment[];
     backlinks: Backlink[];
@@ -115,7 +115,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   if (!note || note.notebookId !== params.notebookId) return null;
 
   const readonlyMode = !params.canWrite || !!note.lockedAt;
-  const tocItems = extractTocFromMarkdown(note.contentMd);
+  const tocItems = extractOutline(note.contentMd);
   const taskProgress = extractTaskProgress(note.contentMd);
   const namedBlocks = extractNamedBlockSummaries(note.contentMd);
 
