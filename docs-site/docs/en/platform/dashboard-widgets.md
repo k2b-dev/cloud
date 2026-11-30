@@ -72,6 +72,7 @@ can appear more than once.
 ## Declare settings
 
 The top-level input fields and `widget.settings` keys must match exactly.
+Names must not be Object.prototype members such as `constructor`.
 Cloud derives the control from the compiled input schema:
 
 | Shape | Input | Presentation |

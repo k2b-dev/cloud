@@ -6,6 +6,7 @@ import {
   type DashboardWidgetSize,
   fitWidgetSize,
   isDashboardWidgetSize,
+  WIDGET_KEY_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettings,
   type WidgetSettingsDeclaration,
@@ -99,6 +100,8 @@ export const isSafeDashboardShortcutHref = (href: string): boolean => /^(\/|http
 
 const isKey = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.trim().length <= DASHBOARD_MAX_ID_LENGTH;
+const isWidgetKey = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.trim().length <= WIDGET_KEY_MAX_LENGTH;
 
 const uniqueStrings = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter(isKey).map((entry) => entry.trim()))].slice(0, DASHBOARD_MAX_ITEMS) : [];
@@ -191,9 +194,9 @@ export const normalizeDashboardBoard = (value: unknown): DashboardBoardEntry[] |
   for (const entry of parsed) {
     if (!plainObject(entry)) continue;
     const { key, size } = entry;
-    if (!isKey(key) || !isDashboardWidgetSize(size)) continue;
-    const id = isKey(entry.id) ? entry.id.trim() : key.trim();
-    if (seen.has(id)) continue;
+    if (!isWidgetKey(key) || !isDashboardWidgetSize(size)) continue;
+    const id = isKey(entry.id) ? entry.id.trim() : isKey(key) ? key.trim() : undefined;
+    if (!id || seen.has(id)) continue;
     seen.add(id);
     const settings = normalizeEntrySettings(entry.settings);
     board.push({ id, key: key.trim(), size, ...(settings ? { settings } : {}) });

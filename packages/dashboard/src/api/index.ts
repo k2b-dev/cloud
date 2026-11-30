@@ -4,6 +4,7 @@ import {
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   DASHBOARD_WIDGET_SIZES,
+  WIDGET_KEY_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   widgetKey,
 } from "@k2b/cloud/contracts";
@@ -92,7 +93,7 @@ export const SettingsSchema = z.object({
       z.object({
         id: z.string().trim().min(1).max(DASHBOARD_MAX_ID_LENGTH),
         settings: EntrySettingsSchema.optional(),
-        key: z.string().trim().min(1).max(DASHBOARD_MAX_ID_LENGTH),
+        key: z.string().trim().min(1).max(WIDGET_KEY_MAX_LENGTH),
         size: z.enum(DASHBOARD_WIDGET_SIZES),
       }),
     )

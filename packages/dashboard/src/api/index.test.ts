@@ -20,6 +20,7 @@ describe("dashboard save validation", () => {
     expect(accepts([entry, { ...entry, id: "two" }])).toBeTrue();
   });
   test("bounds settings and accepts a resource title snapshot", () => {
+    expect(accepts([{ ...entry, key: `${"a".repeat(80)}/${"q".repeat(100)}` }])).toBeTrue();
     expect(accepts([{ ...entry, settings: { space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) } }])).toBeTrue();
     expect(accepts([{ ...entry, settings: { a: true, b: true, c: true, d: true, e: true } }])).toBeFalse();
     expect(accepts([{ ...entry, settings: { note: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1) } }])).toBeFalse();

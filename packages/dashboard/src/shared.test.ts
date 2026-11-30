@@ -279,6 +279,8 @@ test("old entries gain ids, distinct instances survive, and the first duplicate 
 });
 
 test("stored settings tolerate invalid members and bound title snapshots", () => {
+  const longKey = `${"a".repeat(80)}/${"q".repeat(100)}`;
+  expect(normalizeDashboardBoard([{ id: "tile", key: longKey, size: "small" }])).toEqual([{ id: "tile", key: longKey, size: "small" }]);
   expect(
     normalizeDashboardBoard([
       { key: "demo/query", size: "small", settings: { space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) } },
