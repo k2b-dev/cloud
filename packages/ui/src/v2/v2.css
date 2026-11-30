@@ -6786,6 +6786,11 @@
   margin: auto;
   z-index: 70;
 }
+/* a dialog that holds a list, a table or settings in sections (the assistant mockup's "Alle Chats"); the sheet below
+   keeps the phone's whole width */
+.k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
+  width: 720px;
+}
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;
   position: relative;
