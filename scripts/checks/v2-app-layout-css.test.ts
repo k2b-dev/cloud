@@ -323,3 +323,35 @@ test("ports nest: Canvas → a port → a port passes, an island in the chain is
     ["packages/spaces/src/settings/Loose.tsx", 3, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
   ]);
 });
+
+test("a component of the screen that the screen places only in a Canvas draws its ports there; exported or also used outside, it does not", async () => {
+  const section = [
+    "export const PortSection = (props: { title: string }) => (",
+    '  <section class="vs-sec" data-port="">{props.title}</section>',
+    ");",
+  ].join("\n");
+  expect(
+    await tree({
+      "packages/spaces/src/settings/section.port.tsx": section,
+      "packages/spaces/src/settings/Settings.tsx": [
+        'import { Canvas, Pane } from "@k2b/ui/v2";',
+        'import { PortSection } from "./section.port";',
+        "function ScheduleArea() {",
+        '  return <><PortSection title="Öffnungszeiten" /><Hours /></>;',
+        "}",
+        'const Hours = () => <PortSection title="Schichten" />;',
+        'export const Settings = () => <Pane label="x"><Canvas label="Plan"><ScheduleArea /></Canvas></Pane>;',
+      ].join("\n"),
+      "packages/spaces/src/settings/Loose.tsx": [
+        'import { Canvas, Pane } from "@k2b/ui/v2";',
+        'import { PortSection } from "./section.port";',
+        'const Twice = () => <PortSection title="Zweimal" />;',
+        'export const Shared = () => <PortSection title="Exportiert" />;',
+        'export const Loose = () => <Pane label="x"><Canvas label="Plan"><Twice /><Shared /></Canvas><Twice /></Pane>;',
+      ].join("\n"),
+    }),
+  ).toEqual([
+    ["packages/spaces/src/settings/Loose.tsx", 3, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
+    ["packages/spaces/src/settings/Loose.tsx", 4, "<PortSection> comes from the port section.port.tsx and stands outside a Canvas"],
+  ]);
+});

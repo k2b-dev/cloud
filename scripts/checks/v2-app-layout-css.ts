@@ -70,13 +70,15 @@ const v2ValueImports = (sourceFile: ts.SourceFile): Map<string, string> => {
   return locals;
 };
 
+/** Whether a declaration carries `export`. */
+const exported = (node: ts.Node) =>
+  ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+
 /** What a local module re-exports from v2, or null when it re-exports nothing of it. */
 const v2ReExports = (sourceFile: ts.SourceFile): V2Exports | null => {
   const locals = v2ValueImports(sourceFile);
   const names = new Map<string, string>();
   let star = false;
-  const exported = (node: ts.Node) =>
-    ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
   for (const statement of sourceFile.statements) {
     if (ts.isExportDeclaration(statement) && !statement.isTypeOnly) {
       const clause = statement.exportClause;
@@ -247,10 +249,24 @@ const returnedJsx = (body: ts.ConciseBody): ts.Expression[] => {
   return found;
 };
 
+/** Names a file exports by name: `export { a, b as c }` and `export default a`. */
+const exportedNames = (sourceFile: ts.SourceFile): Set<string> => {
+  const names = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) names.add(statement.expression.text);
+    if (
+      ts.isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    )
+      for (const element of statement.exportClause.elements) names.add((element.propertyName ?? element.name).text);
+  }
+  return names;
+};
+
 /** The components a port file exports: name and body, for the check of their root. */
 const exportedComponents = (sourceFile: ts.SourceFile): { name: string; body: ts.ConciseBody }[] => {
-  const exported = (node: ts.Node) =>
-    ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
   const found: { name: string; body: ts.ConciseBody }[] = [];
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && exported(statement) && statement.body)
@@ -341,7 +357,56 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
       }
     }
   };
+  // A component of this file that it does not export, and that it places only inside a Canvas, draws in that Canvas:
+  // the screen places it, as it places a port. Settled over the file, so such a component may place the next one.
+  const named = exportedNames(sourceFile);
+  const localName = (node: ts.Node): string | undefined => {
+    if (ts.isFunctionDeclaration(node) && node.name && !exported(node) && !named.has(node.name.text)) return node.name.text;
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) &&
+      !exported(node.parent.parent) &&
+      !named.has(node.name.text)
+    )
+      return node.name.text;
+    return undefined;
+  };
+  const locals = new Set<string>();
+  const collect = (node: ts.Node) => {
+    const name = localName(node);
+    if (name) locals.add(name);
+    ts.forEachChild(node, collect);
+  };
+  collect(sourceFile);
+  const drawsInCanvas = new Set<string>();
+  for (let grew = locals.size > 0; grew; ) {
+    const uses = new Map<string, boolean[]>();
+    const walk = (node: ts.Node, inCanvas: boolean) => {
+      const name = localName(node);
+      const within = inCanvas || (name !== undefined && drawsInCanvas.has(name));
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const opening = ts.isJsxElement(node) ? node.openingElement : node;
+        const tag = opening.tagName;
+        if (ts.isIdentifier(tag) && locals.has(tag.text)) uses.set(tag.text, [...(uses.get(tag.text) ?? []), within]);
+        ts.forEachChild(opening.attributes, (child) => walk(child, within));
+        if (ts.isJsxElement(node)) for (const child of node.children) walk(child, within || v2Name(tag) === "Canvas");
+        return;
+      }
+      ts.forEachChild(node, (child) => walk(child, within));
+    };
+    walk(sourceFile, false);
+    grew = false;
+    for (const [name, placed] of uses)
+      if (!drawsInCanvas.has(name) && placed.every(Boolean)) {
+        drawsInCanvas.add(name);
+        grew = true;
+      }
+  }
   const visit = (node: ts.Node, context: Context, inCanvas: boolean) => {
+    const local = localName(node);
+    if (local && drawsInCanvas.has(local)) inCanvas = true;
     if (
       !inCanvas &&
       ts.isImportDeclaration(node) &&
