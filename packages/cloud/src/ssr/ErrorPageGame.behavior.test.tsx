@@ -15,6 +15,7 @@ const mount = async () => {
   host.dataset.k2Part = "ErrorScreen";
   const words = dom.document.createElement("div");
   words.className = "k2-es-stack";
+  words.dataset.k2StageAnchor = "";
   host.append(words);
   dom.root.append(host);
   // the shell's search field, outside the error screen

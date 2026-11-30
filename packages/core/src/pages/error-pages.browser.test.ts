@@ -199,7 +199,13 @@ describe("error pages on v2", () => {
         await tab.evaluate((t) => {
           const host = document.querySelector<HTMLElement>(`[data-k2-part="ErrorScreen"]`)!;
           const factory = Reflect.get(window, "__k2bLauf") as (options: object) => { open(): void; start(): void };
-          const game = factory({ host, anchor: () => host.querySelector(".k2-es-stack"), t, dark: () => false, onFinish: () => {} });
+          const game = factory({
+            host,
+            anchor: () => host.querySelector("[data-k2-stage-anchor]"),
+            t,
+            dark: () => false,
+            onFinish: () => {},
+          });
           host.setAttribute("data-k2-stage", "");
           game.open();
           game.start();

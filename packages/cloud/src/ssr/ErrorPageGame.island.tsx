@@ -32,7 +32,7 @@ export default function ErrorPageGame(props: { t: MaintenanceGameTexts; keys: st
     if (!factory || !host || game) return;
     game = factory({
       host,
-      anchor: () => host.querySelector(".k2-es-stack"),
+      anchor: () => host.querySelector("[data-k2-stage-anchor]"),
       t: props.t,
       dark: () => document.documentElement.classList.contains("dark"),
       // These pages never end a maintenance, so a round never waits for one.

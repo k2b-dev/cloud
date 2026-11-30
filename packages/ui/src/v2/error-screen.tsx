@@ -23,14 +23,16 @@ export type ErrorScreenProps = {
  * shell around it says where the person is. Stand it alone in a `Pane`.
  *
  * Its place is a stage too: a layer that plays in it (such as the waiting game, appended to the screen) sets
- * `data-k2-stage` on the screen. The code then steps aside, the words move to the top and stay above the layer and
- * reachable, and the foot gives way; the layer has the room below the ways out.
+ * `data-k2-stage` on the screen and anchors below `[data-k2-stage-anchor]`, the words. The code then steps aside, the
+ * words move to the top and stay above the layer and reachable, and the foot gives way; the layer has the room below
+ * the ways out.
  */
 const ErrorScreenRoot = (props: ErrorScreenProps) => {
   const title = createUniqueId();
   return (
     <section class="k2-errorscreen" data-k2-part="ErrorScreen" aria-labelledby={title}>
-      <div class="k2-es-stack">
+      {/* the words: where a layer that plays on the screen's stage anchors below them */}
+      <div class="k2-es-stack" data-k2-stage-anchor="">
         {/* a drawing of the code, like an avatar's initials: it has no type role of the text around it */}
         <div class="k2-es-code" aria-hidden="true" data-k2-glyph="">
           {props.code}
