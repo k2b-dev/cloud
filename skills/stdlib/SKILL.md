@@ -19,6 +19,10 @@ description: >
 
 # @k2b/stdlib
 
+For DATEV Debitoren/Kreditoren and Kontenbeschriftungen read/write APIs,
+encoding detection and row diagnostics, read `references/finance.md`.
+These APIs are absent from 0.36.1 and older; check the installed finance exports.
+
 DATEV CSV `documentGuid` (Beleglink) and XML `kind: "documentImage"` require
 `@k2b/stdlib >= 0.36.0`. Read `references/finance.md` and `references/datev-xml.md`
 for the paired image-transfer/monthly-booking workflow.
