@@ -431,7 +431,8 @@ export const rule: Rule = {
     for (const app of appIds(workspaceRoot)) {
       const root = join(workspaceRoot, "packages", app);
       for (const path of listFiles(root, /\.(?:ts|tsx)$/)) {
-        if (isTestFile(path) || path.endsWith(".d.ts")) continue;
+        // a browser harness mounts an island into the server's markup for a test (where its Canvas already stands): no screen
+        if (isTestFile(path) || path.endsWith(".d.ts") || path.endsWith(".browser-harness.tsx")) continue;
         for (const hit of layoutInV2Source(path, cached(path) ?? "", cached))
           findings.push({ file: relative(workspaceRoot, path), ...hit });
       }

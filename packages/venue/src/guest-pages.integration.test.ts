@@ -178,7 +178,7 @@ suite("Venue guest pages load their first view in one bounded read", () => {
     await expectStatus(await send("POST", `/api/venue/public/${venue.id}/feedback`, "", { rating: 4, comment: null }), 400, "closed");
     const html = await expectStatus(await send("GET", `/app/venue/public/${venue.id}/feedback`, ""), 200, "closed page");
     expect(html).toContain("Feedback ist gerade geschlossen");
-    expect(html).not.toContain('data-file="GuestFeedback.island.tsx"');
+    expect(html).not.toContain('data-file="GuestFeedback.port.island.tsx"');
     const guest = await expectStatus(await send("GET", `/app/venue/public/${venue.id}`, ""), 200, "guest page");
     expect(guest).not.toContain(">Bewerten<");
   });
