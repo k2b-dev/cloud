@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS } from "@k2b/cloud/code";
+import { connectRsql, type RsqlConnection } from "@k2b/cloud/services/rsql";
 import * as placement from "../../../cloud/src/services/rsql-namespace";
-import { codeRsqlResult, createCodeDatabaseClient } from "./database-client";
+import * as settings from "../../../cloud/src/services/settings/store";
+import { CODE_RSQL_BUDGETS, codeRsqlResult, createCodeDatabaseClient } from "./database-client";
 
 let owner: ReturnType<typeof spyOn>;
 let namespace: ReturnType<typeof spyOn>;
+let values: ReturnType<typeof spyOn<typeof settings, "bulkRead">>;
+let connection: RsqlConnection;
 
 let server: ReturnType<typeof Bun.serve>;
 let reply = () => Response.json({ data: [{ value: "bound" }] });
 const requests: Array<{ path: string; body: unknown; authorization: string | null }> = [];
-beforeAll(() => {
+beforeAll(async () => {
   owner = spyOn(placement, "rsqlApplicationId").mockReturnValue("core");
   namespace = spyOn(placement, "resolveRsqlNamespace").mockImplementation(async (_app, objectId) => objectId);
   server = Bun.serve({
@@ -25,14 +29,22 @@ beforeAll(() => {
       return reply();
     },
   });
+  values = spyOn(settings, "bulkRead").mockResolvedValue(
+    new Map<string, unknown>([
+      ["rsql.url", server.url.toString()],
+      ["rsql.api_token", "fixture-rsql-token"],
+      ["rsql.allowed_targets", ["127.0.0.1"]],
+    ]),
+  );
+  connection = await connectRsql(CODE_RSQL_BUDGETS).snapshot();
 });
 afterAll(async () => {
   owner?.mockRestore();
   namespace?.mockRestore();
+  values?.mockRestore();
   await server?.stop(true);
 });
-const client = (signal?: AbortSignal) =>
-  createCodeDatabaseClient({ url: server.url.toString(), token: "fixture-rsql-token", allowedTargets: ["127.0.0.1"] }, signal);
+const client = (signal?: AbortSignal) => createCodeDatabaseClient(connection, signal);
 
 test("real RSQL client sends SQL parameters unchanged over the allowlisted host transport", async () => {
   reply = () => Response.json({ data: [{ value: "bound" }] });
@@ -60,7 +72,6 @@ test("upstream quota, timeout and missing RSQL are stable payload-free Code erro
   expect(() =>
     codeRsqlResult({ ok: false, status: 500, headers: new Headers(), error: { error: "internal", message: "private upstream detail" } }),
   ).toThrow(CodeBridgeRefusal);
-  expect(() => createCodeDatabaseClient({ url: "", token: "", allowedTargets: [] })).toThrow("code_db_unavailable");
 });
 
 test("the response stream is bounded before the client parses JSON", async () => {
@@ -123,4 +134,35 @@ test("export error responses retain the ordinary JSON byte limit", async () => {
 test("an oversized SQLite export retains the existing export-specific error", async () => {
   reply = () => new Response(new Uint8Array(2), { headers: { "content-length": "2" } });
   await expect(client().export("code_c_first", 1)).rejects.toThrow("code_db_export_limit");
+});
+
+test("a table called export still uses the ordinary JSON response limit", async () => {
+  reply = () => new Response("x".repeat(CODE_DATABASE_LIMITS.resultBytes + 1));
+  const database = await connection.database("code_c_first");
+  await expect(database.tables.get("export")).rejects.toMatchObject({ code: "rsql_limit" });
+});
+
+test("one cancelled request does not poison another request on the same connection", async () => {
+  reply = () => Response.json({ data: [{ value: "bound" }] });
+  await expect(
+    client(AbortSignal.abort()).execute("code_c_first", { operation: "db.query", sql: "SELECT 1", params: [] }),
+  ).rejects.toMatchObject({ code: "code_db_unavailable" });
+  expect(await client().execute("code_c_first", { operation: "db.query", sql: "SELECT 1", params: [] })).toEqual([{ value: "bound" }]);
+  expect(Object.keys(connection)).toEqual(["serverUrl", "database"]);
+});
+
+test("an RSQL URL path prefix preserves the export stream contract", async () => {
+  const bytes = CODE_DATABASE_LIMITS.resultBytes + 1;
+  values.mockResolvedValueOnce(
+    new Map<string, unknown>([
+      ["rsql.url", new URL("/rsql", server.url).toString()],
+      ["rsql.api_token", "fixture-rsql-token"],
+      ["rsql.allowed_targets", ["127.0.0.1"]],
+    ]),
+  );
+  reply = () => new Response(new Uint8Array(bytes));
+  const prefixed = await connectRsql(CODE_RSQL_BUDGETS).snapshot();
+  const response = await createCodeDatabaseClient(prefixed).export("code_c_first", bytes);
+  expect((await response.arrayBuffer()).byteLength).toBe(bytes);
+  expect(requests.at(-1)?.path).toBe("/rsql/v1/namespaces/code_c_first/export");
 });

@@ -14,6 +14,7 @@ import {
 } from "../../../../scripts/fixtures/code-platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { rsqlHandleFixture } from "../../../cloud/src/services/rsql.test-fixture";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateLifecycle } from "../migrate/core/code-lifecycle";
@@ -145,7 +146,7 @@ suiteFor(
   let settingsSpy: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   const removed: string[] = [];
   let removeFails = false;
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let clientSpy: ReturnType<typeof spyOn<typeof databaseClients, "createCodeDatabaseClient">>;
   const dbValues = {
     "rsql.url": "http://rsql.test",
@@ -153,11 +154,7 @@ suiteFor(
     "rsql.allowed_targets": ["rsql.test"],
   };
   beforeAll(async () => {
-    dbSettingsSpy = spyOn(rsqlConnection, "readRsqlConfig").mockResolvedValue({
-      url: dbValues["rsql.url"],
-      token: dbValues["rsql.api_token"],
-      allowedTargets: dbValues["rsql.allowed_targets"],
-    });
+    dbSettingsSpy = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(dbValues["rsql.url"]));
     clientSpy = spyOn(databaseClients, "createCodeDatabaseClient").mockReturnValue({
       create: async () => {},
       configure: async () => {},

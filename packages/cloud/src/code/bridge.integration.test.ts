@@ -86,6 +86,7 @@ import { type CloudInvocationClaims, verifyInvocationToken } from "../services/i
 import { issueInvocationToken } from "../services/identity/issue-invocation";
 import * as identityKeys from "../services/identity/key-ring";
 import { mandates } from "../services/mandates";
+import { rsqlHandleFixture } from "../services/rsql.test-fixture";
 import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
@@ -234,7 +235,7 @@ suiteFor(
     export: async () => new Response(new Uint8Array(4096)),
     remove: async () => {},
   };
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   const dbValues = {
     "rsql.url": "http://rsql.test",
     "rsql.api_token": "fixture-rsql-token",
@@ -464,10 +465,12 @@ suiteFor(
               ? aiBudget
               : CODE_SETTINGS[name].default,
     );
-    dbSettingsSpy = spyOn(rsqlConnection, "readRsqlConfig").mockImplementation(async () => {
-      if (!dbConfigured) throw new rsqlConnection.RsqlTransportError("rsql_unavailable");
-      return { url: dbValues["rsql.url"], token: dbValues["rsql.api_token"], allowedTargets: dbValues["rsql.allowed_targets"] };
-    });
+    dbSettingsSpy = spyOn(rsqlConnection, "connectRsql").mockReturnValue(
+      rsqlHandleFixture(() => {
+        if (!dbConfigured) throw new rsqlConnection.RsqlTransportError("rsql_unavailable");
+        return dbValues["rsql.url"];
+      }),
+    );
     aiSettingsSpy = spyOn(decision, "readAiSettingsState").mockResolvedValue(
       aiSettingsFixture({
         profiles: [aiModelFixture({ id: "clef", pricing: { inputPerMillion: 1, outputPerMillion: 2 } })],

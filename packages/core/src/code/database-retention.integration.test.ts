@@ -5,6 +5,7 @@ import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import * as storedSettings from "@k2b/cloud/services/settings";
 import type { SQL } from "bun";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { rsqlHandleFixture } from "../../../cloud/src/services/rsql.test-fixture";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
@@ -55,7 +56,7 @@ databaseSuite()("Unused Code database retention", () => {
   let db: Awaited<ReturnType<typeof useFreshDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let retentionSetting: ReturnType<typeof spyOn<typeof storedSettings, "read">>;
-  let connection: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
+  let connection: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let days = 30;
   let ordinal = 0;
   const removed: string[] = [];
@@ -129,11 +130,7 @@ databaseSuite()("Unused Code database retention", () => {
       "rsql.api_token": "fixture",
       "rsql.allowed_targets": ["rsql.test"],
     };
-    connection = spyOn(rsqlConnection, "readRsqlConfig").mockResolvedValue({
-      url: values["rsql.url"],
-      token: values["rsql.api_token"],
-      allowedTargets: values["rsql.allowed_targets"],
-    });
+    connection = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(values["rsql.url"]));
   });
   beforeEach(async () => {
     await sql`DELETE FROM code.codes`;

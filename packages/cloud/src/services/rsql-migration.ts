@@ -11,26 +11,38 @@ export async function migrateRsqlSchema(tx: SQL) {
 }
 
 export async function migrateRsqlSettings(tx: SQL) {
+  // Match Core's migration and namespace lifecycle locks during the cutover.
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.code.migrate', 0))`;
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.code.database-lifecycle', 0))`;
   await migrateRsqlSchema(tx);
   const applied = await tx`INSERT INTO rsql.migrations(name) VALUES('code-settings-v1') ON CONFLICT DO NOTHING RETURNING name`;
-  if (!applied.length) return;
   // The three settings form one connection. Never combine credentials or targets
   // from a legacy endpoint with an already configured platform endpoint.
   const existing = await tx`SELECT key FROM settings.entries WHERE key IN ('rsql.url','rsql.api_token','rsql.allowed_targets')`;
-  if (existing.length) return;
-  await tx`INSERT INTO settings.entries(key,value,updated_at,updated_by)
+  if (applied.length && !existing.length) {
+    await tx`INSERT INTO settings.entries(key,value,updated_at,updated_by)
     SELECT 'rsql.' || substring(key FROM length('core.code.rsql_') + 1),value,updated_at,updated_by
     FROM settings.entries WHERE key IN ('core.code.rsql_url','core.code.rsql_api_token','core.code.rsql_allowed_targets')
     ON CONFLICT DO NOTHING`;
-  // Copy authenticated ciphertext intact, including unreadable rows. Removing
-  // the retired names prevents stale values reappearing after an operator reset.
-  await tx`DELETE FROM settings.entries WHERE key IN ('core.code.rsql_url','core.code.rsql_api_token','core.code.rsql_allowed_targets')`;
+    // Copy authenticated ciphertext intact, including unreadable rows. Removing
+    // the retired names prevents stale values reappearing after an operator reset.
+    await tx`DELETE FROM settings.entries WHERE key IN ('core.code.rsql_url','core.code.rsql_api_token','core.code.rsql_allowed_targets')`;
+  }
+  // The earlier Code migration can precede this step by many migrations. A
+  // legacy replica may have committed another database in that interval.
+  const [tables] = await tx<{ ready: boolean }[]>`SELECT to_regclass('code.databases') IS NOT NULL
+    AND to_regclass('code.database_deletions') IS NOT NULL AS ready`;
+  if (tables?.ready) await adoptCodeRsqlNamespaces(tx, "code-namespaces-v2");
 }
 
 /** Adopt the existing physical names; Code data and server placement never move. */
 export async function migrateCodeRsqlNamespaces(tx: SQL) {
   await migrateRsqlSchema(tx);
-  const applied = await tx`INSERT INTO rsql.migrations(name) VALUES('code-namespaces-v1') ON CONFLICT DO NOTHING RETURNING name`;
+  await adoptCodeRsqlNamespaces(tx, "code-namespaces-v1");
+}
+
+async function adoptCodeRsqlNamespaces(tx: SQL, receipt: string) {
+  const applied = await tx`INSERT INTO rsql.migrations(name) VALUES(${receipt}) ON CONFLICT DO NOTHING RETURNING name`;
   if (!applied.length) return;
   await tx`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
     SELECT 'core',namespace,namespace,server_url FROM code.databases

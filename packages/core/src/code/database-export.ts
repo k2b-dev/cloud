@@ -18,7 +18,7 @@ export async function exportCodeDatabase(
     SELECT namespace,server_url,connected,reserved_bytes::text FROM code.databases WHERE code_id=${codeId}`;
   if (!mapping?.connected) throw new CodeDataError("NOT_FOUND", "No database has been created for this Code.");
   const config = await readCodeDatabaseConfig();
-  if (config.url !== mapping.server_url) throw new CodeBridgeRefusal("code_db_unavailable", 503);
+  if (config.serverUrl !== mapping.server_url) throw new CodeBridgeRefusal("code_db_unavailable", 503);
   const signal = AbortSignal.any([AbortSignal.timeout(120000), ...(context.signal ? [context.signal] : [])]);
   const response = await factory(config, signal).export(mapping.namespace, Number(mapping.reserved_bytes));
   await sql`UPDATE code.databases SET last_access_at=clock_timestamp() WHERE code_id=${codeId} AND namespace=${mapping.namespace}`.catch(

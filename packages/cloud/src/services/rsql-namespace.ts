@@ -17,10 +17,22 @@ export const rsqlNamespaceName = (appId: string, objectId: string): string => {
 };
 
 /** Legacy aliases and placement are private platform data, never caller-supplied paths. */
+const placements = new Map<string, { namespace: string; serverUrl: string }>();
+const placementKey = (appId: string, objectId: string) => JSON.stringify([appId, objectId]);
+
+export const forgetRsqlNamespace = (appId: string, objectId: string) => placements.delete(placementKey(appId, objectId));
+
 export async function resolveRsqlNamespace(appId: string, objectId: string, serverUrl: string) {
   const name = rsqlNamespaceName(appId, objectId);
+  const key = placementKey(appId, objectId);
+  const cached = placements.get(key);
+  if (cached) {
+    if (cached.serverUrl !== serverUrl) throw new Error("rsql_unavailable");
+    return cached.namespace;
+  }
   const [row] = await sql<{ namespace: string; server_url: string }[]>`
     SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`;
   if (row && row.server_url !== serverUrl) throw new Error("rsql_unavailable");
+  if (row) placements.set(key, { namespace: row.namespace, serverUrl: row.server_url });
   return row?.namespace ?? name;
 }

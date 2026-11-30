@@ -15,6 +15,7 @@ export const generalSections = (locale: string): RegistryFormSection[] => {
       keys: ["app.contact_email", "app.copyright", "app.documentation_url"],
     },
     { title: t.groupMaintenance, keys: ["app.cleanup_schedule", "outgoing_mail.allowed_targets", "gateway.trusted_proxies"] },
+    { title: t.groupDatabases, keys: ["rsql.url", "rsql.api_token", "rsql.allowed_targets"] },
   ];
 };
 

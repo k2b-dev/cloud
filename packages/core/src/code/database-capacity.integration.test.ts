@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { rsqlHandleFixture } from "../../../cloud/src/services/rsql.test-fixture";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import type { CodeContext } from "./access";
@@ -44,7 +45,7 @@ const context = (id: string): CodeContext => {
 databaseSuite()("Code database owner capacity and export", () => {
   let database: Awaited<ReturnType<typeof useFreshDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
-  let configuration: ReturnType<typeof spyOn<typeof rsqlConnection, "readRsqlConfig">>;
+  let configuration: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let ordinal = 0;
   const exported: string[] = [];
   let ownerLimit = 1048576000;
@@ -91,11 +92,7 @@ databaseSuite()("Code database owner capacity and export", () => {
       "rsql.api_token": "fixture-token",
       "rsql.allowed_targets": ["rsql.test"],
     };
-    configuration = spyOn(rsqlConnection, "readRsqlConfig").mockResolvedValue({
-      url: values["rsql.url"],
-      token: values["rsql.api_token"],
-      allowedTargets: values["rsql.allowed_targets"],
-    });
+    configuration = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(values["rsql.url"]));
   });
   beforeEach(async () => {
     await sql`DELETE FROM code.codes`;

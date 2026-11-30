@@ -3,13 +3,13 @@ import { type CodeBridgeCall, CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS, type CodeDatabaseRequest } from "@k2b/cloud/code";
 import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
 import { canRepairAppAccess } from "@k2b/cloud/services";
-import { readRsqlConfig } from "@k2b/cloud/services/rsql";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
 import { type CodeContext, codePerson } from "./access";
 import { authorizeCodeCall } from "./bridge";
 import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
-import { createCodeDatabaseClient } from "./database-client";
+import { CODE_RSQL_BUDGETS, createCodeDatabaseClient } from "./database-client";
 import { readDatabaseDeadline } from "./database-deadline";
 import { codeSettings } from "./settings";
 import { readCode } from "./store";
@@ -17,7 +17,7 @@ import { readCode } from "./store";
 export const codeDatabaseNamespace = (codeId: string) => `code_${CodeIdSchema.parse(codeId)}`;
 export async function readCodeDatabaseConfig() {
   try {
-    return await readRsqlConfig();
+    return await connectRsql(CODE_RSQL_BUDGETS).snapshot();
   } catch {
     throw new CodeBridgeRefusal("code_db_unavailable", 503);
   }
@@ -49,7 +49,7 @@ export async function dispatchCodeDatabase(
     // Commit new intent before provisioning. An unchanged reservation must not lock the mapping:
     // the provisioner holds it during remote creation, and concurrent calls must reach the nonblocking lifecycle guard.
     if (!mapping) {
-      await tx`INSERT INTO code.databases(code_id,namespace,server_url,reserved_bytes) VALUES(${input.claims.codeId},${namespace},${config.url},${capacity})
+      await tx`INSERT INTO code.databases(code_id,namespace,server_url,reserved_bytes) VALUES(${input.claims.codeId},${namespace},${config.serverUrl},${capacity})
         ON CONFLICT(code_id) DO NOTHING`;
       [mapping] = await tx<(Mapping & { reserved_bytes: string })[]>`
         SELECT namespace,connected,server_url,reserved_bytes::text FROM code.databases WHERE code_id=${input.claims.codeId}`;
@@ -58,7 +58,7 @@ export async function dispatchCodeDatabase(
         WHERE code_id=${input.claims.codeId} AND reserved_bytes<${capacity}`;
     }
     if (!mapping) throw new CodeBridgeRefusal("code_db_unavailable", 503);
-    sameServer(mapping, config.url);
+    sameServer(mapping, config.serverUrl);
     const wallMs = await codeSettings.get("core.code.wall_clock_ms");
     const [run] = await tx<{ remaining_ms: number }[]>`SELECT GREATEST(1, EXTRACT(EPOCH FROM
       (started_at + ${wallMs} * interval '1 millisecond' - clock_timestamp())) * 1000)::double precision AS remaining_ms
@@ -87,7 +87,7 @@ export async function dispatchCodeDatabase(
         Mapping[]
       >`SELECT namespace,connected,server_url FROM code.databases WHERE code_id=${input.claims.codeId} FOR UPDATE`;
       if (!mapping || mapping.namespace !== mappedNamespace) throw new CodeBridgeRefusal("code_db_unavailable", 503);
-      sameServer(mapping, config.url);
+      sameServer(mapping, config.serverUrl);
       if (!mapping.connected) {
         await client.create(mappedNamespace, prepared.bytes, CODE_DATABASE_LIMITS.statementMs);
         await tx`UPDATE code.databases SET connected=TRUE WHERE code_id=${input.claims.codeId}`;
@@ -125,7 +125,7 @@ export async function deleteCodeDatabase(codeId: string, tx: SQL, factory: typeo
   const [mapping] = await tx<Mapping[]>`SELECT namespace,connected,server_url FROM code.databases WHERE code_id=${codeId} FOR UPDATE`;
   if (!mapping) return;
   const config = await readCodeDatabaseConfig();
-  sameServer(mapping, config.url);
+  sameServer(mapping, config.serverUrl);
   await factory(config).remove(mapping.namespace);
 }
 
@@ -154,7 +154,7 @@ export async function readCodeDatabaseUsage(
   const unused = mapping.unused_since ? await readDatabaseDeadline(codeId).catch(() => undefined) : undefined;
   try {
     const config = await readCodeDatabaseConfig();
-    sameServer(mapping, config.url);
+    sameServer(mapping, config.serverUrl);
     const deadline = AbortSignal.timeout(2000); // Keep the interactive Code read usable during an RSQL outage.
     const usageSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
     const bytes = await factory(config, usageSignal).size(mapping.namespace);

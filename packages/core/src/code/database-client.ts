@@ -1,10 +1,14 @@
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS, type CodeDatabaseRequest } from "@k2b/cloud/code";
-import { createRsqlConnection, type RsqlConnectionConfig, type RsqlResult, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { type RsqlConnection, type RsqlResult, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { z } from "zod";
 import { codeDatabaseStream } from "./database-stream";
 
-export type CodeRsqlConfig = RsqlConnectionConfig;
+export const CODE_RSQL_BUDGETS = {
+  statementMs: CODE_DATABASE_LIMITS.statementMs,
+  resultBytes: CODE_DATABASE_LIMITS.resultBytes,
+  exportMs: 120000,
+};
 export type CodeDatabaseClient = {
   create(namespace: string, bytes: number, timeoutMs: number): Promise<void>;
   configure(namespace: string, bytes: number, timeoutMs: number): Promise<void>;
@@ -25,18 +29,11 @@ export function codeRsqlResult<T>(result: RsqlResult<T>): T {
   if (result.status === 401 || result.status === 403 || result.status === 404 || result.status >= 500) return refuse("code_db_unavailable");
   return refuse("code_db_sql");
 }
-/** The only RSQL-specific adapter. Namespaces and credentials originate in Core, never the bundle. */
-export function createCodeDatabaseClient(config: CodeRsqlConfig, signal?: AbortSignal): CodeDatabaseClient {
-  if (!config.url || !config.token) return refuse("code_db_unavailable");
-  const connection = createRsqlConnection(config, {
-    statementMs: CODE_DATABASE_LIMITS.statementMs,
-    resultBytes: CODE_DATABASE_LIMITS.resultBytes,
-    exportMs: 120000,
-    signal,
-  });
+/** Code adapts an opaque platform connection; credentials never enter Core's adapter or the bundle. */
+export function createCodeDatabaseClient(connection: RsqlConnection, signal?: AbortSignal): CodeDatabaseClient {
   let bound: { objectId: string; value: ReturnType<typeof connection.database> } | undefined;
   const database = (objectId: string) => {
-    if (bound?.objectId !== objectId) bound = { objectId, value: connection.database(objectId) };
+    if (bound?.objectId !== objectId) bound = { objectId, value: connection.database(objectId, { signal }) };
     return bound.value;
   };
   const adapter: CodeDatabaseClient = {

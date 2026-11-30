@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
+import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../cloud/src/_internal/process-identity";
-import { type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
+import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
 
-suiteFor("database", "rsql")("Code database adapter against released RSQL", () => {
+suiteFor(
+  "database",
+  "valkey",
+  "rsql",
+)("Code database adapter against released RSQL", () => {
   let client: CodeDatabaseClient;
   let database: Awaited<ReturnType<typeof useFreshDatabase>>;
   const first = `code_test_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -18,11 +24,14 @@ suiteFor("database", "rsql")("Code database adapter against released RSQL", () =
     bindProcessApplicationId("core");
     await sql.begin(migrateRsqlSchema);
     const url = new URL(requireInfraUrl("rsql"));
-    client = createCodeDatabaseClient({
-      url: url.toString(),
-      token: process.env.RSQL_API_TOKEN ?? "cloud-code-test-token",
-      allowedTargets: [url.hostname],
-    });
+    await sql`CREATE SCHEMA settings; CREATE TABLE settings.entries(key TEXT PRIMARY KEY,value TEXT NOT NULL)`.simple();
+    for (const [key, value] of Object.entries({
+      "rsql.url": url.toString(),
+      "rsql.api_token": process.env.RSQL_API_TOKEN ?? "cloud-code-test-token",
+      "rsql.allowed_targets": [url.hostname],
+    }))
+      await sql`INSERT INTO settings.entries(key,value) VALUES(${key},${await encryptValue(value)})`;
+    client = createCodeDatabaseClient(await connectRsql(CODE_RSQL_BUDGETS).snapshot());
     await client.create(first, quota, 15000);
     await client.create(second, quota, 15000);
   });

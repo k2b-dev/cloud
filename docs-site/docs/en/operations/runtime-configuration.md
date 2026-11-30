@@ -23,8 +23,9 @@ encrypted with `APP_SECRET`.
 
 Applications and Code now use one installation-wide RSQL connection:
 `rsql.url`, secret `rsql.api_token` and `rsql.allowed_targets` (default
-`["rsql"]`). Configure it in **Administration → Code → Limits → Application
-database connection**, or with `cld admin settings set`. For the token, use
+`["rsql"]`). Configure it in **Administration → Base settings → General →
+Application database connection**. The same fields are also available under
+**Code → Limits**, or with `cld admin settings set`. For the token, use
 `--from <file|->`; never put credentials in command arguments. No Cloud
 environment variable is introduced. The current image and client pin remains
 RSQL 1.1.0; the Grids engine upgrade separately raises it to 1.2.0.
@@ -38,6 +39,13 @@ encrypted tokens, to `rsql.*`. Existing Code database names, server placement,
 queued deletions, data, per-Code/owner quotas and `code_db_*` errors remain
 unchanged. Versions of one Code still share its database. No export, import or
 operator action is needed for a normal upgrade.
+
+Take matching Postgres and RSQL backups before upgrading. Rolling back only the
+image is unsupported: the old setting names have been deleted, and databases
+provisioned after the upgrade use hashed physical names that the older image
+does not resolve. To roll back, restore both pre-upgrade backups together;
+writes since those backups are lost. If those writes must be retained, keep the
+new image and use a forward fix or a separately planned data migration.
 
 An unreadable old value stays unreadable after migration; restore the correct
 `APP_SECRET` or explicitly replace it. If any `rsql.*` setting already exists,

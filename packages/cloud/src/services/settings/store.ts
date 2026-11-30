@@ -87,8 +87,8 @@ export const readKeyState = async (key: string, db: SqlClient = sql): Promise<Se
   return state;
 };
 
-/** One warm MGET; secret entries contain encrypted, key-bound values. */
-export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unknown>> => {
+/** One warm MGET; strict readers refuse unreadable stored values instead of using defaults. */
+export const bulkRead = async (keys: readonly string[], options: { strict?: boolean } = {}): Promise<Map<string, unknown>> => {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
   // Missing startup is a programming error, never a cache outage or unreadable row.
@@ -98,7 +98,12 @@ export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unk
   const boundKeys = keys.filter((key) => settingOwners(key).length > 0);
   if (boundKeys.length) {
     const bound = await readStates(boundKeys);
-    const other = await bulkRead(keys.filter((key) => !bound.has(key)));
+    const unreadable = [...bound].find(([, state]) => state.stored === "unreadable");
+    if (options.strict && unreadable) throw new SettingUnreadableError(unreadable[0]);
+    const other = await bulkRead(
+      keys.filter((key) => !bound.has(key)),
+      options,
+    );
     for (const key of keys) result.set(key, bound.has(key) ? bound.get(key)!.value : other.get(key));
     return result;
   }
@@ -159,11 +164,12 @@ export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unk
           const value = await decryptValue(row.value);
           const def = SETTINGS_MAP.get(key);
           const validated = def ? validateSettingValue(def, value) : { ok: true as const, value };
-          if (!validated.ok) return;
+          if (!validated.ok) throw new SettingUnreadableError(key);
           result.set(key, validated.value);
           const cachedValue = def?.kind === "secret" ? await encodeSecretCache(key, validated.value) : JSON.stringify(validated.value);
           await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, cachedValue, REDIS_TTL_SEC);
         } catch {
+          if (options.strict) throw new SettingUnreadableError(key);
           /* Preserve legacy undecryptable-row fallback behavior. */
         }
       }),

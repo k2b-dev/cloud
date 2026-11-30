@@ -19,14 +19,15 @@ as a Grids base or a Code database.
 ```ts
 import { connectRsql } from "@k2b/cloud/services/rsql";
 
-// Choose budgets from this application's public limits. Forward request cancellation.
-const connection = await connectRsql({
+// Create once after app.start(), with budgets from this application's public limits.
+const connection = connectRsql({
   statementMs: limits.statementMs,
   resultBytes: limits.resultBytes,
   exportMs: limits.exportMs,
-  signal: request.signal,
 });
-const database = await connection.database(base.id);
+
+// In each authorized request, forward its cancellation or deadline.
+const database = await connection.database(base.id, { signal: request.signal });
 const created = await database.create(limits.databaseBytes, limits.statementMs);
 if (!created.ok && created.status !== 409) throw new Error("Database provisioning failed.");
 const configured = await database.configure(limits.databaseBytes, limits.statementMs);
@@ -42,7 +43,12 @@ across versions. Another app using that key gets a different database. Passing
 another app's physical namespace as an object key also selects a different
 database. Applications still authorize their objects before every operation.
 
-`database()` reads placement without creating a database. `create()` commits
+The handle is reusable across requests. Each `database()` call follows the
+shared settings cache and its invalidation; the transport is reused while the
+connection settings stay the same. Known placements stay cached in the process
+until `remove()`. Warm object access performs no Postgres statements.
+
+`database()` resolves placement without creating a database. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the
 same database. Creation can return 409 for an existing database; use
 `configure(bytes, timeoutMs)` to enforce the current quota before execution.
@@ -69,9 +75,10 @@ The RSQL token has server-wide access. Keep it and the server on trusted
 infrastructure. This API scopes application use; it does not sandbox a malicious
 application with direct infrastructure credentials. Never forward credentials,
 namespace administration or this server API to browsers, Code or the runner.
-`readRsqlConfig()` and `createRsqlConnection(config, budgets)` are server-only
-alternatives when an adapter must pin a connection snapshot across admission
-and execution; they apply the same app scope and transport guards.
+The handle keeps credentials private. When an adapter must pin the connection
+across admission and execution, use `await connection.snapshot()`. This returns
+only `serverUrl` and the same app-scoped `database(objectId, { signal })` API;
+retain it for that operation and use a fresh snapshot for the next admission.
 
 See [the operator setup and upgrade note](/en/docs/operations/runtime-configuration#shared-application-databases)
 for connection settings and existing Code databases.

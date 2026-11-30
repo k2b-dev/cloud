@@ -68,14 +68,16 @@ describe("v2 admin screens on the server", () => {
           { label: "Allgemein", icon: "adjustments", href: "/admin/base", nested: true, current: true },
         ]),
         section: "general",
-        groups: ["app"],
+        groups: ["app", "rsql"],
         sections: generalSections("de"),
-        entries: fixtureEntries("normal").filter((entry) => entry.group === "app"),
+        entries: fixtureEntries("normal").filter((entry) => ["app", "rsql"].includes(entry.group)),
         legacy: [{ key: "mail.old_relay_host", updatedAt: null, decryptable: true, updated: "02.03.2025, 09:00" }],
       }),
     );
     expect(text).toContain("Grundeinstellungen");
     expect(text).toContain("Name und Zeichen");
+    expect(text).toContain("Datenbankverbindung für Apps");
+    expect(body.querySelector('input[value="http://rsql:8080"]')).not.toBeNull();
     expect(body.querySelector('input[value="Beispiel Cloud"]')).not.toBeNull();
     // Save stands in the form's footer from the server's first picture, off until the form has changes
     expect(text).toContain("Speichern");
