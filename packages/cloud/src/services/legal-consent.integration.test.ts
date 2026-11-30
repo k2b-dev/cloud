@@ -37,6 +37,18 @@ const accept = async (token: string, body: unknown, origin = issuer) =>
     body: JSON.stringify(body),
   });
 
+/** Waits until another connection waits for a lock that the connection `holder` holds. */
+const waitsFor = async (holder: number) => {
+  const deadline = Date.now() + 10_000;
+  while (true) {
+    const [row] = await sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND ${holder} = ANY(pg_blocking_pids(pid))`;
+    if (row && row.count > 0) return;
+    if (Date.now() >= deadline) throw new Error(`No connection waits for connection ${holder}`);
+    await Bun.sleep(25);
+  }
+};
+
 suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
   beforeAll(async () => {
     for (const name of ["auth", "app-approval", "audit", "settings", "logging"])
@@ -226,7 +238,8 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
       await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`race-${userId}`}, 'local', 'user')`;
       const token = await issue();
       const { version } = await legalConsent.documents();
-      const reached = Promise.withResolvers<void>();
+      // the writer's connection, once it holds the change uncommitted
+      const reached = Promise.withResolvers<number>();
       const release = Promise.withResolvers<void>();
       const restores: Array<{ mockRestore(): void }> = [];
       let change: Promise<unknown> = Promise.resolve();
@@ -234,7 +247,7 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
         if (writer === "plain first write") {
           change = sql.begin(async (tx) => {
             await settings.set(key, "Changed while confirming", tx);
-            reached.resolve();
+            reached.resolve((await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
             await release.promise;
           });
         } else {
@@ -253,7 +266,7 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
             spyOn(settings, "set").mockImplementation(async (...args) => {
               await write(...args);
               if (args[0] !== key) return;
-              reached.resolve();
+              reached.resolve((await (args[2] as typeof sql)<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
               await release.promise;
             }),
           );
@@ -269,13 +282,14 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
             }),
           ).then((response) => expect(response.status).toBe(204));
         }
-        await reached.promise;
+        const holder = await reached.promise;
         let settled = false;
         const confirming = accept(token, { accepted: true, version }).then((response) => {
           settled = true;
           return response;
         });
-        await Bun.sleep(300);
+        // the confirmation waits for the writer's locks in the database, then the writer commits
+        await waitsFor(holder);
         expect(settled).toBe(false);
         release.resolve();
         await change;
@@ -304,7 +318,8 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
       const admin = buildProjectedUser({ id: adminId, provider: "local", profile: "user", effective_admin: true });
       const authenticate = session.authenticateRequest;
       const write = settings.set;
-      const first = Promise.withResolvers<void>();
+      // the first save's connection, once it wrote its first setting
+      const first = Promise.withResolvers<number>();
       const release = Promise.withResolvers<void>();
       let held = false;
       const restores = [
@@ -318,7 +333,7 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
           await write(...args);
           if (held || args[0] !== "app.name") return;
           held = true;
-          first.resolve();
+          first.resolve((await (args[2] as typeof sql)<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
           await release.promise;
         }),
       ];
@@ -337,9 +352,10 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
         const updates = { "app.name": "Fixture Cloud", "legal.terms.content": "Fixture terms, saved twice" };
         const all = { "app.name": await stamp("app.name"), "legal.terms.content": await stamp("legal.terms.content") };
         const a = save({ updates, expectedUpdatedAt: versions === "partial" ? { "app.name": all["app.name"] } : {} });
-        await first.promise;
+        const holder = await first.promise;
         const b = save({ updates, expectedUpdatedAt: all });
-        await Bun.sleep(300);
+        // the second save waits for a lock the first one holds before the first goes on to its next setting
+        await waitsFor(holder);
         release.resolve();
         const [first_, second] = await Promise.all([a, b]);
         // the first goes through; the second either follows it or reports its stale versions, never a failure
