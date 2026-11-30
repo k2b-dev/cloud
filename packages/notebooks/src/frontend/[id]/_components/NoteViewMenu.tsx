@@ -1,6 +1,6 @@
 import { useLocale, watchAppHostWidth } from "@k2b/ui";
 import { Menu, type MenuEntry } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../messages";
 import { RICH_MODE_CHANGED_EVENT, TOGGLE_RICH_MODE_EVENT } from "./detail/events";
 import { changeFullWidth, createFullWidth } from "./full-width";
@@ -16,6 +16,9 @@ export default function NoteViewMenu(props: {
   /** The server's full-width cookie value, so the first frame matches. */
   fullWidth: boolean;
   initialRich: boolean;
+  /** The note pill's "⋯": a symbol alone, named "More actions", with the version history after the view. */
+  compact?: boolean;
+  versionsHref?: string;
   /** The element inside the app host whose width decides whether full width is offered. */
   host: () => Element | null | undefined;
 }) {
@@ -53,10 +56,13 @@ export default function NoteViewMenu(props: {
       checked: fullWidth(),
       onClick: () => changeFullWidth(!fullWidth()),
     },
+    ...(props.versionsHref ? ["separator" as const, { label: t().versionHistory, icon: "history", href: props.versionsHref }] : []),
   ];
   return (
-    <Menu label={t().view} icon="adjustments-horizontal" items={items()}>
-      {t().view}
-    </Menu>
+    <Show when={!props.compact} fallback={<Menu label={t().moreActions} items={items()} />}>
+      <Menu label={t().view} icon="adjustments-horizontal" items={items()}>
+        {t().view}
+      </Menu>
+    </Show>
   );
 }

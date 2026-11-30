@@ -8,7 +8,7 @@ import { mayDeleteOrLockNotes } from "../../../../lib/note-delete-permission";
 import { parseSidebarFilter, type SidebarFilter, withSidebarFilter } from "../../../../lib/sidebar-filter";
 import type { SidebarListNote, SidebarNote, SidebarTreeSort } from "../../../../lib/sidebar-tree";
 import { requestSoftNoteNavigation } from "../../../lib/soft-navigation";
-import { buildAttachmentsUrl, buildGraphUrl, buildNoteUrl } from "../../../params";
+import { buildAttachmentsUrl, buildGraphUrl, buildNotesUrl, buildNoteUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import {
   NOTE_SOFT_NAVIGATED_EVENT,
@@ -34,7 +34,7 @@ export type NotebookSidebarProps = {
   /** The page's editor toolbar shows the navigation toggle, so the sidebar adds no control of its own. */
   editorToolbar?: boolean;
   /** The notebook page this sidebar stands beside, when it is one of the footer's items. */
-  current?: "attachments" | "graph";
+  current?: "attachments" | "graph" | "notes";
   /** The page Links returns to on Close when this page is not a note: its own address, or the graph's return page. */
   graphBack?: string;
 };
@@ -90,6 +90,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     void tree.refresh(true).catch(() => undefined);
   };
   const attachmentsHref = () => buildAttachmentsUrl(notebook().id, props.ctx.presentationMode);
+  const notesHref = () => buildNotesUrl(notebook().id, props.ctx.presentationMode);
   // The graph starts from the open note and keeps the sidebar filter. It carries the page it opened from, so Close
   // returns there; while it shows, its footer item is the current page instead of that note.
   const graphHref = () => {
@@ -415,6 +416,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
               ...levelEntries(null),
             ],
           },
+      { id: "all-notes", label: t().allNotes, icon: "ti ti-list", href: notesHref(), active: props.current === "notes" },
       { id: "graph", label: t().noteLinks, icon: "ti ti-affiliate", href: graphHref(), active: props.current === "graph" },
       {
         id: "attachments",
@@ -512,6 +514,9 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     canWrite,
     orderable,
     attachmentsHref,
+    notesHref,
+    /** The person's favorites in this notebook, with a change they just made. */
+    favoriteCount: () => favorites.favoriteNoteIds().size,
     graphHref,
     currentNoteId,
     presentationMode: props.ctx.presentationMode,
@@ -530,6 +535,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     actions,
     noteMenu,
     listMenu,
+    favorites,
     isHomepage,
     switcher,
     mobileNavigation,

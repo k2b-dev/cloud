@@ -8,7 +8,15 @@ import { launchBrowser } from "../../../../../../ui/test/browser";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
-declare const window: { harness: DetailPanelHarness };
+declare const window: {
+  harness: DetailPanelHarness;
+  axe?: {
+    run: (
+      context: unknown,
+      options: unknown,
+    ) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: string[] }[] }[] }>;
+  };
+};
 
 const activityPage = {
   data: ["note.edited", "comment.created", "note.restored", "note.edited", "note.created"].map((action, index) => ({
@@ -42,6 +50,20 @@ const accessMembers = [
 ];
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
+const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", `${resolve(import.meta.dir, "../../../../../../ui")}/`)).text();
+/** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
+const axeViolations = async (page: Page) => {
+  await page.addScriptTag({ content: axeSource });
+  return page.evaluate(async () => {
+    const result = await window.axe!.run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // the harness page has no title of its own; the app's Layout gives every page one
+      rules: { "document-title": { enabled: false } },
+    });
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -177,8 +199,9 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     throw error;
   }
 };
+/** A section by its title: a v2 one, or one ported from the mockup (its count stands in its title). */
 const section = (title: string) =>
-  `[data-k2-part="Section"]:has(> div h3:text-is("${title}")), [data-k2-part="Section"]:has(h3:text-is("${title}"))`;
+  `[data-k2-part="Section"]:has(> div h3:text-is("${title}")), [data-k2-part="Section"]:has(h3:text-is("${title}")), .nb-dsec:has(> h3:text-matches("^${title}( |$)"))`;
 const box = async (page: Page, selector: string) =>
   page
     .locator(selector)
@@ -195,7 +218,7 @@ const moreBacklinks = async (page: Page) => {
   return more;
 };
 /** The count in the "Verlinkt von" section's head: every backlink, also those not loaded. */
-const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator(".k2-sh-count").textContent();
+const linksCount = (page: Page) => page.locator(section("Verlinkt von")).locator("h3 em").textContent();
 const loadedBacklinks = (page: Page) => page.getByText(/^Lieferschein \d+$/).count();
 /** Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes, `shift` moving them. */
 const backlinksPage = (page: number, perPage: number, shift = 0) => {
@@ -293,6 +316,11 @@ for (const width of [1440, 390]) {
       expect(outline.includes("Problems (") ? outline : "").toBe("");
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
+      // the tinted head names the note one level below the page (h2), never as a second h1, and axe finds nothing
+      const pane = page.locator('[data-k2-part="Pane"][data-detail]');
+      expect(await pane.locator(".nb-dhead h2").textContent()).toBe("Wareneingang");
+      expect(await pane.locator("h1").count()).toBe(0);
+      expect(await axeViolations(page)).toEqual([]);
       // nothing in the details is wider than the phone
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     } finally {
@@ -310,7 +338,7 @@ for (const width of [1440, 390]) {
       const alone = await box(page, below);
       const measure = () =>
         page.evaluate(() =>
-          [...document.querySelectorAll('[data-k2-part="Pane"][data-detail] [data-k2-part="Section"]')].map(
+          [...document.querySelectorAll('[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec)')].map(
             (element) => `${element.querySelector("h3")?.textContent}:${Math.round(element.getBoundingClientRect().height)}`,
           ),
         );
@@ -322,7 +350,7 @@ for (const width of [1440, 390]) {
         const heights = await page.evaluate(() =>
           [
             ...document.querySelectorAll(
-              '[data-k2-part="Pane"][data-detail] [data-k2-part="Section"], [data-k2-part="Pane"][data-detail] > div > [data-k2-part="Bar"]',
+              '[data-k2-part="Pane"][data-detail] :is([data-k2-part="Section"], .nb-dsec), [data-k2-part="Pane"][data-detail] > div > [data-k2-part="Bar"]',
             ),
           ].map(
             (element) =>

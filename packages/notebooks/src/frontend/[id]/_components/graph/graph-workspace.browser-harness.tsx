@@ -54,6 +54,8 @@ const mount = () => {
         createdAt: FIXTURE_NOW,
         updatedAt: FIXTURE_NOW,
         lockedAt: null,
+        parentId: null,
+        hasChildren: false,
       })),
   );
   const ctx = { ...base, notebook: { ...base.notebook, id: match[1]!, name: notebook.name } };

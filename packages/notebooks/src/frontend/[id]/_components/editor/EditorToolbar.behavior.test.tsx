@@ -32,7 +32,7 @@ describe("editor toolbar phone viewport and menus", () => {
     let flowBottom = 844;
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const rectangles = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (!this.classList.contains("notebooks-editor-toolbar")) return originalRect.call(this);
+      if (!this.classList.contains("nb-pill")) return originalRect.call(this);
       return new dom.window.DOMRect(0, flowBottom - Number.parseFloat(this.style.marginBottom || "0") - 44, 390, 44);
     });
     const { EditorState } = await import("@codemirror/state");
@@ -66,7 +66,7 @@ describe("editor toolbar phone viewport and menus", () => {
       ),
       dom.root,
     );
-    const toolbar = dom.root.querySelector<HTMLDivElement>(".notebooks-editor-toolbar");
+    const toolbar = dom.root.querySelector<HTMLDivElement>(".nb-pill");
     if (!toolbar) throw new Error("Missing toolbar");
     // Happy DOM has no native popovers. Keep the shim on these menu elements only.
     for (const menu of toolbar.querySelectorAll<HTMLElement>("[popover]")) {
@@ -356,13 +356,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.focus();
     };
     try {
+      // the pill's own toggles; strikethrough, highlight and the numbered list stand in its "⋮" on a fine pointer
       for (const [doc, label, head] of [
         ["**b**", "Bold", 3],
         ["*i*", "Italic", 2],
-        ["~~s~~", "Strikethrough", 3],
-        ["==h==", "Highlight", 3],
         ["- item", "Bullet list", 4],
-        ["1. item", "Numbered list", 4],
         ["- [ ] item", "Checklist", 8],
       ] as const) {
         load(doc, head);
@@ -396,12 +394,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.contentDOM.dispatchEvent(highlight);
       expect(highlight.defaultPrevented).toBe(true);
       expect(view.state.doc.toString()).toBe("==word==");
-      expect(button("Highlight").getAttribute("aria-pressed")).toBe("true");
       expect(button("Bold").getAttribute("aria-keyshortcuts")).toBe("Control+B");
       // The tooltip names the keys with the shared formatter of @k2b/ui.
       const tooltips = Array.from(dom.root.querySelectorAll('[role="tooltip"]'), (surface) => surface.textContent);
       expect(tooltips).toContain("Bold (Ctrl+B)");
-      expect(tooltips).toContain("Highlight (Ctrl+Shift+H)");
+      expect(tooltips).toContain("Checklist (Ctrl+Shift+9)");
       for (const control of dom.root.querySelectorAll(".notebooks-editor-toolbar button, .notebooks-editor-toolbar a")) {
         const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
         control.dispatchEvent(down);

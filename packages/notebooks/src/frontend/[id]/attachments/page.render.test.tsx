@@ -113,7 +113,7 @@ test("attachments render their current sidebar destination and the v2 empty stat
       const html = await response.text();
       expect(html).toContain(`/app/notebooks/book01/attachments?mode=${mode}${search ? "&amp;search=team" : ""}&amp;page=2`);
       expect(html).toContain(`/app/notebooks/book01/attachments?mode=${mode}`);
-      const current = await selectHtml(html, '.notebook-sidebar-foot [aria-current="page"]');
+      const current = await selectHtml(html, '.notebook-sidebar-views [aria-current="page"]');
       expect(current).toHaveLength(1);
       expect(current[0]?.attributes.href).toBe(`/app/notebooks/book01/attachments?mode=${mode}`);
       expect(current[0]?.text).toContain("Attachments");

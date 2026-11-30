@@ -123,16 +123,40 @@ const open = async (
   });
   await tab.goto(`${origin}${address}`);
   // the list (or its empty state) stands; its size, not a wall-clock time, is what a large notebook must keep small
-  // the table carries its phone rows too; one of the two is hidden at any width, so the page waits for it to stand
-  await tab.locator('[data-k2-part="Table"], [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
+  // the ported list carries its phone rows too; one of the two is hidden at any width, so the page waits for it to stand
+  await tab.locator('.nb-notes, [data-k2-part="Empty"]').first().waitFor({ state: "attached" });
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
   return { context, tab, errors, pages };
 };
 
-const titles = (tab: Page) => tab.locator('[data-k2-part="List"] [data-k2-part="Row"] .k2-row-title').allTextContents();
+const titles = (tab: Page) => tab.locator(".nb-notes .nb-tbl .nb-t").allTextContents();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `notebooks-notes-v2-${name}.png`) });
+};
+declare global {
+  interface Window {
+    axe?: {
+      run: (
+        context: unknown,
+        options: unknown,
+      ) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: string[] }[] }[] }>;
+    };
+  }
+}
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", `${ui}/`), "utf8");
+/** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
+const axeViolations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    const result = await window.axe!.run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // the harness page has no title of its own; the app's Layout gives every page one
+      rules: { "document-title": { enabled: false } },
+    });
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
 };
 const expectOutlineClean = async (tab: Page) => {
   await tab.mouse.move(0, 0);
@@ -155,7 +179,7 @@ describe("the notes list on v2", () => {
       await tab.getByRole("option", { name: /#logistik/ }).click();
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("tag") === "logistik");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 2);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 2);
       expect(await titles(tab)).toEqual(["Tourenplanung KW 48", "Retouren Oktober"]);
       // a filter's result is counted in the bar
       expect(await tab.locator(".k2-fbar-results").textContent()).toBe("2 Notizen");
@@ -169,20 +193,23 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the search in the head finds a note by its text; favorites are a tab", async () => {
-    const { context, tab, errors } = await open(wide, PATH);
+  // Head rule (29.11.): the head keeps only the views; Search and New note stand side by side at the top of the nav.
+  test("the head holds the views only; search and new note sit at the top of the nav, and ?q still finds a note", async () => {
+    const { context, tab, errors } = await open(wide, `${PATH}?q=${encodeURIComponent("Stand 4B")}`);
     try {
-      const search = tab.getByRole("searchbox", { name: "Notizen durchsuchen" });
-      // the name says what it searches; the placeholder stays short, so the head never cuts it
-      expect(await search.getAttribute("placeholder")).toBe("Suchen");
-      await search.fill("Stand 4B");
-      await search.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 1);
+      const head = tab.locator('[data-k2-workspace] [data-k2-part="Bar"]').first();
+      expect(await head.getByRole("searchbox").count()).toBe(0);
+      expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
+      const side = tab.locator(".notebook-sidebar-head");
+      const search = side.getByRole("button", { name: "Notizen durchsuchen" });
+      const create = side.getByRole("button", { name: "Neue Notiz" });
+      const [searchBox, createBox] = [await search.boundingBox(), await create.boundingBox()];
+      expect(Math.abs(searchBox!.y - createBox!.y)).toBeLessThanOrEqual(1);
+      expect(searchBox!.x).toBeLessThan(createBox!.x);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(await titles(tab)).toEqual(["Messe Leipzig"]);
       await tab.getByRole("link", { name: "Favoriten" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("view") === "favorites");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 5);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -192,7 +219,7 @@ describe("the notes list on v2", () => {
   test("a reader in Book opens notes in Book and cannot create one", async () => {
     const { context, tab, errors } = await open(wide, `${PATH}?mode=book`, { permission: "read" });
     try {
-      const first = tab.locator('[data-k2-part="List"] [data-k2-part="Row"] a').first();
+      const first = tab.locator(".nb-notes .nb-tbl .nb-t").first();
       expect(await first.getAttribute("href")).toMatch(/\/app\/notebooks\/Lager1\/notes\/N\d{5}\?mode=book$/);
       expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       expect(errors).toEqual([]);
@@ -201,33 +228,33 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("the sidebar's switcher, search, chips and rows start on the v2 gutter, and nothing touches its edge", async () => {
+  test("the sidebar's switcher, views and rows start on the v2 gutter, and nothing touches its edge", async () => {
     const { context, tab, errors } = await open(wide, PATH);
     try {
       const { starts, touching } = await measureSidebarGutter(tab);
       expect(touching).toEqual([]);
-      // one start for the whole sidebar: the top block on the rows' edge, the search field reaching as far as they do
+      // one start for the whole sidebar: the top block on the rows' edge
       expect(starts.map(({ name, left }) => [name, left])).toEqual([
         ["switcher", SIDEBAR_GUTTER],
-        ["search", SIDEBAR_GUTTER],
-        ["chips", SIDEBAR_GUTTER],
         ["first row", SIDEBAR_GUTTER],
         ["foot row", SIDEBAR_GUTTER],
       ]);
-      // the quick filters keep one line, and a chip that does not fit shortens its label instead of being cut
-      const chips = await tab.evaluate(() => {
-        const row = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-chips")!;
-        const end = row.getBoundingClientRect().right;
-        const boxes = [...row.querySelectorAll<HTMLElement>(".notebook-sidebar-chip")].map((chip) => chip.getBoundingClientRect());
-        return {
-          overflow: row.scrollWidth - row.clientWidth,
-          lines: new Set(boxes.map((box) => Math.round(box.top))).size,
-          past: boxes.filter((box) => box.right > end + 0.5).length,
-        };
-      });
-      expect(chips).toEqual({ overflow: 0, lines: 1, past: 0 });
+      // the views lead the nav, All notes current on this page, each in one row of the same height
+      const views = await tab.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-views .k2b-app-workspace__sidebar-item")].map((row) => ({
+          label: row.querySelector(".k2b-app-workspace__sidebar-item-label-text")?.textContent,
+          current: row.getAttribute("aria-current"),
+          top: Math.round(row.getBoundingClientRect().top),
+          height: Math.round(row.getBoundingClientRect().height),
+        })),
+      );
+      expect(views.map((row) => row.label)).toEqual(["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"]);
+      expect(views.filter((row) => row.current).map((row) => row.label)).toEqual(["Alle Notizen"]);
+      expect(new Set(views.map((row) => row.height)).size).toBe(1);
+      // one even step from row to row: the tag menu beside its row takes no place among them
+      expect(new Set(views.slice(1).map((row, index) => row.top - views[index]!.top)).size).toBe(1);
       const right = Object.fromEntries(starts.map(({ name, right }) => [name, right]));
-      expect([right.search, right["first row"], right["foot row"]]).toEqual([SIDEBAR_GUTTER, SIDEBAR_GUTTER, SIDEBAR_GUTTER]);
+      expect([right["first row"], right["foot row"]]).toEqual([SIDEBAR_GUTTER, SIDEBAR_GUTTER]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -238,7 +265,7 @@ describe("the notes list on v2", () => {
     const { context, tab, errors } = await open(wide, `${PATH}?sort=title.asc`);
     try {
       expect(await titles(tab)).toHaveLength(10);
-      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBe(0);
+      expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBe(0);
       expect(await tab.locator(".k2-fbar-results").textContent()).toBe("10 Notizen");
       expect(errors).toEqual([]);
     } finally {
@@ -246,32 +273,31 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("choosing a long tag in the sidebar shortens only the tag chip; Favoriten and Zuletzt keep their place and width", async () => {
+  test("choosing a long tag in the sidebar keeps it on its one row; no view row moves or changes its size", async () => {
     const { context, tab, errors } = await open(wide, PATH, { sample: "worst" });
     try {
       const fixed = () =>
         tab.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-chips > .notebook-sidebar-chip")].map((chip) => {
-            const box = chip.getBoundingClientRect();
-            return [Math.round(box.left), Math.round(box.width)];
+          [...document.querySelectorAll<HTMLElement>(".k2-ws-side .notebook-sidebar-views .k2b-app-workspace__sidebar-item")].map((row) => {
+            const box = row.getBoundingClientRect();
+            return [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
           }),
         );
       const before = await fixed();
-      expect(before).toHaveLength(2);
-      await tab.locator(".k2-ws-side .notebook-sidebar-chip-host .notebook-sidebar-chip").click();
+      expect(before).toHaveLength(6);
+      await tab.locator(".k2-ws-side .notebook-sidebar-views").getByRole("button", { name: "Tags" }).click();
       await tab.getByRole("menuitemradio", { name: /sehr-langer-tag-name-ohne-ende/ }).click();
-      await tab.waitForFunction(
-        () =>
-          document.querySelector(".k2-ws-side .notebook-sidebar-chip-host .k2b-truncate-fade")?.textContent ===
-          "sehr-langer-tag-name-ohne-ende",
-      );
+      await tab
+        .locator(".k2-ws-side .notebook-sidebar-views")
+        .getByRole("button", { name: "Tags: sehr-langer-tag-name-ohne-ende" })
+        .waitFor();
       await settled(tab);
       expect(await fixed()).toEqual(before);
-      const row = await tab.evaluate(() => {
-        const chips = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-chips")!;
-        return chips.scrollWidth - chips.clientWidth;
+      const views = await tab.evaluate(() => {
+        const section = document.querySelector<HTMLElement>(".k2-ws-side .notebook-sidebar-views")!;
+        return section.scrollWidth - section.clientWidth;
       });
-      expect(row).toBe(0);
+      expect(views).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -291,24 +317,12 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
-  test("on a phone in the Cloud shell the head shows no search of its own; the shell's bar reaches the same field", async () => {
+  // Head rule (29.11.): no search field in a head, also not folded on the phone; the shell's search is the global one.
+  test("on a phone in the Cloud shell the head holds no search field, and New note is the floating button", async () => {
     const { context, tab, errors } = await open(phone, PATH, { hostSearch: true });
     try {
-      const field = tab.locator('[data-slot="head"] [data-k2-part="Input"][data-search] input');
-      // one search place: the folded field takes no room and draws nothing in the head
-      const box = await field.boundingBox();
-      expect(box === null || (box.width <= 1 && box.height <= 1)).toBe(true);
-      // the shell's phone bar focuses this field (`openPageSearch`), and it opens over the head
-      await field.focus();
-      await tab.waitForFunction(
-        () =>
-          (document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search] input')?.getBoundingClientRect().width ?? 0) >
-          100,
-      );
-      await field.fill("Stand 4B");
-      await field.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Stand 4B");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 1);
+      expect(await tab.locator('[data-slot="head"] [data-k2-part="Input"]').count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neue Notiz" }).count()).toBeGreaterThan(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -321,9 +335,9 @@ describe("the notes list on v2", () => {
       await expectOutlineClean(tab);
       await shoot(tab, "worst-light-1440");
       // the groups of the list's time, in order, each once
-      expect(await tab.locator('[data-k2-part="Table"] tr[data-group]').count()).toBeGreaterThan(0);
+      expect(await tab.locator(".nb-notes .nb-tbl tr.nb-grp").count()).toBeGreaterThan(0);
       // who changed a note last: one face and the name
-      const editor = tab.locator('[data-k2-part="Table"] tbody tr').first().locator('[data-k2-part="Avatar"]');
+      const editor = tab.locator(".nb-notes .nb-tbl tr.nb-row").first().locator('[data-k2-part="Avatar"]');
       expect(await editor.count()).toBeLessThanOrEqual(1);
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(errors).toEqual([]);
@@ -342,6 +356,79 @@ describe("the notes list on v2", () => {
       await tab.getByRole("link", { name: "Weiter" }).click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("page") === "2");
       await tab.getByText("Seite 2 von 24").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the views, + Filter and the order share the head's row, as in the mockup, and axe finds nothing", async () => {
+    const { context, tab, errors } = await open(wide, PATH);
+    try {
+      const pane = tab.locator('[data-k2-part="Pane"]').filter({ has: tab.locator(".nb-notes") });
+      const views = await pane.getByRole("link", { name: "Alle Notizen" }).boundingBox();
+      const filter = await pane
+        .getByRole("button", { name: /Filter/ })
+        .first()
+        .boundingBox();
+      const order = await pane.locator(".k2-fbar-results").boundingBox();
+      // one row: the filter and the count stand beside the views, not in a row under them
+      expect(Math.abs(filter!.y + filter!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
+      expect(Math.abs(order!.y + order!.height / 2 - (views!.y + views!.height / 2))).toBeLessThanOrEqual(4);
+      expect(await axeViolations(tab)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a row's star and menu show on hover and focus, keep their room, reach the keyboard and leave the row its link", async () => {
+    const { context, tab, errors } = await open(wide, PATH);
+    const favorites: unknown[] = [];
+    await tab.route(`${origin}/api/notebooks/Lager1/notes/*/favorite`, async (route) => {
+      favorites.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    });
+    try {
+      await tab.mouse.move(0, 0);
+      const row = tab.locator(".nb-notes .nb-tbl tr.nb-row").first();
+      const star = row.getByRole("button", { name: "Favorit: Tourenplanung KW 48" });
+      const menu = row.getByRole("button", { name: "Aktionen für Tourenplanung KW 48" });
+      const opacity = (locator: typeof star) => locator.evaluate((element) => getComputedStyle(element).opacity);
+      const before = { row: await row.boundingBox(), title: await row.locator(".nb-t").boundingBox() };
+      // hidden until the row has the pointer or the focus; their room stays, so the row never moves
+      expect([await opacity(star), await opacity(menu)]).toEqual(["0", "0"]);
+      await row.locator(".nb-t").focus();
+      expect([await opacity(star), await opacity(menu)]).toEqual(["1", "1"]);
+      expect({ row: await row.boundingBox(), title: await row.locator(".nb-t").boundingBox() }).toEqual(before);
+      // the keyboard reaches the star in the row's order, after the title and its tags
+      for (let step = 0; step < 4 && !(await star.evaluate((element) => element === document.activeElement)); step++)
+        await tab.keyboard.press("Tab");
+      expect(await star.evaluate((element) => element === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Space");
+      await tab.waitForFunction(
+        () =>
+          document.querySelector('.nb-notes tr.nb-row button[aria-label="Favorit: Tourenplanung KW 48"]')?.getAttribute("aria-pressed") ===
+          "true",
+      );
+      expect(favorites).toEqual([{ favorite: true }]);
+      // a favourite keeps its star where the pointer is not
+      await row.locator(".nb-t").blur();
+      expect(await opacity(star)).toBe("1");
+      // the menu is the note's own (the sidebar's): it offers to remove the favourite just set
+      await menu.focus();
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("menuitem", { name: /Aus Favoriten entfernen/ }).waitFor();
+      await tab.keyboard.press("Escape");
+      // a press beside the actions still opens the note; a press on them is theirs
+      const hit = await tab.evaluate(() => {
+        const first = document.querySelector<HTMLElement>(".nb-notes tr.nb-row")!;
+        const about = first.querySelector<HTMLElement>(".nb-about")!.getBoundingClientRect();
+        const starBox = first.querySelector<HTMLElement>(".nb-acts button")!.getBoundingClientRect();
+        const at = (box: DOMRect) => document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return [at(about)?.closest("a")?.className, at(starBox)?.closest("button")?.getAttribute("aria-label")];
+      });
+      expect(hit).toEqual(["nb-t", "Favorit: Tourenplanung KW 48"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

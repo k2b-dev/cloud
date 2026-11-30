@@ -11,6 +11,7 @@ import BookGraphWorkspace from "./_components/graph/BookGraphWorkspace.island";
 import NotebookGraphWorkspace from "./_components/graph/NotebookGraphWorkspace.island";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import NotebookCommands from "./_components/NotebookCommands.island";
+import NoteComposeCommand from "./_components/NoteComposeCommand.island";
 import NoteWorkspace from "./_components/NoteWorkspace.island";
 import RememberNotebook from "./_components/RememberNotebook.island";
 import WorkspaceEventBridge from "./_components/sidebar/WorkspaceEventBridge.island";
@@ -89,6 +90,7 @@ export default ssr<AuthContext>(async (c) => {
       >
         <link rel="stylesheet" href={katexStylesHref} />
         <RememberNotebook notebookId={data.notebook.id} />
+        <NoteComposeCommand notebookId={data.notebook.id} canWrite={data.canWrite} />
         {/* Like the workspace, Book follows live changes, and a revoked grant or an ended session reloads it. */}
         <WorkspaceEventBridge notebookId={data.notebook.id} appUrl={data.appUrl} initialCursor={data.ctx.workspaceCursor} />
         <BookPage
@@ -174,6 +176,7 @@ export default ssr<AuthContext>(async (c) => {
           ctx={ctx}
           noteId={selectedNote?.id ?? selectedNoteId}
           noteTitle={selectedNote?.title ?? ""}
+          noteCreatedAt={selectedNote?.createdAt}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
           dateConfig={dateConfig}

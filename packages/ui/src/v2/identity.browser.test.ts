@@ -361,7 +361,7 @@ test("the card that makes a new thing is dashed, and its quick choices stay pres
   });
 });
 
-test("an activity is a sentence beside its person that may wrap, with place and time quiet under it", async () => {
+test("an activity is a sentence beside its person that may wrap, with time and place quiet under it", async () => {
   await withPage(async (page) => {
     const entry = page.locator(".k2-row[data-activity]").first();
     const found = await entry.evaluate((element) => {
@@ -375,7 +375,7 @@ test("an activity is a sentence beside its person that may wrap, with place and 
         link: sentence.querySelector("a")?.getAttribute("href"),
       };
     });
-    expect(found).toEqual({ person: "Felix Thal", meta: "Werkstatt · 09:42", metaSize: "12px", link: "#auftraege" });
+    expect(found).toEqual({ person: "Felix Thal", meta: "09:42 · Werkstatt", metaSize: "12px", link: "#auftraege" });
   });
   // in a narrow column the sentence wraps instead of being cut
   await withPage(async (page) => {
