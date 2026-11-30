@@ -1,4 +1,4 @@
-import { PermissionEditor } from "@k2b/cloud/access/ui";
+import { PermissionEditor } from "@k2b/cloud/access/v2";
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { RailShortcut } from "@k2b/cloud/contracts";
 import { RailAccessSchema, type RailAdminEntry, RailAdminInputSchema, RailAdminSchema, type RailAdminState } from "@k2b/cloud/contracts";
@@ -287,8 +287,8 @@ export default function NavigationScreen(props: NavigationScreenProps) {
               {restricted() ? t().audienceHint : t().restrictAudienceHint}
             </Text>
             <Show when={restricted()}>
-              {/* k2b-ui gap: the access editor is not on v2 yet. It stays inline (rule inline-access-editors): it picks the
-                  shortcut's audience inside its own form and saves with that form's Save. */}
+              {/* Inline (rule inline-access-editors): it picks the shortcut's audience inside its own form and saves with
+                  that form's Save. */}
               <PermissionEditor
                 initialEntries={entry()?.access.filter((access) => access.principal.type !== "authenticated") ?? []}
                 canEdit={!busy()}
