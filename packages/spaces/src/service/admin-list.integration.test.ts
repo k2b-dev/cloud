@@ -69,7 +69,7 @@ suite("The Spaces administration reads its page in a fixed number of statements"
     expect(all.activity.find((entry) => entry.spaceId === spaceIds[1])).toMatchObject({ openItems: 0, lastChangeAt: null, access: [] });
 
     const nobody = await read("noaccess");
-    expect(nobody.list.items.map((space) => space.id)).toEqual([spaceIds[1]]);
+    expect(nobody.list.items.map((space) => space.id)).toEqual([spaceIds[1]!]);
     expect(nobody.list.total).toBe(1);
   });
 

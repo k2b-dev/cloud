@@ -183,9 +183,9 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                           {row.permissionCount === 0 ? (
                             <span class="sp-ad-bad">{t().nobody}</span>
                           ) : (
-                            t().withAccess({ count: row.permissionCount })
+                            t().withAccess({ count: count(row.permissionCount) })
                           )}
-                          {` · ${t().openCount({ count: row.openItems })}`}
+                          {` · ${t().openCount({ count: count(row.openItems) })}`}
                           {row.lastChangeAt ? ` · ${when(row.lastChangeAt)}` : ""}
                         </span>
                       </span>
@@ -197,7 +197,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                           </span>
                         ) : (
                           <>
-                            <span class="sp-ad-stack" role="img" aria-label={t().withAccess({ count: row.permissionCount })}>
+                            <span class="sp-ad-stack" role="img" aria-label={t().withAccess({ count: count(row.permissionCount) })}>
                               <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
                             </span>
                             <Show when={row.permissionCount > row.access.length}>
