@@ -1928,6 +1928,12 @@
   padding: 0 var(--k2-edge) 12px;
   overflow-wrap: anywhere;
 }
+/* In a dialog, sections stand apart by space alone: the dialog is one surface of its own, so a line under each section
+   (rule 9 of a pane) would only cut it into strips. */
+.k2-ui .k2-dialog-body > .k2-sec {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 /* in a side column (the info column of a record) a section is quieter: plain symbol, row title, 28 px head */
 .k2-ui .k2-pane[data-side] .k2-sec {
   border-bottom: 0;
@@ -7124,6 +7130,32 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* An entry with a description: its words and one quiet sentence under them; the entry grows to fit both lines and
+   keeps its lead and its tick on the first line. */
+.k2-ui .k2-mi:has(> .k2-mi-text) {
+  height: auto;
+  min-height: var(--k2-h-dense);
+  align-items: flex-start;
+  padding-block: 6px;
+}
+.k2-ui .k2-mi:has(> .k2-mi-text) > :is(.k2-mi-lead, .k2-mi-tick, .k2-mi-meta) {
+  min-height: 20px;
+  align-items: center;
+}
+.k2-ui .k2-mi-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.k2-ui .k2-mi-desc {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+}
+.k2-ui .k2-mi:is([data-disabled], [aria-disabled="true"]) .k2-mi-desc {
+  color: var(--k2-text-2);
+}
 /* the tick of an entry that toggles stands at its end, where a selection puts it; its place stays when unticked */
 .k2-ui .k2-mi-tick {
   display: inline-flex;
@@ -7536,6 +7568,20 @@
 .k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
   -webkit-mask-image: none;
   mask-image: none;
+}
+/* In a dialog's foot the bar is docked: the foot's own line, without its card, so the foot keeps one height whether
+   it holds the bar or its other buttons. */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-bar-end:has(> .k2-unsaved) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: var(--k2-t-row);
 }
 @container k2-pane (max-width: 599px) {
   .k2-ui .k2-scroll > .k2-unsaved {
