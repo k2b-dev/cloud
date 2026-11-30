@@ -502,11 +502,10 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
                         <Row
                           {...principalFace(entry.principal, entry.label, entry)}
                           lines={entry.description ? [entry.label, entry.description] : [entry.label]}
-                          meta={
-                            already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : entry.badge
-                          }
+                          // the second line says what it is; a listed one says its level, a new one the level it gets
+                          meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
                           onOpen={() => pick(entry)}
-                          end={already() ? undefined : <Text type="meta">{`${t().add} · ${addLevelLabel()}`}</Text>}
+                          end={already() ? undefined : <Text type="meta">{`+ ${addLevelLabel()}`}</Text>}
                         />
                       );
                     }}
