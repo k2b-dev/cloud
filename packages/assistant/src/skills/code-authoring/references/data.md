@@ -16,8 +16,9 @@ validate it. `kv.set(key, value)` replaces it and `kv.delete(key)` removes it.
 Both return `Promise<void>`. `kv.list(prefix?, { limit?, after? })` returns keys in UTF-8 byte order
 with a literal, case-sensitive prefix. The default and maximum limit is 85;
 limits must be integers from 1 to 85. Continue with the last returned key as
-`after` and the same prefix until a page is empty. `after` has the same bounds
-as a key. SQLite's binary UTF-8 byte order can differ from JavaScript's default
+`after` and the same prefix until a page has fewer keys than `limit` (85 by
+default). `after` has the same bounds as a key. SQLite's binary UTF-8 byte
+order can differ from JavaScript's default
 string sort. Bound the total pages or items per run.
 
 Keys use 1–512 UTF-16 code units (a list prefix may be empty). Serialized JSON
@@ -28,7 +29,7 @@ prototype is allowed. Invalid keys, values and limits raise `code_kv_key`,
 `code_kv_value` and `code_kv_limit`. Lower administrator input limits still apply.
 See the [remembered-state template](../references/template-database.md).
 
-The reserved `__code_kv` table lives in the same database as `db`. Leave it to
+The reserved `code_kv` table lives in the same database as `db`. Leave it to
 the helper. The first `set` creates it. `get`, `list` and `delete` first check
 table existence and spend one bridge call when absent, two when present.
 Reads issue only queries and preserve automatic retry eligibility. The first

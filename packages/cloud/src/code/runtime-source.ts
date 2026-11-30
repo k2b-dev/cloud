@@ -24,11 +24,11 @@ const db = Object.freeze({
 });
 // Reads never issue a schema write: bridge Actions are automatic-retry boundaries.
 async function kvExists() {
-  return (await db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__code_kv'")).length !== 0;
+  return (await db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='code_kv'")).length !== 0;
 }
 let kvReady;
 function prepareKv() {
-  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS __code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     .catch(error => { kvReady = undefined; throw error; });
 }
 function kvKey(key, prefix = false) {
@@ -49,7 +49,7 @@ const kv = Object.freeze({
   async get(key) {
     kvKey(key);
     if (!await kvExists()) return undefined;
-    const rows = await db.query("SELECT value FROM __code_kv WHERE key = ?", [key]);
+    const rows = await db.query("SELECT value FROM code_kv WHERE key = ?", [key]);
     if (!rows.length) return undefined;
     try { return JSON.parse(rows[0].value); }
     catch { throw new CodeError("code_kv_value", 400, "The stored kv value is not valid JSON. Repair or delete it."); }
@@ -64,12 +64,12 @@ const kv = Object.freeze({
     if (new TextEncoder().encode(json).byteLength > manifest.kvLimits.valueBytes)
       throw new CodeError("code_kv_value", 400, "The JSON kv value exceeds " + manifest.kvLimits.valueBytes + " UTF-8 bytes.");
     await prepareKv();
-    await db.exec("INSERT INTO __code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
+    await db.exec("INSERT INTO code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
   },
   async delete(key) {
     kvKey(key);
     if (!await kvExists()) return;
-    await db.exec("DELETE FROM __code_kv WHERE key = ?", [key]);
+    await db.exec("DELETE FROM code_kv WHERE key = ?", [key]);
   },
   async list(prefix = "", options = {}) {
     kvKey(prefix, true);
@@ -80,10 +80,10 @@ const kv = Object.freeze({
     const after = options.after;
     if (after !== undefined) kvKey(after);
     if (!await kvExists()) return [];
-    const rows = await db.query("SELECT key FROM __code_kv WHERE key >= ?" +
-      (after === undefined ? "" : " AND key > ?") +
-      " AND instr(key, ?) = 1 ORDER BY key COLLATE BINARY LIMIT ?",
-      after === undefined ? [prefix, prefix, limit] : [prefix, after, prefix, limit]);
+    // 0xFF sorts after every valid UTF-8 suffix, including U+10FFFF.
+    const rows = await db.query("SELECT key FROM code_kv WHERE key >= max(?1, ?2) AND key <> ?2" +
+      " AND key < ?1 || CAST(x'FF' AS TEXT) AND instr(key, ?1) = 1 ORDER BY key COLLATE BINARY LIMIT ?3",
+      [prefix, after ?? "", limit]);
     return rows.map(row => row.key);
   },
 });

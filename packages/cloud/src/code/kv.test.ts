@@ -36,25 +36,25 @@ test("kv lazily shares db, distinguishes missing from null, overwrites and delet
   expect(await kv.get("missing")).toBeUndefined();
   await kv.set("state", { cursor: "a", ids: [1, null, true] });
   expect(await kv.get<{ cursor: string; ids: (number | boolean | null)[] }>("state")).toEqual({ cursor: "a", ids: [1, null, true] });
-  expect(await db.query("SELECT key FROM __code_kv")).toEqual([{ key: "state" }]);
+  expect(await db.query("SELECT key FROM code_kv")).toEqual([{ key: "state" }]);
   await kv.set("state", null);
   expect(await kv.get("state")).toBeNull();
   await kv.delete("state");
   await kv.delete("state");
   expect(await kv.get("state")).toBeUndefined();
   expect(calls.filter((call) => call === "db.exec")).toHaveLength(5);
-  await db.exec("INSERT INTO __code_kv VALUES (?, ?)", ["broken", "not json"]);
+  await db.exec("INSERT INTO code_kv VALUES (?, ?)", ["broken", "not json"]);
   await expect(kv.get("broken")).rejects.toMatchObject({ name: "CodeError", code: "code_kv_value" });
 });
 
 test("kv binds hostile keys and lists literal case-sensitive prefixes in key order", async () => {
   const { kv } = await fixture();
-  for (const key of ["a%_z", "a%_a", "ABC", "abc", "x'); DROP TABLE __code_kv; --", "nul\0suffix"]) await kv.set(key, key);
+  for (const key of ["a%_z", "a%_a", "ABC", "abc", "x'); DROP TABLE code_kv; --", "nul\0suffix"]) await kv.set(key, key);
   expect(await kv.list("a%_")).toEqual(["a%_a", "a%_z"]);
   expect(await kv.list("a", { limit: 2 })).toEqual(["a%_a", "a%_z"]);
   expect(await kv.list("A")).toEqual(["ABC"]);
   expect(await kv.list("nul\0")).toEqual(["nul\0suffix"]);
-  expect(await kv.get<string>("x'); DROP TABLE __code_kv; --")).toBe("x'); DROP TABLE __code_kv; --");
+  expect(await kv.get<string>("x'); DROP TABLE code_kv; --")).toBe("x'); DROP TABLE code_kv; --");
   expect(await kv.list()).toHaveLength(6);
 });
 
@@ -64,7 +64,7 @@ test("kv reads and missing deletes never write or create the helper table", asyn
   expect(await kv.list()).toEqual([]);
   await kv.delete("missing");
   expect(calls).toEqual(["db.query", "db.query", "db.query"]);
-  expect(database.query("SELECT name FROM sqlite_schema WHERE name='__code_kv'").all()).toEqual([]);
+  expect(database.query("SELECT name FROM sqlite_schema WHERE name='code_kv'").all()).toEqual([]);
   await kv.set("present", true);
   calls.length = 0;
   expect(await kv.get<boolean>("present")).toBe(true);
@@ -72,25 +72,84 @@ test("kv reads and missing deletes never write or create the helper table", asyn
   expect(calls.every((call) => call === "db.query")).toBe(true);
 });
 
-test("kv pages beyond its cap in UTF-8 byte order and starts prefix lookup on the key index", async () => {
+test("kv pages beyond its cap in UTF-8 byte order and bounds prefix lookup on the key index", async () => {
   const { kv, database, statements } = await fixture();
   for (let n = 0; n < CODE_KV_LIMITS.listLimit + 2; n++) await kv.set(`prefix/${String(n).padStart(3, "0")}`, n);
-  for (const key of ["prefix/é", "prefix/\uE000", "prefix/😀", "other/z"]) await kv.set(key, true);
+  for (const key of ["prefix/é", "prefix/\uE000", "prefix/😀", "prefix/\u{10FFFF}", "other/z"]) await kv.set(key, true);
   const first = await kv.list("prefix/");
   const second = await kv.list("prefix/", { after: first.at(-1) });
   expect(first).toHaveLength(CODE_KV_LIMITS.listLimit);
-  expect(second).toEqual(["prefix/085", "prefix/086", "prefix/é", "prefix/\uE000", "prefix/😀"]);
+  expect(second).toEqual(["prefix/085", "prefix/086", "prefix/é", "prefix/\uE000", "prefix/😀", "prefix/\u{10FFFF}"]);
   expect(await kv.list("prefix/", { after: second.at(-1) })).toEqual([]);
-  const lists = statements.filter(
-    (request) => request.operation === "db.query" && request.sql.startsWith("SELECT key FROM __code_kv WHERE"),
-  );
+  const lists = statements.filter((request) => request.operation === "db.query" && request.sql.startsWith("SELECT key FROM code_kv WHERE"));
   expect(lists).toHaveLength(3);
   for (const request of lists) {
     if (request.operation !== "db.query") throw new Error("Expected list query");
     const params = request.params.map((value) => (typeof value === "boolean" ? Number(value) : value));
     const plan = database.query<{ detail: string }, typeof params>("EXPLAIN QUERY PLAN " + request.sql).all(...params);
-    expect(plan.some((row) => /SEARCH.*INDEX.*key>/.test(row.detail))).toBe(true);
+    expect(plan.some((row) => /SEARCH.*INDEX.*key>.*key</.test(row.detail))).toBe(true);
   }
+  expect(await kv.list("prefix/\u{10FFFF}")).toEqual(["prefix/\u{10FFFF}"]);
+  expect(await kv.list("prefix/", { limit: 1, after: "a" })).toEqual(["prefix/000"]);
+  expect(await kv.list("prefix/", { after: "z" })).toEqual([]);
+});
+
+test("kv list work stays bounded for late pages and missing prefixes among 400,000 keys", async () => {
+  const requests: CodeDatabaseRequest[] = [];
+  const { kv } = await kvRuntime({
+    call: async (operation, input) => {
+      const request = CodeDatabaseRequestSchema.parse({ ...input, operation });
+      if (request.operation !== "db.query") throw new Error("Expected query-only list");
+      if (request.sql.includes("sqlite_schema")) return [{}];
+      requests.push(request);
+      return [];
+    },
+  });
+  await kv.list("prefix/", { limit: 5, after: "prefix/199990" });
+  await kv.list("prefix/", { limit: 5, after: "prefix/199995" });
+  await kv.list("other/", { limit: 5 });
+  await kv.list("", { limit: 5, after: "tail/199995" });
+  // Bun does not expose SQLite's progress callback. Count executed VM instructions
+  // through Python's SQLite, including rows discarded before instr() is evaluated.
+  // This detects both an absent range end and a seek that restarts at the prefix.
+  const measured = Bun.spawnSync(
+    [
+      "python3",
+      "-c",
+      String.raw`
+import json, sqlite3, sys
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+for prefix in ("prefix/", "tail/"):
+    db.execute("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<199999) INSERT INTO code_kv SELECT ? || printf('%06d', x), 'null' FROM n", (prefix,))
+results = []
+for request in json.load(sys.stdin):
+    steps = [0]
+    def step():
+        steps[0] += 1
+        return 0
+    db.set_progress_handler(step, 1)
+    params = {str(index + 1): value for index, value in enumerate(request["params"])}
+    keys = [row[0] for row in db.execute(request["sql"], params)]
+    db.set_progress_handler(None, 0)
+    results.append({"keys": keys, "steps": steps[0]})
+db.close()
+print(json.dumps(results))
+`,
+    ],
+    { stdin: Buffer.from(JSON.stringify(requests)), stdout: "pipe", stderr: "pipe", timeout: 10_000 },
+  );
+  expect({ exitCode: measured.exitCode, stderr: measured.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });
+  const pages = z.array(z.object({ keys: z.array(z.string()), steps: z.number() })).parse(JSON.parse(measured.stdout.toString()));
+  expect(pages.map((page) => page.keys)).toEqual([
+    ["prefix/199991", "prefix/199992", "prefix/199993", "prefix/199994", "prefix/199995"],
+    ["prefix/199996", "prefix/199997", "prefix/199998", "prefix/199999"],
+    [],
+    ["tail/199996", "tail/199997", "tail/199998", "tail/199999"],
+  ]);
+  // Fixed seek/setup work plus a generous 32 VM instructions per candidate key;
+  // the budget depends on the page size, never on the stored key count.
+  for (const page of pages) expect(page.steps).toBeLessThanOrEqual(128 + 32 * (5 + 1));
 });
 
 test("kv enforces key, JSON byte and list bounds before spending bridge calls", async () => {

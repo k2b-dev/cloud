@@ -1533,13 +1533,14 @@ objects whose prototype is `Object.prototype` or `null`. Lists default to at mos
 keys and accept integer limits from 1 to 85. This cap fits the database's
 256 KiB result budget even with maximum-length, JSON-escaped keys. To continue,
 pass the last returned key as `after` with the same prefix; stop when a page
-is empty. `after` has the same bounds as a key. Ordering is SQLite's binary
-UTF-8 byte order, which can differ from JavaScript's default string sort.
+has fewer keys than `limit` (85 by default). `after` has the same bounds as a
+key. Ordering is SQLite's binary UTF-8 byte order, which can differ from
+JavaScript's default string sort.
 Bound the total pages or items per run, just as for application Queries.
 Invalid keys, values and limits raise `CodeError` with `code_kv_key`,
 `code_kv_value` and `code_kv_limit` respectively.
 
-The first `kv.set` lazily creates the reserved table `__code_kv` in this Code's existing
+The first `kv.set` lazily creates the reserved table `code_kv` in this Code's existing
 database. Do not change its schema or contents through SQL. It shares `db`'s
 storage quota, version lifetime, pause behavior, deletion and SQLite exports.
 `get`, `list` and `delete` first check whether the table exists: they use one
