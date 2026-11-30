@@ -26,6 +26,7 @@ import { readError } from "../_components/venue-workspace/utils";
 import { assignmentSelectionId, scheduleHref } from "../schedule-url";
 import { slugFromName, venueSlugError } from "../venue-slug";
 import { useVenueWords } from "./messages";
+import { VENUE_APP_ICON, venueSearchAction } from "./venue-nav";
 import { type PortDay, type PortVenue, VenueOverviewPort } from "./venue-overview.port";
 
 /** How far ahead "Deine nächsten Schichten" looks; the server reads the same window. */
@@ -89,10 +90,10 @@ type Day = { key: string; offset: number; shifts: UpcomingShift[] };
  * sidebar's search looks through all of them on the server.
  */
 export default function VenueOverviewScreen(props: VenueOverviewProps) {
-  const { t, words } = useVenueWords();
+  const venueWords = useVenueWords();
+  const { t, words } = venueWords;
   const toast = useToast();
   const locale = useLocale();
-  const [query, setQuery] = createSignal(props.initialQuery);
   const [creating, setCreating] = createSignal(false);
   // the shifts by the day they start, each in its venue's time zone, counted from that zone's today
   const days = createMemo(() => {
@@ -120,11 +121,6 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
         ? words().withPeopleAndMore({ names: names.join(", "), more: count - names.length })
         : words().withPeople({ names: names.join(", ") });
     return <Avatar.Stack people={people} max={3} label={label} />;
-  };
-  const search = (value: string) => {
-    const url = new URL("/app/venue", location.origin);
-    if (value.trim()) url.searchParams.set("q", value.trim());
-    navigateTo(`${url.pathname}${url.search}`);
   };
   const pageHref = (page: number) => {
     const params = new URLSearchParams();
@@ -182,30 +178,13 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
     props.shifts.total > 0
       ? `${words().nextShiftsLead({ count: props.shifts.total, days: SHIFT_DAYS })}, ${words().at} ${props.shifts.venues} ${words().venuesAt({ count: props.shifts.venues })}`
       : undefined;
-  const runSearch = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) {
-      event.preventDefault();
-      search(query());
-    } else if (event.key === "Escape" && (query() || props.initialQuery)) {
-      event.preventDefault();
-      setQuery("");
-      if (props.initialQuery) search("");
-    }
-  };
   return (
     <>
       <V2WorkspaceNavigation label={t().appName} groups={groups()} />
       <Workspace
-        // the mockup has no head: the title stands in the column. The search of the venues is the sidebar's, under
-        // the app's name, as it searches what the sidebar lists (on the server, all of them).
-        sidebar={
-          <Nav
-            title={t().appName}
-            icon="building-carousel"
-            search={firstTime() ? undefined : { label: t().searchVenues, value: query(), onInput: setQuery, onKeyDown: runSearch }}
-            groups={groups()}
-          />
-        }
+        // the mockup has no head: the title stands in the column. The search is a symbol at the top of the sidebar
+        // (head rule) and opens Cloud's search with Venue as its scope.
+        sidebar={<Nav title={t().appName} icon={VENUE_APP_ICON} actions={[venueSearchAction(venueWords)]} groups={groups()} />}
         sidebarLabel={t().yourVenues}
       >
         <Pane label={words().nextShifts} scrollKey="venue-overview">

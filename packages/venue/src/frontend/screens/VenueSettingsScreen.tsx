@@ -39,7 +39,7 @@ import { PublicLinkDialog } from "./LinkDialogs";
 import { useVenueWords } from "./messages";
 import { iconName, openStateWords } from "./VenueOverviewScreen";
 import type { VenueSettingsTab } from "./venue-nav";
-import { venueNav, venueSettingsHref } from "./venue-nav";
+import { VENUE_APP_ICON, venueNav, venueSearchAction, venueSettingsHref } from "./venue-nav";
 import {
   ExceptionsPort,
   type PortException,
@@ -200,7 +200,11 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
   return (
     <>
       <V2WorkspaceNavigation label={venue().name} groups={nav().groups} foot={nav().foot} />
-      <Workspace sidebar={<Nav title={t().appName} icon={iconName(venue().icon)} groups={nav().groups} foot={nav().foot} />}>
+      <Workspace
+        sidebar={
+          <Nav title={t().appName} icon={VENUE_APP_ICON} actions={[venueSearchAction(words)]} groups={nav().groups} foot={nav().foot} />
+        }
+      >
         <Pane label={`${t().venueSettings} · ${venue().name}`} scrollKey={`venue-settings-${props.tab}`}>
           {/* the head as the mockup draws it: the venue with its facts, the areas of the settings as tabs under them */}
           <Canvas label={venue().name}>

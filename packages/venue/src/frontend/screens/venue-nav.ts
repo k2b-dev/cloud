@@ -1,4 +1,5 @@
-import type { NavGroup, NavItem } from "@k2b/ui/v2";
+import { openGlobalSearch } from "@k2b/cloud/browser/search";
+import type { Action, NavGroup, NavItem } from "@k2b/ui/v2";
 import type { Venue, VenueDashboard } from "../../contracts";
 
 import type { VenueView } from "../_components/venue-workspace/types";
@@ -6,6 +7,20 @@ import { canAdmin, canWrite } from "../_components/venue-workspace/utils";
 import type { useVenueWords } from "./messages";
 
 type Words = ReturnType<typeof useVenueWords>;
+
+/** The app's sign beside its name at the top of the sidebar, as `config.ts` declares the app (`ti ti-coffee`). */
+export const VENUE_APP_ICON = "coffee";
+
+/**
+ * The app's search at the top of the sidebar (head rule): a symbol that opens Cloud's search with Venue as its scope,
+ * which finds venues through the `venue.search` capability. The overview still reads `?q=` for links that carry it.
+ */
+export const venueSearchAction = (words: Words): Action => ({
+  label: words.t().searchVenues,
+  icon: "search",
+  onClick: () =>
+    openGlobalSearch({ query: "", scope: { appId: "venue", tag: "venue", label: words.t().appName, icon: `ti ti-${VENUE_APP_ICON}` } }),
+});
 
 /** The areas of a venue's settings page, each a tab in the address. */
 export type VenueSettingsTab = "general" | "access" | "schedule" | "danger";

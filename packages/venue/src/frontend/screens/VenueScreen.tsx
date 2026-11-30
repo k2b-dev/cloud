@@ -64,9 +64,8 @@ import { CalendarSubscriptionDialog, PublicLinkDialog } from "./LinkDialogs";
 import { useVenueWords } from "./messages";
 import ShiftDetailPane from "./ShiftDetailPane";
 import SignupDialog from "./SignupDialog";
-import { iconName } from "./VenueOverviewScreen";
 import { ShiftBlockDrawing, VenueHeroDrawing } from "./venue-drawings";
-import { venueNav, venueSettingsHref } from "./venue-nav";
+import { VENUE_APP_ICON, venueNav, venueSearchAction, venueSettingsHref } from "./venue-nav";
 
 /**
  * One venue on v2: its areas in the sidebar (schedule, my shifts, feedback, public page), the area's own head and
@@ -327,7 +326,15 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
     <>
       <V2WorkspaceNavigation label={venue().name} groups={nav().groups} foot={nav().foot} />
       <Workspace
-        sidebar={<Nav title={t().appName} icon={iconName(venue().icon)} groups={nav().groups} foot={nav().foot} />}
+        sidebar={
+          <Nav
+            title={t().appName}
+            icon={VENUE_APP_ICON}
+            actions={[venueSearchAction({ t, words })]}
+            groups={nav().groups}
+            foot={nav().foot}
+          />
+        }
         sidebarLabel={words().views}
         detail={selection() ? 380 : undefined}
         primary={canWrite(venue()) && (view() === "shifts" || view() === "my-shifts") ? signup : undefined}

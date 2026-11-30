@@ -276,12 +276,27 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("the search looks through all venues on the server; no match and no shifts each say so with a way on", async () => {
+  test("the search symbol opens Cloud's search for venues; `?q=` still searches all venues on the server; no match and no shifts each say so with a way on", async () => {
     const { context, tab, errors } = await open(desktop, "/app/venue");
     try {
-      await tab.getByRole("searchbox", { name: "Standorte durchsuchen" }).fill("nichts");
-      await tab.keyboard.press("Enter");
-      await tab.waitForURL(`${origin}/app/venue?q=nichts`);
+      // the shell's search host answers the request: here the test takes it and keeps what it asked for
+      await tab.evaluate(() => {
+        window.addEventListener("cloud.search.open", (event) => {
+          const detail = (event as CustomEvent<{ options: unknown; accepted: boolean }>).detail;
+          detail.accepted = true;
+          (window as unknown as { searched?: unknown }).searched = detail.options;
+        });
+      });
+      // head rule: the search is a symbol at the top of the sidebar beside the app's name, not a field
+      expect(await tab.getByRole("searchbox").count()).toBe(0);
+      await tab.getByRole("button", { name: "Standorte durchsuchen" }).click();
+      await tab.waitForFunction(() => (window as unknown as { searched?: unknown }).searched !== undefined);
+      expect(await tab.evaluate(() => (window as unknown as { searched?: unknown }).searched)).toEqual({
+        query: "",
+        scope: { appId: "venue", tag: "venue", label: "Standorte", icon: "ti ti-coffee" },
+      });
+      // a link with `?q=` keeps its search: the server looks through all venues, a page of 50 at a time
+      await tab.goto(`${origin}/app/venue?q=nichts`);
       await tab.waitForSelector('body[data-ready="true"]');
       await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
       expect(await tab.getByRole("link", { name: "Suche löschen" }).getAttribute("href")).toBe("/app/venue");

@@ -59,7 +59,7 @@ export async function renderVenueShell() {
     nav: { href: `/app/${id}`, section: "primary" as const },
   });
   const apps = [
-    entry("venue", "Standorte", "building-carousel"),
+    entry("venue", "Standorte", "coffee"),
     entry("files", "Dateien", "folder"),
     entry("mail", "Mail", "mail"),
     entry("spaces", "Spaces", "layout-kanban"),
