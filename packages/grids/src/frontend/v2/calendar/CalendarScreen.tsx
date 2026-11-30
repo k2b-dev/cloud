@@ -1,6 +1,6 @@
 import { Calendar, type CalendarEvent } from "@k2b/ui";
 import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
@@ -85,9 +85,20 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               withWeekNumbers
               startHour={8}
               endHour={20}
-              dayHours={[8, 18]}
+              dayHours={[0, 24]}
               selectedEventId={props.selected}
               getEventHref={(event) => event.href}
+              // title, then who and for whom (the further fields), then the time, as the mockup's entries read
+              renderEvent={(event, context) => (
+                <>
+                  <span class="k2b-calendar-event__title">{event.title}</span>
+                  <Show when={event.meta}>{(meta) => <span class="k2b-calendar-event__meta">{meta()}</span>}</Show>
+                  {/* the time only where a third line has room (from 1.5 h), as the mockup's hour-long entries show none */}
+                  <Show when={context.durationHours >= 1.5}>
+                    <span class="k2b-calendar-event__meta">{context.timeLabel}</span>
+                  </Show>
+                </>
+              )}
               getDateHref={(date) => props.paths.week(dayKey(date))}
               onEventDrop={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
               onEventResize={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
