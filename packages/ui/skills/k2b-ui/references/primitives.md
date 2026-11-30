@@ -27,6 +27,12 @@ The working surface of an app: one per screen.
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
   (name of its grip).
 - `head`: a `Bar` across the main column (56 px).
+- `top`: the page as a whole across every column, under the head and
+  above a list and its open detail alike (a mirror's figure, its last sync
+  and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
+  when a detail opens or closes; a line parts it from the columns. On the
+  phone it scrolls away with the list and gives way while a detail is the
+  page.
 - `primary`: the main `Action`. It floats bottom right on the phone only;
   also put the same action as `Button variant="primary" floats` in the head
   end, so the head lets it go on the phone (one primary per page).
