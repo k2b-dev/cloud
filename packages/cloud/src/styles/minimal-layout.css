@@ -138,8 +138,30 @@
 .minimal-reception-logo {
   flex: none;
   width: auto;
-  height: 40px;
-  margin-top: -3px;
+  height: 44px;
+  margin-top: -5px;
+}
+
+/* a place's sign: a strong tile in its colour with its symbol in the primary's ink, or its picture, as large as the house's logo */
+.minimal-reception-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -5px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--k2-primary);
+  /* white, or near-black on a light colour: the primary's own ink keeps the symbol readable */
+  color: var(--k2-primary-ink);
+  font-size: 24px;
+}
+
+.minimal-reception-mark > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .minimal-reception-who {
@@ -155,7 +177,9 @@
   font: var(--k2-t-figure);
   letter-spacing: -0.01em;
   color: var(--k2-text);
-  overflow-wrap: anywhere;
+  /* a long name breaks between its syllables, never in the middle of one; only a word too long for the line breaks */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .minimal-reception-meta {
@@ -171,7 +195,32 @@
 }
 
 .minimal-reception-task {
-  margin-top: 40px;
+  margin-top: 36px;
+}
+
+/* on the phone the column starts at the top, the name a size smaller; the plate's action takes the full width under it */
+@media not all and (min-width: 768px) {
+  .minimal-layout-main[data-reception] {
+    place-items: start center;
+    padding: 40px 16px 32px;
+  }
+
+  .minimal-reception-house {
+    font: 600 26px/30px var(--k2-font);
+  }
+
+  .minimal-reception-task {
+    margin-top: 28px;
+  }
+
+  .minimal-reception-plate[data-action] {
+    flex-wrap: wrap;
+  }
+
+  .minimal-reception-plate[data-action] > :last-child {
+    flex-basis: 100%;
+    margin-top: 8px;
+  }
 }
 
 /* in the Empfang frame the legal links read as one line: a middle dot between them */
@@ -182,11 +231,33 @@
   color: var(--k2-subtle);
 }
 
-/* the house that runs the door, quiet in the footer, while a place shows its own plate on top */
-.minimal-reception-operator {
-  width: 100%;
-  text-align: center;
+.minimal-layout-footer[data-ui="v2"][data-reception] {
+  column-gap: 20px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
   color: var(--k2-subtle);
+}
+
+/* on the phone the footer's parts stand under each other */
+@media not all and (min-width: 768px) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] {
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* the house that runs the door, quiet in the footer before the legal links, with its small logo, while a place shows
+   its own plate on top */
+.minimal-reception-operator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-subtle);
+}
+
+.minimal-reception-operator > img {
+  width: auto;
+  height: 14px;
 }
 
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and

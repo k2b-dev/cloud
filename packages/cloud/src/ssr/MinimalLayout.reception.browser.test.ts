@@ -86,7 +86,23 @@ describe("MinimalLayout reception", () => {
       /<a[^>]*href="\/v\/theater\/feedback"[^>]*data-variant="primary"|<a[^>]*data-variant="primary"[^>]*href="\/v\/theater\/feedback"/,
     );
     expect(place).not.toContain("minimal-reception-logo");
-    expect(place).toContain('<span class="minimal-reception-operator">Kulturhaus Cloud</span>');
+    expect(place).toMatch(/<span class="minimal-reception-operator"><img src="\/branding\/logo" alt[^>]*>Kulturhaus Cloud<\/span>/);
+  });
+
+  test("beside an older Core, whose sheet lacks the frame, a place still names itself and keeps its action", () => {
+    coreRoutes.mockReturnValue(["/public/global.css"]);
+    try {
+      const older = render({
+        width: "wide",
+        plate: { name: "Theater am Markt", meta: "Lindau", mark: {}, action: { label: "Bewerten", href: "/v/t/feedback" } },
+      });
+      expect(older).not.toContain("data-reception");
+      expect(older).toContain(">Theater am Markt</p>");
+      expect(older).toContain(">Lindau</p>");
+      expect(older).toContain('<a href="/v/t/feedback">Bewerten</a>');
+    } finally {
+      coreRoutes.mockReturnValue(["/public/global.css", "/public/v2.css"]);
+    }
   });
 
   for (const [width, column] of [
@@ -121,11 +137,12 @@ describe("MinimalLayout reception", () => {
           // the phone keeps 16 px on each side; a wider window gives the column its full width
           expect(found.col.width).toBe(Math.min(column, view - 32));
           expect(Math.abs(found.col.left - found.main.left - (found.main.right - found.col.right))).toBeLessThanOrEqual(1);
-          // centred in the height too: the column stands inside the window's room, above its middle by the 7vh below
-          expect(found.col.top).toBeGreaterThan(found.main.top);
+          // centred in the height too, above its middle by the 7vh below; on the phone it starts 40 px under the top
+          if (view < 768) expect(Math.round(found.col.top - found.main.top)).toBe(40);
+          else expect(found.col.top).toBeGreaterThan(found.main.top + 40);
           expect(found.col.bottom).toBeLessThan(found.main.bottom);
           expect(found.footer).toBeGreaterThanOrEqual(found.main.bottom - 0.5);
-          expect(found.house).toBe("30px");
+          expect(found.house).toBe(view < 768 ? "26px" : "30px");
           expect(found.wash).toContain("linear-gradient");
           expect(found.scroll).toBeLessThanOrEqual(view);
           if (shots) await tab.screenshot({ path: join(shots, `reception-${width}-${view}.png`) });
@@ -133,6 +150,55 @@ describe("MinimalLayout reception", () => {
           await tab.close();
         }
       }, 30_000);
+
+  for (const view of [390, 1440])
+    test(`a place's action at ${view}: beside the name on a wide screen, the full width under it on the phone`, async () => {
+      const tab = await browser.newPage({ viewport: { width: view, height: 900 } });
+      try {
+        const plate = {
+          name: "Theater am Markt",
+          mark: { icon: "masks-theater", color: "#ea580c" },
+          action: { label: "Bewerten", href: "/v/t/feedback" },
+        };
+        await tab.setContent(
+          `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+            `<body class="k2b-ui k2-ui">${render({ width: "wide", plate })}</body></html>`,
+        );
+        await settled(tab);
+        const found = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const mark = document.querySelector(".minimal-reception-mark")!;
+          return {
+            col: box(".minimal-reception-col"),
+            who: box(".minimal-reception-who"),
+            action: box(".minimal-reception-plate > a"),
+            mark: {
+              size: [mark.getBoundingClientRect().width, mark.getBoundingClientRect().height],
+              fill: getComputedStyle(mark).backgroundColor,
+            },
+            primary: getComputedStyle(document.querySelector(".minimal-reception-plate > a")!).backgroundColor,
+            operator: box(".minimal-reception-operator"),
+            legal: box("footer nav"),
+          };
+        });
+        // the house that runs the door stands in the footer's line, before the legal links (under each other on the phone)
+        const middle = (box: { top: number; bottom: number }) => Math.round((box.top + box.bottom) / 2);
+        if (view >= 768) expect(Math.abs(middle(found.operator) - middle(found.legal))).toBeLessThanOrEqual(1);
+        else expect(found.operator.bottom).toBeLessThanOrEqual(found.legal.top + 0.5);
+        // the place's sign is a strong tile in its colour, as large as the house's logo
+        expect(found.mark.size).toEqual([44, 44]);
+        expect(found.mark.fill).toBe(found.primary);
+        if (view < 768) {
+          expect(found.action.width).toBe(found.col.width);
+          expect(Math.round(found.action.top - found.who.bottom)).toBeGreaterThanOrEqual(8);
+        } else {
+          expect(Math.round(found.action.right)).toBe(Math.round(found.col.right));
+          expect(found.action.top).toBeLessThan(found.who.bottom);
+        }
+      } finally {
+        await tab.close();
+      }
+    }, 30_000);
 
   test("the dark theme keeps the column in its place and washes the top more strongly", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
