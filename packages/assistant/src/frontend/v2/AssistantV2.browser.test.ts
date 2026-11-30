@@ -628,11 +628,21 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
       const archivedView = url.searchParams.get("archived") === "true";
-      const items = (archivedView ? conversations.slice(0, 2).map((chat) => ({ ...chat, archivedAt: FIXTURE_NOW })) : conversations).filter(
+      const history =
+        scene.state === "huge"
+          ? Array.from({ length: 1000 }, (_, index) => ({
+              ...conversations[index % conversations.length]!,
+              id: `Big${index}`,
+              shortId: `Big${index}`,
+            }))
+          : conversations;
+      const items = (archivedView ? history.slice(0, 2).map((chat) => ({ ...chat, archivedAt: FIXTURE_NOW })) : history).filter(
         (chat) => !q || chat.title.toLocaleLowerCase().includes(q),
       );
       const total = scene.state === "worst" && !q ? 500 : items.length;
-      return route.fulfill({ json: { items: items.slice(0, 20), total, page: 1, perPage: 20, hasNext: total > 20 } });
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const slice = items.slice((page - 1) * 20, page * 20);
+      return route.fulfill({ json: { items: slice, total, page, perPage: 20, hasNext: page * 20 < items.length } });
     }
     if (url.pathname.endsWith("/restore") && method === "POST") {
       const id = url.pathname.split("/").at(-2);
@@ -1451,6 +1461,38 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  test("All chats holds a thousand chats in one list: scrolling asks for the next pages, and the rendered rows stay bounded", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant", { state: "huge" });
+    try {
+      // A long history: the sidebar's "Weitere Chats …" opens All chats.
+      await page.locator('[data-k2-part="Nav"]').getByText("Weitere Chats …", { exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+      await dialog.locator(".gc-r").first().waitFor();
+      const pages = () => calls.filter((call) => call.includes("/conversations/page?") && call.includes("perPage=20"));
+      const highest = () => Math.max(0, ...pages().map((call) => Number(/[?&]page=(\d+)/.exec(call)?.[1] ?? 0)));
+      // The feed fills its window (520 px and 600 px overscan each side) by itself; every scroll to the end asks for the
+      // next page of twenty, never all of them.
+      for (let round = 0; round < 3; round++) {
+        const next = highest() + 1;
+        const loaded = page.waitForResponse(
+          (response) => response.url().includes("/conversations/page") && new RegExp(`[?&]page=${next}(&|$)`).test(response.url()),
+        );
+        await dialog.evaluate((root) => {
+          const scroller = [...root.querySelectorAll<HTMLElement>("*")].find((element) => element.scrollHeight > element.clientHeight + 4);
+          scroller?.scrollTo({ top: scroller.scrollHeight });
+        });
+        await loaded;
+      }
+      expect(highest()).toBeLessThan(10);
+      expect(await dialog.locator(".gc-r").count()).toBeLessThanOrEqual(45);
+      await dialog.getByText("1.000 Chats", { exact: true }).waitFor();
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   for (const view of [wide, narrow])
     test(`${view.name}: All chats opens as a v2 dialog, searches, and restores an archived chat`, async () => {
       const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
@@ -1471,8 +1513,11 @@ describe("Assistant on v2", () => {
         // Every view says how many chats it holds, as the mockup does.
         await views.getByRole("button", { name: /^Archiv\s*\d/ }).waitFor();
         await views.getByRole("button", { name: /^Erledigt\s*\d/ }).waitFor();
-        expect(await dialog.locator(".gc-r").count()).toBe(20);
-        expect(await dialog.locator(".gc-grp h3").count()).toBeGreaterThan(0);
+        // One list without pages: Cloud's VirtualFeed renders the rows in view, the days head their first chat, and the
+        // foot says how many chats the view holds.
+        expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(4);
+        expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
+        expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
         // The search narrows the page as the server does.
         await dialog.getByRole("searchbox").fill("Rechnung");
         await dialog.locator(".gc-r").nth(1).waitFor({ state: "detached" });
