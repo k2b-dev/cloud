@@ -40,9 +40,9 @@ describe("notebook default presentation persistence", () => {
       (await notebooks.listWithPermission({ userId: null, query: name, pagination: { limit: 1, offset: 0 } })).items[0]
         ?.defaultPresentationMode,
     ).toBe("write");
-    expect((await notebooks.listAdmin({ search: name, pagination: { limit: 1, offset: 0 } })).items[0]?.defaultPresentationMode).toBe(
-      "write",
-    );
+    expect(
+      (await notebooks.listAdmin({ search: name, pagination: { limit: 1, offset: 0 }, timeZone: "UTC" })).items[0]?.defaultPresentationMode,
+    ).toBe("write");
   });
 
   postgresTest("persists all supported defaults and preserves the choice on unrelated settings changes", async () => {

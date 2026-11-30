@@ -25,6 +25,27 @@ Color goes only where it means something.
   main content casts a soft one, and everything else is flat
   ([Layers and shadows](/en/ui/surfaces/elevation)).
 
+## No accent stripe
+
+A box is never set off by a colored line of 2 px or more at its start. A
+thick colored edge on a tinted box reads as decoration and competes with real
+status color.
+
+- **Set a box off by its tint, a dot, or a symbol.** A marked line takes a
+  quiet fill, a note or a diagnosis a neutral tint, and a status a dot or an
+  icon beside its words.
+- **A quote keeps its rule.** A quote is the one box with a rule at its
+  start: thin, neutral, and exactly 2 px, the same in Markdown, editors, and
+  apps.
+- **Focus stays visible without a stripe.** A writing field that opens in
+  place colors its existing 1 px line with the focus color, at the same width,
+  so no text moves.
+
+`bun scripts/check.ts accent-stripes` (UI-31) finds start borders and inset
+stripes of 2 px or more in CSS, `@apply`, and class lists. A real exception,
+such as a text cursor or a marker on a time line, names its reason in a
+comment: `accent-stripes: allow <reason>`.
+
 ## Contrast
 
 Text uses strong contrast: darker secondary text, stronger level steps,
