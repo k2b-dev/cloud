@@ -6,7 +6,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
-import { BASE_ICON, createBase, deleteBase, getBase, listBases, updateBase } from "../v2/bases";
+import { createBase, deleteBase, getBase, isBaseIcon, listBases, updateBase } from "../v2/bases";
 import { setGroups } from "../v2/tables";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
@@ -60,7 +60,7 @@ const NameSchema = z.object({ name: z.string().min(1).max(200) });
 const IdentitySchema = z
   .object({
     name: z.string().min(1).max(200).optional(),
-    icon: z.string().regex(BASE_ICON).max(40).optional(),
+    icon: z.string().max(40).refine(isBaseIcon, "An icon comes from Cloud's icon catalogue.").optional(),
     color: z.enum(CAPABILITY_RESOURCE_COLORS).optional(),
   })
   .strict()
