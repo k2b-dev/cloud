@@ -2,7 +2,9 @@
 
 A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
-the data. The pictures in `images/` are drawn from these files by
+the data. Recipes are the way without a mockup: a first draft, a small
+screen, an app outside Cloud, and a good base for a mockup. A screen that
+has an approved mockup is ported from it instead ([mockups](mockups.md)). The pictures in `images/` are drawn from these files by
 `packages/ui/scripts/v2-preview.ts` (light, 1440 and 390 px), and a browser
 test keeps every recipe free of findings, so code and picture always match.
 

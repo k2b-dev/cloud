@@ -1,79 +1,94 @@
 ---
 name: k2b-ui
 description: >
-  Build screens with @k2b/ui/v2, the primitives that own spacing, lines and
-  type so an application writes no layout CSS. Use this skill whenever code
-  imports from @k2b/ui/v2 or a task asks for a new or rebuilt screen in a
-  Cloud application or another SolidJS app on @k2b/ui: workspaces, sidebars,
-  heads, status rows, lists, tables, records, groups, forms, notices, mail-like
-  readers. Covers which primitive to pick, the rules and why, recipes with
-  code and picture, the messages of the checks with their fixes, and how to
-  see what you built (describeV2 outline, layout measurement, screenshot).
+  Build screens with @k2b/ui/v2: from an approved HTML mockup that is ported
+  1:1, with the primitives carrying behaviour, or from primitives and
+  recipes where no mockup is needed. Use this skill whenever code imports
+  from @k2b/ui/v2 or a task asks for a new or rebuilt screen in a Cloud
+  application or another SolidJS app on @k2b/ui: mockups, ports, workspaces,
+  sidebars, heads, lists, tables, records, forms, notices, readers. Covers
+  how a screen comes about, which primitive to pick, the rules and why,
+  recipes with code and picture, and how to see what you built.
 ---
 
 # Build screens with @k2b/ui v2
 
-v2 primitives own spacing, hairlines, heights and type. An application only
-chooses **which** primitive stands **where** and fills it with data. There is
-no `class`, `style`, `size` or `gap` to tune, and no app CSS outside `Canvas`.
-That is the point: two agents building the same screen get the same result.
-
 `@k2b/ui/v2` is **provisional** until the maintainer approves it. Names and
 props may change in any release; check the types of the installed version.
 
-## The look is part of done
+## How a screen comes about
 
-Every screen follows [the look](references/look.md): a screen brief before
-code, one hero with its real trend, the app's colour where it means
-something, one data picture per row, a tinted head for the open object, a
-large screen that uses its room; dense, not busy: each thing has its mark
-(`Mark`, a person's `Avatar`), a state is a dot and its word, colour only
-for problems, people stand beside what they did. Run its wireframe check on
-your pictures: a screen that fails it is not done, however clean it is.
+Our mockup becomes the product. A new or rebuilt screen is designed once,
+as an HTML mockup, approved, and then ported without reinterpretation.
+Details and a starting file: [mockups](references/mockups.md).
 
-## Start here
+1. **Brief.** Write the screen brief: who uses it for what, the three most
+   important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
+   ([the look](references/look.md#1-write-the-screen-brief)).
+2. **Mockup.** Plain HTML and CSS on the real v2 tokens (`v2.css`,
+   `class="k2-ui"`), frames at 390, 1024, 1440 and 1920 px with real, dense
+   data and every state, inside the app's frame. Mark each block that will
+   be a primitive with `data-v2="<Part>"`. Publish it for review.
+3. **The approved mockup is the specification.** Port it 1:1: structure,
+   density, values. Nothing is reinterpreted or "improved" on the way; a
+   better idea goes back into the mockup first.
+4. **Port.** The frame comes from primitives (`Workspace`, `Nav`, `Pane`,
+   head `Bar`); the body is a `Canvas` with the mockup's markup in
+   `<screen>.port.tsx` and its CSS in `<screen>.port.css` (tokens only,
+   scoped, a header naming the mockup and version). Marked blocks become
+   their primitive (`Button`, `Menu`, `Dialog`, fields, `Avatar`, `Mark`,
+   `Chip`): behaviour, focus and accessibility come from
+   there, never from the port.
+5. **Done is a side-by-side:** mockup left, built right, same widths (390,
+   1024, 1440), light, real frame, no visible difference. Without an
+   approved mockup, no new or rebuilt screen goes ready.
+6. **Lift what repeats.** After landing (never before), a block that
+   repeats in the ports of three or more apps becomes a primitive or a
+   default in `@k2b/ui/v2`; the ports move onto it with screenshots before
+   and after that are equal or explained.
 
-1. Find the screen in the task table below and open its recipe in
-   `recipes/` (code) and `images/` (picture at 1440 and 390 px). Read
-   [recipes](references/recipes.md) for what each one shows. The same
-   recipes stand live, with their states and generated props, on the topic
-   pages of the UI section in Fibel (`/en/ui/v2/<topic>`; `read_doc`
+One rule wins over a mockup: a head that only says where you are (a path,
+a search, the main action) is left out. The active sidebar entry shows the
+place; the main action stands at the top of the sidebar.
+
+## Without a mockup
+
+A small change to an existing screen (a field, a column, a state) needs no
+mockup of its own: build it in the screen's way (in a port as markup in its
+look, elsewhere from primitives). A first draft, an app outside Cloud or a
+screen nobody reviews starts from primitives:
+
+1. Find the job in the table below, open its recipe in `recipes/` (code)
+   and `images/` (1440 and 390 px), and read [recipes](references/recipes.md).
+   The same recipes stand live in Fibel (`/en/ui/v2/<topic>`; `read_doc`
    returns each as Markdown with the code).
-2. Copy the recipe, keep its structure, replace the data. Change the
-   arrangement only where the task really differs.
-3. Check it, cheapest first (see "See what you built"). Fix every finding
-   before you look at a picture.
-4. Something has no primitive? Do not write CSS or a wrapper. Use the
-   nearest primitive, write `// k2b-ui gap: <what is missing>` at that
-   place, and name the gap in your report. The section "Not in v2 yet" of
-   each topic page lists the gaps known now; it stays current.
+2. Copy the recipe, keep its structure, replace the data.
+3. Follow [the look](references/look.md): one hero with its real trend, the
+   app's colour where it means something, a mark for every thing, a state as
+   a dot and its word, colour only for problems, a tinted head for the open
+   object. A screen that reads as default parts on an empty canvas is a
+   wireframe, not done.
+4. Check it, cheapest first ("See what you built").
+5. No primitive for it? No CSS or wrapper: use the nearest primitive, write
+   `// k2b-ui gap: <what is missing>` there, and name the gap in your report.
 
-Read [primitives](references/primitives.md) for every prop and place,
-[mistakes](references/mistakes.md) when a check reports something, and
-[seeing](references/seeing.md) for the feedback tools.
+v2 primitives own spacing, hairlines, heights and type. A screen only
+chooses **which** primitive stands **where** and fills it with data; there
+is no `class`, `style`, `size` or `gap`, and no app CSS outside `Canvas`.
+Two agents building the same screen get the same result. Every prop and
+place: [primitives](references/primitives.md).
 
 ## Set up
 
-```tsx
-import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";
-```
-
-- Styles: `@k2b/ui/v2.css`. Every v2 class lives under the scope class
-  `k2-ui` on an ancestor, never set by a screen.
-- In a Cloud app, a page opts in with `ui: "v2"` on its layout; the layout
-  puts `k2-ui` on the page's main area and loads v2.css with the app's accent
-  tokens. Outside Cloud, the page template puts `class="k2-ui"` on `<body>`
-  and loads `@k2b/ui/v2.css`.
-- A screen is a component that returns one `Workspace`. It renders on the
-  server; only the parts that need the browser are islands (`.island.tsx`):
-  a button with its action, a field, a row's actions, a filter bar. An island
-  stands wherever its primitive stands. v2.css and `describeV2` look through
-  the `<solid-island>` and `<solid-client>` wrappers, so the layout stays the
-  same. Never make the whole screen one island: the frame is server markup that `attachWorkspaces()` brings alive (Workspace in [primitives](references/primitives.md)).
-- Strings come from the app's message catalog; recipes inline German sample
-  text only to look like the real thing.
-- A v2 island imports only from `@k2b/ui/v2`, including `useLocale` for the
-  page's language: the `@k2b/ui` entry belongs to v1.
+- `import { Workspace, Pane, Bar, List, Row } from "@k2b/ui/v2";` and the
+  styles `@k2b/ui/v2.css`, under the scope class `k2-ui` on an ancestor. In
+  a Cloud app a page opts in with `ui: "v2"` on its layout; elsewhere the
+  page template puts `class="k2-ui"` on `<body>`.
+- A screen returns one `Workspace` and renders on the server; only parts
+  that need the browser are islands (`.island.tsx`). Never make the whole
+  screen one island: `attachWorkspaces()` brings the server frame alive.
+- Strings come from the app's message catalog. A v2 island imports only from
+  `@k2b/ui/v2`, also `useLocale`.
 
 ## What to use for what
 
@@ -182,26 +197,6 @@ that failed to load once would stand. A connection that retries on its own
 says so in the `StatusRow` without a button; something a person must fix is
 a `Notice` that names the deed.
 
-## Primitives in one line each
-
-- **Frame:** `Workspace` (sidebar, head, primary), `Pane` (head, status,
-  `width`, `detail`, `side`), `Pane.Split`, `Bar` (start, end), `Band`
-  (`tone`), `Cells`, `Tiles`, `Board`, `Canvas`, `Cover`. **Structure:** `Section`,
-  `Group`, `Disclosure`.
-- **Content:** `List`, `Row`, `Table`, `Facts`, `Text` (`type` meta, row,
-  body, lead; `mono` for routes, paths and IDs), `Prose`, `Inline`, `Icon`, `Mark`, `Avatar`, `Avatar.Stack`,
-  `Chip`, `Progress`, `Spark`, `Ticks`, `RangeBar`, `Heat`, `DayBar`, `Steps`,
-  `Preview`.
-- **Controls:** `Button`, `Field`, `Field.Row`, `Setting`, `Input`, `Select`,
-  `DateInput`, `DatePicker`, `Check`, `Choice`, `TagsInput`, `ImageInput`,
-  `CodeInput`, `Slider`, `ColorInput`, `Rating`, `UnsavedBar` with `createDraft`.
-- **Components:** `Nav`, `Tabs`, `Path`, `StatusRow`, `Notice`, `Digest`,
-  `RecordHead`, `FilterBar`, `ListOrder`, `Lookup`.
-- **Overlays:** `Dialog`, `Dialog.confirm`, `Menu`, `Menu.Context`,
-  `Popover` (panel or `tip`), `useToast`. **States:** `Empty`, `Loading`, `Failed`.
-- **Tools:** `describeV2`, the tokens (`typeRoles`, `heights`, `textEdge`),
-  and `@k2b/ui/v2/testing` for Playwright tests.
-
 Not there yet (write a `k2b-ui gap` comment, never a replacement):
 the mail and chat composer (comes from `@k2b/editor`), the menus of the
 Markdown editor (the editor itself goes into a `Canvas`, where its toolbar
@@ -226,7 +221,10 @@ Cheapest first; stop at the first step that finds something, fix, repeat.
    no picture.
 4. **The layout measurement** (`measureV2Layout`) checks edges, double
    lines, type roles and grips at 1440 and 390 px.
-5. **A screenshot** only when the outline leaves a doubt.
+5. **A screenshot** only when the outline leaves a doubt. A ported screen
+   ends with its side-by-side against the mockup at 390, 1024 and 1440 px;
+   the measurement skips the inside of a `Canvas`, so axe and the
+   side-by-side judge the port.
 
 In the Cloud monorepo one command runs all five on a screen file:
 
@@ -240,20 +238,7 @@ Details, the outline format and use outside the monorepo:
 
 ## Most common mistakes
 
-| Finding | Fix |
-| --- | --- |
-| `class on <div> in a v2 screen` | delete it; pick the primitive that owns that look |
-| a segmented control (or a row of pressed buttons or chips) that switches views or panels | `Tabs`; a segmented control only chooses a value, such as a state or a width |
-| own `URLSearchParams`, filter state beside the address, a row of filter `Chip`s or a filter `Popover` | declare the list with `defineListQuery`; show it with `FilterBar` and `ListOrder` (`filtered-table.tsx`) |
-| `plain <div> in Pane` | put the content in `Band`, `Section`, `Group`, `List`, `Table` or `Notice` |
-| `loose text in Pane` | wrap it in `<Text>` |
-| `Button … stands alone in Pane` | move it into a `Bar end`, `Row action`, `Section actions` or `Notice actions` |
-| `2 primary buttons` | keep one `primary`; the others are default or `ghost` |
-| `primary action is hidden at this width` | add `Workspace primary` |
-| `floating main action … covers …` | the form leaves on the phone: put it in a `Pane detail` or its own route |
-| `Table … wider than its column` | give the table `phone(row)`; give a `Pane detail` beside it a `width` |
-| `Group … stands in another Group` | flatten: one `Section`, several `Group`s |
-| a line under a section head | remove your own divider; `Section` draws the one line |
-| icon button without a name (type error) | give `label="…"` |
-
-More, with before and after: [mistakes](references/mistakes.md).
+A check names a finding; [mistakes](references/mistakes.md) gives the fix with
+before and after (a class on a div, a plain div or loose text in a `Pane`,
+two primary buttons, a segmented control that switches views, own filter
+state beside the address, a line under a section head).
