@@ -1,4 +1,5 @@
-import { AccessSummary, type GrantableLevel, openAccessDialog } from "@k2b/cloud/access/ui";
+import { AccessSummary, type GrantableLevel } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiProject, AiProjectAccess } from "@k2b/cloud/ai";
 import { AiModelField } from "@k2b/cloud/ai/ui";
 import { coreClient } from "@k2b/cloud/clients/core";

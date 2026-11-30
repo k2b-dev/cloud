@@ -1,4 +1,4 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillExtraFrontmatter, AiSkillReferenceInput, AiSkillSummary } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { files as browserFiles } from "@k2b/stdlib/browser";
@@ -20,6 +20,7 @@ import {
   TextInput,
   toast,
 } from "@k2b/ui";
+import { Row, Section } from "@k2b/ui/v2";
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "./assistant-skill-files";
@@ -89,17 +90,19 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
     grantAccess: (principal, permission) => assistantApi.grantSkillAccess(skill.id, principal, permission),
     updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(skill.id, accessId, permission),
     revokeAccess: (accessId) => assistantApi.revokeSkillAccess(skill.id, accessId),
+    // The dialog is v2: the projects that pass the Skill on stand as its own read-only section.
     extraSections: (
       <Show when={projects.length}>
-        <NoticeCard
-          tone="info"
+        <Section
+          icon="folders"
           title={text("Access through projects")}
-          detail={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+          count={projects.length}
+          summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
         >
-          <ul class="flex flex-col gap-1">
-            <For each={projects}>{(project) => <li>{project.name ?? text("Project without access to its details")}</li>}</For>
-          </ul>
-        </NoticeCard>
+          <For each={projects}>
+            {(project) => <Row icon="folder" lines={[project.name ?? text("Project without access to its details")]} />}
+          </For>
+        </Section>
       </Show>
     ),
   });
