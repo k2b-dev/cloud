@@ -4,6 +4,7 @@
 import { ok } from "../result";
 import { type FinanceResult, total, validate } from "./common";
 import { type DatevBatch, DatevBatchSchema, type DatevHeader, DatevHeaderSchema } from "./datev-contracts";
+import { accountLabels, masterData } from "./datev-master";
 
 export type DatevFile = { bytes: Uint8Array; rowCount: number; debitTotal: string; creditTotal: string };
 
@@ -29,6 +30,7 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
       "clientNumber",
       "fiscalYearStart",
       "accountLength",
+      "chartOfAccounts",
       "periodStart",
       "periodEnd",
       "label",
@@ -41,6 +43,7 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
     !matches(batch.consultantNumber, /^[1-9]\d{3,6}$/) ||
     Number(batch.consultantNumber) < 1001 ||
     !matches(batch.clientNumber, /^[1-9]\d{0,4}$/) ||
+    !optional(batch.chartOfAccounts, (value) => matches(value, /^(?:\d{2}|\d{4})$/)) ||
     !date(batch.fiscalYearStart) ||
     !date(batch.periodStart) ||
     !date(batch.periodEnd) ||
@@ -168,7 +171,7 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
       quoted(""),
       "",
       "",
-      quoted(""),
+      quoted(batch.chartOfAccounts ?? ""),
       "",
       "",
       quoted(""),
@@ -258,6 +261,8 @@ function serialize(input: DatevBatch): FinanceResult<DatevFile> {
 }
 
 export const datev = {
+  masterData,
+  accountLabels,
   validateHeader: (input: unknown): FinanceResult<DatevHeader> => validate(DatevHeaderSchema, input),
   validate: (input: unknown): FinanceResult<DatevBatch> => validate(DatevBatchSchema, input),
   serialize,

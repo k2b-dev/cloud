@@ -1,4 +1,5 @@
 import Big from "big.js";
+import { formatDecimal, parseDecimal } from "./finance/number-locale";
 
 /** JSON-safe money. amount is a signed safe integer in currency minor units. */
 export type Money = { readonly amount: number; readonly currency: string };
@@ -16,6 +17,8 @@ Decimal.DP = 0;
 Decimal.RM = 0;
 const roundingModes = { "half-up": 1, "half-even": 2, "toward-zero": 0 } as const;
 let currencies: Set<string> | undefined;
+// Finite key space: only currencies in Intl.supportedValuesOf are admitted.
+const currencyDigits = new Map<string, number>();
 
 function roundingMode(rounding: MoneyRounding): 0 | 1 | 2 {
   if (!Object.hasOwn(roundingModes, rounding)) throw new RangeError("Invalid money rounding mode");
@@ -28,7 +31,11 @@ export function moneyCurrencyDigits(currency: string): number {
   if (typeof currency !== "string" || !currencies.has(currency)) {
     throw new RangeError("Unsupported money currency; use an uppercase Intl currency code");
   }
-  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+  const cached = currencyDigits.get(currency);
+  if (cached !== undefined) return cached;
+  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+  currencyDigits.set(currency, digits);
+  return digits;
 }
 
 /** Validate a minor-unit amount, including values read from JSON. */
@@ -88,92 +95,14 @@ export function moneyToDecimal(value: Money): string {
   return value.amount < 0 ? `-${major}` : major;
 }
 
-function numberFormat(locale: string, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-  if (typeof locale !== "string" || !locale || Intl.NumberFormat.supportedLocalesOf([locale]).length === 0) {
-    throw new RangeError("A supported explicit money locale is required");
-  }
-  return new Intl.NumberFormat(locale, options);
-}
-
-function localeDigits(locale: string): string[] {
-  const formatter = numberFormat(locale, { useGrouping: false });
-  return Array.from({ length: 10 }, (_, digit) => formatter.format(digit));
-}
-
 /** Parse a localized number (no currency symbol); grouped input must match Intl. */
 export function moneyParse(value: string, options: MoneyParseOptions): Money {
-  const formatter = numberFormat(options.locale, { maximumFractionDigits: 20 });
-  if (typeof value !== "string") throw new TypeError("Expected a localized money string");
-  const digits = localeDigits(options.locale);
-  const toAscii = (text: string) =>
-    Array.from(text, (char) => {
-      const index = digits.indexOf(char);
-      return index < 0 ? char : String(index);
-    }).join("");
-  let input = value.trim();
-  let sign = "";
-  // Include locale literals such as the Arabic letter mark before the minus sign.
-  const negative = formatter.formatToParts(-1);
-  const firstInteger = negative.findIndex((part) => part.type === "integer");
-  const negativePrefix = negative
-    .slice(0, firstInteger)
-    .map((part) => part.value)
-    .join("");
-  if (input.startsWith(negativePrefix)) {
-    sign = "-";
-    input = input.slice(negativePrefix.length);
-  } else if (input.startsWith("-") || input.startsWith("+")) {
-    sign = input[0] === "-" ? "-" : "";
-    input = input.slice(1);
-  }
-  const parts = formatter.formatToParts(1234567.8);
-  const separator = parts.find((part) => part.type === "decimal")?.value;
-  const group = parts.find((part) => part.type === "group")?.value;
-  const pieces = separator ? input.split(separator) : [input];
-  if (pieces.length > 2) throw new TypeError("Invalid money decimal separators");
-  const integer = pieces[0]!;
-  const ungrouped = group ? integer.split(group).join("") : integer;
-  const asciiInteger = toAscii(ungrouped);
-  const fraction = pieces[1] === undefined ? undefined : toAscii(pieces[1]);
-  if (!/^\d+$/.test(asciiInteger) || (fraction !== undefined && !/^\d+$/.test(fraction))) {
-    throw new TypeError("Invalid localized money number");
-  }
-  // Reject ASCII digits in locales using other digits, including mixed scripts.
-  const localize = (text: string) => text.replace(/\d/g, (digit) => digits[Number(digit)]!);
-  if (localize(asciiInteger) !== ungrouped || (fraction !== undefined && localize(fraction) !== pieces[1])) {
-    throw new TypeError("Money digits do not match the locale");
-  }
-  if (group && integer.includes(group)) {
-    const canonical = formatter
-      .formatToParts(BigInt(asciiInteger))
-      .filter((part) => part.type === "integer" || part.type === "group")
-      .map((part) => part.value)
-      .join("");
-    if (canonical !== integer) throw new TypeError("Invalid money grouping");
-  }
-  return moneyFromDecimal(`${sign}${asciiInteger}${fraction === undefined ? "" : `.${fraction}`}`, options);
+  return moneyFromDecimal(parseDecimal(value, options.locale), options);
 }
 
 /** Format exact minor units, including values near MAX_SAFE_INTEGER. */
 export function moneyFormat(value: Money, options: MoneyFormatOptions): string {
-  validate(value);
-  const digits = moneyCurrencyDigits(value.currency);
-  const fixed = moneyToDecimal(value).replace(/^-/, "");
-  const [integer, fraction = ""] = fixed.split(".");
-  const formatter = numberFormat(options.locale, {
-    style: "currency",
-    currency: value.currency,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-  const localizedDigits = localeDigits(options.locale);
-  const localizedFraction = fraction.replace(/\d/g, (digit) => localizedDigits[Number(digit)]!);
-  const major = BigInt(integer!);
-  const signed = value.amount < 0 ? (major === 0n ? -0 : -major) : major;
-  return formatter
-    .formatToParts(signed)
-    .map((part) => (part.type === "fraction" ? localizedFraction : part.value))
-    .join("");
+  return formatDecimal(moneyToDecimal(value), options.locale, value.currency);
 }
 
 function sameCurrency(a: Money, b: Money): void {
