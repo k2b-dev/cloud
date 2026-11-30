@@ -185,7 +185,61 @@ const tableHeights = (tab: Page) =>
     ),
   );
 
+/**
+ * QA round 27 (#4799): a detail's values stand in the regular weight and in the text colour, a state as its coloured dot
+ * and its word, a figure with a problem tone in that tone, and a figure's note under its value. Read in the page.
+ */
+const qaFacts = () => {
+  const style = (element: Element) => getComputedStyle(element);
+  const values = [...document.querySelectorAll(".cb-det dd")];
+  const plain = values.filter((value) => !value.querySelector('[data-k2-part="Chip"]'));
+  const chip = document.querySelector('.cb-det [data-k2-part="Chip"]')!;
+  const dot = chip.querySelector("[data-status]")!;
+  const cells = [...document.querySelectorAll(".cb-stat")];
+  const value = (cell: Element) => cell.querySelector(".v")!;
+  const note = cells[1]!.querySelector(".o")!;
+  const probe = document.createElement("span");
+  probe.style.color = "var(--k2-warn-ink)";
+  document.querySelector(".cb-stats")!.append(probe);
+  const warnInk = style(probe).color;
+  probe.remove();
+  return {
+    weights: [...new Set(plain.map((element) => style(element).fontWeight))],
+    plainColour: [...new Set(plain.map((element) => style(element).color))].length,
+    textColour: style(plain[0]!).color,
+    state: {
+      word: chip.textContent?.trim(),
+      dot: dot.getBoundingClientRect().width > 0 && style(dot).backgroundColor !== "rgba(0, 0, 0, 0)",
+      colour: style(chip).color,
+    },
+    open: style(value(cells[2]!)).color === warnInk,
+    brutto: style(value(cells[0]!)).color === warnInk,
+    note: { text: note.textContent, under: note.getBoundingClientRect().top >= value(cells[1]!).getBoundingClientRect().bottom },
+  };
+};
+type QaFacts = ReturnType<typeof qaFacts>;
+const expectQaFacts = (look: QaFacts) => {
+  expect(look.weights).toEqual(["400"]);
+  expect(look.plainColour).toBe(1);
+  expect(look.state.word).toBe("Überfällig");
+  expect(look.state.dot).toBe(true);
+  expect(look.state.colour).not.toBe(look.textColour);
+  expect(look.open).toBe(true);
+  expect(look.brutto).toBe(false);
+  expect(look.note).toEqual({ text: "Anzahlung 15.10.", under: true });
+};
+
 describe("BlockTree", () => {
+  // The same record in a conversation (v24 panels): the same four facts.
+  test("the record in a conversation keeps regular values, a state as dot and word, the problem tone and the note", async () => {
+    const tab = await open(scenes.find((entry) => entry.name === "09-datensatz-grids")!, 1440);
+    try {
+      expectQaFacts(await tab.evaluate(qaFacts));
+    } finally {
+      await tab.close();
+    }
+  });
+
   // The search preview of the approved mockup: figures in one framed strip, fields in a framed panel with their label
   // column, all on v2's type roles, whole and uncut, beside the dialog's list (724 px at 1440) and on the phone (390 px).
   for (const [width, column] of [
@@ -229,6 +283,7 @@ describe("BlockTree", () => {
         // one label column: 14 px inset, 132 px and the gap beside the list, 104 px on the phone
         expect(new Set(look.labels)).toEqual(new Set([column === 724 ? 158 : 130]));
         expect(look.lines).toEqual(["0px", ...Array.from({ length: 6 }, () => "1px")]);
+        expectQaFacts(await tab.evaluate(qaFacts));
         const shots = process.env.CAPBLOCKS_SHOTS;
         if (shots) {
           mkdirSync(shots, { recursive: true });
