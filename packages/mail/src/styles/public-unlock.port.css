@@ -1,0 +1,108 @@
+/* PORT of cloud-dev/w4-grids-home v3, section p-pubform (the visitor frame of a public form, as Grids ports it in
+   #4345): the head with its 40 px sign, the one field under it and the one action across the column. Mail uses it for
+   the page before a password-protected attachment downloads; the page stands in `MinimalLayout measure="task"`, so
+   the column is the mockup's narrow (390) frame at every width. Every value maps to an @k2b/ui v2 token where one
+   exists; the rest keep the mockup's number. It only reads tokens and never names a v2 class. Scope: `.mp-pub`. */
+
+.mp-pub {
+  container: mp-pub / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.mp-pub :where(h1, p) {
+  margin: 0;
+}
+
+/* the top, in the Workspace's head: the installation's name, and how the link reached the visitor (the phone keeps the
+   name alone); a long name ends in an ellipsis */
+.mp-pub-org,
+.mp-pub-via {
+  min-width: 0;
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+/* the name gives way, as the head's own title does (the Inline keeps its parts at their size otherwise) */
+[data-k2-part="Bar"] [data-k2-part="Inline"] > .mp-pub-org {
+  flex: 0 1 auto;
+}
+.mp-pub-org {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.mp-pub-via {
+  flex: none;
+  color: var(--k2-muted);
+}
+@media (width < 480px) {
+  .mp-pub-via {
+    display: none;
+  }
+}
+
+.mp-pub-col {
+  padding: 24px 24px 28px;
+}
+.mp-pub-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.mp-pub-head > div {
+  min-width: 0;
+  flex: 1;
+}
+.mp-pub-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  font-size: 21px;
+  color: var(--k2-app-text);
+  background: var(--k2-app-tint);
+}
+.mp-pub-head h1 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.mp-pub-head p {
+  margin-top: 3px;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+}
+
+/* the password, then the one action across the column and what follows it */
+.mp-pub-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  margin-top: 24px;
+}
+.mp-pub-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: 6px;
+}
+.mp-pub-note {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* the phone: the column on the window's text edge, the sign a step smaller */
+@container mp-pub (width < 480px) {
+  .mp-pub-col {
+    padding: 20px 16px 28px;
+  }
+  .mp-pub-mark {
+    width: 36px;
+    height: 36px;
+    font-size: 19px;
+  }
+}

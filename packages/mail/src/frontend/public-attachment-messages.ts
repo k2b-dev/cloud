@@ -5,7 +5,9 @@ export const publicAttachmentMessages = i18n.define({
   messages: {
     en: {
       title: "Download attachment",
-      attachment: "Attachment",
+      attachment: "Protected attachment",
+      sharedThrough: "· an attachment of an email",
+      afterUnlock: "The download starts right after.",
       instructions: "Enter the password supplied by the sender.",
       password: "Password",
       unlock: "Unlock download",
@@ -15,7 +17,9 @@ export const publicAttachmentMessages = i18n.define({
     },
     de: {
       title: "Anhang herunterladen",
-      attachment: "Anhang",
+      attachment: "Geschützter Anhang",
+      sharedThrough: "· Anhang einer E-Mail",
+      afterUnlock: "Danach startet der Download.",
       instructions: "Gib das Passwort ein, das du vom Absender erhalten hast.",
       password: "Passwort",
       unlock: "Download freigeben",
