@@ -95,8 +95,13 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
     const body = WidgetResponseSchema.parse(await response.json());
     expect(body.title).toBe(`Today · ${first.name}`);
     expect(body.href).toBe(`/app/spaces/${first.shortId}`);
-    expect(body.blocks).toHaveLength(1);
-    const list = body.blocks[0]!;
+    // a large widget draws its day above the list: the event starts now, so it stands in the bar and is the current row
+    expect(body.blocks.map((block) => block.kind)).toEqual(["timeline", "list"]);
+    const day = body.blocks[0]!;
+    if (day.kind !== "timeline") throw new Error("Expected today's day bar");
+    expect(day.spans.map((span) => span.label)).toEqual([`${first.name} event`]);
+    expect(body.headline).toBe("1 appointment today");
+    const list = body.blocks[1]!;
     expect(list.kind).toBe("list");
     if (list.kind !== "list") throw new Error("Expected today's list");
     expect(list.items.map((item) => item.sub)).toEqual([first.name, first.name]);

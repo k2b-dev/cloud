@@ -1,0 +1,123 @@
+/* PORT (29.11., mockup-port standard): Gustav's settings, from the approved mockup cloud-dev/v2-assistant-mockup v2,
+   screen 4 (taste.css `.mark.solid`, `.toggle`, `.field`, `.rows`, `.r`). The head and the sections are the Project's
+   port (`project.port.css`: `.gp-*`, `.gs-*`); this file adds what only the settings have: the solid mark, the
+   switch (32 × 18 px in Gustav's tone), the memories' search and rows. Scope: `.gp .gs`. */
+
+.gp .gp-solid {
+  color: var(--k2-white);
+  background: var(--k2-app, var(--k2-blue));
+}
+
+.gs .gs-inline {
+  display: inline;
+  margin-right: 8px;
+}
+.gs .gs-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gs .gs-main--line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.gs .gs-main--line .gs-nm {
+  min-width: 0;
+}
+.gs .gs-main--line .gs-meta {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ── the switch (taste.css .toggle; on: Gustav's tone) ── */
+.gs .gs-toggle {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--k2-n300);
+  cursor: pointer;
+}
+.gs .gs-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--k2-white);
+  transition: left 0.12s ease;
+}
+.gs .gs-toggle[aria-checked="true"] {
+  background: var(--k2-app, var(--k2-blue));
+}
+.gs .gs-toggle[aria-checked="true"]::after {
+  left: 16px;
+}
+.gs .gs-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gs .gs-toggle:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs .gs-toggle::after {
+    transition: none;
+  }
+}
+
+/* ── the memories: search, then rows with their sign and their deeds ── */
+.gs .gs-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-n400);
+}
+.gs .gs-search:focus-within {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 16%, transparent);
+}
+.gs .gs-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: var(--k2-t-row);
+  color: var(--k2-n950);
+}
+.gs .gs-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 16px;
+  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
+}
+.gs .gs-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@container gp (max-width: 600px) {
+  .gs .gs-main--line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+}

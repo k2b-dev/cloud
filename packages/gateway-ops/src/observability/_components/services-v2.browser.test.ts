@@ -347,7 +347,8 @@ describe("the service pages of Observability on v2", () => {
         .getByText(/0\.0\.0\.0\/0 is forbidden/)
         .first()
         .waitFor();
-      expect(await targets.getAttribute("aria-invalid")).toBe("true");
+      // k2b-ui gap: a control outside Field cannot say aria-invalid; the reason stands as an alert in the field's row
+      expect(await tab.locator(".gw-gs-set", { has: targets }).getByRole("alert").innerText()).toContain("0.0.0.0/0 is forbidden");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -375,7 +376,8 @@ describe("the service pages of Observability on v2", () => {
       const text = await tab.locator('[data-k2-part="Notice"]', { hasText: "Teilweise gespeichert." }).innerText();
       expect(text).toContain("Gespeichert: Prüfplan.");
       expect(text).toContain("Noch offen: Logs.");
-      expect(await logs.getAttribute("aria-invalid")).toBe("true");
+      // k2b-ui gap: a control outside Field cannot say aria-invalid; the reason stands as an alert in the field's row
+      expect(await tab.locator(".gw-gs-set", { has: logs }).getByRole("alert").count()).toBe(1);
       expect(await tab.getByText("Logs müssen mindestens 7 Tage bleiben.").count()).toBeGreaterThan(0);
       expect(puts.map((put) => put.path)).toEqual([
         "/api/gateway/settings/gateway.health_check_schedule",

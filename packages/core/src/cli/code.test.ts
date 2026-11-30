@@ -1235,7 +1235,7 @@ const reviewFixture: CodeReview = {
   activeVersion: null,
   contentTrust: "untrusted_data",
 };
-test("review show preserves the exact JSON contract and exit codes for all eight states", async () => {
+test("review show preserves the exact JSON contract and exit codes for all nine states", async () => {
   const { directory } = await project();
   for (const [status, exit] of [
     ["not_required", 0],
@@ -1243,6 +1243,7 @@ test("review show preserves the exact JSON contract and exit codes for all eight
     ["approved", 0],
     ["changes_requested", 10],
     ["rejected", 11],
+    ["revoked", 11],
     ["withdrawn", 12],
     ["superseded", 12],
     ["expired", 12],
@@ -1265,6 +1266,16 @@ test("review show uses --version and prints the author, line comments, retained 
   expect(run.printed.join("\n")).toContain("code.ts:12  Use the approved destination.");
   expect(run.printed.join("\n")).toContain("Version 4 bleibt eingeschaltet.");
   expect(run.printed.join("\n")).toContain("Jana Probe");
+  expect(run.printed.join("\n")).toContain("eine neue Version einreichen");
+});
+test("review show names revoked approval and asks for a new version", async () => {
+  const { directory } = await project();
+  const run = context(["review", "show", directory], {}, "text", () =>
+    Response.json({ ...reviewFixture, status: "revoked", message: null, comments: [], activeVersion: { id: uuid, number: 5 } }),
+  );
+  expect(await code.run(run.ctx)).toBe(11);
+  expect(run.printed.join("\n")).toContain("Freigabe widerrufen");
+  expect(run.printed.join("\n")).toContain("Die Automation bleibt aus.");
   expect(run.printed.join("\n")).toContain("eine neue Version einreichen");
 });
 test("review wait reports a terminal decision through the held request and Ctrl+C cancels only waiting", async () => {

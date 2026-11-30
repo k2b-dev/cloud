@@ -38,6 +38,7 @@ export async function readCodeReview(
         expires_at: Date | null;
         unexpired: boolean | null;
         withdrawn: boolean;
+        revoked: boolean;
         outcome: "approved" | "changes_requested" | "rejected" | null;
         comment: string | null;
         decided_by: string | null;
@@ -47,6 +48,7 @@ export async function readCodeReview(
       }[]
     >`SELECT v.number,s.approval_id,s.origin,r.status,r.expires_at,(r.expires_at>now()) AS unexpired,
       EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=v.id) AS revoked,
       d.outcome,d.comment,d.decided_by,d.decided_at,COALESCE(NULLIF(u.display_name,''),u.uid) AS name,u.avatar_hash,
       a.id AS active_id,a.number AS active_number
       FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id JOIN code.codes c ON c.id=s.code_id
@@ -72,16 +74,18 @@ export async function readCodeReview(
       codeId: input.codeId,
       versionId: input.versionId,
       number: row.number,
-      status: row.withdrawn
-        ? "withdrawn"
-        : (row.outcome ??
-          (!row.approval_id
-            ? "not_required"
-            : row.status === "pending" && row.unexpired
-              ? "pending"
-              : row.status === "cancelled"
-                ? "superseded"
-                : "expired")),
+      status: row.revoked
+        ? "revoked"
+        : row.withdrawn
+          ? "withdrawn"
+          : (row.outcome ??
+            (!row.approval_id
+              ? "not_required"
+              : row.status === "pending" && row.unexpired
+                ? "pending"
+                : row.status === "cancelled"
+                  ? "superseded"
+                  : "expired")),
       origin: CodeSubmissionOriginSchema.parse(row.origin),
       changesRequestedEffect: codeReviewFollowUp(CodeSubmissionOriginSchema.parse(row.origin), context.locale ?? "en"),
       approvalId: row.approval_id,

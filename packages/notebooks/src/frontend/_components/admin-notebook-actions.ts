@@ -1,4 +1,4 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { confirm, type ShowToast } from "@k2b/ui/v2";

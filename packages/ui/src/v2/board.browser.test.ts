@@ -85,6 +85,27 @@ test("1440: four columns, rows of 172 px; small one column, medium two, large tw
   });
 });
 
+for (const width of [1024, 1440, 1920]) {
+  test(`${width}: a tile of one row height holds three one-line rows with their deeds, as the mockup's 38 px rows, without scrolling`, async () => {
+    await withPage({ width }, async (page) => {
+      const bodies = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-board-body")].map((body) => ({
+          tile: body.closest<HTMLElement>(".k2-board-tile")?.dataset.k2BoardTile,
+          overflow: body.scrollHeight - body.clientHeight,
+        })),
+      );
+      expect(bodies.filter((body) => body.overflow > 0)).toEqual([]);
+      const rows = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-k2-board-tile="requests"] .k2-row')].map((row) =>
+          Math.round(row.getBoundingClientRect().height),
+        ),
+      );
+      expect(rows.length).toBe(3);
+      expect(rows.every((height) => height <= 39)).toBe(true);
+    });
+  });
+}
+
 test("390: 16 px around, medium and large the whole width, two small side by side, each as high as its content", async () => {
   await withPage({ width: 390 }, async (page) => {
     const tiles = await boxes(page);

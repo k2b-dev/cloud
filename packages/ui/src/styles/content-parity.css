@@ -3697,9 +3697,11 @@
   transform: scale(1.03);
 }
 
+/* The now line is the one thing above the entries (maintainer, grids-v2-neu v11): the hour lines lie behind the opaque
+   entries, the now line in front of them, also of one that holds the focus (z-index 5). */
 .k2b-ui .k2b-calendar-now {
   position: absolute;
-  z-index: 1;
+  z-index: 6;
   right: 0;
   left: calc(var(--k2b-calendar-inset-start, 0px) - 0.25rem);
   height: 2px;

@@ -69,6 +69,8 @@ export type DashboardAppSummary = {
   description: string;
   /** The app's `nav.badge` route, so the app grid opened here shows the same counts as the shell's. */
   badge?: string;
+  /** The app's declared accent (`#rrggbb`): the colour of a shortcut's mark. */
+  accent?: string;
 };
 
 export type DashboardLegalLink = {

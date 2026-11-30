@@ -292,6 +292,12 @@ the app's accent, and `--k2-app-ink` is its nearest tone that keeps 4.5:1 on
 the v2 surface and tint in each theme. The shell around it stays v1. Use it only on
 a page whose content is built with `@k2b/ui/v2`.
 
+`surface={false}` leaves out the content card: the page's content stands on the
+page background itself, on a signed-in phone too, where the card under the
+title row goes. Use it for a page of tiles that are cards of their own, such as
+the start page, together with `Workspace plain`; a page with lists, tables or a
+reader keeps its card.
+
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
 search, help and the app menu beside it. The content starts at the top, and the

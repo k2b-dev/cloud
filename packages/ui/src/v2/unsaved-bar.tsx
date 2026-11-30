@@ -50,8 +50,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung nicht gespeichert · Verwerfen ·
  * Speichern", light with a warning dot, at
  * the bottom of its pane, in the middle; on the phone across the pane, above the safe area. It is there while the
- * draft differs from what is stored, renders nothing otherwise (also on the server), and stands at the end of the
- * pane's column, so it covers no last row and nothing moves when it comes. Put it last in the `Pane` of the form.
+ * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
+ * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
+ * nothing moves when it comes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason.
  * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.

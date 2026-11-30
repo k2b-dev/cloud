@@ -1,0 +1,86 @@
+/* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/core-admin-v2-settings v2, "Grundeinstellungen ›
+   Allgemein": sections with a quiet head and a quiet line, setting rows with the name and its hint on the left and the
+   control at a fixed width on the right; under 640 px of room the control goes under its name. Values map to @k2b/ui
+   v2 tokens where one exists. Mockup numbers without a token: the rows at most 760 px wide, the control column 300 px, the gap 24 px, the section
+   padding 28/24 px, the row padding 10 px. Scope: `.wx-admin`, inside the screen's Canvas; it reads tokens and never
+   names a v2 class. */
+
+.wx-admin {
+  container: wx-admin / inline-size;
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+.wx-admin :where(h3, p) {
+  margin: 0;
+}
+.wx-ad-sec {
+  padding: 28px var(--k2-edge) 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+/* the rows keep the mockup's column width (its settings stand beside a side column): name and value stay near each
+   other in a wide pane, while the section's line still reaches the edges */
+.wx-ad-sec > * {
+  max-width: 760px;
+}
+.wx-ad-sec:last-child {
+  border-bottom: 0;
+}
+.wx-ad-sec > h3 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.wx-ad-lead {
+  margin-top: 4px;
+  font: var(--k2-t-row);
+  color: var(--k2-n600);
+}
+.wx-ad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  column-gap: 24px;
+  padding: 10px 0;
+}
+.wx-ad-lead + .wx-ad-row {
+  margin-top: 8px;
+}
+.wx-ad-name > b {
+  display: block;
+  font: var(--k2-t-body);
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.wx-ad-name > p {
+  margin-top: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+}
+.wx-ad-value {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: var(--k2-h-control);
+  justify-content: center;
+}
+.wx-ad-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.wx-ad-error {
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+
+/* ── the phone and narrow panes: the control under its name, at full width ── */
+@container wx-admin (max-width: 640px) {
+  .wx-ad-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .wx-ad-value {
+    min-height: 0;
+  }
+}
