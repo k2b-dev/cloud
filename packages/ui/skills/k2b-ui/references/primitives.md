@@ -163,7 +163,10 @@ pane; `Workspace primary` never confirms a dialog.
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
-from the place: 56 as a head, 52 as a status row, 40 inside a pane. Put
+from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
+controls take their size from it too: 28 px inside a pane (also a bar in
+markup ported from a mockup, such as a head's edge row with "‹ ›"), with
+a hit area of 44 px on a touch screen; there is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it

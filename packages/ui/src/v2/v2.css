@@ -4486,6 +4486,18 @@
 }
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
+/* A button a bar makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around it, the
+   button and what stands beside it stay where they are. Bars only: a row's deed has its own way on the phone. */
+@media (any-pointer: coarse) {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"]) {
+    position: relative;
+  }
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"])::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line) .k2-btn:not([data-variant="text"]) {
   height: var(--k2-h-control-small);
   padding: 0 8px;
