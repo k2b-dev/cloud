@@ -84,6 +84,13 @@ export function approvalReason(r: CodeReviewMessages, detail: CodeAdminApprovalD
   return r.reason({ rows, policy: groups.length ? r.policyGroups({ groups: groups.join(", ") }) : r.policyDefault });
 }
 
+/** Only which rule asks for an admin, for the review page's "Why you decide" under which each row follows. */
+export function approvalPolicy(r: CodeReviewMessages, detail: Pick<CodeAdminApprovalDetail, "why">): string {
+  if (!detail.why.length) return r.reasonNone;
+  const groups = [...new Set(detail.why.flatMap((row) => (row.source === "default" ? [] : row.groups)))];
+  return r.policyLine({ policy: groups.length ? r.policyGroups({ groups: groups.join(", ") }) : r.policyDefault });
+}
+
 export const statusText = (t: CodeAdminMessages, code: Pick<CodeAdminCode, "status" | "pauseReason">) =>
   code.status === "paused" && code.pauseReason === "revoked"
     ? t.pausedRevoked

@@ -1,14 +1,14 @@
 import { formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Avatar, Bar, Button, Chip, Icon, Inline, Menu, Pane, StatusRow, Table, Tabs, Text, useLocale } from "@k2b/ui/v2";
-import { type JSX, Show } from "solid-js";
+import { Avatar, Bar, Button, Canvas, Pane, Tabs, Text, useLocale } from "@k2b/ui/v2";
+import { For, type JSX, Show } from "solid-js";
 import type { CodeAdminApproval, CodeAdminApprovalDetail, CodeAdminDecided, CodeAdminSummary } from "../../../code/admin";
-import StateWord from "../_area/StateWord";
 import { codeAreaHref } from "./area";
-import { approvalReason, type CodeScreenBase, type Loaded, ok, ownerLabel } from "./data";
+import { approvalPolicy, approvalReason, type CodeScreenBase, type Loaded, ok, ownerLabel } from "./data";
 import { LoadFailed, Missing, useCodeText } from "./parts";
-import { type CodeReviewProps, type CodeReviewTab, createCodeReview, ReviewBody, ReviewDialog, reviewMenu } from "./review";
+import { type CodeReviewProps, type CodeReviewTab, createCodeReview, ReviewDialog } from "./review";
 import { type CodeReviewMessages, codeReviewMessages } from "./review-messages";
+import { ReviewQuestion, ReviewSections, rowIcon } from "./review-page";
 
 export type ApprovalsScreenProps = CodeScreenBase & {
   summary: Loaded<CodeAdminSummary>;
@@ -16,19 +16,6 @@ export type ApprovalsScreenProps = CodeScreenBase & {
   decided: Loaded<CodeAdminDecided[]>;
   approval: Loaded<CodeAdminApprovalDetail>;
 };
-
-/** The sign of the policy row that asks for an admin, before its name. */
-const reasonIcon = (row: string): string =>
-  ({
-    silent_shared: "eye",
-    internet: "world",
-    ai: "sparkles",
-    public_routes: "world-www",
-    owner_data: "users",
-    silent_draft: "pencil",
-    silent_you: "user",
-    read: "book",
-  })[row] ?? "lock";
 
 /** The review of one version, from the server's read model and the list it was opened from. */
 export function reviewProps(
@@ -74,6 +61,10 @@ export function reviewProps(
         }
       : null,
     reason: approvalReason(r, detail),
+    reasonPolicy: approvalPolicy(r, detail),
+    why: detail.why,
+    runsAs: owned,
+    ai: detail.ai,
     readModel: detail.readModel ?? null,
     explanation: detail.explanation,
     activeVersion: detail.activeVersion?.number ?? null,
@@ -105,9 +96,12 @@ export function reviewProps(
 }
 
 /**
- * Freigaben on v2, the hero of Code: how many versions wait, the waiting ones as a dense table (what, who, whose, what
- * it asks for, since when), and the open review beside it in the address with its views Overview, Code and Changes.
- * Decided versions are the second tab of the head.
+ * Freigaben on v2, ported from the approved mockup cloud-dev/code-admin v13 (`#approvals`, `#decided`, `#approval`):
+ * Open and Decided as the list's own views; each waiting version as one entry with the person who submitted it, whose
+ * it is and what it asks for; the open review beside it as a page: the question, its views with the way to the other
+ * approvals, why an admin decides, everything it may do, and the decisions at its foot. Styles:
+ * `styles/code-approvals.port.css` (`.ca`). Not built: "Freigabe zurücknehmen" (#4884) and the reason row for own
+ * scripts in pages, which comes with the Code HTML pages (#4793).
  */
 export default function ApprovalsScreen(props: ApprovalsScreenProps) {
   const t = useCodeText();
@@ -149,172 +143,28 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
       next: at(list[index + 1]),
     };
   };
-
-  const waitingTable = () => (
-    <Table
-      label={t().approvals}
-      rows={waiting}
-      rowKey={(entry) => entry.versionId}
-      current={query.id}
-      open={(entry) => ({ href: codeAreaHref({ sec: "approvals", id: entry.versionId, after: query.after }) })}
-      empty={{
-        icon: "mood-check",
-        text: rt().emptyTitle,
-        action: { label: t().viewPolicy, icon: "table-options", href: codeAreaHref({ sec: "policy" }) },
-      }}
-      phone={(entry) => ({
-        // slot for #4208/#4223 (DP): the automation's mark leads the phone row
-        lines: [
-          entry.title,
-          [entry.author.name ?? t().unknownAuthor, entry.reason ? t().rowLabel({ row: entry.reason.row }) : null, ago(entry.submittedAt)]
-            .filter(Boolean)
-            .join(" · "),
-        ],
-      })}
-      // the columns fit beside the admin bar at 1024; the last one takes what is left on a larger screen
-      columns={[
-        {
-          title: t().automation,
-          width: { min: 180, default: 200 },
-          // slot for #4208/#4223 (DP): Column mark, the Code sign "code" in the colour of the app it belongs to (else CODE_COLOR)
-          cell: (entry): JSX.Element => (
-            <>
-              {entry.title}{" "}
-              <Text type="meta" muted>
-                {entry.stat.first ? rt().versionFirst({ n: entry.number }) : rt().version({ n: entry.number })}
-              </Text>
-            </>
-          ),
-        },
-        {
-          title: t().submitter,
-          width: { min: 120, default: 140 },
-          drop: true,
-          // slot for #4208/#4223 (DP): Column avatar of the submitter (it replaces the Avatar in the cell)
-          cell: (entry) => (
-            <Inline>
-              <Avatar name={entry.author.name ?? t().unknownAuthor} decorative />
-              {entry.author.name ?? t().unknownAuthor}
-            </Inline>
-          ),
-        },
-        ...(open
-          ? []
-          : [
-              {
-                title: t().belongsTo,
-                width: { min: 120, default: 140 },
-                drop: true,
-                cell: (entry: CodeAdminApproval) => ownerOf(entry),
-              },
-            ]),
-        {
-          title: t().waitingSince,
-          ...(open ? {} : { width: { min: 110, default: 120 } }),
-          drop: true,
-          cell: (entry: CodeAdminApproval) => ago(entry.submittedAt),
-        },
-        ...(open
-          ? []
-          : [
-              {
-                // what the version asks the admin for: the sign of its policy row and the change in words
-                title: t().asksFor,
-                drop: true,
-                cell: (entry: CodeAdminApproval): JSX.Element => (
-                  <Text>
-                    <Icon
-                      name={reasonIcon(entry.reason?.row ?? "")}
-                      label={entry.reason ? t().rowLabel({ row: entry.reason.row }) : undefined}
-                    />{" "}
-                    {entry.mainChange ?? (entry.reason ? t().rowLabel({ row: entry.reason.row }) : "")}
-                  </Text>
-                ),
-              },
-            ]),
-      ]}
-    />
-  );
-  const outcome = (entry: CodeAdminDecided): JSX.Element => {
-    const who = entry.mine ? rt().you : (entry.decidedBy ?? t().unknownAuthor);
-    return entry.outcome === "approved" ? (
-      <StateWord>{rt().approvedBy({ who })}</StateWord>
-    ) : entry.outcome === "changes_requested" ? (
-      <Chip status="warn">{rt().changesBy({ who })}</Chip>
-    ) : (
-      <StateWord muted>{rt().rejectedBy({ who })}</StateWord>
-    );
-  };
-  const decidedTable = () => (
-    <Table
-      label={t().decided}
-      rows={decided}
-      rowKey={(entry) => entry.versionId}
-      current={query.id}
-      open={(entry) => ({ href: codeAreaHref({ sec: "approvals", id: entry.versionId }) })}
-      empty={{ icon: "history", text: rt().emptyDecided }}
-      phone={(entry) => ({
-        // slot for #4208/#4223 (DP): the automation's mark leads the phone row
-        lines: [entry.title, `${rt().version({ n: entry.number })} · ${ago(entry.decidedAt)}`],
-        marks: entry.outcome === "changes_requested" ? <Chip status="warn">{rt().statusChanges}</Chip> : undefined,
-      })}
-      columns={[
-        {
-          title: t().automation,
-          width: { min: 160, default: 200 },
-          // slot for #4208/#4223 (DP): Column mark, the Code sign "code" in the colour of the app it belongs to (else CODE_COLOR)
-          cell: (entry): JSX.Element => (
-            <>
-              {entry.title}{" "}
-              <Text type="meta" muted>
-                {rt().version({ n: entry.number })}
-              </Text>
-            </>
-          ),
-        },
-        ...(open
-          ? []
-          : [
-              {
-                title: t().submitter,
-                width: { min: 120, default: 140 },
-                drop: true,
-                // slot for #4208/#4223 (DP): Column avatar of the submitter (it replaces the Avatar in the cell)
-                cell: (entry: CodeAdminDecided) => (
-                  <Inline>
-                    <Avatar name={entry.author.name ?? t().unknownAuthor} decorative />
-                    {entry.author.name ?? t().unknownAuthor}
-                  </Inline>
-                ),
-              },
-            ]),
-        { title: t().decision, width: { min: 180, default: 240 }, drop: true, cell: outcome },
-        { title: t().decidedAt, drop: true, cell: (entry) => ago(entry.decidedAt) },
-      ]}
-    />
-  );
   const oldest = () =>
     waiting.reduce<string | null>((first, entry) => (!first || entry.submittedAt < first ? entry.submittedAt : first), null);
-  const lead = () => {
-    if (decidedList) return t().decidedLead({ n: decided.length });
-    const n = summary?.approvals ?? waiting.length;
-    return n ? t().nWaiting({ n }) : t().nothingWaits;
-  };
-  const list = () => {
-    const loaded = decidedList ? props.decided : props.approvals;
-    if (!ok(loaded)) return <LoadFailed />;
-    return decidedList ? decidedTable() : waitingTable();
+  const decidedLine = (entry: CodeAdminDecided) => {
+    const who = entry.mine ? rt().you : (entry.decidedBy ?? t().unknownAuthor);
+    const word =
+      entry.outcome === "approved"
+        ? rt().approvedBy({ who })
+        : entry.outcome === "changes_requested"
+          ? rt().changesBy({ who })
+          : rt().rejectedBy({ who });
+    return `${word} · ${ago(entry.decidedAt)}`;
   };
   const reviewPane = (): JSX.Element => {
     if (!query.id) return undefined;
-    const back = { label: t().approvals, href: listHref() };
+    const back = { label: decidedList ? t().decided : t().approvals, href: listHref() };
     if (!review)
       return (
         <Pane
           detail
           label={t().approvals}
           back={back}
-          head={<Bar end={<Button variant="ghost" icon="x" label={rt().close} href={listHref()} />} />}
+          head={<Bar end={<Button variant="ghost" icon="x" label={rt().close} href={listHref()} closes />} />}
         >
           <Show when={props.approval === "missing"} fallback={<LoadFailed />}>
             <Missing text={t().closedTitle} back={{ sec: "approvals" }} />
@@ -322,55 +172,181 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
         </Pane>
       );
     const p = review.props;
+    const at = position();
     return (
       <Pane
         detail
+        ownHead
         label={rt().headTitle({ title: p.title, n: p.number })}
         back={back}
         scrollKey="admin-code-review"
         head={
+          <Canvas label={rt().headTitle({ title: p.title, n: p.number })}>
+            <ReviewQuestion review={review} codeHref={codeAreaHref({ sec: "code", id: p.codeId })} />
+          </Canvas>
+        }
+        // the views of the review and the way to the other approvals, under the question (mockup tab bar)
+        status={
           <Bar
-            start={
-              // slot for #4208/#4223 (DP): the tinted object head (ObjectHead, #4360) with the automation's mark; the name stands in
-              <Text type="body" weight="strong">
-                {p.title}
-              </Text>
-            }
+            start={<Tabs label={rt().tabsLabel} items={review.tabs()} />}
             end={
-              // the decisions stand in the approval card of the pane; the head keeps the way to the other ones
-              <>
-                <Show when={position()}>{(at) => <Menu label={rt().moreApprovals} items={reviewMenu(rt(), at())} />}</Show>
-                <Button variant="ghost" icon="x" label={rt().close} href={p.listHref} />
-              </>
+              <Show when={at}>
+                {(where) => (
+                  <>
+                    <Text type="meta" muted>
+                      {rt().position({ i: where().index + 1, n: where().total })}
+                    </Text>
+                    <Button
+                      variant="ghost"
+                      icon="chevron-up"
+                      label={rt().previous}
+                      href={where().previous ?? undefined}
+                      disabled={!where().previous}
+                    />
+                    <Button
+                      variant="ghost"
+                      icon="chevron-down"
+                      label={rt().next}
+                      href={where().next ?? undefined}
+                      disabled={!where().next}
+                    />
+                  </>
+                )}
+              </Show>
             }
           />
         }
-        // the views of the review as a bar of their own under the head, on the text edge
-        status={<Bar start={<Tabs label={rt().tabsLabel} items={review.tabs()} />} />}
       >
-        <ReviewBody review={review} />
+        <Canvas label={rt().headTitle({ title: p.title, n: p.number })} height="fill">
+          <ReviewSections review={review} />
+        </Canvas>
       </Pane>
     );
   };
-  /** The list: the whole width while nothing is open, beside the open review at its own width (rule 5). */
+  /** The list with its two views as its own tab bar (mockup `.bar.tabbar`: above the list, not across the review). */
   const listPane = () => (
     <Pane
       label={decidedList ? t().decided : t().approvals}
-      width={open ? { min: 360, default: 480 } : undefined}
+      width={open ? { min: 360, default: 380 } : undefined}
       scrollKey="admin-code-approvals"
-      status={
-        // k2b-ui gap: Hero figure (#4360): "4 Freigaben warten" in type 30 in the Code colour; StatusRow now
-        <StatusRow
-          lead={lead()}
-          facts={[
-            ...(!decidedList && oldest() ? [{ before: t().oldestWaits, value: ago(oldest()!) }] : []),
-            // the admin bar counts waiting approvals and open reports together; the reports are named here
-            ...(summary?.reports ? [{ value: summary.reports, after: t().openReports({ n: summary.reports }) }] : []),
-          ]}
-        />
-      }
     >
-      {list()}
+      <Canvas label={decidedList ? t().decided : t().approvals}>
+        <div class="ca">
+          <nav class="ca-tabbar" aria-label={t().approvals}>
+            <div class="ca-btabs">
+              <a href={codeAreaHref({ sec: "approvals" })} aria-current={decidedList ? undefined : "page"}>
+                {rt().tabOpen}
+                <Show when={summary?.approvals}>{(n) => <span class="ca-c">{n()}</span>}</Show>
+              </a>
+              <a href={codeAreaHref({ sec: "approvals", tab: "decided" })} aria-current={decidedList ? "page" : undefined}>
+                {rt().tabDecided}
+              </a>
+            </div>
+          </nav>
+          <Show when={ok(decidedList ? props.decided : props.approvals)} fallback={<LoadFailed />}>
+            <Show
+              when={!decidedList}
+              fallback={
+                <Show
+                  when={decided.length}
+                  fallback={
+                    <div class="ca-empty">
+                      <span class="ca-ic" aria-hidden="true">
+                        <i class="ti ti-history" />
+                      </span>
+                      <p class="ca-t1">{rt().emptyDecided}</p>
+                    </div>
+                  }
+                >
+                  <ul role="list" aria-label={t().decided}>
+                    <For each={decided}>
+                      {(entry) => (
+                        <li>
+                          <a
+                            class="ca-lrow"
+                            href={codeAreaHref({ sec: "approvals", id: entry.versionId })}
+                            aria-current={query.id === entry.versionId ? "page" : undefined}
+                          >
+                            <span class="ca-body">
+                              <span class="ca-t1">
+                                {entry.title} · {rt().version({ n: entry.number })}
+                              </span>
+                              <span class="ca-t2">{decidedLine(entry)}</span>
+                            </span>
+                          </a>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </Show>
+              }
+            >
+              <Show
+                when={waiting.length}
+                fallback={
+                  <div class="ca-empty">
+                    <span class="ca-ic" aria-hidden="true">
+                      <i class="ti ti-inbox" />
+                    </span>
+                    <p class="ca-t1">{rt().emptyTitle}</p>
+                    <Button href={codeAreaHref({ sec: "policy" })} icon="table-options">
+                      {t().viewPolicy}
+                    </Button>
+                  </div>
+                }
+              >
+                <p class="ca-lead">
+                  {[
+                    summary?.approvals ? t().nWaiting({ n: summary.approvals }) : t().nWaiting({ n: waiting.length }),
+                    oldest() ? `${t().oldestWaits} ${ago(oldest()!)}` : null,
+                    // the admin bar counts waiting approvals and open reports together; the reports are named here
+                    summary?.reports ? `${summary.reports} ${t().openReports({ n: summary.reports })}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <ul role="list" aria-label={t().approvals}>
+                  <For each={waiting}>
+                    {(entry) => (
+                      <li>
+                        <a
+                          class="ca-lrow"
+                          href={codeAreaHref({ sec: "approvals", id: entry.versionId, after: query.after })}
+                          aria-current={query.id === entry.versionId ? "page" : undefined}
+                        >
+                          <Avatar name={entry.author.name ?? t().unknownAuthor} decorative />
+                          <span class="ca-body">
+                            <span class="ca-t1">
+                              {entry.title} ·{" "}
+                              {entry.stat.first ? rt().versionFirst({ n: entry.number }) : rt().version({ n: entry.number })}
+                            </span>
+                            <span class="ca-t2">
+                              {entry.author.name ?? t().unknownAuthor} · {ownerOf(entry)}
+                            </span>
+                            <Show when={entry.rows.length}>
+                              <span class="ca-t3">
+                                <For each={entry.rows}>
+                                  {(row) => (
+                                    <span class="ca-ask">
+                                      <i class={`ti ti-${rowIcon(row)}`} aria-hidden="true" />
+                                      {t().rowLabel({ row })}
+                                    </span>
+                                  )}
+                                </For>
+                              </span>
+                            </Show>
+                          </span>
+                          <span class="ca-end">{ago(entry.submittedAt)}</span>
+                        </a>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+            </Show>
+          </Show>
+        </div>
+      </Canvas>
       <Show when={!decidedList && ok(props.approvals) && props.approvals.nextCursor}>
         {(cursor) => <Bar end={<Button href={codeAreaHref({ sec: "approvals", after: cursor() })}>{rt().loadMore}</Button>} />}
       </Show>
@@ -378,35 +354,7 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
   );
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      // a detail column only while a review is open: no empty half (identity rule 5); the code needs room
-      detail={open ? 560 : undefined}
-      detailEmpty={{ icon: "inbox", text: rt().chooseApproval }}
-      head={
-        <Bar
-          start={
-            <Tabs
-              label={t().approvals}
-              items={[
-                {
-                  label: rt().tabOpen,
-                  count: summary?.approvals || undefined,
-                  href: codeAreaHref({ sec: "approvals" }),
-                  current: !decidedList,
-                },
-                { label: rt().tabDecided, href: codeAreaHref({ sec: "approvals", tab: "decided" }), current: decidedList },
-              ]}
-            />
-          }
-          end={
-            <Button variant="text" icon="table-options" href={codeAreaHref({ sec: "policy" })}>
-              {t().viewPolicy}
-            </Button>
-          }
-        />
-      }
-    >
+    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined} detailEmpty={{ icon: "inbox", text: rt().chooseApproval }}>
       {open ? (
         <Pane.Split>
           {listPane()}
