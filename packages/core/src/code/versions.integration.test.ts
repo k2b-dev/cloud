@@ -1073,6 +1073,29 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await expect(revokeCodeVersion(args, context(strangerId))).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await revokeCodeVersion(args, { ...reviewer, requestId })).toEqual({ state: "paused", versionId: version.version.id });
     expect(await findCode(code.id)).toMatchObject({ state: "paused", pauseReason: "revoked", activeVersionId: version.version.id });
+    // Administration › Code takes back an approval through its admin route, which answers like the Action: a repeated
+    // revocation returns the current state, and someone who is no Cloud admin is refused.
+    {
+      const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+      const scope = spyOn(auth, "requireOAuthScope").mockReturnValue(async (_c, next) => next());
+      const authority = spyOn(auth, "getAuthority").mockReturnValue(reviewer.authority);
+      try {
+        const routes = createCodeAdminRoutes();
+        const revoke = () =>
+          routes.request("/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+        const again = await revoke();
+        expect({ status: again.status, data: (await again.json()).data }).toEqual({
+          status: 200,
+          data: { state: "paused", versionId: version.version.id },
+        });
+        authority.mockReturnValue(context(strangerId).authority);
+        expect((await revoke()).status).toBe(403);
+      } finally {
+        authority.mockRestore();
+        scope.mockRestore();
+        role.mockRestore();
+      }
+    }
     expect(
       await sql<
         { state: string; outcome: string; generation: number; lease_expires_at: null }[]

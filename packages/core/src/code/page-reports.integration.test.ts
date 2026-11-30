@@ -183,10 +183,10 @@ databaseSuite()("Code page label card and page reports", () => {
         });
         expect(status).toBe(200);
         // The meter keeps only the start of each statement, so the whole page is pinned: the version statement, which
-        // already joins the owner's name, and for a signed-in person the layout's own screen preference, label or not.
-        expect(statements).toHaveLength(user ? 2 : 1);
+        // already joins the owner's name. The route is plain, a page without the shell, so a signed-in person costs no
+        // shell read either, not even the screen preference (#4889).
+        expect(statements).toHaveLength(1);
         expect(statements[0]).toStartWith("SELECT v.manifest,c.active_version_id,c.owner_kind");
-        if (user) expect(statements[1]).toStartWith("SELECT privacy_timer_seconds AS seconds FROM auth.screen_preferences");
       }
     } finally {
       await meter.close();
