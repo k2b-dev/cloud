@@ -1,0 +1,103 @@
+# The 12/10 bar and the gold references
+
+A mockup is shown to the maintainer only when it clears this bar. "Clean
+but ordinary" is a 9, an MVP, and does not go out. A 12/10 screen is
+visibly clearer than what exists today, carries its app's identity, and
+is as dense as the references below without being busy.
+
+## The bar, point by point
+
+Check each point against your own images before you show anything. One
+miss means it is not ready.
+
+1. **Brief.** A written screen brief: who uses it for what, the three most
+   important things ranked, the eye path, and what 390, 1024, 1440 and
+   1920 px show ([the look](look.md#1-write-the-screen-brief)).
+2. **One hero with real data.** The one figure or statement that answers
+   the screen's question stands first, from data the app really has, with
+   its real trend where one exists. No decoration: no chart that answers
+   nothing.
+3. **Identity.** The app's colour where it means something (hero, the
+   open object's tinted head, the selected row, the active nav entry);
+   every thing has its sign (a mark in its kind's colour, a person's
+   avatar). Grey only where nothing needs a look.
+4. **Density like the references.** Rows of 40, 44 or 52 px, text 13 px,
+   meta 12 px, a 20 px edge (16 on the phone); more information per screen
+   than today. No half-empty pane, no field stretched across a wide page,
+   no card holding a single line.
+5. **Every state, drawn.** Empty (says what comes and how), loading (in
+   the shape of what comes, no spinners), failed (in place, with one way
+   to try again), and the worst case: long names, unbreakable addresses,
+   a thousand rows, huge numbers. Every number on the screen agrees with
+   the state (an empty list has no hero of 6).
+6. **Clean and flat.** 1 px lines in two weights: a stronger line between
+   groups, a quiet line between rows, none under the last row. No box in a
+   box, no shadow except on what floats, no coloured stripe at a box's
+   edge, no gradient. Colour only for state and the one primary action.
+7. **Nothing moves.** A state change, a loaded image or an open menu never
+   shifts the layout; heads and status rows keep their height.
+8. **Every width is designed.** 390 is not the desktop squeezed: one pane
+   at a time, two-line rows, the main action reachable. 1920 uses the room
+   for a second detail column or a context column, never a wider list.
+9. **Real fonts.** Screenshots after `document.fonts.ready`; a mockup in a
+   fallback font is not reviewed.
+
+## The self-review before showing
+
+Put your 1440 and 390 images next to today's version of the screen (the
+production screen, or the current version of the mockup) and next to the
+gold references at the same width. Answer honestly:
+
+- Is it **visibly clearer** than today's version? Can a person see in three
+  seconds what the screen is for and what needs them? If not, it is an MVP:
+  rework it, do not show it.
+- Would a reviewer prefer it to the gold references, or not be able to
+  tell which one was approved first? If they would prefer the reference,
+  name the difference and close it.
+- Rate it: 12 only when every point above holds; clean but ordinary is 9;
+  anything with a broken point is below 9.
+
+## Gold references
+
+Approved mockups that cleared the bar. Copy their rhythm, not their
+content.
+
+### A mailbox: list and open conversation
+
+![Mail mailbox at 1440 px](../images/gold-mail-mailbox-1440.png)
+
+- **The hero answers the question.** "5 brauchen dich heute" with the
+  incoming mail of 14 days as a small chart. That is the first thing the
+  eye lands on, and it is a number the person acts on.
+- **Rows carry identity and only the exceptions.** An avatar in the
+  sender's colour, a bold name for unread mail, a quiet preview, and a
+  word at the end only where it matters ("Wartet 2 T.", "Entwurf").
+- **The open item has a tinted head with facts.** State, assignee, link
+  and tags stand as label and value pairs, with the actions in reach. The
+  AI summary and the internal note are quiet toned boxes, not cards in
+  cards.
+
+### Settings of a policy: rows, a default, a context column
+
+![Code policy settings at 1440 px](../images/gold-code-policy-1440.png)
+
+- **Settings are rows, not a form letter.** The label and a one-line
+  explanation stand on the left, the value on the right at a fixed width
+  as one connected choice. The page reads in seconds.
+- **The default is one connected row of choices with hints.** Exceptions
+  per group are one quiet line with a link, not a second form.
+- **The side column earns its place.** "Zuletzt geändert" says who changed
+  what and when; sections are split by one line, and nothing is boxed.
+
+### A note: room for the content, one floating tool
+
+![A note at 1440 px](../images/gold-notebooks-note-1440.png)
+
+- **Maximum room for the content.** There is no head that only repeats the
+  place: the note starts with its title, and the sidebar shows where you
+  are.
+- **One floating pill instead of toolbars.** Format, mode, who is here
+  and details sit in one pill over the bottom edge, and the text keeps room
+  so its last line never hides under it.
+- **Quiet identity.** The app colour appears only in the active nav entry
+  and in links; tables and checklists read as content, not as chrome.

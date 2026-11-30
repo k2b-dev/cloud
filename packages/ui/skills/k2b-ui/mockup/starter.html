@@ -1,0 +1,217 @@
+<!doctype html>
+<!--
+  Mockup starter for @k2b/ui v2 (works outside any repository).
+  Copy this file, keep its frame and its numbers, replace the content with your screen.
+  - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
+  - States: open the file with #empty, #loading, #failed or #worst; `shoot.mjs` takes every state and width.
+  - Values without a v2 token stay numbers and are listed here: list column 400 px (holds a 60-character title on
+    one line at 13 px), detail facts label 116 px.
+  - A newer token is read with its value as fallback, so the file also works with an older published package.
+  - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
+-->
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup · Anfragen</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/plex.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/tabler.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/v2.css" />
+  <style>
+    /* the app's colour: its ink for text and signs, its tint for the open object's head (on body.k2-ui, so it wins
+       over the package's defaults) */
+    body.k2-ui {
+      --app: #0f766e;
+      --k2-app: var(--app);
+      --k2-app-ink: color-mix(in srgb, var(--app) 88%, var(--k2-ink-mix));
+      --k2-app-tint-mix: color-mix(in srgb, var(--app) 7%, var(--k2-surface));
+      --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
+      --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
+      --line-soft: var(--k2-line-subtle, color-mix(in srgb, var(--k2-line) 55%, var(--k2-surface)));
+      margin: 0;
+      background: var(--k2-canvas);
+      color: var(--k2-text);
+      font: var(--k2-t-row);
+    }
+    * { box-sizing: border-box; }
+    :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
+    ul, ol { list-style: none; margin: 0; padding: 0; }
+    a { color: inherit; text-decoration: none; }
+    .ti { font-size: 16px; line-height: 1; }
+
+    /* ── frame: sidebar, list, detail (Workspace, Nav, Pane) ── */
+    .app { display: grid; grid-template-columns: var(--k2-w-side, 248px) 400px minmax(0, 1fr); height: 100vh; background: var(--k2-surface); }
+    .side { border-right: 1px solid var(--k2-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; font: var(--k2-t-body); font-weight: 600; }
+    .brand .mk { background: var(--app); color: #fff; }
+    .nav-label { padding: 14px 10px 6px; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .nav a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--k2-r-control); color: var(--k2-text-2); }
+    .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
+    .nav a[aria-current] b { color: var(--k2-app-text); }
+
+    /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
+    .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
+      background: color-mix(in srgb, var(--c, var(--k2-n400)) 13%, var(--k2-surface));
+      color: color-mix(in srgb, var(--c, var(--k2-n400)) 88%, var(--k2-ink-mix)); }
+
+    /* ── list pane: the statement that answers the screen's question, then rows ── */
+    .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 14px var(--k2-edge) 12px; border-bottom: 1px solid var(--k2-line); }
+    .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+    .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
+    .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--line-soft); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools .end { margin-left: auto; color: var(--k2-text-2); }
+    .rows { overflow: auto; }
+    .row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px var(--k2-edge); border-top: 1px solid var(--line-soft); }
+    .row:first-child { border-top: 0; }
+    .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
+    .row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .m { grid-column: 2; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .when { justify-self: end; font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .row .st { grid-column: 3; justify-self: end; }
+    .row[aria-current] { background: var(--k2-app-tint); }
+
+    /* a state: a dot and its word; colour only where it asks for something */
+    .st { display: inline-flex; align-items: center; gap: 7px; font: var(--k2-t-meta); white-space: nowrap; }
+    .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
+    .st.warn { color: var(--k2-warn-ink); font-weight: 500; } .st.warn::before { background: var(--k2-warn-dot); }
+    .st.bad { color: var(--k2-bad); font-weight: 500; } .st.bad::before { background: var(--k2-bad-dot); }
+
+    /* ── detail pane: tinted head with three facts, then sections split by one line ── */
+    .detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
+    .ohead { background: var(--k2-app-tint); border-bottom: 1px solid var(--k2-line); padding: 16px var(--k2-edge) 14px; }
+    .ohead-top { display: flex; align-items: center; gap: 12px; }
+    .ohead h1 { font: var(--k2-t-lead); min-width: 0; }
+    .ohead .acts { margin-left: auto; display: flex; gap: 8px; }
+    .ohead .meta { margin-top: 2px; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .facts { display: flex; gap: 32px; margin-top: 12px; }
+    .facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .facts dd { margin-top: 2px; font-weight: 500; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--k2-h-control, 32px); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-line-control, var(--k2-line)); background: var(--k2-surface); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
+    .btn.primary { background: var(--k2-blue); border-color: var(--k2-blue); color: #fff; }
+    .sec { padding: 16px var(--k2-edge) 14px; border-top: 1px solid var(--k2-line); }
+    .sec:first-of-type { border-top: 0; }
+    .sec h2 { display: flex; align-items: baseline; gap: 8px; font: var(--k2-t-body); font-weight: 600; margin-bottom: 8px; }
+    .sec h2 em { font-style: normal; font-weight: 400; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; }
+    .log p { color: var(--k2-text-2); }
+    .log b { color: var(--k2-text); font-weight: 500; }
+    .log .q { color: var(--k2-subtle); }
+    .log time { font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 600 10px/1 var(--k2-font);
+      background: color-mix(in srgb, var(--c) 14%, var(--k2-surface)); color: color-mix(in srgb, var(--c) 84%, var(--k2-ink-mix)); }
+    .kv { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 6px 16px; }
+    .kv dt { color: var(--k2-subtle); }
+    .mono { font-family: var(--mono); font-size: 12px; }
+
+    /* the phone's bar: where you are, the menu for the sidebar, search (only below 768 px) */
+    .phonebar { display: none; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
+    .phonebar .end { margin-left: auto; display: flex; gap: 16px; color: var(--k2-text-2); }
+
+    /* ── states: one per #hash; each stands where the data would stand, nothing else moves ── */
+    .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
+    .state .ti { font-size: 24px; color: var(--k2-n400); }
+    .state p { margin-top: 8px; }
+    body[data-state="empty"] .rows, body[data-state="failed"] .rows { display: none; }
+    body[data-state="empty"] .state.empty, body[data-state="failed"] .state.failed { display: block; }
+    body[data-state="loading"] .row :is(.t, .m, .when, .st) { color: transparent; background: var(--k2-n100); border-radius: 4px; }
+    body[data-state="loading"] .row .st::before { visibility: hidden; }
+
+    /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
+    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } }
+    @media (max-width: 767px) {
+      .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .phonebar { display: flex; }
+      .detail { display: none; }
+      body[data-pane="detail"] .list { display: none; }
+      body[data-pane="detail"] .detail { display: flex; }
+      .facts { gap: 20px; }
+    }
+    @media (min-width: 1680px) { .app { grid-template-columns: var(--k2-w-side, 248px) 480px minmax(0, 1fr); } }
+  </style>
+</head>
+<body class="k2-ui">
+  <div class="app">
+    <div class="phonebar"><i class="ti ti-menu-2"></i>Offen<span class="end"><i class="ti ti-search"></i><i class="ti ti-plus"></i></span></div>
+    <nav class="side" aria-label="Anfragen" data-v2="Nav">
+      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen</div>
+      <div class="nav">
+        <a href="#" aria-current="page"><i class="ti ti-inbox"></i>Offen<b>38</b></a>
+        <a href="#"><i class="ti ti-user"></i>Mir zugewiesen<b>7</b></a>
+        <a href="#"><i class="ti ti-clock"></i>Wartet auf Kunde<b>12</b></a>
+        <a href="#"><i class="ti ti-check"></i>Erledigt</a>
+      </div>
+      <div class="nav-label">Teams</div>
+      <div class="nav">
+        <a href="#"><span class="mk" style="--c:#2563eb;width:20px;height:20px"><i class="ti ti-tool"></i></span>Technik<b>21</b></a>
+        <a href="#"><span class="mk" style="--c:#c2410c;width:20px;height:20px"><i class="ti ti-receipt"></i></span>Abrechnung<b>17</b></a>
+      </div>
+    </nav>
+
+    <section class="list" aria-label="Offene Anfragen">
+      <div class="sum">
+        <span class="hero">6</span>
+        <div><b>brauchen heute eine Antwort</b><small>2 davon seit über 3 Tagen</small></div>
+      </div>
+      <div class="tools"><span>38 offen · älteste zuerst</span><span class="end">+ Filter</span></div>
+      <ul class="rows">
+        <li class="row" aria-current="true"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Heizung im Lager 3 fällt nachts aus</span><span class="when">09:42</span><span class="m">Nordhaus Logistik · Technik</span><span class="st bad">seit 4 T.</span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Rechnung 2026-1184 doppelt gebucht</span><span class="when">09:15</span><span class="m">Auental Werke · Abrechnung</span><span class="st warn">wartet 2 T.</span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Torantrieb Rampe 2 quietscht</span><span class="when">gestern</span><span class="m">Lindqvist Metall · Technik</span><span class="st">neu</span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Gutschrift für Lieferung KW 47</span><span class="when">Mo.</span><span class="m">Oswald Verpackung · Abrechnung</span><span class="st">in Arbeit</span></li>
+        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="t">Abholung Altpaletten verschieben</span><span class="when">Mo.</span><span class="m">Bauhof Nordtal · Logistik</span><span class="st">wartet auf Kunde</span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Scanner an Packplatz 4 liest keine Codes</span><span class="when">So.</span><span class="m">Holzwerk Brandt · Technik</span><span class="st warn">wartet 1 T.</span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Skonto auf Rechnung 2026-1121 fehlt</span><span class="when">Fr.</span><span class="m">Lackfabrik Weiß · Abrechnung</span><span class="st">in Arbeit</span></li>
+        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="t">Zeitfenster Anlieferung Donnerstag</span><span class="when">Fr.</span><span class="m">Oswald Verpackung · Logistik</span><span class="st">neu</span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Wartung Gabelstapler 7 nachholen</span><span class="when">Do.</span><span class="m">Lager & Technik · Technik</span><span class="st">in Arbeit</span></li>
+      </ul>
+      <div class="state empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen. Neue erscheinen hier, sobald sie eingehen.</p></div>
+      <div class="state failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
+    </section>
+
+    <article class="detail" aria-label="Heizung im Lager 3 fällt nachts aus">
+      <header class="ohead" data-v2="RecordHead">
+        <div class="ohead-top">
+          <span class="mk" style="--c:#2563eb;width:32px;height:32px"><i class="ti ti-tool"></i></span>
+          <h1>Heizung im Lager 3 fällt nachts aus</h1>
+          <span class="acts"><a class="btn" href="#" data-v2="Button"><i class="ti ti-user-plus"></i>Zuweisen</a><a class="btn primary" href="#" data-v2="Button">Antworten</a></span>
+        </div>
+        <p class="meta">A-2026-0412 · Nordhaus Logistik · seit Mi. 07:10</p>
+        <dl class="facts">
+          <div><dt>Stand</dt><dd><span class="st bad">seit 4 Tagen offen</span></dd></div>
+          <div><dt>Zuständig</dt><dd>Mira Solberg</dd></div>
+          <div><dt>Vertrag</dt><dd>Wartung Gold</dd></div>
+        </dl>
+      </header>
+      <section class="sec"><h2>Verlauf <em>3</em></h2>
+        <ol class="log">
+          <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode <span class="mono">E-0417</span>.“</span></p><time>Mi. 07:10</time></li>
+          <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
+          <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
+        </ol>
+      </section>
+      <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd><dt>Eingang</dt><dd>Mi. 26.11., 07:10 per Mail</dd></dl></section>
+    </article>
+  </div>
+  <script>
+    // one state per #hash (#empty, #loading, #failed, #worst); #detail shows the detail pane on the phone
+    const set = () => {
+      const [state, pane] = location.hash.slice(1).split(",");
+      document.body.dataset.state = state || "default";
+      document.body.dataset.pane = pane || "";
+      // a state changes every number that depends on it: an empty list has no hero of 6
+      if (state === "empty") {
+        document.querySelector(".hero").textContent = "0";
+        document.querySelector(".sum b").textContent = "Alles beantwortet";
+        document.querySelector(".sum small").textContent = "die letzte Anfrage kam vor 2 Stunden";
+        document.querySelector(".tools span").textContent = "0 offen";
+      }
+      if (state === "worst") document.querySelector(".row .t").textContent = "Heizungsanlage im Außenlager 3 (Halle Nord, Rampe 2–4) fällt seit Mittwoch jede Nacht zwischen 02:00 und 04:30 Uhr aus";
+    };
+    addEventListener("hashchange", set);
+    set();
+  </script>
+</body>
+</html>

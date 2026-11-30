@@ -60,28 +60,23 @@ A mockup ports mechanically when it already speaks the library's language.
 - **Published for review.** Put it where the reviewer can open and comment
   on every frame; number the frames and caption each.
 
-A starting point:
+Start from the kit beside the skill, not from an empty file:
 
-```html
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8" />
-  <link rel="stylesheet" href="node_modules/@k2b/ui/dist/plex.css" />
-  <link rel="stylesheet" href="node_modules/@k2b/ui/dist/tabler.css" />
-  <link rel="stylesheet" href="node_modules/@k2b/ui/dist/v2.css" />
-  <style>
-    /* Mockup <app> · <screen>, v1. Values without a token: side column 340 px (holds a 40-char name). */
-    .ao { font: var(--k2-t-row); color: var(--k2-text); }
-    .ao-sum { display: flex; gap: 28px; padding: 16px 24px; border-bottom: var(--k2-hairline); }
-    .ao-hero { font: var(--k2-t-figure); color: var(--k2-app-text); }
-  </style>
-</head>
-<body class="k2-ui" style="--k2-app: #0f766e">
-  <main class="ao">…<span data-v2="Chip">…</span>…</main>
-</body>
-</html>
-```
+- `mockup/starter.html`: the frame of an app (sidebar, list with its
+  statement, detail with a tinted head) at the system's numbers, with every
+  state behind a `#hash` (`#empty`, `#loading`, `#failed`, `#worst`,
+  and `#default,detail` for the open detail on the phone). It loads the
+  styles and fonts from a CDN at a pinned version, so it works in any
+  project; point the links at `node_modules/@k2b/ui/dist/` instead when the
+  package is installed. A token that a published version does not have
+  yet is read with its value as fallback (`var(--k2-t-figure, 600 30px/34px
+  var(--k2-font))`).
+- `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
+  default,empty,loading,failed,worst` takes every state at 390, 1024, 1440
+  and 1920 px after `document.fonts.ready`, and warns when a font did not
+  load.
+
+Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 

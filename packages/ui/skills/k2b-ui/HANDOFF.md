@@ -1,0 +1,55 @@
+# Handoff: building screens for an app on @k2b/ui
+
+For an agent that builds screens for an application outside the Cloud
+repository that uses `@k2b/ui`, such as an operator's own app. Read this
+page first, then the skill.
+
+## Where everything is
+
+- **The skill** ships inside the package: `node_modules/@k2b/ui/skills/k2b-ui/`.
+  Start with `SKILL.md`. Read `references/mockups.md` (how a mockup is built
+  and ported) and `references/gold.md` (the 12/10 bar and the gold
+  references) before your first mockup.
+- **The mockup kit** is `mockup/` beside `SKILL.md`: `starter.html` (a
+  frame with sidebar, list and detail, every state behind a `#hash`) and
+  `shoot.mjs` (screenshots at 390, 1024, 1440 and 1920 px after the fonts
+  have loaded).
+- **Styles and fonts** come from the same package: `dist/v2.css`,
+  `dist/plex.css` and `dist/tabler.css`. Load them from `node_modules`, or
+  from a CDN with the exact version your app uses
+  (`https://cdn.jsdelivr.net/npm/@k2b/ui@<version>/dist/v2.css`).
+- **The rules of v2** are in the skill. When your app's own guide says
+  something else about its domain (names, workflows, data), the app wins;
+  for look and layout, the skill wins.
+
+## How to start a screen
+
+1. Write the screen brief (`references/look.md`, section 1).
+2. Copy `mockup/starter.html`, pin the package version, set your app's
+   colour (`--app` at the top of the CSS), and replace the content with
+   your screen. Keep the frame's numbers.
+3. Fill it with realistic, dense, invented data; draw every state behind
+   its `#hash` (`#empty`, `#loading`, `#failed`, `#worst`).
+4. Take the images:
+   `node mockup/shoot.mjs my-screen.html shots --states default,empty,loading,failed,worst`
+   (needs `playwright` with Chromium).
+5. Run the self-review in `references/gold.md`. Below 12, rework it before
+   anyone sees it.
+6. Publish the HTML and the images where the reviewer can open and comment
+   on every frame. Name the version.
+
+## What "done" means
+
+- **Mockup done:** it clears every point of the 12/10 bar in
+  `references/gold.md` at every width and state. The self-review says it is
+  visibly clearer than today's version.
+- **Screen done:** the approved mockup is ported 1:1 with `@k2b/ui/v2` (the
+  frame from primitives, the body as the mockup's markup in a `Canvas`).
+  There is a side-by-side at 390, 1024 and 1440 px with no visible
+  difference, the server renders the first view, axe reports no
+  violations, and nothing shifts. See "Port it" in `references/mockups.md`.
+- **Never done:** a screen built without an approved mockup. It stays a
+  draft, however clean it looks.
+
+`@k2b/ui/v2` is provisional: names and props may change between releases.
+Check the types and the skill of the version you install.

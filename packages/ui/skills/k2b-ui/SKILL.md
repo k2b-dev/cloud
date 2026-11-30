@@ -20,17 +20,17 @@ props may change in any release; check the types of the installed version.
 
 Our mockup becomes the product. A new or rebuilt screen is designed once,
 as an HTML mockup, approved, and then ported without reinterpretation.
-Details and a starting file: [mockups](references/mockups.md).
+Details: [mockups](references/mockups.md). An agent for an app outside
+Cloud starts with [the handoff](HANDOFF.md).
 
 1. **Brief.** Write the screen brief: who uses it for what, the three most
    important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
    ([the look](references/look.md#1-write-the-screen-brief)).
-2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts
-   (`v2.css`, `fonts/plex.css`, `icons/tabler.css`, `class="k2-ui"`;
-   screenshots after `document.fonts.ready`), frames at 390, 1024, 1440 and
-   1920 px with real, dense data and every state, inside the app's frame.
-   Mark each block that will be a primitive with `data-v2="<Part>"`.
-   Publish it for review.
+2. **Mockup.** Copy `mockup/starter.html`: plain HTML and CSS on the real
+   v2 tokens and fonts, every state behind a `#hash`, blocks that will be
+   primitives marked `data-v2="<Part>"`. Real, dense data inside the
+   app's frame; `mockup/shoot.mjs` takes 390, 1024, 1440 and 1920 px after
+   `document.fonts.ready`. Clear the 12/10 bar, then publish it for review.
 3. **The approved mockup is the specification.** Port it 1:1: structure,
    density, values. Nothing is reinterpreted or "improved" on the way; a
    better idea goes back into the mockup first.
@@ -52,6 +52,23 @@ Details and a starting file: [mockups](references/mockups.md).
 One rule wins over a mockup: a head that only says where you are (a path,
 a search, the main action) is left out. The active sidebar entry shows the
 place; the main action stands at the top of the sidebar.
+
+## The 12/10 bar
+
+A mockup is shown only when every point holds; details, the self-review
+and three gold references with what makes them 12/10: [gold](references/gold.md).
+
+- a written brief; **one hero** from real data that answers the screen's question;
+- **identity**: the app's colour where it means something, a sign for every thing;
+- **density** of the gold references: rows 40/44/52, 13 px text, 20 px edge;
+- **every state** drawn: empty, loading in its shape, failed, worst case;
+- **clean and flat**: 1 px lines in two weights, no box in a box, no
+  stripe or shadow, colour only for state; **nothing moves**;
+- **every width designed** (390 is not a squeezed desktop), real fonts.
+
+Self-review before showing: next to today's version, is it **visibly
+clearer**? If not, it is an MVP and does not go out. Clean but ordinary is
+a 9.
 
 ## Without a mockup
 
@@ -236,12 +253,5 @@ bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --text   # 1-3, no brow
 bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --png out # 1-5
 ```
 
-Details, the outline format and use outside the monorepo:
-[seeing](references/seeing.md).
-
-## Most common mistakes
-
-A check names a finding; [mistakes](references/mistakes.md) gives the fix with
-before and after (a class on a div, a plain div or loose text in a `Pane`,
-two primary buttons, a segmented control that switches views, own filter
-state beside the address, a line under a section head).
+Details and use outside the monorepo: [seeing](references/seeing.md). A
+check names a finding; [mistakes](references/mistakes.md) gives its fix.
