@@ -518,3 +518,9 @@ test("a button with a person draws the avatar it was given in place of its symbo
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
 });
+
+test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
+  const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
+  expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
+  expect(renderToString(() => createComponent(Input, { value: "" }))).not.toContain("autofocus");
+});
