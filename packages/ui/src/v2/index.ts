@@ -24,6 +24,8 @@ export { type GripOptions, useGrip } from "./behavior/resize";
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonProps } from "./button";
+// Layer 1: the primitives.
+export { Canvas, type CanvasProps } from "./canvas";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -128,14 +130,11 @@ export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type Li
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
-// Layer 1: the primitives.
 export {
   Band,
   type BandProps,
   Bar,
   type BarProps,
-  Canvas,
-  type CanvasProps,
   type CellProps,
   Cells,
   Pane,
