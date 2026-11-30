@@ -48,6 +48,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
+- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip is filled. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
 
 ### Select
 
@@ -120,6 +121,12 @@ A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or pic
 
 <Props of="DateInput" />
 
+### TimeInput
+
+A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
+
+<Props of="TimeInput" />
+
 ### DatePicker
 
 One month of days to pick from, inside a popover or a sheet: the arrows by day and week, PageUp and PageDown by month, Home and End to the week's ends, the locale's names and first weekday, and always six weeks. With `time` it adds hour and minute.
@@ -152,7 +159,6 @@ The deeds of a settings page that cannot be taken back, at its end: deleting, ha
 
 ## Not in v2 yet
 
-- A time field: a time is an `Input` with a placeholder such as "09:00".
 - `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
