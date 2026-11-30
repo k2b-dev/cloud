@@ -493,16 +493,9 @@ const layoutShifts = (tab: Page) =>
           node instanceof Element
             ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${node.textContent?.slice(0, 24) ?? ""}`
             : "?";
-        // the page's own column; the footer is the frame's (its operator logo has no width before it loads)
-        const column = document.querySelector("main");
         new PerformanceObserver((list, observer) => {
           observer.disconnect();
-          done(
-            list
-              .getEntries()
-              .flatMap((entry) => ((entry as Shift).sources ?? []).filter((source) => !source.node || column?.contains(source.node)))
-              .map((source) => named(source.node)),
-          );
+          done(list.getEntries().flatMap((entry) => ((entry as Shift).sources ?? []).map((source) => named(source.node))));
         }).observe({ type: "layout-shift", buffered: true });
         // no entry at all is no shift: the observer stays silent, so the next frame answers
         requestAnimationFrame(() => requestAnimationFrame(() => done([])));
