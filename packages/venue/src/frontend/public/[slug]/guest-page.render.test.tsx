@@ -250,7 +250,7 @@ describe("Venue guest pages in the Empfang frame: the column, the plate and the 
       expect(column(html)).toContain("data-k2-accent");
       expect(column(html)).toContain("--k2-app:#c2410c");
       expect(column(html)).toMatch(/--k2-primary-ink:#[0-9a-f]{6}/);
-      expect(html).toContain('data-k2-part="Mark"');
+      expect(html).toContain('class="minimal-reception-mark"');
     }
     expect(page).toMatch(/<a[^>]*href="\/app\/venue\/public\/Cafe01\/feedback"[^>]*>[\s\S]*?Bewerten/);
     expect(text(form)).toContain("Campus-Café Nord Geöffnet bis 15:00");

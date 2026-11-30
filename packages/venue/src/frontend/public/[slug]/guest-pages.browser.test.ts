@@ -194,6 +194,9 @@ const open = async (
     // harness serves @k2b/ui's `swap` preset, so a test that measures layout shifts keeps the fallback instead
     if (url.pathname === "/ui/plex.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
+    // the installation's logo, which the footer shows beside the operator's name
+    if (url.pathname === "/branding/logo")
+      return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg"), contentType: "image/svg+xml" });
     if (url.pathname.startsWith("/api/venue/public/") && url.pathname.endsWith("/feedback")) {
       sends.push(JSON.parse(route.request().postData() ?? "null"));
       const answer = answers.shift() ?? { status: 201 };
@@ -232,8 +235,13 @@ const shoot = async (tab: Page, name: string, fullPage = true) => {
  * rules for Band, Section and Group do not apply to it.)
  */
 const expectClean = async (tab: Page, width: number) => {
-  // the lines of the port end on the edges of its own columns: the frame's column, and the main and side columns in it
-  const layout = await measureV2Layout(tab, { root: "main", columns: ".minimal-reception-col, .vg-main, .vg-side" });
+  // the lines of the port end on the edges of its own columns: the frame's column, and the main and side columns in it;
+  // the plate's name is the frame's (the mockup's 26/30 on the phone, outside v2's type roles), so it is not measured here
+  const layout = await measureV2Layout(tab, {
+    root: "main",
+    columns: ".minimal-reception-col, .vg-main, .vg-side",
+    untyped: "[data-k2-avatar], [data-k2-glyph], .minimal-reception-house",
+  });
   expect(layout.problems).toEqual([]);
   expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   // the first view comes with its data: nothing loads
@@ -349,20 +357,25 @@ describe("Venue guest page on v2", () => {
     }
   }, 60_000);
 
-  test("the venue's plate: its sign and name on top, “Bewerten” at the row's end in the venue's colour; no banner, no head bar", async () => {
+  test("the venue's plate: its sign and name on top, “Bewerten” in the venue's colour at the row's end, on the phone across the plate under the name; no banner, no head bar", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
         const plate = tab.locator("main header").first();
         await plate.getByText("Campus-Café Nord").waitFor({ state: "visible" });
-        expect(await plate.locator('[data-k2-part="Mark"]').count()).toBe(1);
-        const [rate, name, status] = await Promise.all([
+        expect(await plate.locator(".minimal-reception-mark").count()).toBe(1);
+        const [rate, name, status, whole] = await Promise.all([
           rect(plate.getByRole("link", { name: "Bewerten" })),
           rect(plate.getByText("Campus-Café Nord")),
           box(tab, ".vg-status"),
+          rect(plate),
         ]);
-        // the one primary at the end of the plate's row, on the phone too
-        expect(rate.left).toBeGreaterThan(name.right);
+        // the one primary at the end of the plate's row; on the phone it takes the plate's width under the name
+        if (view.width >= 768) expect(rate.left).toBeGreaterThan(name.right);
+        else {
+          expect(rate.top).toBeGreaterThanOrEqual(name.bottom);
+          expect(Math.round(rate.width)).toBe(Math.round(whole.width));
+        }
         expect(rate.bottom).toBeLessThan(status.top);
         // the frame draws the plate: the page has no bar, banner or workspace of its own
         expect(await tab.locator('[data-k2-part="Bar"], [data-k2-part="Cover"], [data-k2-workspace]').count()).toBe(0);
@@ -420,7 +433,7 @@ describe("Venue guest page on v2", () => {
       expect(text).toContain("Morgen 10:00–13:00");
       expect(await tab.getByRole("heading", { level: 1 }).textContent()).toContain("Erdgeschoss");
       expect(await tab.locator(".vg-sec, .vg-note").count()).toBeGreaterThanOrEqual(10);
-      // the plate's long name wraps whole, and "Bewerten" keeps its place at the end of the row
+      // the plate's long name wraps without being cut, and "Bewerten" stays
       const name = await tab
         .locator("main header")
         .first()
@@ -480,9 +493,16 @@ const layoutShifts = (tab: Page) =>
           node instanceof Element
             ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${node.textContent?.slice(0, 24) ?? ""}`
             : "?";
+        // the page's own column; the footer is the frame's (its operator logo has no width before it loads)
+        const column = document.querySelector("main");
         new PerformanceObserver((list, observer) => {
           observer.disconnect();
-          done(list.getEntries().flatMap((entry) => ((entry as Shift).sources ?? []).map((source) => named(source.node))));
+          done(
+            list
+              .getEntries()
+              .flatMap((entry) => ((entry as Shift).sources ?? []).filter((source) => !source.node || column?.contains(source.node)))
+              .map((source) => named(source.node)),
+          );
         }).observe({ type: "layout-shift", buffered: true });
         // no entry at all is no shift: the observer stays silent, so the next frame answers
         requestAnimationFrame(() => requestAnimationFrame(() => done([])));
@@ -813,22 +833,22 @@ describe("Venue guest pages: the venue's column, colour and plate", () => {
     }
   }, 60_000);
 
-  test("390 px: the plate leads with the venue's square mark, its logo or its sign, and keeps “Bewerten” beside the name", async () => {
+  test("390 px: the plate leads with the venue's strong square sign, its logo or its icon on its colour, and keeps “Bewerten”", async () => {
     for (const state of ["open", "bar", "mockup"] as const) {
       const { context, tab } = await open(phone, guestHtml(guestStates[state]()));
       try {
         const plate = tab.locator("main header").first();
         await plate.getByRole("link", { name: "Bewerten" }).waitFor({ state: "visible" });
-        const mark = await plate.locator('[data-k2-part="Mark"]').evaluate((element) => {
+        const mark = await plate.locator(".minimal-reception-mark").evaluate((element) => {
           const box = element.getBoundingClientRect();
           return {
-            square: Math.abs(box.width - box.height) <= 0.5,
+            size: [box.width, box.height],
             round: Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) >= box.width / 2,
             picture: element.querySelector("img") !== null,
           };
         });
-        expect(mark.square).toBe(true);
-        // square with rounded corners, never the round avatar
+        // the mockup's 44 px tile, square with rounded corners, never the round avatar
+        expect(mark.size).toEqual([44, 44]);
         expect(mark.round).toBe(false);
         // the café's logo stands in its mark; a venue without a logo shows its icon on its colour
         expect(mark.picture).toBe(state === "open");

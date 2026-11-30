@@ -76,7 +76,7 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
               <Field label={t().comment} name="comment" optional={t().commentOptional} hint={t().commentLimit}>
                 <Input
                   multiline
-                  rows={4}
+                  rows={3}
                   maxLength={FEEDBACK_COMMENT_MAX}
                   placeholder={t().commentPlaceholder}
                   value={comment()}

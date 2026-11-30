@@ -147,7 +147,7 @@ suite("Venue guest pages load their first view in one bounded read", () => {
       expect(main).not.toContain("solid-island");
       // the page in the venue's colour (Venue's default for a new venue), led by its square mark
       expect(main).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
-      expect(main).toContain('data-k2-part="Mark"');
+      expect(main).toContain('class="minimal-reception-mark"');
       // the plate's one action leads to the feedback page
       expect(main).toMatch(/href="\/app\/venue\/public\/[^"]+\/feedback"/);
       console.info(`guest page: ${statements.length} statements, ${html.length} bytes of HTML`);
