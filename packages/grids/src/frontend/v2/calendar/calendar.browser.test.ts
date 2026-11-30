@@ -53,7 +53,7 @@ describe("the calendar view", () => {
             "/app/grids/v2/werkstatt/termine/t-03",
           );
           // the phone's day list waits for the phone
-          expect(await tab.locator(".gc-list").isVisible()).toBe(false);
+          await tab.locator(".gc-list").waitFor({ state: "hidden" });
           await expectClean(tab);
           expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
           expect(errors).toEqual([]);
@@ -110,7 +110,7 @@ describe("the calendar view", () => {
       try {
         await tab.locator(".gc-agenda").waitFor();
         await shoot(tab, `grids-v2-calendar-${variant}-light-390`);
-        expect(await tab.locator(".gc-week").isVisible()).toBe(false);
+        await tab.locator(".gc-week").waitFor({ state: "hidden" });
         expect(await tab.locator(".gc-weeknav b").textContent()).toBe("KW 49");
         expect(await tab.getByRole("link", { name: "Nächste Woche" }).getAttribute("href")).toBe(
           "/app/grids/v2/werkstatt/termine?ansicht=woche&woche=2026-12-07",
