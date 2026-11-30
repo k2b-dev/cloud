@@ -5,6 +5,7 @@ import "../../_components/ssr-test-plugin";
 
 const { default: FieldsScreen } = await import("./FieldsScreen.island.tsx");
 const { default: ConfigPending } = await import("./ConfigPending.island.tsx");
+const { default: ConfigHead } = await import("./ConfigHead");
 const { PEOPLE, TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -66,4 +67,26 @@ describe("Konfiguration › Felder on the server", () => {
     expect(html).toContain('aria-current="page">Regeln');
     expect(html).toContain("Dieser Bereich entsteht noch.");
   });
+});
+
+test("a tab gives the head its own facts in place of the table's", () => {
+  const config = TABLE_CONFIGS.rechnungen!;
+  const html = text(
+    renderToString(() =>
+      createComponent(ConfigHead, {
+        locale: "de",
+        base: WERKSTATT,
+        table: { ...config, fields: config.fields.length },
+        tab: "darstellung",
+        facts: [
+          { label: "Ansichten", value: "2" },
+          { label: "Über das Formular", value: "41", icon: "forms" },
+        ],
+      }),
+    ),
+  );
+  expect(html).toContain("<dt>Ansichten</dt><dd>2</dd>");
+  expect(html).toContain("Über das Formular");
+  expect(html).toContain("ti-forms");
+  expect(html).not.toContain("<dt>Datensätze</dt>");
 });

@@ -21,6 +21,11 @@ export type ConfigHeadProps = {
   base: { id: string; name: string };
   table: ConfigSummary;
   tab: ConfigTab;
+  /**
+   * The tab's own facts in place of the table's (Datensätze, Finalisiert, Größe), such as "Ansichten 2" on the tab
+   * Darstellung; `icon` stands before the value (Tabler name).
+   */
+  facts?: { label: string; value: string; icon?: string }[];
   /** The deeds at the end of the tabs' row, such as "Versionen" and "+ Feld"; on the phone they leave the row. */
   actions?: JSX.Element;
 };
@@ -60,23 +65,44 @@ export default function ConfigHead(props: ConfigHeadProps) {
           </p>
         </div>
         <dl class="gv-facts">
-          <div>
-            <dt>{t().records}</dt>
-            <dd>{number(props.table.records)}</dd>
-          </div>
-          <Show when={props.table.finalised !== undefined}>
-            <div>
-              <dt>{t().finalised}</dt>
-              <dd>
-                <i class="ti ti-lock" aria-hidden="true" />
-                {number(props.table.finalised ?? 0)}
-              </dd>
-            </div>
+          <Show
+            when={props.facts}
+            fallback={
+              <>
+                <div>
+                  <dt>{t().records}</dt>
+                  <dd>{number(props.table.records)}</dd>
+                </div>
+                <Show when={props.table.finalised !== undefined}>
+                  <div>
+                    <dt>{t().finalised}</dt>
+                    <dd>
+                      <i class="ti ti-lock" aria-hidden="true" />
+                      {number(props.table.finalised ?? 0)}
+                    </dd>
+                  </div>
+                </Show>
+                <div>
+                  <dt>{t().size}</dt>
+                  <dd>{sizeText(props.table.size, props.locale)}</dd>
+                </div>
+              </>
+            }
+          >
+            {(facts) => (
+              <For each={facts()}>
+                {(fact) => (
+                  <div>
+                    <dt>{fact.label}</dt>
+                    <dd>
+                      <Show when={fact.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
+                      {fact.value}
+                    </dd>
+                  </div>
+                )}
+              </For>
+            )}
           </Show>
-          <div>
-            <dt>{t().size}</dt>
-            <dd>{sizeText(props.table.size, props.locale)}</dd>
-          </div>
         </dl>
       </div>
       <div class="gv-tabs">
