@@ -63,7 +63,7 @@ export function rulesSuite(host: Host) {
       // Summe must equal its list.
       expect(
         await raw(
-          `UPDATE invoice SET net_total = net_total + 1, gross_total = gross_total + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET net_total = net_total + 1, gross_total = gross_total + 1, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("sum");
@@ -71,20 +71,20 @@ export function rulesSuite(host: Host) {
       // until the "USt berechnen" automation runs again (see automation.test.ts).
       expect(
         await raw(
-          `UPDATE invoice SET vat_total = 4055, gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET vat_total = 4055, gross_total = 1, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("ok");
       expect(
         await raw(
-          `UPDATE invoice SET pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00001', finalised_by = 'account:anna', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00001', finalised_by = 'account:anna', finalised_at = (SELECT now FROM grids_context), revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("check");
       // List rows are validated against the declared sub-schema.
       expect(
         await raw(
-          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":700,"net":624},{"description":"y","qty":1000,"unit_price":2110800,"vat_rate":1900,"net":21108}]', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":700,"net":624},{"description":"y","qty":1000,"unit_price":2110800,"vat_rate":1900,"net":21108}]', revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("list_lines");
@@ -123,7 +123,7 @@ export function rulesSuite(host: Host) {
         await code(
           base.tx(ben, [
             {
-              sql: `UPDATE invoice SET vat_total = 4055, gross_total = 25787, pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'account:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:ben' WHERE id = ?`,
+              sql: `UPDATE invoice SET vat_total = 4055, gross_total = 25787, pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'account:ben', finalised_at = (SELECT now FROM grids_context), revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:ben' WHERE id = ?`,
               params: [d],
             },
           ]),
@@ -176,8 +176,10 @@ export function rulesSuite(host: Host) {
       const last = JSON.parse(rows[2]!.after as string);
       expect([last.state, last.number, last.finalised_by]).toEqual(["final", "RE-2026-00001", "account:ben"]);
       expect(JSON.parse(rows[1]!.before as string).order_ref).toBeNull();
-      expect(await code(base.tx(anna, [{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("audit_append_only");
-      expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_audit" }]))).toBe("audit_append_only");
+      // Callers cannot address the audit at all; the base itself refuses changes on every connection.
+      expect(await code(base.tx(anna, [{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("statement");
+      expect(await code(base.store.transaction([{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("audit_append_only");
+      expect(await code(base.store.transaction([{ sql: "DELETE FROM grids_audit" }]))).toBe("audit_append_only");
     });
 
     test("fields and finalising in one step: the PDF a Code page renders is stored and locked with the record", async () => {
@@ -270,7 +272,9 @@ export function rulesSuite(host: Host) {
       expect(
         await code(
           base.tx(anna, [
-            { sql: "UPDATE customer SET discount = 'x', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna'" },
+            {
+              sql: "UPDATE customer SET discount = 'x', revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna'",
+            },
           ]),
         ),
       ).toBe("sql");

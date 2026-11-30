@@ -178,5 +178,53 @@ export function integritySuite(host: Host) {
       const file = await base.store.exportFile();
       expect(await code(importBase(host, `int${n++}`, file, frozenClock(), { bytes: file.byteLength - 1 }))).toBe("import");
     });
+
+    test("a type change keeps the new field's minimum and required rule, and checks the new schema first", async () => {
+      const { base, customer } = await fresh();
+      const other = await base.insert(anna, "customer", { name: "Campus-Café Nord", discount: "-5" });
+      await base.update(anna, "customer", customer, { discount: "3" });
+      const step = {
+        op: "change_type" as const,
+        table: "customer",
+        field: "discount",
+        to: { name: "discount", type: "decimal" as const, scale: 2, min: "0" },
+      };
+      expect((await dryRun(base, step)).failed.map((f) => f.id)).toEqual([other]);
+      expect(await code(applyChange(base, anna, step, { backupName: "pre" }))).toBe("conversion");
+      await base.update(anna, "customer", other, { discount: "5" });
+      await applyChange(base, anna, step, { backupName: "pre2" });
+      expect(await code(base.update(anna, "customer", other, { discount: -100 }))).toBe("check");
+      expect((await base.get("customer", customer))!.discount).toBe(300);
+      const required = {
+        op: "change_type" as const,
+        table: "invoice",
+        field: "order_ref",
+        to: { name: "order_ref", type: "integer" as const, required: true },
+      };
+      const without = await base.insert(anna, "invoice", {
+        customer_id: customer,
+        issue_date: "2026-11-30",
+        kind: "invoice",
+        lines: sampleLines,
+      });
+      expect((await dryRun(base, required)).failed.map((f) => f.id)).toEqual([without]);
+      await base.update(anna, "invoice", without, { order_ref: "78" });
+      await applyChange(base, anna, required, { backupName: "pre3" });
+      expect(
+        await code(base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines })),
+      ).toBe("required");
+      const invalid = { ...step, to: { ...step.to, scale: 20 } };
+      expect(await code(dryRun(base, invalid))).toBe("schema");
+    });
+
+    test("import refuses ids below 1 and negative revisions", async () => {
+      const { base, invoice } = await fresh();
+      const audit = await tampered(base, ["UPDATE grids_audit SET id = -1 WHERE id = (SELECT min(id) FROM grids_audit)"]);
+      expect(await code(importBase(host, `int${n++}`, audit, frozenClock(), limits))).toBe("import");
+      const row = await tampered(base, [`UPDATE invoice SET id = -1 WHERE id = ${invoice}`]);
+      expect(await code(importBase(host, `int${n++}`, row, frozenClock(), limits))).toBe("import");
+      const revision = await tampered(base, [`UPDATE invoice SET revision = -3 WHERE id = ${invoice}`]);
+      expect(await code(importBase(host, `int${n++}`, revision, frozenClock(), limits))).toBe("import");
+    });
   });
 }

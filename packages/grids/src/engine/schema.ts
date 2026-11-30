@@ -184,6 +184,8 @@ function meaningIssue(schema: BaseSchema): string | null {
       const at = `${t.name}.${f.name}`;
       if (reserved.has(f.name) || f.name.startsWith("grids_")) return `${at} is a reserved name`;
       if (f.type === "reference" && !tables.has(f.table)) return `${at} points to an unknown table`;
+      if (f.type === "decimal" && f.min !== undefined && f.min.replace("-", "").split(".")[0]!.length + f.scale > 15)
+        return `${at} minimum does not fit 15 digits`;
       if (f.type === "decimal" && f.min !== undefined && (f.min.split(".")[1]?.length ?? 0) > f.scale)
         return `${at} minimum has more places than the field`;
       if (f.type === "sum") {

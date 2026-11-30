@@ -105,15 +105,16 @@ export function writePathsSuite(host: Host) {
       ).toBe("unique");
       expect((await base.get("invoice", invoice))!.state).toBe("final");
       const [first] = await base.audit("invoice", invoice);
+      // Below the caller seam (which refuses grids_ tables, see "callers run DML on their tables only"), the base itself holds.
+      const store = (sql: string, params: (string | number)[] = []) => code(base.store.transaction([{ sql, params }]));
       expect(
-        await raw(
-          base,
+        await store(
           "INSERT OR REPLACE INTO grids_audit (id, at, actor, table_name, row_id, op) VALUES (?, 'x', 'x', 'invoice', 1, 'insert')",
           [first!.id as number],
         ),
       ).toBe("audit_append_only");
-      expect(await raw(base, "UPDATE grids_sequences SET next = 1")).toBe("sequence");
-      expect(await raw(base, "DELETE FROM grids_sequences")).toBe("sequence");
+      expect(await store("UPDATE grids_sequences SET next = 1")).toBe("sequence");
+      expect(await store("DELETE FROM grids_sequences")).toBe("sequence");
     });
 
     test("a draft carries no number and no finalising stamps", async () => {
@@ -121,7 +122,7 @@ export function writePathsSuite(host: Host) {
       expect(
         await raw(
           base,
-          `UPDATE invoice SET number = 'RE-2026-00002', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET number = 'RE-2026-00002', revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [invoice],
         ),
       ).toBe("check");
@@ -168,6 +169,97 @@ export function writePathsSuite(host: Host) {
         await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
       expect((await base.list(anna, "invoice", { limit: 2 })).length).toBe(2);
       expect(await code(base.list(anna, "invoice", { search: '"unclosed' }))).toBe("search");
+    });
+
+    test("callers run DML on their tables only: no PRAGMA, no DDL, no Grids tables", async () => {
+      const { base, invoice } = await fresh();
+      for (const sql of [
+        "PRAGMA ignore_check_constraints = ON",
+        "DROP TRIGGER grids_invoice_lock_upd",
+        "CREATE TABLE x (id INTEGER)",
+        "ALTER TABLE invoice ADD COLUMN x INTEGER",
+        "UPDATE grids_meta SET value = '{}' WHERE key = 'schema'",
+        "INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (9, 'x', 'x', '[]', '{}')",
+        "UPDATE grids_context SET actor = 'account:mallory'",
+        "DELETE FROM grids_audit",
+        "WITH x AS (SELECT 1) DELETE FROM invoice",
+        "ATTACH DATABASE ':memory:' AS other",
+        "SELECT 1; DELETE FROM invoice",
+      ])
+        expect(await raw(base, sql), sql).toBe("statement");
+      expect((await base.get("invoice", invoice))!.id).toBe(invoice);
+    });
+
+    test("a record id is positive, so an id of -1 cannot block later inserts", async () => {
+      const { base, customer } = await fresh();
+      expect(
+        await raw(
+          base,
+          `INSERT INTO invoice (id, customer_id, issue_date, kind, lines, net_total, created_at, created_by, updated_at, updated_by) VALUES (-1, ?, '2026-11-30', 'invoice', '[]', 0, ${STAMPS})`,
+          [customer],
+        ),
+      ).toBe("check");
+      expect(
+        await code(base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines })),
+      ).toBe("ok");
+    });
+
+    test("every update counts its revision", async () => {
+      const { base, invoice } = await fresh();
+      expect(
+        await raw(
+          base,
+          "UPDATE invoice SET order_ref = 'x', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?",
+          [invoice],
+        ),
+      ).toBe("stamp");
+      expect(
+        await raw(
+          base,
+          "UPDATE invoice SET order_ref = 'x', revision = revision + 5, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?",
+          [invoice],
+        ),
+      ).toBe("stamp");
+    });
+
+    test("a negated rule still refuses an overflowing comparison", async () => {
+      const negated: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "measure",
+            label: "Messung",
+            fields: [
+              { name: "a", type: "integer" },
+              { name: "b", type: "integer" },
+            ],
+            rules: {
+              checks: [
+                {
+                  name: "small",
+                  when: { op: "not", arg: { op: "gt", args: [{ op: "mul", args: [{ ref: "a" }, { ref: "b" }] }, { const: "10" }] } },
+                  message: "klein",
+                },
+              ],
+            },
+          },
+        ],
+      };
+      const base = await GridsBase.create(host, `wp${n++}`, negated, frozenClock());
+      expect(await code(base.insert(anna, "measure", { a: 2, b: 3 }))).toBe("ok");
+      expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
+    });
+
+    test("pages continue after an id and a non-finite size falls back to the default", async () => {
+      const { base, customer, invoice } = await fresh();
+      const more = [];
+      for (let i = 0; i < 3; i++)
+        more.push(
+          await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines }),
+        );
+      expect((await base.list(anna, "invoice", { after: invoice, limit: 2 })).map((r) => r.id)).toEqual(more.slice(0, 2));
+      expect((await base.list(anna, "invoice", { limit: Number.NaN })).length).toBe(4);
+      expect((await base.list(anna, "invoice", { limit: Number.POSITIVE_INFINITY })).length).toBe(4);
     });
   });
 }

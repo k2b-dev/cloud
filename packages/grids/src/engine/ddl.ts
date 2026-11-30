@@ -14,13 +14,13 @@ export const metaTables: string[] = [
   `INSERT INTO grids_context (id) VALUES (1)`,
   `CREATE TABLE grids_sequences (name TEXT PRIMARY KEY, prefix TEXT NOT NULL, width INTEGER NOT NULL, next INTEGER NOT NULL CHECK (next >= 1)) STRICT`,
   `CREATE TABLE grids_migrations (version INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, steps TEXT NOT NULL CHECK (json_valid(steps)), report TEXT NOT NULL CHECK (json_valid(report))) STRICT`,
-  `CREATE TABLE grids_views (id INTEGER PRIMARY KEY, table_name TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('table','tiles','calendar')), config TEXT NOT NULL CHECK (json_valid(config)), UNIQUE (table_name, name)) STRICT`,
-  `CREATE TABLE grids_audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, table_name TEXT NOT NULL, row_id INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('insert','update','delete')), before TEXT, after TEXT) STRICT`,
+  `CREATE TABLE grids_views (id INTEGER PRIMARY KEY CHECK (id > 0), table_name TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('table','tiles','calendar')), config TEXT NOT NULL CHECK (json_valid(config)), UNIQUE (table_name, name)) STRICT`,
+  `CREATE TABLE grids_audit (id INTEGER PRIMARY KEY CHECK (id > 0), at TEXT NOT NULL, actor TEXT NOT NULL, table_name TEXT NOT NULL, row_id INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('insert','update','delete')), before TEXT, after TEXT) STRICT`,
   `CREATE INDEX grids_audit_row ON grids_audit (table_name, row_id, id)`,
   // A schema change writes its record first, with a recount taken inside the same transaction.
   `CREATE TRIGGER grids_migrations_recheck BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.blocked') > 0 BEGIN SELECT RAISE(ABORT, 'grids:blocked'); END`,
   `CREATE TRIGGER grids_migrations_values BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.failed') > 0 BEGIN SELECT RAISE(ABORT, 'grids:conversion'); END`,
-  `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN NEW.id > 0 AND EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_sequences_insert BEFORE INSERT ON grids_sequences WHEN EXISTS (SELECT 1 FROM grids_sequences WHERE name = NEW.name) BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_sequences_advance BEFORE UPDATE ON grids_sequences WHEN NEW.name IS NOT OLD.name OR NEW.prefix IS NOT OLD.prefix OR NEW.width IS NOT OLD.width OR NEW.next IS NOT OLD.next + 1 BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
@@ -103,7 +103,7 @@ const personListBad = (name: string, row: string) =>
   `(EXISTS (SELECT 1 FROM json_each(${row}.${q(name)}) j WHERE j.type IS NOT 'text' OR NOT ${personOk("j.value")}) OR (SELECT count(*) FROM json_each(${row}.${q(name)})) <> (SELECT count(DISTINCT value) FROM json_each(${row}.${q(name)})))`;
 
 /** A decimal text at a scale, as the stored integer (the schema guarantees it has at most `scale` places). */
-function scaled(text: string, scale: number): string {
+export function scaled(text: string, scale: number): string {
   const [int, frac = ""] = text.replace(/^-/, "").split(".");
   const digits = BigInt(`${int}${frac.padEnd(scale, "0")}`);
   return String(text.startsWith("-") ? -digits : digits);
@@ -127,6 +127,7 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
   const count = (name: string, where: string) => ({ name, sql: `SELECT count(*) AS n FROM ${T} r WHERE ${where}` });
   const out: { name: string; sql: string }[] = [];
   for (const f of t.fields) {
+    if (f.required && stored(t, f)) out.push(count(`${t.name}.${f.name} required`, `r.${q(f.name)} IS NULL`));
     if (f.type === "person" && f.multiple) out.push(count(`${t.name}.${f.name}`, personListBad(f.name, "r")));
     if (f.type === "list") out.push(count(`${t.name}.${f.name}`, listElementChecks(f, "r").join(" OR ")));
   }
@@ -153,12 +154,12 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
 
 export function tableDdl(t: Table): string {
   const cols = [
-    `id INTEGER PRIMARY KEY`,
+    `id INTEGER PRIMARY KEY CHECK (id > 0)`,
     `created_at TEXT NOT NULL`,
     `created_by TEXT NOT NULL`,
     `updated_at TEXT NOT NULL`,
     `updated_by TEXT NOT NULL`,
-    `revision INTEGER NOT NULL DEFAULT 0`,
+    `revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)`,
     ...t.fields.map((f) => column(f, t)).filter((x): x is string => x !== null),
   ];
   if (t.rules.finalise) {
@@ -196,7 +197,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   );
   add(
     "upd_stamp",
-    `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${actor} IS NULL OR NEW.id IS NOT OLD.id OR NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
+    `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${actor} IS NULL OR NEW.id IS NOT OLD.id OR NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} OR NEW.revision IS NOT OLD.revision + 1 BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
   );
   add("del_actor", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN ${actor} IS NULL BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`);
 
@@ -206,13 +207,27 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   const same = (o: string) => unique.map((c) => ` OR ${o}.${c} = NEW.${c}`).join("");
   add(
     "uniq_ins",
-    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id = NEW.id${same("o")}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE (NEW.id > 0 AND o.id = NEW.id)${same("o")}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
   );
   if (unique.length)
     add(
       "uniq_upd",
       `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id IS NOT OLD.id AND (0${same("o")})) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
     );
+
+  // Required fields hold on every write path, also for a column a type change added without NOT NULL.
+  for (const f of t.fields)
+    if (f.required && stored(t, f)) {
+      const empty = `NEW.${q(f.name)} IS NULL`;
+      add(
+        `required_ins_${f.name}`,
+        `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${empty} BEGIN SELECT RAISE(ABORT, 'grids:required'); END`,
+      );
+      add(
+        `required_upd_${f.name}`,
+        `CREATE TRIGGER $N BEFORE UPDATE OF ${q(f.name)} ON ${T} WHEN ${empty} BEGIN SELECT RAISE(ABORT, 'grids:required'); END`,
+      );
+    }
 
   // Person (several): every entry is a plain user or group id.
   for (const f of t.fields)

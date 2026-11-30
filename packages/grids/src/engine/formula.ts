@@ -165,6 +165,16 @@ const comparators = { eq: "=", ne: "<>", lt: "<", lte: "<=", gt: ">", gte: ">=" 
  * As in SQL, a comparison with an empty field does not fail the rule.
  */
 export function conditionSql(c: Condition, fields: Field[], ref: (name: string) => string): string {
+  const terms: string[] = [];
+  const body = conditionBody(c, fields, ref, terms);
+  if (!terms.length) return body;
+  // One guard for the whole rule: every compared number is empty or an exact integer. An int64
+  // overflow turns into REAL; the guard is then false, so the rule fails whatever NOT or OR say.
+  const guard = [...new Set(terms)].map((t) => `(${t} IS NULL OR typeof(${t}) = 'integer')`).join(" AND ");
+  return `(${guard} AND ${body})`;
+}
+
+function conditionBody(c: Condition, fields: Field[], ref: (name: string) => string, terms: string[]): string {
   const field = (name: string) => {
     const f = fields.find((x) => x.name === name);
     if (!f) throw new FormulaError(`unknown field ${name}`);
@@ -174,9 +184,9 @@ export function conditionSql(c: Condition, fields: Field[], ref: (name: string) 
     case "and":
     case "or":
       if (!c.args.length) throw new FormulaError(`${c.op} needs conditions`);
-      return `(${c.args.map((x) => conditionSql(x, fields, ref)).join(c.op === "and" ? " AND " : " OR ")})`;
+      return `(${c.args.map((x) => conditionBody(x, fields, ref, terms)).join(c.op === "and" ? " AND " : " OR ")})`;
     case "not":
-      return `(NOT ${conditionSql(c.arg, fields, ref)})`;
+      return `(NOT ${conditionBody(c.arg, fields, ref, terms)})`;
     case "empty":
       return `(${ref(field(c.ref).name)} IS NULL)`;
     case "draft":
@@ -199,9 +209,8 @@ export function conditionSql(c: Condition, fields: Field[], ref: (name: string) 
       const d = lcm(left.d, right.d);
       const scaled = (x: SqlQ) => (x.d === d ? `(${x.n})` : `(${x.n}) * ${d / x.d}`);
       const [l, r] = [scaled(left), scaled(right)];
-      // An int64 overflow turns into REAL and compares inexactly: such a row fails the rule.
-      // An empty field still leaves the rule open, as in SQL.
-      return `(CASE WHEN (${l}) IS NULL OR (${r}) IS NULL THEN NULL WHEN typeof(${l}) = 'integer' AND typeof(${r}) = 'integer' THEN ${l} ${op} ${r} ELSE 0 END)`;
+      terms.push(l, r);
+      return `(${l} ${op} ${r})`;
     }
   }
 }

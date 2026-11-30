@@ -1,11 +1,26 @@
 import { Database } from "bun:sqlite";
-import { bootstrap, importChecks, metaTables, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
+import { bootstrap, importChecks, metaTables, scaled, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Host, type Statement } from "./store";
 
 export type Actor = { id: string };
+/** Held only by this module: statements Grids writes itself (schema changes, generated DML). */
+const GRIDS: unique symbol = Symbol("grids");
+
+const FORBIDDEN = /\b(PRAGMA|ATTACH|DETACH|VACUUM|CREATE|DROP|ALTER|REINDEX|ANALYZE|WITH)\b/i;
+const TARGET = /^\s*(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)\s+"?([A-Za-z_]\w*)"?/i;
+
+/** A caller's statement: one DML statement on one of the base's tables, or a SELECT. */
+function callerStatement(schema: BaseSchema, st: Statement) {
+  // String literals cannot hide a keyword or a second statement.
+  const sql = st.sql.replace(/'(?:[^']|'')*'/g, "''");
+  const target = TARGET.exec(sql)?.[1];
+  const select = /^\s*SELECT\b/i.test(sql);
+  if (sql.includes(";") || FORBIDDEN.test(sql) || (!select && !schema.tables.some((t) => t.name === target)))
+    throw new GridsDbError("statement not allowed", "statement");
+}
 export type Row = Record<string, unknown>;
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 // Stamps come from the transaction context, never from parameters.
@@ -36,8 +51,18 @@ export class GridsBase {
     return t;
   }
 
-  /** Every write runs in one transaction that opens and closes the actor context. */
+  /**
+   * SQL from a caller (a Code page, a test, a later API). Only INSERT, UPDATE and DELETE on the
+   * base's own tables and plain SELECTs pass; no PRAGMA, no DDL, no statement on grids_ tables.
+   */
   async tx(actor: Actor, statements: Statement[]) {
+    for (const st of statements) callerStatement(this.schema, st);
+    return this.write(GRIDS, actor, statements);
+  }
+
+  /** Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. */
+  async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
+    if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
     const results = await this.store.transaction([
       {
         sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
@@ -72,7 +97,7 @@ export class GridsBase {
     checkFields(t, input);
     const row = this.encode(t, this.computeRow(t, input));
     const cols = Object.keys(row);
-    const [r] = await this.tx(actor, [
+    const [r] = await this.write(GRIDS, actor, [
       {
         sql: `INSERT INTO ${q(table)} (${cols.map(q).join(", ")}, created_at, created_by, updated_at, updated_by) VALUES (${cols.map(() => "?").join(", ")}, ${NOW}, ${ACTOR}, ${NOW}, ${ACTOR}) RETURNING id`,
         params: cols.map((c) => row[c] as string | number | null),
@@ -137,7 +162,7 @@ export class GridsBase {
         whereParams.push(sequence, opts.expectNumber);
       }
     }
-    const [r] = await this.tx(actor, [
+    const [r] = await this.write(GRIDS, actor, [
       {
         sql: `UPDATE ${q(table)} SET ${[...set, "revision = revision + 1", `updated_at = ${NOW}`, `updated_by = ${ACTOR}`].join(", ")} WHERE ${where} RETURNING id`,
         params: [...params, ...whereParams],
@@ -161,7 +186,7 @@ export class GridsBase {
   }
 
   async delete(actor: Actor, table: string, id: number) {
-    await this.tx(actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
+    await this.write(GRIDS, actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
   }
 
   /** Shorthand for update(…, { finalize: true }). */
@@ -186,10 +211,16 @@ export class GridsBase {
   }
 
   /** One page in id order. The page size follows the platform's pagination cap. */
-  async list(_actor: Actor, table: string, opts: { search?: string; limit?: number } = {}) {
-    const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? PAGE)), PAGE_MAX);
+  async list(_actor: Actor, table: string, opts: { search?: string; limit?: number; after?: number } = {}) {
+    const asked = opts.limit !== undefined && Number.isFinite(opts.limit) ? Math.trunc(opts.limit) : PAGE;
+    const limit = Math.min(Math.max(1, asked), PAGE_MAX);
     const where: string[] = [];
     const params: (string | number)[] = [];
+    // Keyset cursor: the next page starts after the last id of the previous one.
+    if (opts.after !== undefined) {
+      where.push("r.id > ?");
+      params.push(opts.after);
+    }
     if (opts.search) {
       where.push(`r.id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ?)`);
       params.push(opts.search);
@@ -293,18 +324,46 @@ function textToScaled(col: string, scale: number): { valid: string; value: strin
 /** Dry-run reads use a query-mode transaction: rsql's read route rejects SELECTs that call replace() (keyword filter). */
 const read = async (base: GridsBase, sql: string) => (await base.store.transaction([{ sql, mode: "query" }]))[0]!.data ?? [];
 
-export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
+/** The schema after a change, checked like any schema from outside. */
+function nextSchemaFor(base: GridsBase, step: ChangeType): BaseSchema {
   const t = base.table(step.table);
   const from = t.fields.find((f) => f.name === step.field);
-  if (!from || from.type !== "text") throw new Error("proof supports text -> decimal/integer");
-  const scale = step.to.type === "decimal" ? step.to.scale : 0;
+  if (!from || from.type !== "text") throw new GridsDbError("only a text field changes to a number", "schema");
+  if ("formula" in step.to && step.to.formula) throw new GridsDbError("a changed field cannot become a formula", "schema");
+  // Table rules are CHECKs on the table itself; one that reads this field must change first.
+  if (JSON.stringify(t.rules).includes(`"ref":${JSON.stringify(step.field)}`))
+    throw new GridsDbError(`a rule of ${t.name} uses ${step.field}; change the rule first`, "schema");
+  return parseSchema({
+    version: base.schema.version + 1,
+    tables: base.schema.tables.map((x) =>
+      x.name === t.name
+        ? { ...x, fields: x.fields.map((f) => (f.name === step.field ? { ...step.to, name: f.name, label: f.label } : f)) }
+        : x,
+    ),
+  });
+}
+
+/** Which old values convert: valid number text that also meets the new field's own rules (required, minimum). */
+function conversion(step: ChangeType): { ok: string; value: string } {
+  const to = step.to;
+  const { valid, value } = textToScaled(q(step.field), to.type === "decimal" ? to.scale : 0);
+  const rules = [valid];
+  if (to.required) rules.push(`(${value}) IS NOT NULL`);
+  if (to.min !== undefined)
+    rules.push(`((${value}) IS NULL OR (${value}) >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`);
+  return { ok: `(${rules.join(" AND ")})`, value };
+}
+
+export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
+  const nextSchema = nextSchemaFor(base, step);
+  const t = base.table(step.table);
   const col = q(step.field);
-  const { valid, value } = textToScaled(col, scale);
+  const conv = conversion(step);
   const [stats] = await read(
     base,
-    `SELECT count(*) AS rows, sum(${col} IS NULL OR trim(${col}) = '') AS empty, sum(NOT ${valid}) AS failed FROM ${q(step.table)}`,
+    `SELECT count(*) AS rows, sum(${col} IS NULL OR trim(${col}) = '') AS empty, sum(NOT ${conv.ok}) AS failed FROM ${q(step.table)}`,
   );
-  const failed = (await read(base, `SELECT id, ${col} AS value FROM ${q(step.table)} WHERE NOT ${valid} ORDER BY id LIMIT 20`)) as {
+  const failed = (await read(base, `SELECT id, ${col} AS value FROM ${q(step.table)} WHERE NOT ${conv.ok} ORDER BY id LIMIT 20`)) as {
     id: number;
     value: unknown;
   }[];
@@ -316,69 +375,67 @@ export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun>
   }
   const rows = stats!.rows as number;
   const empty = (stats!.empty as number) ?? 0;
+  const failedCount = (stats!.failed as number) ?? 0;
   return {
     step,
     rows,
     empty,
     failed,
-    converted: rows - empty - ((stats!.failed as number) ?? 0),
+    converted: Math.max(0, rows - empty - failedCount),
     blocked,
     destructive: true,
-    sql: changeStatements(base, step, { valid, value }).map((s) => s.sql),
+    sql: changeStatements(base, step, nextSchema, conv).map((s) => s.sql),
   };
 }
 
-function changeStatements(base: GridsBase, step: ChangeType, conv: { valid: string; value: string }): Statement[] {
+/**
+ * The column is replaced in place (rsql refuses to drop a table other tables point to). The new
+ * column carries the field's minimum as its own CHECK; "required" holds through the generated
+ * required triggers on every write path. The table's triggers are down meanwhile, so the audit
+ * rows are written here.
+ */
+function changeStatements(base: GridsBase, step: ChangeType, nextSchema: BaseSchema, conv: { ok: string; value: string }): Statement[] {
   const t = base.table(step.table);
-  const next: Table = { ...t, fields: t.fields.map((f) => (f.name === step.field ? { ...step.to, name: f.name, label: f.label } : f)) };
-  const nextSchema: BaseSchema = { ...base.schema, tables: base.schema.tables.map((x) => (x.name === t.name ? next : x)) };
-  const tmp = q(`${step.field}__v${base.schema.version + 1}`);
-  const T = q(step.table);
+  const next = nextSchema.tables.find((x) => x.name === t.name)!;
+  const T = q(t.name);
+  const field = q(step.field);
+  const tmp = q(`${step.field}__v${nextSchema.version}`);
+  const to = step.to;
+  const min = to.min === undefined ? "" : ` CHECK (${tmp} >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`;
   return [
-    // Triggers reference columns, so they are dropped and regenerated from the new schema.
     ...tableTriggers(t, base.schema).map((tr) => ({ sql: `DROP TRIGGER ${q(tr.name)}` })),
-    { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER` },
-    // The recount at the start of the transaction already refused invalid values; the CASE keeps any from being cast.
+    { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER${min}` },
+    { sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${field} IS NOT NULL` },
     {
-      sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.valid} THEN ${conv.value} END, revision = revision + 1 WHERE ${q(step.field)} IS NOT NULL`,
-    },
-    // The table's triggers are down during the change, so the audit rows are written here.
-    {
-      sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${q(step.field)}), json_object(?, ${tmp}) FROM ${T} WHERE ${q(step.field)} IS NOT NULL`,
+      sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
       params: [step.table, step.field, step.field],
     },
-    { sql: `ALTER TABLE ${T} DROP COLUMN ${q(step.field)}` },
-    { sql: `ALTER TABLE ${T} RENAME COLUMN ${tmp} TO ${q(step.field)}` },
+    { sql: `ALTER TABLE ${T} DROP COLUMN ${field}` },
+    { sql: `ALTER TABLE ${T} RENAME COLUMN ${tmp} TO ${field}` },
     ...tableTriggers(next, nextSchema).map((tr) => ({ sql: tr.sql })),
   ];
 }
 
 export async function applyChange(base: GridsBase, actor: Actor, step: ChangeType, opts: { backupName: string }) {
+  // The preview checks the new schema first, before any backup is taken.
   const report = await dryRun(base, step);
   if (report.blocked) throw new GridsDbError(report.blocked, "blocked");
   if (report.failed.length) throw new GridsDbError(`${report.failed.length} Werte lassen sich nicht umwandeln`, "conversion");
+  const nextSchema = nextSchemaFor(base, step);
   // Destructive step: consistent copy first. Restore = swap the copy back in.
   const backup = await base.store.duplicate(opts.backupName);
   const t = base.table(step.table);
-  const nextSchema: BaseSchema = {
-    version: base.schema.version + 1,
-    tables: base.schema.tables.map((x) =>
-      x.name === t.name
-        ? { ...x, fields: x.fields.map((f) => (f.name === step.field ? { ...step.to, name: f.name, label: f.label } : f)) }
-        : x,
-    ),
-  };
   const col = q(step.field);
-  const { valid, value } = textToScaled(col, step.to.type === "decimal" ? step.to.scale : 0);
+  const conv = conversion(step);
   // The preview ran outside this transaction. Recount under the writer lock: a record finalised
   // or a value changed since then aborts the change (trigger grids_migrations_recheck) before any row moves.
   const finalised = t.rules.finalise ? `(SELECT count(*) FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL)` : "0";
-  await base.tx(actor, [
+  await base.write(GRIDS, actor, [
     {
-      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', (SELECT count(*) FROM ${q(step.table)} WHERE NOT ${valid}))))`,
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', (SELECT count(*) FROM ${q(step.table)} WHERE NOT ${conv.ok}))))`,
       params: [nextSchema.version, actor.id, JSON.stringify([step]), JSON.stringify({ ...report, sql: undefined, backup: backup.name })],
     },
-    ...changeStatements(base, step, { valid, value }),
+    ...changeStatements(base, step, nextSchema, conv),
     { sql: `UPDATE grids_meta SET value = ? WHERE key = 'schema'`, params: [JSON.stringify(nextSchema)] },
   ]);
   base.schema = nextSchema;

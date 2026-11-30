@@ -54,7 +54,7 @@ export function sumsSuite(host: Host) {
           const id = payments[Math.floor(next() * payments.length)]!;
           await base.tx(anna, [
             {
-              sql: `UPDATE payment SET invoice_id = ?, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ?`,
+              sql: `UPDATE payment SET invoice_id = ?, revision = revision + 1, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ?`,
               params: [pick(), id],
             },
           ]);
@@ -87,7 +87,9 @@ export function sumsSuite(host: Host) {
       const { base, invoices } = await fresh();
       const id = invoices[1]!;
       const raw = (sql: string) =>
-        code(base.tx(anna, [{ sql: `${sql}, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ${id}` }]));
+        code(
+          base.tx(anna, [{ sql: `${sql}, revision = revision + 1, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ${id}` }]),
+        );
       // A list row whose net is not round(qty × price), even when the sum matches it.
       const lines = JSON.stringify([{ description: "x", qty: 1000, unit_price: 10000, vat_rate: 1900, net: 101 }]);
       expect(await raw(`UPDATE invoice SET lines = '${lines}', net_total = 101`)).toBe("list_lines");
