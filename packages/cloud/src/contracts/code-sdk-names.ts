@@ -37,6 +37,7 @@ export const reservedCodeSdkExports = new Set([
   "arguments",
   "ai",
   "db",
+  "kv",
   "secrets",
   "http",
   "sheet",

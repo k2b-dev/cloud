@@ -286,15 +286,13 @@ const openAddPersonalizationDialog = (): Promise<{ kind: EditableMemoryKind; con
     { title: assistantBrowserText("Add personalization"), icon: "ti ti-user-cog", size: "large" },
   );
 
-export function MemorySettings(props: {
-  prefs: AiUserPrefs;
-  onDirtyChange: (dirty: boolean) => void;
-  /** Where Discard and Save stand: the dialog's footer by default; v2's page places them itself. */
-  placeFooter?: (footer: JSX.Element) => JSX.Element;
-}) {
+/**
+ * Gustav's saved personalization for a settings surface: the list with its search, and adding, editing, pinning and
+ * deleting an entry. v1's dialog and v2's page draw the same state.
+ */
+export const createPersonalization = () => {
   const text = useAssistantText();
   const copy = useAssistantCopy();
-  const locale = useLocale();
   const [query, setQuery] = createSignal("");
   const [hasSavedPersonalization, setHasSavedPersonalization] = createSignal<boolean>();
   const [memories, { refetch }] = createResource(query, async (q) => {
@@ -302,52 +300,8 @@ export function MemorySettings(props: {
     if (!q.trim()) setHasSavedPersonalization(items.length > 0);
     return items;
   });
-  const loadError = () => (
-    <Placeholder
-      state="error"
-      title={text("Could not load personalization")}
-      description={memories.error?.message}
-      action={
-        <Button size="xs" variant="secondary" loading={memories.loading} onClick={() => void refetch()}>
-          {text("Retry")}
-        </Button>
-      }
-    />
-  );
-  const [memoryEnabled, setMemoryEnabled] = createSignal(props.prefs.memoryEnabled);
-  const [learningEnabled, setLearningEnabled] = createSignal(props.prefs.memoryLearningEnabled);
-  const [savedPreferences, setSavedPreferences] = createSignal({
-    memoryEnabled: props.prefs.memoryEnabled,
-    learningEnabled: props.prefs.memoryLearningEnabled,
-  });
   const [busyId, setBusyId] = createSignal<string | null>(null);
-  const changeCount = () =>
-    Number(memoryEnabled() !== savedPreferences().memoryEnabled) + Number(learningEnabled() !== savedPreferences().learningEnabled);
-  const discardSettings = () => {
-    setMemoryEnabled(savedPreferences().memoryEnabled);
-    setLearningEnabled(savedPreferences().learningEnabled);
-  };
-  createEffect(() => props.onDirtyChange(changeCount() > 0));
-  onCleanup(() => props.onDirtyChange(false));
-
-  const saveSettings = async () => {
-    setBusyId("settings");
-    try {
-      // Send only what changed: saving one switch must not record a choice for the other.
-      const saved = savedPreferences();
-      await assistantApi.updatePrefs({
-        ...(memoryEnabled() !== saved.memoryEnabled ? { memoryEnabled: memoryEnabled() } : {}),
-        ...(learningEnabled() !== saved.learningEnabled ? { memoryLearningEnabled: learningEnabled() } : {}),
-      });
-      setSavedPreferences({ memoryEnabled: memoryEnabled(), learningEnabled: learningEnabled() });
-      toast.success(text("Personalization settings saved"));
-    } catch (error) {
-      await prompts.error(error instanceof Error ? error.message : text("Failed to save personalization settings"));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
+  const busy = () => Boolean(busyId());
   const addMemory = async () => {
     if (busyId()) return;
     const value = await openAddPersonalizationDialog();
@@ -420,6 +374,88 @@ export function MemorySettings(props: {
       toast.success(text("Personalization deleted"));
     } catch (error) {
       await prompts.error(error instanceof Error ? error.message : text("Failed to delete personalization"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return {
+    query,
+    setQuery,
+    memories,
+    refetch,
+    hasSavedPersonalization,
+    busyId,
+    setBusyId,
+    busy,
+    addMemory,
+    editMemory,
+    togglePinned,
+    removeMemory,
+  };
+};
+
+export function MemorySettings(props: {
+  prefs: AiUserPrefs;
+  onDirtyChange: (dirty: boolean) => void;
+  /** Where Discard and Save stand: the dialog's footer by default; v2's page places them itself. */
+  placeFooter?: (footer: JSX.Element) => JSX.Element;
+}) {
+  const text = useAssistantText();
+  const locale = useLocale();
+  const {
+    query,
+    setQuery,
+    memories,
+    refetch,
+    hasSavedPersonalization,
+    busyId,
+    setBusyId,
+    addMemory,
+    editMemory,
+    togglePinned,
+    removeMemory,
+  } = createPersonalization();
+  const loadError = () => (
+    <Placeholder
+      state="error"
+      title={text("Could not load personalization")}
+      description={memories.error?.message}
+      action={
+        <Button size="xs" variant="secondary" loading={memories.loading} onClick={() => void refetch()}>
+          {text("Retry")}
+        </Button>
+      }
+    />
+  );
+  const [memoryEnabled, setMemoryEnabled] = createSignal(props.prefs.memoryEnabled);
+  const [learningEnabled, setLearningEnabled] = createSignal(props.prefs.memoryLearningEnabled);
+  const [savedPreferences, setSavedPreferences] = createSignal({
+    memoryEnabled: props.prefs.memoryEnabled,
+    learningEnabled: props.prefs.memoryLearningEnabled,
+  });
+  const changeCount = () =>
+    Number(memoryEnabled() !== savedPreferences().memoryEnabled) + Number(learningEnabled() !== savedPreferences().learningEnabled);
+  const discardSettings = () => {
+    setMemoryEnabled(savedPreferences().memoryEnabled);
+    setLearningEnabled(savedPreferences().learningEnabled);
+  };
+  createEffect(() => props.onDirtyChange(changeCount() > 0));
+  onCleanup(() => props.onDirtyChange(false));
+
+  const saveSettings = async () => {
+    setBusyId("settings");
+    try {
+      // Send only what changed: saving one switch must not record a choice for the other.
+      const saved = savedPreferences();
+      await assistantApi.updatePrefs({
+        ...(memoryEnabled() !== saved.memoryEnabled ? { memoryEnabled: memoryEnabled() } : {}),
+        ...(learningEnabled() !== saved.learningEnabled ? { memoryLearningEnabled: learningEnabled() } : {}),
+      });
+      setSavedPreferences({ memoryEnabled: memoryEnabled(), learningEnabled: learningEnabled() });
+      toast.success(text("Personalization settings saved"));
+    } catch (error) {
+      await prompts.error(error instanceof Error ? error.message : text("Failed to save personalization settings"));
     } finally {
       setBusyId(null);
     }

@@ -11,6 +11,8 @@ export type {
   CodeHandle,
   CodeHttp,
   CodeHttpResult,
+  CodeJsonValue,
+  CodeKv,
   CodeLogger,
   CodeLogStep,
   CodeLogStepOptions,
@@ -43,7 +45,13 @@ export {
   CodePermissionSchema,
   CodeVersionManifestSchema,
 } from "./checker-contract";
-export { CODE_DATABASE_LIMITS, CODE_DATABASE_MESSAGES, type CodeDatabaseRequest, CodeDatabaseRequestSchema } from "./database-contract";
+export {
+  CODE_DATABASE_LIMITS,
+  CODE_DATABASE_MESSAGES,
+  CODE_KV_LIMITS,
+  type CodeDatabaseRequest,
+  CodeDatabaseRequestSchema,
+} from "./database-contract";
 export * from "./event-tools";
 export { CODE_FILE_LIMITS } from "./file-generation-contract";
 export { type CodeAiToolBinding, CodeAiToolBindingSchema, CodeFileRefSchema } from "./file-ref";
