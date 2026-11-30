@@ -311,7 +311,7 @@ describe("filesv2 share pages on v2", () => {
             const outline = await describeV2Page(tab, ".minimal-layout");
             expect(outline.includes("Problems (") ? outline : "").toBe("");
           }
-          const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the first view comes with its data: nothing loads
