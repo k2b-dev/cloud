@@ -50,11 +50,6 @@ const wideTableDoc = (() => {
   const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
   return `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
 })();
-const guardUnrelatedCaretAnimation = (page: Page) =>
-  page.evaluate(() => {
-    // A caret blink does not change table geometry. A global animation barrier would exhaust this test's budget (#4939).
-    document.querySelector(".cm-cursorLayer")!.animate({ opacity: [1, 1] }, { duration: 60_000 });
-  });
 const toolbarButton = (page: Page, name: string) => page.locator(".notebooks-editor-toolbar").getByRole("button", { name, exact: true });
 // Rarer marks stand in the pill's "⋮" (cloud-dev/notebooks-editor-pill v1).
 const moreAction = async (page: Page, name: string) => {
@@ -824,7 +819,7 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("approved WAVE1 local Markdown keeps layout and recovers an invalid or structural draft", async () => {
+  test("approved WAVE1 local Markdown keeps layout and recovers an invalid draft", async () => {
     const { page, errors, close } = await open();
     try {
       await cell(page, 1, 0).click();
@@ -835,6 +830,7 @@ describe("Notebook on the shared text editor", () => {
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
       const source = page.locator(".k2b-ste-table-source .cm-content");
       await source.waitFor();
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await page.getByText("After the table.", { exact: true }).evaluate((element) => element.getBoundingClientRect().top)).toBe(
         proseTop,
       );
@@ -846,8 +842,20 @@ describe("Notebook on the shared text editor", () => {
       await page.getByRole("button", { name: "Discard changes", exact: true }).click();
       expect(await page.locator(".k2b-ste-table-source").count()).toBe(0);
       expect(await text(page)).toBe(before);
+      expect(await activeCell(page)).toBe("1,0");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("approved WAVE1 local Markdown commits cell edits through the ordinary binding", async () => {
+    const { page, errors, close } = await open();
+    try {
+      await cell(page, 1, 0).click();
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+      const source = page.locator(".k2b-ste-table-source .cm-content");
       // Cell edits commit through the ordinary binding; no structural bypass.
       await source.evaluate((element) => {
         const selection = document.getSelection()!;
@@ -936,6 +944,7 @@ describe("Notebook on the shared text editor", () => {
   });
 
   test("approved WAVE1 wide tables freeze their first column without shifting content on activation", async () => {
+    // This case measures geometry. The phone Done-reachability case and BottomSheet motion tests cover normal motion.
     const { page, close } = await open({
       doc: wideTableDoc,
       device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
@@ -943,11 +952,12 @@ describe("Notebook on the shared text editor", () => {
     try {
       const wrap = page.locator(".k2b-ste-table");
       await settled(page);
-      await guardUnrelatedCaretAnimation(page);
       const top = await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top);
       await cell(page, 1, 0).tap();
       await page.getByRole("button", { name: "+ Row", exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "+ Row", exact: true }).isVisible()).toBe(true);
+      // Include the layout and the frame scheduled from it before checking that activation kept the prose stationary.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top)).toBe(top);
       const start = await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left);
       await wrap.evaluate((element) => {
@@ -962,18 +972,18 @@ describe("Notebook on the shared text editor", () => {
   });
 
   test("approved WAVE1 phone table menus reserve space and retain touch-sized actions", async () => {
+    // Reduced motion isolates reserved space and touch targets; the phone Done-reachability case covers normal sheet motion.
     const { page, close } = await open({
       doc: wideTableDoc,
       device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
     });
     try {
       await settled(page);
-      await guardUnrelatedCaretAnimation(page);
       await cell(page, 1, 0).tap();
       await toolbarButton(page, "Table").tap();
       const item = page.locator(".k2b-gesture-menu__sheet-menu").getByRole("menuitem", { name: /^Below(?:\s*Enter)?$/ });
       await item.waitFor();
-      // Only the sheet's own motion can change the bounds below; the editor's caret is unrelated.
+      // Wait for this sheet's geometry before reading its bounds.
       await page.waitForFunction(() => {
         const sheet = document.querySelector(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
         return (
