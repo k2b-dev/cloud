@@ -10,6 +10,8 @@ export type HostedCodePage = {
   document: string;
   /** The page's own `<title>`, or the Cloud's name when it has none. */
   title: string;
+  /** The page runs its own scripts (an approved `page_scripts` grant); the label says so outside the frame. */
+  scripts: boolean;
   codeId: string;
   csrf: string | null;
   /** The label beside the frame, already reduced to this viewer. */

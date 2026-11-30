@@ -384,7 +384,7 @@ describe("Code pages in the Cloud layout", () => {
       // the seed names nobody: no owner, automation title, version number or account appears in it or in the HTML.
       const label = islands.filter((island) => island.t.p?.k?.includes("provenance"));
       expect(label).toHaveLength(1);
-      expect(label[0]!.t.p!.k).toEqual(["provenance", "codeId", "locale"]);
+      expect(label[0]!.t.p!.k).toEqual(["provenance", "codeId", "locale", "scripts"]);
       const seed = JSON.stringify(label[0]!.t.p!.v);
       for (const key of ["label", "version", "path", "cloudName"]) expect(seed).toContain(`"${key}"`);
       expect(seed).toContain('"anonymous"');
@@ -473,6 +473,7 @@ describe("the feat/code label in the first HTML", () => {
       createComponent(CodePageHost, {
         document: codeFrameDocument({ body: page, locale, theme: "light" }),
         title: "Page",
+        scripts: false,
         codeId: "c_page",
         csrf: "session-bound",
         locale,

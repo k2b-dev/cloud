@@ -15,6 +15,8 @@ type Props = {
   provenance: CodePageProvenanceSeed;
   codeId: string;
   locale: string;
+  /** The first page runs its own scripts (its route's approved grant). */
+  scripts: boolean;
 };
 
 /** What the card knows. Nothing is asked before the first opening, and nothing survives another page. */
@@ -56,6 +58,8 @@ function ProvenanceLabel(props: Props) {
   /** A report sent from this page view: the card says "Reported" instead of the date. */
   const [reportedHere, setReportedHere] = createSignal(false);
   const [path, setPath] = createSignal(props.provenance.path);
+  /** The page in the frame runs its own scripts; the frame's host says so for each page it shows. */
+  const [scripts, setScripts] = createSignal(props.scripts);
   const ready = () => {
     const current = facts();
     return current.kind === "ready" ? current.data : undefined;
@@ -85,6 +89,7 @@ function ProvenanceLabel(props: Props) {
       generation++;
       const prefix = `/code/${props.codeId}`;
       if (location.pathname.startsWith(prefix)) setPath(location.pathname.slice(prefix.length) || "/");
+      setScripts(host?.hasAttribute("data-scripts") ?? false);
       setReportedHere(false);
       setFacts({ kind: "idle" });
       if (open()) void load();
@@ -135,7 +140,16 @@ function ProvenanceLabel(props: Props) {
       onClick={pressed}
       title={cardTitle(t(), props.provenance.label, ready() ? ready()!.owner : undefined)}
       detail={t().inCloud({ cloud: props.provenance.cloudName })}
-      content={<CardBody t={t()} locale={props.locale} facts={facts()} reportedHere={reportedHere()} retry={() => void load()} />}
+      content={
+        <CardBody
+          t={t()}
+          locale={props.locale}
+          facts={facts()}
+          scripts={scripts()}
+          reportedHere={reportedHere()}
+          retry={() => void load()}
+        />
+      }
       // Always a slot, so the card is a dialog that only a press opens, also while it loads or for visitors.
       actions={
         <span class="code-page-provenance__report">
@@ -176,6 +190,14 @@ function ProvenanceLabel(props: Props) {
         </span>
         <span class="code-page-provenance__divider" aria-hidden="true" />
       </span>
+      {/* The page runs scripts of its own; the host page shows this part whenever the page in the frame has the grant. */}
+      <span class="code-page-provenance__scripts" data-code-provenance-scripts="">
+        <span class="code-page-provenance__segment">
+          <i class="ti ti-code" aria-hidden="true" />
+          <span>{t().ownScripts}</span>
+        </span>
+        <span class="code-page-provenance__divider" aria-hidden="true" />
+      </span>
       <span class="code-page-provenance__segment code-page-provenance__owner">
         <FeatCodeMark variant="glyph" size={14} decorative />
         <span class="code-page-provenance__label k2b-truncate-fade">{pillLabel(t(), props.provenance.label)}</span>
@@ -185,7 +207,14 @@ function ProvenanceLabel(props: Props) {
   );
 }
 
-function CardBody(props: { t: ProvenanceMessages; locale: string; facts: Facts; reportedHere: boolean; retry: () => void }) {
+function CardBody(props: {
+  t: ProvenanceMessages;
+  locale: string;
+  facts: Facts;
+  scripts: boolean;
+  reportedHere: boolean;
+  retry: () => void;
+}) {
   const data = () => (props.facts.kind === "ready" ? props.facts.data : undefined);
   const since = (value: string) =>
     new Intl.DateTimeFormat(props.locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(value));
@@ -261,7 +290,7 @@ function CardBody(props: { t: ProvenanceMessages; locale: string; facts: Facts; 
         <For
           each={
             [
-              ["ti ti-shield-check", "checked", props.t.checkedLead, props.t.checked],
+              ["ti ti-shield-check", "checked", props.t.checkedLead, props.scripts ? props.t.checkedScripts : props.t.checked],
               ["ti ti-eye-off", "unchecked", props.t.uncheckedLead, props.t.unchecked],
               ["ti ti-lock", "passwords", props.t.passwordsLead, props.t.passwords],
             ] as const

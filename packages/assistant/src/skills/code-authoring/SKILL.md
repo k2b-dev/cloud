@@ -148,7 +148,7 @@ and start with the [database template](references/template-database.md).
 | Create or update a task in a Space | `spaces.space(id).task.create`, `spaces.space(id).task.update` | [Capabilities](references/capabilities.md), [form app](references/template-form-app.md) |
 | A page with key figures, charts and tables | `app.get` returning `` html`…` `` with the kit's `stats` and `table`, charts as inline SVG | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
 | A form that changes something | A `<form method="post">` to an own route, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
-| A table with a search or filters | A GET form whose values land in the address, a few lines of JavaScript for a quick filter, a `c.file` export route | [table with filters](references/template-table-filters.md) |
+| A table with a search or filters | A GET form whose values land in the address, a few lines of JavaScript with `{ scripts: true }` for a quick filter, a `c.file` export route | [table with filters](references/template-table-filters.md) |
 | A report with a chart | Inline SVG bars drawn on the server from the same rows as the table | [report with chart](references/template-chart-report.md) |
 | Keep Code-owned data between runs | `db.query`, `db.exec`, atomic `db.batch` | [Data](references/data.md) |
 | Call an external HTTPS service, with a secret | `http.fetch` with `secrets.NAME` | [Access and secrets](references/access.md) |

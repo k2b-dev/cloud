@@ -70,13 +70,22 @@ test("route options other than literal public and layout plain fail closed", () 
     "{ public: true, public: false }",
     '{ public: true, title: "x" }',
     "{ ...more }",
+    "{ scripts: false }",
+    "{ scripts: grant }",
   ];
   const result = analyze(`import { app } from "@sdk";
 const kind = "plain";
 const more = { public: true };
+const grant = true;
 ${options.map((option, index) => `app.get("/r${index}", c => c.text("x"), ${option});`).join("\n")}`);
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "code_static_route")).toHaveLength(options.length);
   expect(result.entrypoints).toEqual([]);
+});
+test("a page's own scripts are asked for with the literal scripts: true, and the route says so", () => {
+  const result = analyze(`import { app, html } from "@sdk";
+app.get("/", () => html\`<title>Page</title>\`, { scripts: true });`);
+  expect(result.diagnostics).toEqual([]);
+  expect(result.entrypoints.map((entry) => entry.route)).toEqual([{ method: "GET", path: "/", public: false, page: true, scripts: true }]);
 });
 test("computed exposure, unsafe paths, nested and duplicate registrations fail closed", () => {
   for (const registration of [

@@ -98,6 +98,7 @@ export const CODE_POLICY_ROWS = [
   "internet",
   "public_routes",
   "owner_data",
+  "page_scripts",
 ] as const;
 export const CodePolicyRowSchema = z.enum(CODE_POLICY_ROWS);
 /** Stable call classification shared by checker, activation, dispatcher and administration. */
@@ -164,6 +165,8 @@ export const CodeCheckedVersionManifestSchema = CodePolicyManifestSchema.extend(
       ctx.addIssue({ code: "custom", message: "Public route classification missing from policyRows" });
     if (manifest.entrypoints.some((entry) => entry.route?.audience === "owner-data") && !manifest.policyRows.includes("owner_data"))
       ctx.addIssue({ code: "custom", message: "Owner-data route classification missing from policyRows" });
+    if (manifest.entrypoints.some((entry) => entry.route?.scripts) && !manifest.policyRows.includes("page_scripts"))
+      ctx.addIssue({ code: "custom", message: "Page script classification missing from policyRows" });
     if (manifest.internet?.length && !manifest.policyRows.includes("internet"))
       ctx.addIssue({ code: "custom", message: "Internet classification missing from policyRows" });
     if (manifest.secrets?.length && !manifest.policyRows.includes("internet"))

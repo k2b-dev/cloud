@@ -11,6 +11,7 @@ export const provenanceMessages = i18n.define({
       // The pill
       noPasswords: "Do not enter passwords here",
       noPasswordsShort: "No passwords",
+      ownScripts: "Own scripts",
       selfBuilt: "Self-built page",
       pageOf: ({ name }: { name: string }) => `Page of ${name}`,
       pageOfResource: ({ type }: { type: string }) => `Page · ${type}`,
@@ -36,6 +37,8 @@ export const provenanceMessages = i18n.define({
       checkedLead: "Checked by Cloud:",
       checked:
         "whether this version may run, on every request. The page runs in a sealed frame: it cannot reach your account or the internet.",
+      checkedScripts:
+        "whether this version may run, on every request. The page runs its own scripts, which an administrator approved. They stay in a sealed frame: they act as you only on this Code's own routes, and Cloud blocks their connections anywhere else.",
       uncheckedLead: "Not checked:",
       unchecked: "what the page shows, whom it lets in and what happens with your input.",
       passwordsLead: "No passwords:",
@@ -104,6 +107,7 @@ export const provenanceMessages = i18n.define({
     de: {
       noPasswords: "Hier keine Passwörter eingeben",
       noPasswordsShort: "Keine Passwörter",
+      ownScripts: "Eigene Skripte",
       selfBuilt: "Selbst gebaute Seite",
       pageOf: ({ name }) => `Seite von ${name}`,
       pageOfResource: ({ type }) => `Seite · ${type}`,
@@ -128,6 +132,8 @@ export const provenanceMessages = i18n.define({
       checkedLead: "Von Cloud geprüft:",
       checked:
         "ob diese Version laufen darf, bei jedem Aufruf. Die Seite läuft in einem abgeschlossenen Rahmen: Sie erreicht weder dein Konto noch das Internet.",
+      checkedScripts:
+        "ob diese Version laufen darf, bei jedem Aufruf. Die Seite führt eigene Skripte aus, die eine Administratorin oder ein Administrator freigegeben hat. Sie bleiben in einem abgeschlossenen Rahmen: In deinem Namen handeln sie nur auf den eigenen Routen dieses Codes, und Cloud sperrt ihre Verbindungen überallhin sonst.",
       uncheckedLead: "Nicht geprüft:",
       unchecked: "was die Seite zeigt, wen sie hereinlässt und was mit deinen Eingaben passiert.",
       passwordsLead: "Keine Passwörter:",

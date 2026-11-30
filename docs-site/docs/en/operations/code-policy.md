@@ -85,6 +85,18 @@ revision. Its value follows the stored preset: `off` gets `never`, `open` gets
 such a version waits for administrator approval. Existing rules remain
 unchanged on restart.
 
+## Pages with their own scripts
+
+Startup adds the `page_scripts` policy row once, with a new policy revision,
+and gives it the value of the stored preset as for `owner_data`. A version
+with a `{ scripts: true }` route needs this row. Without it, the frame's policy
+lets only Cloud's own script run, named by its hash; with it, the page's inline
+scripts run too, still without network access of their own and without a
+nested frame. What remains is what any script in a browser tab can do to that
+tab: it can use the viewer's processor and memory until they close the page,
+and it can act on this Code's own routes as the viewer. Approve the row for
+authors whose pages you would let do that.
+
 ## Set execution budgets
 
 Code execution budgets are registered administrator settings for

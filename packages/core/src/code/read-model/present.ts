@@ -93,6 +93,9 @@ function facts(manifest: CodeCheckedVersionManifest, names: ReadModelNames, loca
           ...(entry.route?.audience === "owner-data"
             ? [{ key: `owner-data:${stable(entry.route)}`, policyRow: "owner_data" as const, text: `${page} · ${t.ownerData}` }]
             : []),
+          ...(entry.route?.scripts
+            ? [{ key: `page-scripts:${stable(entry.route)}`, policyRow: "page_scripts" as const, text: `${page} · ${t.pageScripts}` }]
+            : []),
         ];
       }),
     ...(manifest.database ? [{ key: "database", text: t.database }] : []),

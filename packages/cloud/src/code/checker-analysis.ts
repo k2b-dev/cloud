@@ -832,6 +832,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             let isPublic = false;
             let plain = false;
             let ownerData = false;
+            let scripts = false;
             let validOptions = !opts;
             if (opts && ts.isObjectLiteralExpression(opts)) {
               const seen = new Set<string>();
@@ -849,6 +850,11 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
                   ownerData = true;
                   return true;
                 }
+                // A page's own scripts need the page_scripts policy row; only the literal true asks for it.
+                if (name === "scripts" && value.kind === ts.SyntaxKind.TrueKeyword) {
+                  scripts = true;
+                  return true;
+                }
                 if (name !== "layout" || !ts.isStringLiteral(value) || value.text !== "plain") return false;
                 plain = true;
                 return true;
@@ -860,6 +866,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
               public: isPublic,
               ...(plain ? { layout: "plain" } : {}),
               ...(ownerData ? { audience: "owner-data" } : {}),
+              ...(scripts ? { scripts: true } : {}),
             });
             if (!route.success || !validOptions || !ts.isExpressionStatement(node.parent) || !ts.isSourceFile(node.parent.parent))
               report(node, "code_static_route", t.static_route);

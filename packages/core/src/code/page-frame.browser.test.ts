@@ -21,12 +21,18 @@ const codeId = "c_frame";
 const csrf = "session-bound";
 
 type Seen = { method: string; path: string; csrf: string | null; marker: string | null; body: string };
-const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] as string[] };
+/** `scripts`: the route's script grant. Most tests drive the page with its own scripts, so they run with it. */
+const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] as string[], scripts: true };
 /** The kit as hosting names it, from the files this test built. */
 let kit: CodeFrameKit;
 const frameAnswer = (body: string) =>
   Response.json(
-    { document: codeFrameDocument({ body, locale: "en", theme: "light", kit }), title: titleOf(body), csrf },
+    {
+      document: codeFrameDocument({ body, locale: "en", theme: "light", kit, scripts: state.scripts }),
+      title: titleOf(body),
+      scripts: state.scripts,
+      csrf,
+    },
     { headers: { "X-Code-Page": "frame" } },
   );
 
@@ -40,8 +46,9 @@ const hostDocument = (body: string) => {
   const title = titleOf(body);
   const html = renderToString(() =>
     createComponent(CodePageHost, {
-      document: codeFrameDocument({ body, locale: "en", theme: "light", kit }),
+      document: codeFrameDocument({ body, locale: "en", theme: "light", kit, scripts: state.scripts }),
       title,
+      scripts: state.scripts,
       codeId,
       csrf,
       locale: "en",
@@ -161,6 +168,7 @@ afterAll(async () => {
   await internet?.stop(true);
 });
 beforeEach(() => {
+  state.scripts = true;
   state.pages.clear();
   state.seen.length = 0;
   state.leaks.length = 0;
@@ -246,11 +254,20 @@ test("fetch works as on any page against this Code's routes, as the viewer, and 
   }
 }, 20_000);
 
-test("the frame reaches no network of its own: images, beacons, sockets and navigation elsewhere stay blocked", async () => {
+test("even with a script grant the frame reaches no network of its own: no image, font, media, form, popup or navigation elsewhere", async () => {
   const leak = `http://127.0.0.1:${internet.port}`;
   const { page, frame } = await open(
-    `<title>Leak</title><p id="done"></p><script>
+    `<title>Leak</title><p id="done"></p>
+    <form id="direct" method="post" action="${leak}/form"><input name="x" value="1"></form>
+    <video src="${leak}/video"></video><audio src="${leak}/audio"></audio>
+    <style>@font-face { font-family: Leak; src: url("${leak}/font-css") } p { font-family: Leak }</style>
+    <script>
       navigator.sendBeacon?.("${leak}/beacon", "x");
+      new FontFace("Leak2", "url(${leak}/font)").load().catch(() => {});
+      HTMLFormElement.prototype.requestSubmit.call(document.getElementById("direct"));
+      try { window.open("${leak}/open"); } catch {}
+      try { top.location.href = "${leak}/top"; } catch {}
+      try { parent.location.href = "${leak}/parent"; } catch {}
       const image = new Image(); image.src = "${leak}/image"; document.body.append(image);
       const style = document.createElement("link"); style.rel = "stylesheet"; style.href = "${leak}/style"; document.head.append(style);
       try { new WebSocket("ws://127.0.0.1:${internet.port}/socket"); } catch {}
@@ -514,10 +531,46 @@ test("no nested frame loads inside a page, however the page makes it: no second 
   try {
     await frame().waitForFunction(() => document.getElementById("done")?.textContent === "settled");
     expect(await frame().evaluate(() => (window as unknown as { heard?: string[] }).heard ?? [])).toEqual([]);
-    // The Cloud page and the page's own frame, nothing below it.
-    expect(page.frames()).toHaveLength(2);
+    // The Cloud page, its wrapper and the page's own frame, nothing below it.
+    expect(page.frames()).toHaveLength(3);
     expect(await frame().locator("iframe, object, embed").count()).toBe(0);
   } finally {
     await page.close();
   }
 }, 30_000);
+
+test("without a script grant only Cloud's script runs: the page's scripts and handlers stay inert, links and forms still work", async () => {
+  state.scripts = false;
+  state.pages.set("/next", "<title>Next</title><p id='next'>Next page</p>");
+  const { page, frame } = await open(
+    `<title>Plain</title><main class="page"><h1>Plain</h1>
+      <p id="script">untouched</p>
+      <button id="handler" onclick="document.getElementById('script').textContent = 'handler ran'">Press</button>
+      <script>document.getElementById("script").textContent = "script ran";</script>
+      <a id="link" href="./next">Next</a></main>`,
+  );
+  try {
+    // Cloud's hashed script runs: the frame got its height.
+    expect(await settledHeight(page)).toBeGreaterThan(0);
+    await frame().click("#handler");
+    expect(await frame().textContent("#script")).toBe("untouched");
+    expect(await page.locator("[data-code-page-host][data-scripts]").count()).toBe(0);
+    await frame().click("#link");
+    await textIn(frame, "#next", "Next page");
+    expect(page.url()).toBe(`http://127.0.0.1:${server.port}/code/${codeId}/next`);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("with a script grant the page's scripts run, and the label outside the frame says so", async () => {
+  const { page, frame } = await open(
+    '<title>Granted</title><p id="script">untouched</p><script>document.getElementById("script").textContent = "script ran";</script>',
+  );
+  try {
+    expect(await frame().textContent("#script")).toBe("script ran");
+    expect(await page.locator("[data-code-page-host][data-scripts]").count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 20_000);

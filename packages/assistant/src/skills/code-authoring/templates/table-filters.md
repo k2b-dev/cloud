@@ -7,7 +7,8 @@ the allowed person before reading.
 Owner: personal Code. Copy it into `code.ts`, replace the fictional IDs, then check, test and submit as usual.
 
 The search is a GET form: its value lands in the address (`?q=…`), so reload, Back and a shared link show the same
-rows. The quick filter is a few lines of plain JavaScript that hide rows already on the page. The export is a link to
+rows. The quick filter is a few lines of plain JavaScript that hide rows already on the page; they run because the
+route asks for `{ scripts: true }`, which the Code policy approves like its other rows. The export is a link to
 a route that answers with `c.file`; the browser saves it under the name the route gives.
 
 <!-- check: personal -->
@@ -67,7 +68,7 @@ app.get("/", async c => {
       });
     </script>
   `;
-});
+}, { scripts: true });
 
 app.get("/open-tasks.csv", async c => {
   const { rows } = await openTasks((c.req.query("q") ?? "").trim().slice(0, 100));

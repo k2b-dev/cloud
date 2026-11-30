@@ -1129,7 +1129,9 @@ app.post("/save", async c => {
 ```
 
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
-`{ public: true | false, layout: "plain" }`; `layout` is described in
+`{ public: true | false, layout: "plain", scripts: true }`; `scripts` lets the
+route's pages run their own JavaScript and needs the `page_scripts` policy row
+([Code policy](/en/docs/platform/code-policy#pages-with-their-own-scripts)); `layout` is described in
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
 such as `:id`; declarations match in order. A literal segment may hold dots,
 such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.

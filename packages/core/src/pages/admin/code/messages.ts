@@ -25,6 +25,7 @@ const ROW_EN: Record<CodePolicyRow, [string, string]> = {
   internet: ["Internet", "calls outside addresses"],
   public_routes: ["Public pages and addresses", "reachable without sign-in"],
   owner_data: ["Owner's data for members", "shows the owner's data to every member who opens the page"],
+  page_scripts: ["Page scripts", "a page runs its own JavaScript in its sealed frame"],
 };
 const ROW_DE: Record<CodePolicyRow, [string, string]> = {
   read: ["Lesen", "Mails, Zeilen, Dateien und Termine lesen"],
@@ -44,6 +45,7 @@ const ROW_DE: Record<CodePolicyRow, [string, string]> = {
   internet: ["Ins Internet", "ruft fremde Adressen auf"],
   public_routes: ["Öffentliche Seiten und Adressen", "ohne Anmeldung erreichbar"],
   owner_data: ["Daten des Besitzers für Mitglieder", "zeigt allen Mitgliedern, die die Seite öffnen, Daten mit den Rechten des Besitzers"],
+  page_scripts: ["Eigene Skripte auf Seiten", "eine Seite führt in ihrem abgeschlossenen Rahmen eigenes JavaScript aus"],
 };
 
 export const codeAdminMessages = i18n.define({
@@ -165,7 +167,9 @@ export const codeAdminMessages = i18n.define({
       rowLabel: ({ row }: Row) => ROW_EN[row][0],
       // Rows that go outside describe what they do; the others give examples.
       rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_EN[row][1] : `e.g. ${ROW_EN[row][1]}`,
+        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" || row === "page_scripts"
+          ? ROW_EN[row][1]
+          : `e.g. ${ROW_EN[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "not used" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatic", admin: "Admin approval", never: "Never" })[value],
       inherit: "As default",
@@ -508,7 +512,9 @@ export const codeAdminMessages = i18n.define({
       grpAiNet: "Geht nach außen",
       rowLabel: ({ row }: Row) => ROW_DE[row][0],
       rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_DE[row][1] : `z. B. ${ROW_DE[row][1]}`,
+        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" || row === "page_scripts"
+          ? ROW_DE[row][1]
+          : `z. B. ${ROW_DE[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "nicht genutzt" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatisch", admin: "Admin gibt frei", never: "Nie" })[value],
       inherit: "Wie Standard",

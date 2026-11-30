@@ -11,6 +11,7 @@ import { pillLabel, provenanceMessages } from "./provenance-messages";
 const FrameAnswerSchema = z.strictObject({
   document: z.string(),
   title: z.string(),
+  scripts: z.boolean(),
   csrf: z.string().nullable(),
 });
 type FrameAnswer = z.infer<typeof FrameAnswerSchema>;
@@ -141,6 +142,7 @@ export default function CodePageFrame(props: {
       frame.replaceWith(next);
       frame = next;
       wrapper.title = answer.title;
+      host.toggleAttribute("data-scripts", answer.scripts);
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
       if (url && url !== location.pathname + location.search) {
         if (mode === "push") history.pushState(null, "", url);

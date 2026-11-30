@@ -252,8 +252,8 @@ test("operators can recognize and recover the asking-action migration pause", as
   expect(docs).toContain("activate the replacement version");
 });
 
-test("public and owner-data routes require a deliberate policy choice, including historical tables", () => {
-  for (const row of ["public_routes", "owner_data"] as const) {
+test("public routes, owner-data routes and page scripts require a deliberate policy choice, including historical tables", () => {
+  for (const row of ["public_routes", "owner_data", "page_scripts"] as const) {
     for (const preset of ["admin", "open"] as const) {
       const definition = codePolicyPreset(preset);
       expect(effective(row, { kind: "app", appId: "example" }, definition, { groups: [], ancestors: [] }).value).toBe(

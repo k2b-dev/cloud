@@ -77,6 +77,7 @@ export {
 } from "./output";
 export { appendCodeOutput, applyCodeOutputEvent, emptyCodeOutput, isCodeOutputLogEntry, isCodeOutputStepEntry } from "./output-window";
 export {
+  CODE_FRAME_CLIENT_HASH,
   CODE_FRAME_POLICY,
   CODE_FRAME_SANDBOX,
   CODE_FRAME_WRAPPER_POLICY,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { CODE_FRAME_CLIENT } from "./frame-client";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
 
@@ -19,16 +20,20 @@ export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms allow-modals";
 export type CodeFrameKit = { origin: string; css: string };
 const KIT_PATH = "/public/code-kit/";
 
+/** Cloud's script in the frame's head, named by its hash: without a script grant it is the only script that runs. */
+export const CODE_FRAME_CLIENT_HASH = `'sha256-${createHash("sha256").update(CODE_FRAME_CLIENT).digest("base64")}'`;
+
 /**
  * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
  * the page itself and, with the kit, Cloud's kit stylesheet and typeface, so data enters and leaves only through the
- * bridge of the Cloud page around it.
+ * Cloud page around it. The page's own scripts and event handlers run only on a route with an approved script grant
+ * (`page_scripts`); otherwise Cloud's script alone runs, and the page is HTML and CSS.
  */
-export function codeFramePolicy(origin: string | null): string {
+export function codeFramePolicy(origin: string | null, scripts = false): string {
   const kit = origin ? ` ${origin}${KIT_PATH}` : "";
   return [
     "default-src 'none'",
-    "script-src 'unsafe-inline'",
+    `script-src ${scripts ? "'unsafe-inline'" : CODE_FRAME_CLIENT_HASH}`,
     `style-src 'unsafe-inline'${kit}${origin ? ` ${origin}/public/fonts.css` : ""}`,
     "img-src data: blob:",
     `font-src data:${origin ? ` ${origin}/public/fonts/` : ""}`,
@@ -44,7 +49,7 @@ export function codeFramePolicy(origin: string | null): string {
     "base-uri 'none'",
   ].join("; ");
 }
-/** The frame's policy without the kit. */
+/** The frame's policy without the kit and without a script grant. */
 export const CODE_FRAME_POLICY = codeFramePolicy(null);
 
 /**
@@ -99,14 +104,21 @@ const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null =
 
 /**
  * The document inside the frame: Cloud's head first, so its policy holds before any byte of the page, then the kit
- * and the `cloud` bridge, then the page's HTML as its body. A second policy in the page can only narrow the first.
+ * and Cloud's script, then the page's HTML as its body. A second policy in the page can only narrow the first.
  */
-export function codeFrameDocument(input: { body: string; locale: string; theme: "light" | "dark"; kit?: CodeFrameKit | null }): string {
+export function codeFrameDocument(input: {
+  body: string;
+  locale: string;
+  theme: "light" | "dark";
+  kit?: CodeFrameKit | null;
+  /** The route's approved script grant: the page's own scripts run. */
+  scripts?: boolean;
+}): string {
   const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
   const kit = checkedKit(input.kit);
   return (
     `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
-    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null)}">` +
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null, input.scripts === true)}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
     (kit
       ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">`

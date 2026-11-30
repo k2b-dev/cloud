@@ -12,6 +12,8 @@ export default function CodePageHost(props: {
   /** The frame's whole document (`codeFrameDocument`), with Cloud's policy in front of the page. */
   document: string;
   title: string;
+  /** The page runs its own scripts; the label outside the frame says so. */
+  scripts: boolean;
   codeId: string;
   /** The session-bound token the bridge sends with the page's requests; null on public pages. */
   csrf: string | null;
@@ -20,7 +22,7 @@ export default function CodePageHost(props: {
 }) {
   return (
     // The host is the print region, so a printed or saved page keeps its label after the page.
-    <div class="code-page-host" data-code-page-host="" data-print-region="">
+    <div class="code-page-host" data-code-page-host="" data-print-region="" data-scripts={props.scripts ? "" : undefined}>
       {/* The wrapper of the Cloud origin, without scripts, holds the sandboxed frame; its policy keeps the frame on
           its own document. */}
       <iframe
@@ -31,7 +33,7 @@ export default function CodePageHost(props: {
       />
       <CodePageFrame codeId={props.codeId} csrf={props.csrf} locale={props.locale} title={props.title} owner={props.provenance.label} />
       <div class="code-page-provenance" data-code-provenance="">
-        <PageProvenance provenance={props.provenance} codeId={props.codeId} locale={props.locale} />
+        <PageProvenance provenance={props.provenance} codeId={props.codeId} locale={props.locale} scripts={props.scripts} />
       </div>
     </div>
   );

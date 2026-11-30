@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { CODE_FRAME_CLIENT } from "./frame-client";
 import {
+  CODE_FRAME_CLIENT_HASH,
   CODE_FRAME_POLICY,
   CODE_FRAME_SANDBOX,
   CODE_FRAME_WRAPPER_POLICY,
@@ -67,7 +70,7 @@ test("with the kit, the frame may load exactly Cloud's kit path and typeface, no
     css: `${origin}/public/code-kit/kit-1.css`,
   };
   const policy = codeFramePolicy(origin);
-  expect(policy).toContain("script-src 'unsafe-inline';");
+  expect(policy).toContain(`script-src ${CODE_FRAME_CLIENT_HASH};`);
   expect(policy).toContain(`style-src 'unsafe-inline' ${origin}/public/code-kit/ ${origin}/public/fonts.css;`);
   expect(policy).toContain(`font-src data: ${origin}/public/fonts/;`);
   expect(policy).toContain("connect-src 'none'");
@@ -97,4 +100,21 @@ test("a declarative shadow root in the page's HTML stays a plain template, so no
   expect(document).toContain('<template data-shadowrootmode="closed">');
   expect(CODE_FRAME_POLICY).toContain("child-src 'none'");
   expect(CODE_FRAME_POLICY).toContain("fenced-frame-src 'none'");
+});
+
+test("Cloud's script never closes its own element, so it always parses inside the frame", () => {
+  expect(CODE_FRAME_CLIENT).not.toMatch(/<\/script/i);
+  expect(CODE_FRAME_CLIENT).not.toMatch(/<!--/);
+});
+
+test("without a script grant only Cloud's hashed script runs; with one the page's own scripts run too", () => {
+  const scriptSrc = (policy: string) => policy.split("; ").find((part) => part.startsWith("script-src"));
+  expect(CODE_FRAME_CLIENT_HASH).toBe(`'sha256-${createHash("sha256").update(CODE_FRAME_CLIENT).digest("base64")}'`);
+  expect(scriptSrc(CODE_FRAME_POLICY)).toBe(`script-src ${CODE_FRAME_CLIENT_HASH}`);
+  expect(scriptSrc(codeFramePolicy(null, true))).toBe("script-src 'unsafe-inline'");
+  const plain = codeFrameDocument({ body: '<p onclick="x()">Hi</p>', locale: "en", theme: "light" });
+  expect(plain).toContain(`content="${CODE_FRAME_POLICY}"`);
+  // The document carries Cloud's script exactly as hashed.
+  expect(plain).toContain(`<script>${CODE_FRAME_CLIENT}</script>`);
+  expect(codeFrameDocument({ body: "", locale: "en", theme: "light", scripts: true })).toContain("script-src 'unsafe-inline'");
 });

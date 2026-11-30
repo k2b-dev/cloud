@@ -27,6 +27,7 @@ export const CodeRouteSchema = z
     layout: z.literal("plain").optional().describe("Pages of this route render without the Cloud layout; omitted, they render inside it."),
     // Kept short: Core's capability manifest repeats this schema and sits near the registry limit.
     audience: z.literal("owner-data").optional().describe("Skips the visitor read check."),
+    scripts: z.literal(true).optional().describe("Pages may run their own scripts (page_scripts)."),
   })
   .strict();
 export type CodeRoute = z.infer<typeof CodeRouteSchema>;

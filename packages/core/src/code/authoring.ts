@@ -120,6 +120,7 @@ async function describeCheck(
   const policyRows = new Set<CodePolicyRow>();
   if (result.manifest.ai && !result.permissions.some((permission) => isCodeAiOperation(permission.operation))) policyRows.add("ai");
   if (result.manifest.entrypoints.some((entry) => entry.route?.public)) policyRows.add("public_routes");
+  if (result.manifest.entrypoints.some((entry) => entry.route?.scripts)) policyRows.add("page_scripts");
   if (result.manifest.entrypoints.some((entry) => entry.route?.audience === "owner-data")) policyRows.add("owner_data");
   if (result.manifest.internet?.length) policyRows.add("internet");
   const permissions: CodeAuthoringPermission[] = [];

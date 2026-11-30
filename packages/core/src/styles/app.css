@@ -265,6 +265,16 @@ main > .code-page-host {
 .code-page-provenance__short {
   display: none;
 }
+/* Only on a page that runs its own scripts (its route's approved grant); the host page decides, never the frame. */
+.code-page-provenance__scripts {
+  display: none;
+  align-items: center;
+  gap: 0.5625rem;
+  min-width: 0;
+}
+.code-page-host[data-scripts] .code-page-provenance__scripts {
+  display: inline-flex;
+}
 /* On every Code page: a page's script can draw a field at any time. */
 .code-page-provenance__password {
   display: inline-flex;

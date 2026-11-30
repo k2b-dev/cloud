@@ -255,6 +255,7 @@ export function createCodeHostingRoutes(
                 theme: readThemeFromCookieHeader(c.req.header("Cookie")),
               }),
               title: c.get("settings")?.app?.name || "Cloud",
+              scripts: false,
               csrf,
             },
             200,
@@ -266,11 +267,13 @@ export function createCodeHostingRoutes(
           // The public origin names the kit's files and the only places this page may load frames.
           const origin = await waitCodeRequest((deps.origin ?? cloudOrigin)(), signal);
           const kit = await waitCodeRequest((deps.kit ?? codeFrameKit)(origin), signal);
-          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme, kit });
+          // Only a route whose version holds the approved script grant runs the page's own scripts.
+          const scripts = selected.route.scripts === true;
+          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme, kit, scripts });
           const title = codePageTitle(response.body) ?? cloudName;
           // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
           // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
-          if (c.req.header("X-Code-Page") === "frame") return c.json({ document, title, csrf }, 200, { "X-Code-Page": "frame" });
+          if (c.req.header("X-Code-Page") === "frame") return c.json({ document, title, scripts, csrf }, 200, { "X-Code-Page": "frame" });
           // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
@@ -281,7 +284,7 @@ export function createCodeHostingRoutes(
             path,
             cloudName,
           };
-          const page = { document, title, codeId, csrf, provenance };
+          const page = { document, title, scripts, codeId, csrf, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
