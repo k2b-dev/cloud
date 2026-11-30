@@ -176,7 +176,7 @@ describe("the note details on v2: recovery and pagination", () => {
       { id: "termine", text: "Termine", level: 2 },
     ];
     const sendOutline = (items: typeof outline) => window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: items }));
-    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".nb-lrow") ?? [])];
+    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".k2-row") ?? [])];
     const elements = () => [dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span'), ...outlineRows()];
     const dispose = await renderPanel();
     try {

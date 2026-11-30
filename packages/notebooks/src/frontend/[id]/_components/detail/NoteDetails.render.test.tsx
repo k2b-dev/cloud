@@ -147,13 +147,11 @@ describe("the note's details on v2", () => {
   test("tasks show their progress; the outline leaves out the title heading", () => {
     inspect({}, (document) => {
       expect(text(titled(document, "Aufgaben"))).toContain("2 von 4");
-      const rows = [...(titled(document, "Inhalt")?.querySelectorAll(".nb-lrow") ?? [])].map((row) => text(row));
-      expect(rows).toEqual(["Überblick", "Anlieferung"]);
-      // a sub-heading stands one level in
-      expect([...(titled(document, "Inhalt")?.querySelectorAll(".nb-lrow") ?? [])].map((row) => row.getAttribute("data-level"))).toEqual([
-        "1",
-        "2",
-      ]);
+      const rows = [...(titled(document, "Inhalt")?.querySelectorAll(".k2-row") ?? [])];
+      expect(rows.map((row) => text(row))).toEqual(["Überblick", "Anlieferung"]);
+      // a sub-heading stands one level in, drawn as a tree with its lines
+      expect(rows.map((row) => row.getAttribute("aria-level"))).toEqual(["1", "2"]);
+      expect(titled(document, "Inhalt")?.querySelector("[data-tree-lines]")).not.toBeNull();
     });
     for (const tocItems of [[], [{ id: "title", level: 1, text: "Wareneingang" }], [{ id: "one", level: 2, text: "Only one" }]])
       inspect({ tocItems }, (document) => expect(titled(document, "Inhalt")).toBeNull());

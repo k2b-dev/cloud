@@ -24,6 +24,7 @@ import {
   type Fact,
   Facts,
   Failed,
+  List,
   Loading,
   Menu,
   type MenuEntry,
@@ -1156,28 +1157,23 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 <h3 id="nb-details-contents">
                   {t().contents} <em>{outline().length}</em>
                 </h3>
-                {/* The editor sends a new outline after each pause in typing; rows keep their elements and take new values. */}
-                <div class="nb-lrows">
-                  <Index each={outline()}>
-                    {(item) => (
-                      <a
-                        class="nb-lrow"
-                        href={`#${item().id}`}
-                        data-level={Math.min(3, item().level - outlineBase() + 1)}
-                        aria-current={activeHeading() === item().id ? "location" : undefined}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          scrollToHeading(item().id);
-                        }}
-                      >
-                        <span class="nb-nm">{item().text || t().untitled}</span>
-                        {/* who writes here, on the same line: presence never makes a heading's row taller */}
-                        <Show when={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ")}>
-                          {(names) => <span class="nb-meta">{names()}</span>}
-                        </Show>
-                      </a>
-                    )}
-                  </Index>
+                {/* The note's headings as a tree (#4759): each level steps in, lines join it to the level above. The editor
+                    sends a new outline after each pause in typing; rows keep their elements and take new values. */}
+                <div class="nb-tree">
+                  <List label={t().contents} treeLines>
+                    <Index each={outline()}>
+                      {(item) => (
+                        <Row
+                          lines={[item().text || t().untitled]}
+                          level={Math.min(6, Math.max(1, item().level - outlineBase() + 1)) as 1 | 2 | 3 | 4 | 5 | 6}
+                          current={activeHeading() === item().id}
+                          // who writes here, on the same line: presence never makes a heading's row taller
+                          meta={(writersByHeading().get(item().id) ?? []).map((writer) => writer.shortName).join(", ") || undefined}
+                          onOpen={() => scrollToHeading(item().id)}
+                        />
+                      )}
+                    </Index>
+                  </List>
                 </div>
               </section>
             </Show>
