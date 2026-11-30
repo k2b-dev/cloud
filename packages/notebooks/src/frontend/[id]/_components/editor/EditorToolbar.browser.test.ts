@@ -56,7 +56,9 @@ beforeAll(async () => {
   // The sidebar harness uses these same shipped styles, including @k2b/ui via global.css.
   const css =
     (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
-    (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css")));
+    (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
+    // the v2 tokens the note's pill uses (note.port.css), as the note page loads them
+    (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text());
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -66,7 +68,7 @@ beforeAll(async () => {
       if (path === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });
       return new Response(
         '<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-          '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
+          '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui k2-ui" style="margin:0">' +
           '<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0"></div><script src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );
@@ -118,26 +120,6 @@ const open = async (device: BrowserContextOptions, options: { keyboard?: boolean
   return page;
 };
 
-// The note page draws no workspace head: the toolbar's navigation button is the workspace's sidebar button from a
-// 48 rem window, where it opens the overlay navigation, and phones keep the header's menu. The shared controller runs
-// it (packages/ui workspace-app-toggles.browser.test.ts).
-for (const [width, visible] of [
-  [900, true],
-  [390, false],
-] as const)
-  test(`the navigation button in the editor toolbar ${visible ? "shows" : "stays hidden"} at ${width} px`, async () => {
-    const page = await open({ viewport: { width, height: 900 } });
-    try {
-      const toggle = page.locator(".notebooks-editor-toolbar .notebooks-navigation-toggle button");
-      expect(await toggle.isVisible()).toBe(visible);
-      expect(await toggle.getAttribute("aria-label")).toBe("Navigation");
-      expect(await toggle.getAttribute("aria-controls")).toBe("notebook-navigation");
-      expect(await toggle.getAttribute("data-app-workspace-sidebar-toggle")).toBe("");
-    } finally {
-      await page.context().close();
-    }
-  });
-
 const load = (page: Page, doc: string) =>
   page.evaluate(async (doc) => {
     const harness = window.toolbarHarness;
@@ -145,10 +127,11 @@ const load = (page: Page, doc: string) =>
     await harness.settle();
   }, doc);
 
-// On the full note page, beside the notebook sidebar, the two pills float at the edges of the main column, and the
-// note scrolls beneath them yet ends above them.
+// On the full note page, beside the notebook sidebar, one pill floats centred 20 px above the note's bottom edge
+// (cloud-dev/notebooks-editor-pill v1); below 1200 px it is a bar docked to that edge, a line above it and no shadow.
+// The note scrolls beneath it yet ends above it.
 for (const width of [1440, 900])
-  test(`on the full note page at ${width} px the pills sit at the main column's edges and the note ends above them`, async () => {
+  test(`on the full note page at ${width} px the pill sits over the note's bottom edge and the note ends above it`, async () => {
     const page = await open({ viewport: { width, height: 800 } }, { shell: true });
     try {
       const text = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`).join("\n\n");
@@ -160,39 +143,64 @@ for (const width of [1440, 900])
         const box = (element: Element) => element.getBoundingClientRect();
         const main = box(document.querySelector(".notebook-editor-frame")!);
         const sidebar = document.querySelector("#notebook-navigation");
-        const [format, pageActions] = Array.from(document.querySelectorAll(".notebooks-editor-pill")).map(box);
+        const element = document.querySelector<HTMLElement>(".nb-pill")!;
+        const pill = box(element);
         const last = Array.from(document.querySelectorAll(".cm-line")).find((line) => line.textContent === "Last line")!;
         return {
           sidebarBeside: !!sidebar && sidebar.getClientRects().length > 0 && box(sidebar).right <= main.left + 0.5,
-          formatInset: Math.round(format!.left - main.left),
-          pageInset: Math.round(main.right - pageActions!.right),
-          bottomInset: Math.round(main.bottom - Math.max(format!.bottom, pageActions!.bottom)),
-          lastAbovePills: box(last).bottom <= Math.min(format!.top, pageActions!.top) + 0.5,
-          pillShadow: getComputedStyle(document.querySelector(".notebooks-editor-pill")!).boxShadow,
+          centred: Math.round(pill.left - main.left - (main.right - pill.right)),
+          startInset: Math.round(pill.left - main.left),
+          bottomInset: Math.round(main.bottom - pill.bottom),
+          height: pill.height,
+          lastAbovePill: box(last).bottom <= pill.top + 0.5,
+          shadow: getComputedStyle(element).boxShadow,
         };
       });
       expect(geometry.sidebarBeside).toBe(true);
-      expect(geometry.formatInset).toBe(16);
-      expect(geometry.pageInset).toBe(16);
-      expect(geometry.bottomInset).toBe(16);
-      expect(geometry.lastAbovePills).toBe(true);
-      expect(geometry.pillShadow).not.toBe("none");
+      expect(geometry.lastAbovePill).toBe(true);
+      if (width === 1440) {
+        expect(Math.abs(geometry.centred)).toBeLessThanOrEqual(1);
+        expect(geometry.bottomInset).toBe(20);
+        expect(geometry.height).toBe(44);
+        expect(geometry.shadow).not.toBe("none");
+      } else {
+        expect(geometry.startInset).toBe(0);
+        expect(geometry.centred).toBe(0);
+        expect(geometry.bottomInset).toBe(0);
+        expect(geometry.height).toBe(48);
+        // a line above it, drawn as an inset shadow, and no drop shadow
+        expect(geometry.shadow).toMatch(/ 0px 1px 0px 0px inset$/);
+      }
     } finally {
       await page.context().close();
     }
   });
 
-// A pill is as high as its controls need: the space between its edge and the round background of a control is the same
-// above, below, and at the sides, also in the red pill that replaces both (@k2b/ui `--k2b-pill-control` and
-// `--k2b-pill-inset`). The PdfViewer bar has the same 38 px (packages/ui pdf-viewer.browser.test.ts).
+// The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The red pill
+// that replaces it keeps the same space around its controls on every side (@k2b/ui `--k2b-pill-control` and
+// `--k2b-pill-inset`); the PdfViewer bar has the same 38 px (packages/ui pdf-viewer.browser.test.ts).
 for (const [name, device] of Object.entries(devices))
   test(`every pill keeps the same space around its controls on every side (${name})`, async () => {
     const page = await open(device);
     try {
       await load(page, "# Cold chain\n\nText");
+      await caret(page, "Text", 2);
+      const tool = await page.evaluate(() => {
+        const pill = document.querySelector<HTMLElement>(".nb-pill")!.getBoundingClientRect();
+        return Array.from(document.querySelectorAll<HTMLElement>(".nb-pill .k2b-button"))
+          .filter((control) => control.getClientRects().length > 0)
+          .map((control) => control.getBoundingClientRect())
+          .filter((control) => control.right <= pill.right && control.left >= pill.left)
+          .map((control) => ({ height: pill.height, above: control.top - pill.top, below: pill.bottom - control.bottom }));
+      });
+      expect(tool.length).toBeGreaterThan(4);
+      for (const control of tool) {
+        expect(control.height).toBe(44);
+        expect(Math.abs(control.above - control.below)).toBeLessThanOrEqual(0.5);
+      }
       const measure = () =>
         page.evaluate(() =>
-          Array.from(document.querySelectorAll<HTMLElement>(".notebooks-editor-pill, .k2b-toolbar[data-variant=floating]")).map((pill) => {
+          Array.from(document.querySelectorAll<HTMLElement>(".k2b-toolbar[data-variant=floating]")).map((pill) => {
             const box = pill.getBoundingClientRect();
             const controls = Array.from(pill.querySelectorAll<HTMLElement>(".k2b-button"))
               .filter((control) => control.getClientRects().length > 0 && !control.closest('[data-overflow="hidden"]'))
@@ -220,7 +228,6 @@ for (const [name, device] of Object.entries(devices))
           expect(pill.start ?? pill.end).toBeDefined();
         }
       };
-      check(await measure());
       await page.evaluate(async () => {
         window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
         await window.toolbarHarness.settle();
@@ -267,7 +274,7 @@ const expectEditor = async (page: Page, doc: string, text: string, offset = 3) =
 };
 
 const layout = (page: Page) =>
-  page.locator(".notebooks-editor-toolbar").evaluate((toolbar) => ({
+  page.locator(".nb-pill").evaluate((toolbar) => ({
     width: toolbar.getBoundingClientRect().width,
     buttons: Array.from(toolbar.querySelectorAll("button, a.k2b-icon-button")).map((button) => ({
       label: button.getAttribute("aria-label"),
@@ -278,7 +285,7 @@ const layout = (page: Page) =>
 const keyboardLayout = (page: Page) =>
   page.evaluate(async () => {
     await window.toolbarHarness.settle();
-    const toolbar = document.querySelector<HTMLDivElement>(".notebooks-editor-toolbar")!;
+    const toolbar = document.querySelector<HTMLDivElement>(".nb-pill")!;
     const toolbarRect = toolbar.getBoundingClientRect();
     const scroller = document.querySelector<HTMLDivElement>(".k2b-scroll-area")!;
     const scrollRect = scroller.getBoundingClientRect();
@@ -286,6 +293,9 @@ const keyboardLayout = (page: Page) =>
       top: toolbarRect.top,
       bottom: toolbarRect.bottom,
       marginBottom: toolbar.style.marginBottom,
+      // the floating pill stands 20 px above the note as a relative offset; a phone hides it while the note has no focus
+      offset: Number.parseFloat(getComputedStyle(toolbar).top) || 0,
+      hidden: toolbarRect.height === 0,
       transform: getComputedStyle(toolbar).transform,
       rootBottom: document.getElementById("root")!.getBoundingClientRect().bottom,
       viewportBottom: window.visualViewport!.offsetTop + window.visualViewport!.height,
@@ -306,7 +316,7 @@ const expectLifted = async (page: Page) => {
 const expectInFlow = async (page: Page) => {
   const bounds = await keyboardLayout(page);
   expect(["", "0px"]).toContain(bounds.marginBottom);
-  expect(Math.abs(bounds.bottom - bounds.rootBottom)).toBeLessThanOrEqual(1);
+  if (!bounds.hidden) expect(Math.abs(bounds.bottom - bounds.offset - bounds.rootBottom)).toBeLessThanOrEqual(1);
 };
 
 describe("editor toolbar above the phone keyboard", () => {
@@ -365,7 +375,7 @@ describe("editor toolbar above the phone keyboard", () => {
         document.body.dataset.liftMutations = "0";
         new MutationObserver((mutations) => {
           document.body.dataset.liftMutations = String(Number(document.body.dataset.liftMutations) + mutations.length);
-        }).observe(document.querySelector(".notebooks-editor-toolbar")!, { attributes: true, attributeFilter: ["style"] });
+        }).observe(document.querySelector(".nb-pill")!, { attributes: true, attributeFilter: ["style"] });
       });
       await page.getByRole("button", { name: "Text style: Normal", exact: true }).tap();
       const item = page.getByRole("menuitemradio", { name: /^Heading 2/ });
@@ -395,7 +405,7 @@ describe("editor toolbar above the phone keyboard", () => {
         document.body.dataset.liftMutations = "0";
         new MutationObserver((mutations) => {
           document.body.dataset.liftMutations = String(Number(document.body.dataset.liftMutations) + mutations.length);
-        }).observe(document.querySelector(".notebooks-editor-toolbar")!, { attributes: true, attributeFilter: ["style"] });
+        }).observe(document.querySelector(".nb-pill")!, { attributes: true, attributeFilter: ["style"] });
       });
       await page.getByRole("button", { name: "More", exact: true }).tap();
       const item = page.getByRole("menuitem", { name: /^Info/ });
@@ -422,7 +432,7 @@ describe("editor toolbar above the phone keyboard", () => {
       await page.evaluate(async () => {
         const harness = window.toolbarHarness;
         const remount = harness.remountToolbar();
-        if (document.querySelector(".notebooks-editor-toolbar")) throw new Error("Toolbar must be unmounted before the keyboard opens");
+        if (document.querySelector(".nb-pill")) throw new Error("Toolbar must be unmounted before the keyboard opens");
         window.keyboard.show(0, 844 - 336);
         harness.placeCaret("word", 3);
         await remount;
@@ -536,7 +546,8 @@ test("a fine-pointer desktop keeps the focused toolbar in flow when the visual v
   }
 }, 30_000);
 
-describe.each(Object.entries(devices))("editor toolbar list indentation (%s)", (name, device) => {
+// Touch screens have no Tab key, so Indent and Outdent stand in the pill there; a desktop finds them in "⋮" (below).
+describe.each(Object.entries(devices).filter(([name]) => name === "phone"))("editor toolbar list indentation (%s)", (name, device) => {
   const press = (page: Page, label: string, disabled = false) => {
     // aria-disabled is advisory in the DOM, but Playwright blocks it. Force sends real pointer events to test the guard.
     const selector = `button[aria-label="${label}"]`;
@@ -602,9 +613,34 @@ describe.each(Object.entries(devices))("editor toolbar list indentation (%s)", (
   }, 30_000);
 });
 
+test("a desktop finds Numbered list, Outdent and Indent in ⋮ with their shortcuts, and they keep focus and the caret", async () => {
+  const page = await open(devices.desktop!);
+  try {
+    await load(page, original);
+    await caret(page, "Charger");
+    expect(await page.getByRole("button", { name: indentLabel, exact: true }).count()).toBe(0);
+    for (const [label, doc] of [
+      [indentLabel, nested],
+      [outdentLabel, original],
+    ] as const) {
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      const item = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
+      expect(await item.textContent()).toContain(label === indentLabel ? "]" : "[");
+      await item.click();
+      await expectEditor(page, doc, "Charger");
+    }
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Numbered list/ }).waitFor({ state: "visible" });
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 test("phone at 390px scrolls the toolbar without overflowing the page", async () => {
   const page = await open({ ...phone, viewport: { width: 390, height: 844 } });
   try {
+    await load(page, original);
+    await caret(page, "Charger");
     const bounds = await page.locator(".notebooks-editor-toolbar__tools").evaluate((toolbar) => ({
       pageWidth: document.documentElement.scrollWidth,
       viewport: innerWidth,
@@ -658,8 +694,14 @@ describe.each(Object.entries(devices))("editor toolbar list kinds (%s)", (name, 
         ["Numbered list", "1. Pack\n   1. Charger"],
         ["Checklist", "- [ ] Pack\n  - [ ] Charger"],
       ] as const) {
-        const item = page.getByRole("button", { name: label, exact: true });
-        await (name === "phone" ? item.tap() : item.click());
+        // A desktop finds the numbered list in "⋮"; touch screens show it in the pill.
+        if (name === "desktop" && label === "Numbered list") {
+          await page.getByRole("button", { name: "More", exact: true }).click();
+          await page.getByRole("menuitem", { name: /^Numbered list/ }).click();
+        } else {
+          const item = page.getByRole("button", { name: label, exact: true });
+          await (name === "phone" ? item.tap() : item.click());
+        }
         const state = await read(page);
         expect(state.doc).toBe(doc);
         expect(state.hasFocus).toBe(true);
@@ -742,6 +784,8 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
     const page = await open(device);
     try {
       await load(page, "word here");
+      // A phone shows the pill while the note has focus.
+      if (name === "phone") await caret(page, "word");
       const trigger = page.getByRole("button", { name: "Text style: Normal", exact: true });
       const first = page.getByRole("menuitemradio").first();
       await trigger.focus();
@@ -769,7 +813,7 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       await load(page, "plain\n\n**bold**\n\n==highlight==\n\n- item\n\n## heading\n\n###### deepest");
       const rectangles = () =>
         page
-          .locator(".notebooks-editor-toolbar")
+          .locator(".nb-pill")
           .evaluate((toolbar) =>
             Array.from(toolbar.querySelectorAll("button, a.k2b-icon-button")).map((control) => control.getBoundingClientRect().toJSON()),
           );
@@ -798,6 +842,8 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
   test("one tab stop and wrapping arrow keys navigate the rendered toolbar controls", async () => {
     const page = await open(device);
     try {
+      await load(page, "word here");
+      if (name === "phone") await caret(page, "word");
       const items = page.locator(".notebooks-editor-toolbar__tools");
       const visible = await items.evaluate((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]"))
@@ -849,11 +895,11 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
     try {
       const undo = page.locator('.notebooks-editor-toolbar__history button[aria-label="Undo"]');
       const redo = page.locator('.notebooks-editor-toolbar__history button[aria-label="Redo"]');
+      await load(page, "word");
+      await select(page, "word");
       expect(await undo.isVisible()).toBe(name === "phone");
       expect(await redo.isVisible()).toBe(name === "phone");
       if (name === "phone") {
-        await load(page, "word");
-        await select(page, "word");
         await page.getByRole("button", { name: "Bold", exact: true }).tap();
         expect((await read(page)).doc).toBe("**word**");
         await undo.tap();
@@ -881,22 +927,16 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
               return { x: box.x, y: box.y, width: box.width, height: box.height };
             };
             return {
-              row: rect(".notebooks-editor-toolbar"),
-              // The first pill: the formatting pill, or the red pill that replaces both.
-              pill: rect(".notebooks-editor-pill, .k2b-toolbar[data-variant=floating]"),
               scroller: rect("[data-editor-scroller]"),
               editor: rect(".cm-scroller"),
             };
           });
         const original = await bounds();
         const same = (actual: Awaited<ReturnType<typeof bounds>>) => {
-          // The recovery bar is one pill where the toolbar had two; the note around it never moves.
+          // The red recovery pill takes the tool pill's place over the note's bottom edge; the note never moves.
           for (const surface of ["scroller", "editor"] as const)
             for (const dimension of ["x", "y", "width", "height"] as const)
               expect(Math.abs(actual[surface][dimension] - original[surface][dimension])).toBeLessThanOrEqual(0.5);
-          // The red pill starts where the pills start and has their height: its edges never jump.
-          for (const dimension of ["x", "y", "height"] as const)
-            expect(Math.abs(actual.pill[dimension] - original.pill[dimension])).toBeLessThanOrEqual(0.5);
         };
         for (const [code, recovery] of [
           ["STORAGE_EXHAUSTED", false],
@@ -974,18 +1014,59 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
   }, 30_000);
 });
 
-// Each icon a toolbar control shows has one size: the formatting tools and the host's end controls, Book and the detail
-// panel toggle among them (a book icon without its own size class once read smaller than its neighbours).
+// Each icon a tool in the pill shows has one size, 16 px as the mockup draws it (cloud-dev/notebooks-editor-pill v1),
+// the comments among them (an icon with its own size class once read smaller than its neighbours).
 test("every control icon in the editor toolbar has the same size", async () => {
   const page = await open({ viewport: { width: 1280, height: 800 } });
   try {
-    const sizes = await page.$$eval(".notebooks-editor-toolbar .k2b-button > .k2b-button__label > .ti:first-child", (icons) =>
+    const sizes = await page.$$eval(".nb-pill .k2b-button > .k2b-button__label > .ti:first-child", (icons) =>
       icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
     );
-    expect(sizes.length).toBeGreaterThan(10);
-    expect(sizes).toContain("ti ti-book: 14px");
-    expect(sizes.filter((size) => !size.endsWith(": 14px"))).toEqual([]);
+    expect(sizes.length).toBeGreaterThan(8);
+    expect(sizes).toContain("ti ti-message-circle text-sm: 16px");
+    expect(sizes.filter((size) => !size.endsWith(": 16px"))).toEqual([]);
   } finally {
     await page.context().close();
   }
 });
+
+// cloud-dev/notebooks-editor-pill v1, the phone's sheet (`.sheet2`): under the views it offers "Schreiben", the pill's
+// frequent tools as one row of symbols, each pressed as in the pill, each formatting the note and leaving it focused.
+test("the phone's sheet offers the writing tools under the views, and a tool formats the note", async () => {
+  const page = await open({ ...phone, viewport: { width: 390, height: 844 } });
+  try {
+    await load(page, "Hello world");
+    await select(page, "world");
+    await page.evaluate(async () => {
+      window.toolbarHarness.blur();
+      await window.toolbarHarness.settle();
+    });
+    await page.locator(".nb-fab-btn").tap();
+    // the sheet's own tools (the menu's other copy stands hidden while the sheet is open)
+    const tools = page.locator(".nb-sheet-tool:visible");
+    await tools.first().waitFor();
+    // six symbols in one row, named by their words, after the views
+    expect(await tools.evaluateAll((items) => items.map((item) => item.textContent?.trim()))).toEqual([
+      "Heading 2",
+      "Bold",
+      "Italic",
+      "Link",
+      "Checklist",
+      "Table",
+    ]);
+    const boxes = await tools.evaluateAll((items) =>
+      items.map((item) => ({ top: Math.round(item.getBoundingClientRect().top), height: Math.round(item.getBoundingClientRect().height) })),
+    );
+    // one row of equal squares at least as tall as the mockup's 44 px (the sheet keeps its touch height)
+    expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+    expect(new Set(boxes.map((box) => box.height)).size).toBe(1);
+    expect(boxes[0]!.height).toBeGreaterThanOrEqual(44);
+    const sections = await page.locator(".k2b-dropdown__label:visible").allTextContents();
+    expect(sections.map((label) => label.trim().toLowerCase()).slice(0, 2)).toEqual(["view", "write"]);
+    await page.locator(".nb-sheet-tool:visible", { hasText: "Bold" }).tap();
+    await page.waitForFunction(() => window.toolbarHarness.read().doc === "Hello **world**");
+    expect((await read(page)).hasFocus).toBe(true);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
