@@ -744,6 +744,18 @@ function measureInPage(options: InPage): DomResult {
     // panel that opens over the page, a head's search open over its neighbours and what floats over the page (`fixed`,
     // the phone's main action) lie over others on purpose. An empty spacer (no words, no control in it) shows nothing a
     // person could miss, so what lies over it hides nothing (W3 on Spaces: the gap under "Ansicht" over "Urgent").
+    // Each is measured as a person sees it, cut by every box around it that clips: a tab wrapped under the line of the
+    // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390).
+    const seenBox = (element: Element) => {
+      const r = element.getBoundingClientRect();
+      const clip = clipOf(element);
+      return {
+        left: Math.max(r.left, clip.left),
+        right: Math.min(r.right, clip.right),
+        top: Math.max(r.top, clip.top),
+        bottom: Math.min(r.bottom, clip.bottom),
+      };
+    };
     const overlays =
       "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .k2-bar-end[data-k2-open-search]";
     const inSight = Array.from(root.querySelectorAll(`${options.controls}, .k2-fbar-tail > *`)).filter(
@@ -758,11 +770,12 @@ function measureInPage(options: InPage): DomResult {
         element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
         element.getBoundingClientRect().width >= 1,
     );
+    const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
     for (const [index, one] of inSight.entries())
       for (const other of inSight.slice(index + 1)) {
         if (one.contains(other) || other.contains(one)) continue;
-        const a = one.getBoundingClientRect();
-        const b = other.getBoundingClientRect();
+        const a = seen.get(one)!;
+        const b = seen.get(other)!;
         const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
         const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
         if (across > 1 && down > 1)
