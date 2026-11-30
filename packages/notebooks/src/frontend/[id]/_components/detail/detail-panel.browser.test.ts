@@ -223,7 +223,11 @@ const openList = async (page: Page, view: string) => {
   await page.locator('.nb-dhead button[aria-label="Zurück"]').waitFor();
 };
 
-/** The way to more backlinks at the end of the opened "Verlinkt von" list. */
+/**
+ * The way to more backlinks at the end of the opened "Verlinkt von" list. Tests press it where it stands
+ * (`dispatchEvent("click")`), never with a scrolling click: brought into view, the list's end loads the next page by
+ * itself, and WebKit reports that at once, so a scrolling click finds the button busy or already gone.
+ */
 const moreBacklinks = async (page: Page) => {
   const more = page.locator(".nb-links").getByRole("button", { name: /^Weitere Verweise laden/ });
   await more.waitFor();
@@ -275,7 +279,7 @@ test("Verlinkt von opens in the panel, counts all its notes, holds a page and lo
     const more = await moreBacklinks(page);
     expect(await more.textContent()).toContain("100 von 250");
     expect(await loadedBacklinks(page)).toBe(100);
-    await more.click();
+    await more.dispatchEvent("click");
     await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
     expect(await loadedBacklinks(page)).toBe(200);
     // the end of the list loads the rest when it comes into view
@@ -307,7 +311,7 @@ test("the search of Verlinkt von asks the server after a pause in typing and pag
     expect(asked).toEqual(["1:1"]);
     expect(await loadedBacklinks(page)).toBe(100);
     expect(await page.locator(".nb-links .nb-grp").textContent()).toBe("Handbuch Logistik133");
-    await (await moreBacklinks(page)).click();
+    await (await moreBacklinks(page)).dispatchEvent("click");
     await page.waitForFunction(() => document.querySelectorAll(".nb-links a.nb-rw").length === 133);
     expect(asked).toEqual(["1:1", "1:2"]);
     // nothing found says so; an emptied search shows all again
@@ -333,7 +337,7 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     });
     await openList(page, "linkedBy");
     const more = await moreBacklinks(page);
-    await more.click();
+    await more.dispatchEvent("click");
     await page.waitForFunction(() => document.body.textContent?.includes("199 von 250"));
     // the end of the list coming into view asks for the next page
     await more.scrollIntoViewIfNeeded();
@@ -360,7 +364,7 @@ test("a backlinks page that fails keeps the loaded ones and says so with Retry",
     });
     await openList(page, "linkedBy");
     const more = await moreBacklinks(page);
-    await more.click();
+    await more.dispatchEvent("click");
     const alert = page.locator(".nb-links").getByRole("alert").filter({ hasText: "Weitere Verweise laden nicht." });
     await alert.waitFor();
     expect(await loadedBacklinks(page)).toBe(100);
