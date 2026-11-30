@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { AccountIdentityError } from "@k2b/cloud/services";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { FilegateError } from "@k2b/filegate";
@@ -6,26 +6,35 @@ import { ssr } from "../config";
 import { requestCall } from "../files-call";
 import { FilesError, filesService } from "../service";
 import AdminWorkspace from "./AdminWorkspace.island";
+import FilesAdmin from "./admin-v2/FilesAdmin.island";
+import { filesAdminMessages } from "./admin-v2/messages";
+import { filesAdminNav } from "./admin-v2/nav";
 import { adminActivityHref, loadAdminBaseLabels, parseAdminActivityFilters } from "./admin-history";
 import { AdminLocationSchema, type AdminSnapshot, adminHref } from "./admin-location";
 import { adminMessages } from "./admin-messages";
 import { activityRequest } from "./history-requests";
 import { filesMessages } from "./messages";
 
+/** The views already ported to v2; the others keep their v1 screen until their port lands. */
+const V2_VIEWS = new Set(["directories", "archive"]);
+
 export default ssr<AuthContext>(async (c) => {
   const { t } = filesMessages.resolve([getLocale(c)]);
   const { t: a } = adminMessages.resolve([getLocale(c)]);
+  const { t: v } = filesAdminMessages.resolve([getLocale(c)]);
   const query = AdminLocationSchema.safeParse(c.req.query());
   if (!query.success) return ssr.error(c, 400);
   const location = query.data;
   const activityFilters = location.view === "activity" ? parseAdminActivityFilters(new URL(c.req.url).searchParams) : undefined;
   if (activityFilters === null) return ssr.error(c, 400);
   const timeZone = getTimeZone(c);
+  const storages = location.view === "directories" || location.view === "archive" || location.view === "machines";
   let initial: AdminSnapshot;
   try {
     const result = await filesService.admin(requestCall(c), {
-      // The history tab loads its own activity; the admin snapshot answers for the overview.
-      view: location.view === "activity" ? undefined : location.view,
+      // The storages answer with the root and the personal directories still to be made (their exception line);
+      // the history tab loads its own activity.
+      view: storages ? "overview" : location.view === "activity" || location.view === "machines" ? undefined : location.view,
       includeEntries: location.view === "directories" && !location.name && !location.archiveId ? "true" : "false",
       area: location.area,
       kind: location.kind,
@@ -78,9 +87,20 @@ export default ssr<AuthContext>(async (c) => {
       return ssr.error(c, error.status === 404 ? 404 : 503, { description: error.status === 404 ? a.missingHint : a.connectionHint });
     throw error;
   }
+  if (!V2_VIEWS.has(location.view))
+    return () => (
+      <AdminLayout c={c} title={t.admin} scroll={false}>
+        <AdminWorkspace initial={initial} timeZone={timeZone} />
+      </AdminLayout>
+    );
+  const nav = filesAdminNav(c, location.view);
   return () => (
-    <AdminLayout c={c} title={t.admin} scroll={false}>
-      <AdminWorkspace initial={initial} timeZone={timeZone} />
+    <AdminLayout c={c} ui="v2" title={v.storages}>
+      <FilesAdmin
+        nav={nav}
+        clock={{ now: new Date().toISOString(), dateConfig: getDateConfig(c) }}
+        data={{ view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse }}
+      />
     </AdminLayout>
   );
 });
