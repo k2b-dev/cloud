@@ -10,7 +10,8 @@ import { type ReaderAttachment, type ReaderFact, ReaderHead, ReaderMessage } fro
  */
 
 /** One fact of the draft's head: its words, with a state's dot or the face of a person before them. */
-export type MailDraftFact = { label: string; value: string; dot?: "ok" | "warn"; face?: string; icon?: string };
+/** `wide`: only where the head has room for more than one row of facts (not on the phone, as the reader's head). */
+export type MailDraftFact = { label: string; value: string; dot?: "ok" | "warn"; face?: string; icon?: string; wide?: boolean };
 
 /** What a draft's page shows, read once on the server: the review page and the composer page of a draft that waits. */
 export type MailDraftReviewData = {
@@ -46,6 +47,7 @@ const facts = (items: MailDraftFact[]): ReaderFact[] =>
   items.map((fact) => ({
     label: fact.label,
     ...(fact.dot ? { dot: fact.dot } : {}),
+    ...(fact.wide ? { wide: true } : {}),
     value: (
       <>
         <Show when={fact.face}>{(name) => <Avatar name={name()} decorative />}</Show>

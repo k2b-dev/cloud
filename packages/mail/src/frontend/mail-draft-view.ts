@@ -72,12 +72,20 @@ export const mailDraftView = (input: {
         label: t.draftFactRights,
         value: input.rights === "read" ? t.draftRightsRead : t.draftRightsEdit,
         icon: input.rights === "read" ? "eye" : "pencil",
+        wide: true,
       },
-      ...(input.revision !== undefined ? [{ label: t.draftFactReview, value: t.draftReviewVersion({ revision: input.revision }) }] : []),
-      ...(input.from ? [{ label: ui.from, value: input.from }] : []),
+      ...(input.revision !== undefined
+        ? [{ label: t.draftFactReview, value: t.draftReviewVersion({ revision: input.revision }), wide: true }]
+        : []),
+      ...(input.from ? [{ label: ui.from, value: input.from, wide: true }] : []),
     ],
     message: { face: name, to: addressList(draft.to) || ui.noRecipients, ...(copy ? { copy } : {}) },
-    body: draft.body.trim() ? { format: draft.format === "markdown" ? "markdown" : "text", text: draft.body } : null,
+    body: draft.body.trim()
+      ? draft.format === "markdown"
+        ? // Mail sends a single line break as a break (the send renderer's breaks), so the page shows the lines as sent
+          { format: "markdown", text: draft.body.replace(/([^\n])\n(?=[^\n])/g, "$1  \n") }
+        : { format: "text", text: draft.body }
+      : null,
     attachments: draft.attachments.map((attachment) => ({
       name: attachment.filename,
       size: mailV2FileSize(attachment.byteLength, input.locale),
