@@ -8,15 +8,13 @@ import {
   Bar,
   Button,
   Chip,
+  Facts,
   HeadSearch,
   Inline,
-  List,
   Menu,
   type NavProps,
   Notice,
   Pane,
-  Row,
-  Section,
   type Status,
   Table,
   Text,
@@ -126,17 +124,24 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         ]
           .filter(Boolean)
           .join(" ");
+  // the screen's statement (v9's hero), which heads its list: what needs someone, or that every mailbox is managed
+  const hero = () =>
+    props.figures.mailboxes === 0
+      ? t().noMailboxesHero
+      : props.figures.withoutAdministrator
+        ? t().heroWithoutAdministrator({ count: props.figures.withoutAdministrator, shown: number(props.figures.withoutAdministrator) })
+        : t().heroAllManaged({ count: props.figures.mailboxes ?? 0, shown: number(props.figures.mailboxes ?? 0) });
   const search = (text: string) => void swapPage(listHref({ q: text.trim() }));
 
   return (
     <AdminWorkspace nav={props.nav}>
-      {/* HEAD RULE: no head of the page; the list's own head names it and holds its search (a symbol until used) and "…" */}
+      {/* HEAD RULE: no head of the page; the list's head carries its statement, its name search (a symbol until used) and "…" */}
       <Pane
         label={t().adminMailboxes}
         scrollKey="mail-admin-mailboxes"
         head={
           <Bar
-            start={<Text type="lead">{t().adminMailboxes}</Text>}
+            start={<Text type="lead">{hero()}</Text>}
             end={
               <>
                 <HeadSearch
@@ -171,16 +176,6 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         </Show>
         {/* the hero's place (DP's hero band takes it): what needs someone today, then one line of exceptions */}
         <Band label={t().overview}>
-          <Text type="lead">
-            {props.figures.mailboxes === 0
-              ? t().noMailboxesHero
-              : props.figures.withoutAdministrator
-                ? t().heroWithoutAdministrator({
-                    count: props.figures.withoutAdministrator,
-                    shown: number(props.figures.withoutAdministrator),
-                  })
-                : t().heroAllManaged({ count: props.figures.mailboxes ?? 0, shown: number(props.figures.mailboxes ?? 0) })}
-          </Text>
           <Text type="meta" muted>
             {[
               names(props.rows.filter((row) => row.administrators === 0)),
@@ -325,24 +320,28 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         </Show>
         <Show when={directory()}>
           {(view) => (
-            // a setting of all of Mail, not a list entry: a section of its own with a quiet head and its sentence (A/B)
-            <Section title={directoryText().title} summary={directoryText().description} measure>
-              <List label={directoryText().title}>
-                <Row
-                  lines={[
-                    directoryApp(view()),
-                    <>
-                      {usesContactDirectoryDefaults(view().config) ? directoryText().defaults : directoryText().custom}
-                      <Show when={directoryNeedsAttention(view())}>
-                        {" · "}
-                        <Text tone="warn">{directoryText().needsAttention}</Text>
-                      </Show>
-                    </>,
-                  ]}
-                  action={{ label: directoryText().configure, icon: "adjustments", onClick: () => void configureDirectory() }}
-                />
-              </List>
-            </Section>
+            // a setting of all of Mail: one quiet row at the end of the pane, its name on the left (label-left settings)
+            <Band label={directoryText().title}>
+              <Facts
+                items={[
+                  {
+                    label: directoryText().title,
+                    value: (
+                      <Inline>
+                        <Text>{directoryApp(view())}</Text>
+                        <Show when={directoryNeedsAttention(view())}>
+                          <Chip status="warn">{directoryText().needsAttention}</Chip>
+                        </Show>
+                        <Button variant="text" icon="adjustments" onClick={() => void configureDirectory()}>
+                          {directoryText().configure}
+                        </Button>
+                      </Inline>
+                    ),
+                    hint: usesContactDirectoryDefaults(view().config) ? directoryText().defaults : directoryText().custom,
+                  },
+                ]}
+              />
+            </Band>
           )}
         </Show>
       </Pane>
