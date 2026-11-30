@@ -276,7 +276,8 @@ const open = async (
   await page.goto(`${server.url}${(options.href ?? monthHref()).slice(1)}`);
   await page.evaluate(() => window.document.fonts.ready);
   await page.waitForFunction(
-    () => Boolean((document.querySelector("[data-calendar-event]") as { $$click?: unknown } | null)?.$$click),
+    // on a phone the compact month and its agenda stand in for the grid, and carry no event element of their own
+    () => Boolean((document.querySelector("[data-calendar-event], .sp-cal-phone") as { $$click?: unknown } | null)?.$$click),
     undefined,
     { timeout: 15_000 },
   );
