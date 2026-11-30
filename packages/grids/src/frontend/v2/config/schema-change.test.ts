@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { TABLE_CONFIGS } from "../_fixtures/werkstatt";
+import { describeField } from "../describe";
 import { product } from "../exact";
+import { v2Messages } from "../messages";
 import type { Field } from "../model";
-import { changesOf, draftOf, fieldsOf, ORDER, retyped } from "./schema-change";
+import { changesOf, draftOf, fieldsOf, newField, ORDER, retyped } from "./schema-change";
 
 const fields = TABLE_CONFIGS.kunden!.fields;
 const rabatt = fields.find((field) => field.id === "rabatt")!;
@@ -44,5 +46,15 @@ describe("the example of a formula column", () => {
     expect(product("1.000", "0.125", 2, "half-even")).toEqual({ exact: "0.125", rounded: "0.12" });
     expect(product("1.000", "0.125", 2, "half-up")).toEqual({ exact: "0.125", rounded: "0.13" });
     expect(product("-1.000", "0.125", 2, "half-up")).toEqual({ exact: "-0.125", rounded: "-0.13" });
+  });
+});
+
+describe("a formula field", () => {
+  test("starts as a decimal of 2 digits, rounded commercially, and names what it gives", () => {
+    expect(newField("formula", "neu", "Neu", [])).toMatchObject({ result: { type: "decimal", scale: 2 }, rounding: "half-up" });
+    const offen = TABLE_CONFIGS.rechnungen!.fields.find((field) => field.id === "offen")!;
+    const words = describeField(offen, v2Messages.resolve(["de"]).t).map((part) => part.text);
+    expect(words).toContain("Brutto − Bezahlt");
+    expect(words).toContain("EUR");
   });
 });

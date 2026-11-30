@@ -32,7 +32,7 @@ describe("Konfiguration › Felder on the server", () => {
     const html = render();
     expect(html).toContain("Konfiguration Rechnungen");
     expect(html).toContain("Werkstatt · Schema-Version 7 · geändert am 26.11. von Anna Roth");
-    for (const tab of ["Felder", "Regeln", "Darstellung", "Formular"]) expect(html).toContain(`>${tab}`);
+    for (const tab of ["Felder", "Regeln", "Darstellung"]) expect(html).toContain(`>${tab}`);
     expect(html.match(/class="gv-r"/g)?.length).toBe(14);
     expect(html).toContain("Liste · 5 Spalten · bis 500 Zeilen");
     expect(html).toContain("RE-2026-#####");
@@ -80,13 +80,13 @@ test("a tab gives the head its own facts in place of the table's", () => {
         tab: "darstellung",
         facts: [
           { label: "Ansichten", value: "2" },
-          { label: "Über das Formular", value: "41", icon: "forms" },
+          { label: "Größe", value: "18,2 MB", icon: "database" },
         ],
       }),
     ),
   );
   expect(html).toContain("<dt>Ansichten</dt><dd>2</dd>");
-  expect(html).toContain("Über das Formular");
-  expect(html).toContain("ti-forms");
+  expect(html).toContain("18,2 MB");
+  expect(html).toContain("ti-database");
   expect(html).not.toContain("<dt>Datensätze</dt>");
 });
