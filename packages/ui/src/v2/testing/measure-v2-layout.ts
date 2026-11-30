@@ -745,7 +745,9 @@ function measureInPage(options: InPage): DomResult {
     // the phone's main action) lie over others on purpose. An empty spacer (no words, no control in it) shows nothing a
     // person could miss, so what lies over it hides nothing (W3 on Spaces: the gap under "Ansicht" over "Urgent").
     // Each is measured as a person sees it, cut by every box around it that clips: a tab wrapped under the line of the
-    // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390).
+    // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390). A
+    // control in content that rests (`inert`) is none: no one can press it, so what stands over it on purpose hides
+    // nothing a person could reach (an arranged Board's tools over the foot of a tile, #4671 gate).
     const seenBox = (element: Element) => {
       const r = element.getBoundingClientRect();
       const clip = clipOf(element);
@@ -765,6 +767,7 @@ function measureInPage(options: InPage): DomResult {
           element.querySelector(options.controls) !== null) &&
         !element.parentElement?.closest(options.skip) &&
         !element.closest(overlays) &&
+        !element.closest("[inert]") &&
         !element.matches(".k2-fab") &&
         getComputedStyle(element).position !== "fixed" &&
         element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
