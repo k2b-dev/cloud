@@ -159,6 +159,13 @@ const listWidth = (page: Page) =>
     .locator(".gs-list")
     .evaluate((element) => Math.round(element.getBoundingClientRect().width));
 const opened = (page: Page) => page.evaluate(() => [...(Reflect.get(window, "searchOpened") as string[])]);
+/** Waits until the result list is `px` wide, or as wide as `of` says from the width of the dialog's body. */
+const waitForListWidth = (page: Page, px: number | "55%") =>
+  page.waitForFunction((expected) => {
+    const list = document.querySelector('[data-port="global-search"] .gs-list')?.getBoundingClientRect().width;
+    const body = document.querySelector('[data-port="global-search"] .gs-body')?.getBoundingClientRect().width ?? 0;
+    return list !== undefined && Math.round(list) === (expected === "55%" ? Math.floor(body * 0.55) : expected);
+  }, px);
 const waitForRows = (page: Page, count: number) =>
   page.waitForFunction((expected) => document.querySelectorAll('[data-port="global-search"] [role="option"]').length === expected, count);
 const shoot = async (page: Page, name: string) => {
@@ -195,7 +202,9 @@ describe("global search v2 (mockup port)", () => {
         const chips = port(page).locator(".gs-fl .gs-chip");
         expect(await chips.allTextContents()).toEqual(["Alle", "Mail 2", "Dateien 2", "Grids 1", "Chats 1", "Notizen 0", "Aufgaben 0"]);
         expect(await chips.filter({ hasText: "Notizen" }).isDisabled()).toBe(true);
-        expect(await port(page).locator(".gs-ft").isVisible()).toBe(view === desktop);
+        await port(page)
+          .locator(".gs-ft")
+          .waitFor({ state: view === desktop ? "visible" : "hidden" });
         if (view === desktop) {
           // the first hit is selected and its reader view is the preview, with the floating actions at its end
           expect(await selected(page).textContent()).toContain("Re: Rechnung 2026-118");
@@ -324,24 +333,21 @@ describe("global search v2 (mockup port)", () => {
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, { steps: 5 });
       await page.mouse.up();
-      expect(await listWidth(page)).toBe(532);
+      await waitForListWidth(page, 532);
       await page.waitForFunction(() => document.cookie.includes("k2b-search-layout=list:532"));
       expect((await storedCookie(page, "k2b-search-layout"))?.value).toBe("list:532");
       // the most is 55 % of the dialog's body, the least 280 px
       await grip.press("End");
-      const dialogWidth = await port(page)
-        .locator(".gs-body")
-        .evaluate((element) => element.getBoundingClientRect().width);
-      expect(await listWidth(page)).toBe(Math.floor(dialogWidth * 0.55));
+      await waitForListWidth(page, "55%");
       await grip.press("Home");
-      expect(await listWidth(page)).toBe(280);
+      await waitForListWidth(page, 280);
       await grip.press("Enter");
-      expect(await listWidth(page)).toBe(432);
+      await waitForListWidth(page, 432);
       await page.waitForFunction(() => !document.cookie.includes("k2b-search-layout"));
       await grip.press("ArrowRight");
-      expect(await listWidth(page)).toBe(440);
+      await waitForListWidth(page, 440);
       await grip.dblclick();
-      expect(await listWidth(page)).toBe(432);
+      await waitForListWidth(page, 432);
     } finally {
       await close();
     }
@@ -366,11 +372,11 @@ describe("global search v2 (mockup port)", () => {
       await waitForRows(page, 6);
       const frame = await page.locator('[data-k2-part="SearchDialog"]').boundingBox();
       expect(frame).toEqual({ x: 0, y: 0, width: 390, height: 844 });
-      expect(await port(page).locator(".gs-pv").isVisible()).toBe(false);
+      await port(page).locator(".gs-pv").waitFor({ state: "hidden" });
       expect(await port(page).locator('[role="separator"]').count()).toBe(0);
       await rows(page).nth(4).click();
       await port(page).locator(".gs-pvh h3").getByText("2026-118 · Küche Berger").waitFor();
-      expect(await port(page).locator(".gs-list").isVisible()).toBe(false);
+      await port(page).locator(".gs-list").waitFor({ state: "hidden" });
       // the bar spans the column, the main action takes the room: "Öffnen" in short words
       await page.locator('[data-k2-part="ActionBar"]').getByText("Öffnen", { exact: true }).waitFor();
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
@@ -378,7 +384,7 @@ describe("global search v2 (mockup port)", () => {
       await shoot(page, "scenario-1-preview-390");
       await page.keyboard.press("Escape");
       await port(page).locator(".gs-list").waitFor();
-      expect(await port(page).locator(".gs-pv").isVisible()).toBe(false);
+      await port(page).locator(".gs-pv").waitFor({ state: "hidden" });
       await rows(page).nth(0).click();
       await port(page).getByRole("button", { name: "Zurück zu Ergebnissen" }).click();
       await port(page).locator(".gs-list").waitFor();
