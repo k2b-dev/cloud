@@ -193,6 +193,8 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
+// The name of an open object in its pane's head, once its own head scrolled away.
+export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";

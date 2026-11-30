@@ -9,6 +9,7 @@ import {
   Field,
   Group,
   ImageInput,
+  Input,
   Pane,
   Section,
   Select,
@@ -61,6 +62,14 @@ export function Demo() {
             }}
           >
             <Select options={["8 Stunden", "24 Stunden", "7 Tage"]} value={session()} onChange={setSession} />
+          </Field>
+          <Field
+            name="password"
+            label="Passwort"
+            error="Benutzername oder Passwort stimmt nicht."
+            action={{ label: "Passwort vergessen?", href: "#forgot" }}
+          >
+            <Input type="password" value="geheimnis12" onInput={() => did("password")} />
           </Field>
           <Field name="method" label="Verfahren" hint="Legt der Betreiber fest.">
             <Select options={["Passwort", "Passkey"]} value="Passwort" disabled onChange={() => did("method")} />
