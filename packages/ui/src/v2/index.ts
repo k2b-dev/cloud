@@ -18,6 +18,8 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+// The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
+export { type GripOptions, useGrip } from "./behavior/resize";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
