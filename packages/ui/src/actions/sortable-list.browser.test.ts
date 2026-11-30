@@ -328,7 +328,8 @@ describe(`sortable list in ${browserName}`, () => {
       // The pointer rests on the first card of "Erledigt"; by title "Kontaktformular" lands second.
       const first = await center(page, '[data-card="x1"]');
       await page.mouse.move(first.x, first.y - 20, { steps: 3 });
-      await page.waitForFunction(() => document.querySelector("[data-sortable-line]") !== null);
+      // An intermediate pointer step can already mark another column. Wait for this destination.
+      await page.locator('[data-sortable-line="before"] [data-card="x2"]').waitFor();
       expect(await line(page)).toBe("before x2");
       await settled(page);
       // The line is below the pointer here; the preview hangs below the line, never over it, and stays in the viewport.
