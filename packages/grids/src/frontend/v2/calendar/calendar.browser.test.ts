@@ -8,7 +8,8 @@ import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl }
 // the kind switch in its toolbar; the entries are opaque and lie above the hour lines, and only the blue now line lies
 // above them (maintainer, grids-v2-neu v11); on the phone the week is a day list.
 
-beforeAll(start, launchHookMs);
+// GRIDS_V2_SHOTS=<dir> keeps a picture of each view
+beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
 const address = (variant = "plain") => `/app/grids/v2/werkstatt/termine/calendar?variant=${variant}`;

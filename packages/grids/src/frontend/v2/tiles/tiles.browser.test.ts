@@ -7,7 +7,8 @@ import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl }
 // switch shows the open kind and leads to the others, two cards stand side by side on the phone, the worst case and a
 // full page break nothing, and a filter nothing matches says so.
 
-beforeAll(start, launchHookMs);
+// GRIDS_V2_SHOTS=<dir> keeps a picture of each view
+beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
 const grid = "[data-k2-canvas] .gk-grid";
