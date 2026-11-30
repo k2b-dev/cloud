@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createComponent } from "solid-js";
+import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import "../../_components/ssr-test-plugin";
 
@@ -14,7 +14,7 @@ const { LocaleProvider } = await import("@k2b/ui");
 
 /** The server's HTML without the markers between text parts, as a person reads it. */
 const text = (html: string) => html.replace(/<!--[^>]*-->/g, "");
-const render = (children: () => unknown, locale = "de") =>
+const render = (children: () => JSX.Element, locale = "de") =>
   text(
     renderToString(() =>
       createComponent(LocaleProvider, {
