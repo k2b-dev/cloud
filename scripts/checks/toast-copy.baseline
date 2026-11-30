@@ -137,10 +137,6 @@ packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Er
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | h().versionsFailed
-packages/filesv2/src/frontend/PublicInbox.island.tsx | untitled | b().uploadTooLarge(tooLarge.map((file) => file.name))
-packages/filesv2/src/frontend/PublicInbox.island.tsx | untitled | error instanceof Error ? error.message : b().publicLinkUnavailableDescription
-packages/filesv2/src/frontend/PublicShare.island.tsx | untitled | error instanceof Error ? error.message : t().downloadFailed
-packages/filesv2/src/frontend/PublicShare.island.tsx | untitled | error instanceof Error ? error.message : t().downloadFailed
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
 packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed

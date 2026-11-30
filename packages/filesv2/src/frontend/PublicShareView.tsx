@@ -1,8 +1,9 @@
 import type { PublicShare } from "../contracts";
-import { PublicFrame, PublicGone, PublicHead } from "./PublicFrame";
+import { PublicFrame } from "./PublicFrame";
 import PublicInbox from "./PublicInbox.island";
 import PublicShareList from "./PublicShare.island";
 import PublicShareUnlock from "./PublicShareUnlock.island";
+import { PublicGone, PublicHead } from "./public.port";
 import type { PublicFact } from "./public-facts";
 import { publicMessages } from "./public-messages";
 import { sharePasswordMessages } from "./share-password-messages";

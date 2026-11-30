@@ -1,6 +1,20 @@
 import { text } from "@k2b/stdlib";
-import { Button, useLocale } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import type { ButtonProps } from "@k2b/ui/v2";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js";
 import { doneFraction, failedFraction, percent, showsFolder, type UploadAnnouncement, type UploadRow } from "./upload-batch";
 import { useUploadMessages } from "./upload-messages";
 import type { UploadQueue } from "./upload-queue";
@@ -18,12 +32,16 @@ const FAILURE_GATHER_MS = 1500;
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 
 /**
+ * PORT (with `public.port.tsx`, styled by `styles/public.port.css`): the layout is this file's own markup; its buttons
+ * are @k2b/ui's `Button`, which the island hands in.
+ *
  * The uploads of a visitor in the page of an upload inbox (the workspace shows the same queue in its toast panel):
  * one line of where it stands with the batch's one action, the byte-weighted bar, and the files. Rows have one height
  * and only the visible ones exist, so thousands of files cost a handful of rows. Failures stay with their reason and
  * their own "Try again".
  */
-export function PublicUploads<G>(props: { queue: UploadQueue<G> }) {
+export function PublicUploads<G>(props: { queue: UploadQueue<G>; Button: Component<ButtonProps> }) {
+  const Button = props.Button;
   const u = useUploadMessages();
   const locale = useLocale();
   const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
@@ -191,6 +209,7 @@ export function PublicUploads<G>(props: { queue: UploadQueue<G> }) {
           <For each={rendered()}>
             {(id) => (
               <UploadRowView
+                Button={props.Button}
                 row={batch.rows[id]!}
                 folder={showsFolder(batch, batch.rows[id]!)}
                 total={batch.rows.length}
@@ -211,7 +230,14 @@ export function PublicUploads<G>(props: { queue: UploadQueue<G> }) {
   );
 }
 
-function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; onRetry: (event: MouseEvent) => void }) {
+function UploadRowView(props: {
+  Button: Component<ButtonProps>;
+  row: UploadRow;
+  folder: boolean;
+  total: number;
+  onRetry: (event: MouseEvent) => void;
+}) {
+  const Button = props.Button;
   const u = useUploadMessages();
   const locale = useLocale();
   const bytes = (value: number) => text.pprintBytes(value, { locale: locale() });
@@ -266,7 +292,9 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
             </span>
           </Match>
           <Match when={props.row.status === "failed"}>
-            <Button variant="ghost" icon="refresh" label={u().retryFile(props.row.name)} title={u().retryHint} onClick={props.onRetry} />
+            <span class="fp-up-retry">
+              <Button variant="ghost" icon="refresh" label={u().retryFile(props.row.name)} title={u().retryHint} onClick={props.onRetry} />
+            </span>
           </Match>
           <Match when={props.row.status === "pending"}>
             <span class="fp-up-waiting" aria-hidden="true">

@@ -94,8 +94,8 @@
   gap: 8px;
   min-width: 0;
 }
-.fp-pub-entries > [data-k2-part="List"],
-.fp-pub-names > [data-k2-part="List"] {
+/* rows run to the card's edges; their own edge puts their text back on the column's */
+.fp-pub-bleed {
   margin-inline: calc(-1 * var(--k2-edge));
 }
 .fp-pub-path {
@@ -111,10 +111,6 @@
   white-space: nowrap;
   font: var(--k2-t-meta);
   color: var(--k2-muted);
-}
-.fp-pub-forward {
-  font-size: 16px;
-  color: var(--k2-subtle);
 }
 .fp-pub-empty,
 .fp-pub-hint {
@@ -288,17 +284,14 @@
   font-variant-numeric: tabular-nums;
 }
 /* a retry stands with its symbol on the column's end like the others */
-.fp-up-status > [data-k2-part="Button"] {
+.fp-up-retry {
+  display: flex;
   margin-right: -8px;
 }
 .fp-up-status > .ti {
   font-size: 16px;
 }
-.fp-up-row[data-status="success"] /* a retry stands with its symbol on the column's end like the others */
-.fp-up-status > [data-k2-part="Button"] {
-  margin-right: -8px;
-}
-.fp-up-status > .ti {
+.fp-up-row[data-status="success"] .fp-up-status > .ti {
   color: var(--k2-ok);
 }
 .fp-up-hidden,

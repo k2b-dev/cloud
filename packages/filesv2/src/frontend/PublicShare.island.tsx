@@ -1,12 +1,12 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
-import { Button, List, Notice, Row, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Icon, List, Notice, Row, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
-import { PublicFacts, PublicHead } from "./PublicFrame";
+import { PublicEntries, PublicFacts, PublicHead } from "./public.port";
 import { publicClient } from "./public-client";
 import type { PublicFact } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
@@ -95,8 +95,8 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       document.body.append(link);
       link.click();
       link.remove();
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().downloadFailed, { status: "bad" });
+    } catch {
+      toast(p().downloadFailed, { status: "bad", retry: () => void download(path) });
     } finally {
       setBusy(null);
     }
@@ -107,8 +107,8 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       const response = await publicClient.s[":token"].api.archive.$post({ param });
       if (!response.ok) await apiFailure(response, t().downloadFailed);
       downloadArchive(await response.json());
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().downloadFailed, { status: "bad" });
+    } catch {
+      toast(p().downloadFailed, { status: "bad", retry: () => void downloadAll() });
     } finally {
       setBusy(null);
     }
@@ -120,35 +120,36 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   );
   return (
     <>
-      <PublicHead
-        icon="folder-share"
-        title={props.share.title}
-        sentence={props.share.note ?? p().downloadSentence}
-        action={<div class="fp-pub-acts">{all()}</div>}
-      />
+      <PublicHead icon="folder-share" title={props.share.title} sentence={props.share.note ?? p().downloadSentence} action={all()} />
       <PublicFacts facts={props.facts} />
-      <section class="fp-pub-entries" aria-label={props.share.title} aria-busy={loading() ? "true" : undefined}>
-        <Show when={history().length}>
-          <div class="fp-pub-path">
-            <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", false, true)}>
-              {p().back}
-            </Button>
-            <span>{page().path}</span>
-          </div>
-        </Show>
-        <Show when={resetNotice()}>
-          <Notice tone="note" inset>
-            {b().cursorReset}
-          </Notice>
-        </Show>
-        <Show when={browseFailure()}>
-          {(message) => (
-            <Notice tone="bad" inset actions={[{ label: b().retry, onClick: () => void browse(page().path) }]}>
-              {message()}
-            </Notice>
-          )}
-        </Show>
-        <Show when={page().items.length} fallback={<p class="fp-pub-empty">{p().empty}</p>}>
+      <PublicEntries
+        label={props.share.title}
+        loading={loading()}
+        open={history().length > 0}
+        back={
+          <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", false, true)}>
+            {p().back}
+          </Button>
+        }
+        path={page().path}
+        notices={
+          <>
+            <Show when={resetNotice()}>
+              <Notice tone="note" inset>
+                {b().cursorReset}
+              </Notice>
+            </Show>
+            <Show when={browseFailure()}>
+              {(message) => (
+                <Notice tone="bad" inset actions={[{ label: b().retry, onClick: () => void browse(page().path) }]}>
+                  {message()}
+                </Notice>
+              )}
+            </Show>
+          </>
+        }
+        filled={page().items.length > 0}
+        list={
           <List label={page().path || props.share.title}>
             <For each={page().items}>
               {(item) =>
@@ -158,7 +159,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                     mark={markOf(item)}
                     meta={b().folder}
                     onOpen={loading() ? undefined : () => void browse(item.path)}
-                    end={<i class="ti ti-chevron-right fp-pub-forward" aria-hidden="true" />}
+                    end={<Icon name="chevron-right" />}
                   />
                 ) : (
                   <Row
@@ -180,17 +181,16 @@ export default function PublicShareList(props: { token: string; share: PublicSha
               }
             </For>
           </List>
-        </Show>
-        <Show when={page().next}>
-          <div class="fp-pub-more">
-            <Button busy={loading()} onClick={() => void browse(page().path, true)}>
-              {b().moreShares}
-            </Button>
-          </div>
-        </Show>
-      </section>
-      {/* the phone: the one action under the entries, across the column */}
-      <div class="fp-pub-down">{all()}</div>
+        }
+        empty={p().empty}
+        hasMore={!!page().next}
+        more={
+          <Button busy={loading()} onClick={() => void browse(page().path, true)}>
+            {b().moreShares}
+          </Button>
+        }
+        action={all()}
+      />
     </>
   );
 }

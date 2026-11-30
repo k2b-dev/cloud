@@ -23,7 +23,9 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
 const { PublicShareView } = await import("./PublicShareView");
-const { PublicFrame, PublicHead } = await import("./PublicFrame");
+const { PublicFrame } = await import("./PublicFrame");
+const { PublicHead } = await import("./public.port");
+const { Button } = await import("@k2b/ui/v2");
 const { PublicUploads } = await import("./PublicUploads");
 const { createBatch } = await import("./upload-batch");
 const { publicShareFacts } = await import("./public-facts");
@@ -190,7 +192,7 @@ const serverPage = async (state: State) => {
               get children() {
                 return [
                   createComponent(PublicHead, { icon: "inbox", title: "Belege November", sentence: "Lade hier Dateien hoch." }),
-                  createComponent(PublicUploads, { queue: uploadsUnderWay() }),
+                  createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
                 ];
               },
             });
@@ -308,7 +310,7 @@ describe("filesv2 share pages on v2", () => {
           }
           if (state === "download-worst") {
             // the link ends today: its time left stands in amber, also on the phone
-            expect(await tab.locator("[data-ends-today]").isVisible()).toBe(true);
+            await tab.locator("[data-ends-today]").waitFor({ state: "visible" });
           }
           if (state === "uploads") {
             // the failed file keeps its reason and its own way to try again; the batch's action is Cancel while it runs

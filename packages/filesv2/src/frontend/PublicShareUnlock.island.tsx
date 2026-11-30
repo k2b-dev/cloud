@@ -1,5 +1,6 @@
 import { Button, Field, Input } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
+import { PublicPasswordForm } from "./public.port";
 import { publicClient } from "./public-client";
 import { useSharePasswordMessages } from "./share-password-messages";
 
@@ -32,25 +33,28 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
     }
   };
   return (
-    <form class="fp-pub-form" onSubmit={(event) => void submit(event)}>
-      <Field label={t().enterPassword} error={error() || undefined} required>
-        {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
-        <Input
-          type="password"
-          value={password()}
-          onInput={setPassword}
-          autocomplete="current-password"
-          maxLength={256}
-          spellcheck={false}
-          autocapitalize="off"
-          disabled={busy()}
-        />
-      </Field>
-      <div class="fp-pub-foot">
+    <PublicPasswordForm
+      onSubmit={(event) => void submit(event)}
+      field={
+        <Field label={t().enterPassword} error={error() || undefined} required>
+          {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
+          <Input
+            type="password"
+            value={password()}
+            onInput={setPassword}
+            autocomplete="current-password"
+            maxLength={256}
+            spellcheck={false}
+            autocapitalize="off"
+            disabled={busy()}
+          />
+        </Field>
+      }
+      submit={
         <Button type="submit" variant="primary" icon="lock-open" busy={busy()} disabled={!password()}>
           {t().unlock}
         </Button>
-      </div>
-    </form>
+      }
+    />
   );
 }

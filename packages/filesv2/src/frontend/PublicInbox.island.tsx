@@ -10,8 +10,8 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
-import { PublicFacts, PublicHead } from "./PublicFrame";
 import { PublicUploads } from "./PublicUploads";
+import { PublicDrop, PublicFacts, PublicHead, PublicHint, PublicNames } from "./public.port";
 import { publicClient } from "./public-client";
 import type { PublicFact } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
@@ -189,26 +189,30 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
     <>
       <PublicHead icon="inbox" title={props.share.title} sentence={props.share.note ?? p().inboxSentence} />
       <PublicFacts facts={props.facts} />
-      <div class="fp-pub-drop" data-dropping={dropping() ? "" : undefined}>
-        <i class="ti ti-cloud-upload" aria-hidden="true" />
-        <Button variant="primary" icon="upload" onClick={() => input?.click()}>
-          {p().chooseFiles}
-        </Button>
-        <span>{dropping() ? p().dropHere : p().orDrop}</span>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          aria-label={p().chooseFiles}
-          onChange={(event) => {
-            upload([...(event.currentTarget.files ?? [])]);
-            event.currentTarget.value = "";
-          }}
-        />
-      </div>
+      <PublicDrop
+        dropping={dropping()}
+        choose={
+          <Button variant="primary" icon="upload" onClick={() => input?.click()}>
+            {p().chooseFiles}
+          </Button>
+        }
+        text={dropping() ? p().dropHere : p().orDrop}
+        input={
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            aria-label={p().chooseFiles}
+            onChange={(event) => {
+              upload([...(event.currentTarget.files ?? [])]);
+              event.currentTarget.value = "";
+            }}
+          />
+        }
+      />
       <Show when={!props.share.showUploadNames}>
-        <p class="fp-pub-hint">{b().privateInboxHint}</p>
+        <PublicHint text={b().privateInboxHint} />
       </Show>
       <Show when={tooLarge().length}>
         <Notice tone="warn" inset actions={[{ label: p().dismiss, onClick: () => setTooLarge([]) }]}>
@@ -216,30 +220,33 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         </Notice>
       </Show>
       <Show when={uploads.batch.rows.length}>
-        <PublicUploads queue={uploads} />
+        <PublicUploads queue={uploads} Button={Button} />
       </Show>
       <Show when={uploaded().length}>
-        <section class="fp-pub-names" aria-label={p().yourUploads}>
-          <h2>{p().yourUploads}</h2>
-          <List label={p().yourUploads}>
-            <For each={uploaded()}>{(name) => <Row lines={[name]} icon="circle-check" iconColor="var(--k2-ok)" />}</For>
-          </List>
-        </section>
+        <PublicNames
+          title={p().yourUploads}
+          list={
+            <List label={p().yourUploads}>
+              <For each={uploaded()}>{(name) => <Row lines={[name]} icon="circle-check" iconColor="var(--k2-ok)" />}</For>
+            </List>
+          }
+        />
       </Show>
       <Show when={props.share.showUploadNames}>
-        <section class="fp-pub-names" aria-label={b().publicUploadNames}>
-          <h2>{b().publicUploadNames}</h2>
-          <List label={b().publicUploadNames}>
-            <For each={names()}>{(name) => <Row lines={[name]} icon="file" />}</For>
-          </List>
-          <Show when={next()}>
-            <div class="fp-pub-more">
-              <Button busy={namesLoading()} onClick={() => void loadNames(true)}>
-                {b().moreShares}
-              </Button>
-            </div>
-          </Show>
-        </section>
+        <PublicNames
+          title={b().publicUploadNames}
+          list={
+            <List label={b().publicUploadNames}>
+              <For each={names()}>{(name) => <Row lines={[name]} icon="file" />}</For>
+            </List>
+          }
+          hasMore={!!next()}
+          more={
+            <Button busy={namesLoading()} onClick={() => void loadNames(true)}>
+              {b().moreShares}
+            </Button>
+          }
+        />
       </Show>
     </>
   );
