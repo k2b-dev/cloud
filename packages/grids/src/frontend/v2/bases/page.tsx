@@ -58,7 +58,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
         bases={bases}
         members={members}
         now={now.toISOString()}
-        timeZone={dateConfig.timeZone}
+        timeZone={dateConfig.timeZone ?? "UTC"}
         create={c.req.query("new") === "table"}
       />
     </Layout>
