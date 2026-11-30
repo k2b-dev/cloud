@@ -14,11 +14,12 @@ const fixture = `
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
 import { Calendar } from ${JSON.stringify(resolve(dist, "browser/index.js"))};
+import { Canvas } from ${JSON.stringify(resolve(dist, "browser/v2/index.js"))};
 const events = [
   { id: "run", title: "Inspektion annehmen", start: "2026-11-30T09:00:00+01:00", end: "2026-11-30T10:30:00+01:00", colorHex: "#2563eb", href: "#run" },
   { id: "long", title: "Lastenrad, Bremse vorne", start: "2026-12-01T08:30:00+01:00", end: "2026-12-01T12:00:00+01:00", colorHex: "#008f4c", href: "#long" },
 ];
-render(() => createComponent(Calendar, {
+const calendar = () => createComponent(Calendar, {
   view: window.fixtureView,
   date: "2026-11-30",
   events,
@@ -26,7 +27,9 @@ render(() => createComponent(Calendar, {
   firstDayOfWeek: 1,
   dayHours: [8, 18],
   getEventHref: (event) => event.href,
-}), document.getElementById("host"));
+});
+// in a v2 screen the calendar is the drawing of a Canvas
+render(() => createComponent(Canvas, { label: "Kalender", height: "fill", get children() { return calendar(); } }), document.getElementById("host"));
 `;
 const build = await Bun.build({
   entrypoints: [entry],
@@ -52,7 +55,7 @@ const open = async (view: "week" | "day"): Promise<Page> => {
   // Monday 30.11.2026, 10:18: the entry "Inspektion annehmen" runs
   await page.clock.install({ time: new Date("2026-11-30T10:18:00+01:00") });
   await page.setContent(
-    `<!doctype html><html lang="de"><head><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui k2-ui"><div id="host"></div><script>window.fixtureView = ${JSON.stringify(view)}</script><script>${script}</script></body></html>`,
+    `<!doctype html><html lang="de"><head><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui k2-ui"><div id="host"></div><span id="grip" style="position:fixed;z-index:3;left:-5px;top:440px;width:11px;height:20px;background:#ccc"></span><script>window.fixtureView = ${JSON.stringify(view)}</script><script>${script}</script></body></html>`,
   );
   await page.locator(".k2b-calendar-band").first().waitFor();
   await page.addStyleTag({ content: ".k2b-calendar-now { pointer-events: auto !important; }" });
@@ -101,6 +104,9 @@ for (const view of ["week", "day"] as const)
       expect((await topAt(page, box.x + box.width / 2, now.y + now.height / 2)).now).toBe(true);
       await running.locator("a").first().focus();
       expect((await topAt(page, box.x + box.width / 2, now.y + now.height / 2)).now).toBe(true);
+      // a part of the page that overlaps the drawing's edge, as the workspace's grip overlaps a pane, stays above the
+      // calendar's sticky hour gutter: the drawing's layers stay inside its Canvas
+      expect(await page.evaluate(() => document.elementFromPoint(3, 450)?.id)).toBe("grip");
     } finally {
       await page.close();
     }
