@@ -5,7 +5,7 @@ import { colorStyle, safeColor, safeValue } from "./colors";
 import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
-import { initialsOf, type OnNavigate, type Person, type Status } from "./types";
+import { initialsOf, type OnNavigate, type Person, type State } from "./types";
 
 /** Inline custom properties are the primitive's own business: data colours and measured widths, never layout. */
 export const custom = (values: Record<string, string | undefined>): JSX.CSSProperties | undefined => {
@@ -379,8 +379,11 @@ export type ChipProps = {
 ) &
   (
     | {
-        /** A state with a dot and a word: ok, waiting or wrong. */
-        status: Status;
+        /**
+         * A state with a dot and a word: ok, waiting or wrong; or one that asks for nothing: `neutral` (a grey dot),
+         * `open` (a hollow ring), `running` (a ring that turns, still where the person asks for less motion).
+         */
+        status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
          * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
@@ -497,7 +500,7 @@ export const Chip = (props: ChipProps) => {
 };
 
 /** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: Status | "app"; label?: string }) => (
+export const Dot = (props: { status?: State | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
