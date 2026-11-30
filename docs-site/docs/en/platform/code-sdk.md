@@ -401,13 +401,12 @@ form-action 'none'; frame-src 'none'; worker-src 'none'; object-src 'none';
 manifest-src 'none'; base-uri 'none'
 ```
 
-The page reaches no network. Images are `data:` URLs or inline SVG. The Cloud
-page around the frame sends a `frame-src` that names only the routes of its
-side panel's apps, never a Code route, or `'none'`. So the frame cannot
-navigate itself anywhere else either, and a blocked navigation sends no
-request. The gateway's `frame-ancestors 'self'` keeps every Cloud page out of
-the frame. Data enters and leaves only through the `cloud` bridge, which calls
-this Code's own routes as the viewer.
+The page reaches no network. Images are `data:` URLs or inline SVG. The frame
+sits in a wrapper document of the Cloud without scripts, whose policy is
+`frame-src 'none'`. So the frame cannot navigate itself anywhere either, and a
+blocked navigation sends no request. The gateway's `frame-ancestors 'self'`
+keeps every Cloud page out of the frame. Data enters and leaves only through
+the `cloud` bridge, which calls this Code's own routes as the viewer.
 
 ### The cloud bridge
 

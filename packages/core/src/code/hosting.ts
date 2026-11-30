@@ -3,15 +3,12 @@ import {
   CodeRouteRequestSchema,
   codeFrameDocument,
   codeOwnPath,
-  codePageHostPolicy,
   codePageTitle,
   matchCodeRoute,
 } from "@k2b/cloud/code";
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
-import { coreSettings } from "@k2b/cloud/services";
-import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
-import { getRuntimeContext } from "@k2b/cloud/ssr";
+import { readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
@@ -105,24 +102,12 @@ const noAccessPage = (c: Context) => {
   return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess });
 };
 
-/** The routes of the apps that may show the side panel on this page; none without a runtime context. */
-const panelAppRoutes = (c: Context): string[] => {
-  try {
-    return getRuntimeContext(c).apps.flatMap((app) => (app.panel ? app.routes : []));
-  } catch {
-    return [];
-  }
-};
-const cloudOrigin = async () => publicCloudOrigin(await coreSettings.get<string>("app.url"));
-
 export function createCodeHostingRoutes(
   deps: {
     version: typeof codeRequestVersion;
     request: typeof requestCodeRoute;
     /** Tests replace the read check (G1); production always uses `checkCodeRouteReads`. */
     checkReads?: typeof checkCodeRouteReads;
-    /** The public Cloud origin (`app.url`); tests name one. */
-    origin?: () => Promise<string>;
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
@@ -244,11 +229,6 @@ export function createCodeHostingRoutes(
             path,
             cloudName,
           };
-          // The page runs only inside the frame: never as a document of the Cloud origin, and never navigating away.
-          // Cloud's own frames on this page are the side panel's apps; their routes are the only places it may load.
-          const origin = await waitCodeRequest((deps.origin ?? cloudOrigin)(), signal);
-          const panelRoutes = panelAppRoutes(c);
-          c.header("Content-Security-Policy", codePageHostPolicy(origin, panelRoutes));
           const page = { document, title, codeId, csrf, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);

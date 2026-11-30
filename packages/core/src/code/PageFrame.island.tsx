@@ -41,9 +41,10 @@ export default function CodePageFrame(props: {
   let anchor: HTMLSpanElement | undefined;
   onMount(() => {
     const host = anchor?.closest<HTMLElement>("[data-code-page-host]");
-    const first = host?.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
-    if (!host || !first) return;
-    let frame: HTMLIFrameElement = first;
+    // The wrapper is a script-free document of the Cloud origin; the page's sandboxed frame sits inside it.
+    const wrapper = host?.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
+    if (!host || !wrapper) return;
+    let frame: HTMLIFrameElement | null = null;
     const t = () => codePageMessages.resolve([props.locale]).t;
     let csrf = props.csrf;
     let title = props.title;
@@ -116,19 +117,22 @@ export default function CodePageFrame(props: {
       // A new frame element, not a new srcdoc: changing srcdoc adds an entry to the window's history, so Back would
       // step through the frame's documents instead of returning to the previous page. It keeps the old height until
       // the new page reports its own, so nothing below it jumps.
-      const next = frame.cloneNode(false) as HTMLIFrameElement;
+      if (!frame) return;
+      const next = frame.ownerDocument.createElement("iframe");
+      for (const name of frame.getAttributeNames()) if (name !== "srcdoc") next.setAttribute(name, frame.getAttribute(name) ?? "");
       next.title = answer.title;
       next.srcdoc = answer.document;
       next.addEventListener("load", connect);
       frame.removeEventListener("load", connect);
       frame.replaceWith(next);
       frame = next;
+      wrapper.title = answer.title;
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
       if (url && url !== location.pathname + location.search) {
         if (mode === "push") history.pushState(null, "", url);
         else history.replaceState(null, "", url);
         (host.closest(".code-page-main") ?? document.scrollingElement)?.scrollTo(0, 0);
-        frame.focus({ preventScroll: true });
+        wrapper.focus({ preventScroll: true });
       }
       shownAt = location.href;
       host.dispatchEvent(new CustomEvent(CODE_PAGE_CHANGED_EVENT));
@@ -186,8 +190,8 @@ export default function CodePageFrame(props: {
     const handle = async (port: MessagePort, message: CodeFrameMessage) => {
       switch (message.type) {
         case "height":
-          frame.style.height = `${Math.ceil(message.px)}px`;
-          frame.style.minHeight = "0px";
+          wrapper.style.height = `${Math.ceil(message.px)}px`;
+          wrapper.style.minHeight = "0px";
           return;
         case "fetch": {
           const target = resolveFrameTarget(props.codeId, location.pathname, message.path);
@@ -222,21 +226,28 @@ export default function CodePageFrame(props: {
           if (!target) return notify(() => toast(`${t().linkRefused} ${from()}`, { title: t().codePage }));
           if (!requestRate()) return;
           if (target.kind === "own") return load(target.url, "push");
-          const external = new URL(target.url);
-          if (
-            await prompts.confirm(attributed(t().openExternal({ host: external.host })), {
-              title: t().openExternalTitle,
-              confirmText: t().open,
-            })
-          )
-            window.open(external.href, "_blank", "noopener,noreferrer");
+          // One question at a time, links and confirmations alike: a page that asks again while one is open asks nothing.
+          if (confirming) return;
+          confirming = true;
+          try {
+            const external = new URL(target.url);
+            if (
+              await prompts.confirm(attributed(t().openExternal({ host: external.host })), {
+                title: t().openExternalTitle,
+                confirmText: t().open,
+              })
+            )
+              window.open(external.href, "_blank", "noopener,noreferrer");
+          } finally {
+            confirming = false;
+          }
           return;
         }
         case "toast":
           notify(() => toast(`${message.text} ${from()}`, { variant: variants[message.tone], title: t().codePage }));
           return;
         case "confirm": {
-          // One question at a time; a page that asks again while one is open gets no.
+          // One question at a time, links included; a page that asks again while one is open gets no.
           if (confirming) return send(port, { type: "result", id: message.id, value: false });
           confirming = true;
           try {
@@ -272,7 +283,7 @@ export default function CodePageFrame(props: {
 
     /** A new channel for the document the frame holds now; the first one the frame answers on is the live one. */
     const connect = () => {
-      const target = frame.contentWindow;
+      const target = frame?.contentWindow;
       if (!target || disposed) return;
       const channel = new MessageChannel();
       let invalid = 0;
@@ -316,16 +327,26 @@ export default function CodePageFrame(props: {
       if (url) void load(url, "replace");
     };
     const themes = new MutationObserver(() => active?.postMessage({ type: "theme", theme: theme() }));
-    frame.addEventListener("load", connect);
+    /** The frame inside the wrapper, once the wrapper's document stands. */
+    const attach = () => {
+      const inner = wrapper.contentDocument?.querySelector<HTMLIFrameElement>("iframe");
+      if (!inner || inner === frame) return;
+      frame?.removeEventListener("load", connect);
+      frame = inner;
+      inner.addEventListener("load", connect);
+      connect();
+    };
+    wrapper.addEventListener("load", attach);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("popstate", returned);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    connect();
+    attach();
     onCleanup(() => {
       disposed = true;
       active?.close();
       themes.disconnect();
-      frame.removeEventListener("load", connect);
+      wrapper.removeEventListener("load", attach);
+      frame?.removeEventListener("load", connect);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("popstate", returned);
       for (const notice of notices) notice.dismiss();

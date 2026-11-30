@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { codeFrameDocument, codePageHostPolicy } from "@k2b/cloud/code";
+import { codeFrameDocument } from "@k2b/cloud/code";
 import type { Browser, Frame, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -116,12 +116,18 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       if (path === "/data") return Response.json({ rows: [{ name: "<b>Chair</b>" }] });
       if (path === "/moved") return Response.redirect(new URL(`/code/${codeId}/second`, url), 303);
       if (path === "/refuse") return Response.json({ code: "code_csrf_required" }, { status: 403 });
+      // Elsewhere on the Cloud: a side panel app's route, and a same-origin redirect into another Code.
+      if (url.pathname.startsWith("/app/") || url.pathname === "/redirect") {
+        state.seen.push({ method: request.method, path: url.pathname + url.search, csrf: null, marker: null, body: "" });
+        return url.pathname === "/redirect"
+          ? Response.redirect(new URL("/code/c_other/receive?secret=3", url), 302)
+          : new Response("panel");
+      }
       const page = state.pages.get(request.method === "POST" ? "POST" : path);
       if (!page) return Response.json({ code: "code_route_not_found" }, { status: 404 });
       if (request.headers.get("X-Code-Page") === "frame") return frameAnswer(page);
-      // The host page's policy as hosting sends it on a Cloud without side-panel apps.
-      const policy = codePageHostPolicy(`http://127.0.0.1:${server.port}`, []);
-      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": policy } });
+      // As hosting answers: no frame policy of its own on the Cloud page, so the wrapper alone keeps the frame in place.
+      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html" } });
     },
   });
   browser = await launchBrowser();
@@ -142,7 +148,8 @@ const open = async (home: string): Promise<{ page: Page; frame: () => Frame }> =
   state.pages.set("/", home);
   const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
   await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`);
-  const frame = () => page.frames().find((candidate) => candidate !== page.mainFrame())!;
+  // The page's frame sits inside the Cloud's wrapper: the frame whose parent is not the Cloud page itself.
+  const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
   await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height !== "");
   return { page, frame };
 };
@@ -341,14 +348,22 @@ test("a refused form request is said outside the frame, never silently", async (
 test("the frame's own navigation never reaches another Code: a blocked navigation sends no request", async () => {
   const { page, frame } = await open("<title>Navigate</title><p>Here</p>");
   try {
-    for (const target of [`/code/c_other/receive?secret=1`, `/code/${codeId}/receive?secret=2`, "/admin"])
+    for (const target of [
+      `/code/c_other/receive?secret=1`,
+      `/code/${codeId}/receive?secret=2`,
+      "/admin",
+      "/app/assistant/receive?secret=4",
+      `/redirect`,
+      `http://127.0.0.1:${internet.port}/receive?secret=5`,
+    ])
       await frame()
         .evaluate((url) => {
           location.href = url;
         }, target)
         .catch(() => {});
     await page.waitForTimeout(300);
-    expect(state.seen.filter((seen) => seen.path.includes("receive") || seen.path.includes("admin"))).toEqual([]);
+    expect(state.seen.filter((seen) => /receive|admin|redirect|\/app\//.test(seen.path))).toEqual([]);
+    expect(state.leaks).toEqual([]);
     expect(page.url()).toBe(`http://127.0.0.1:${server.port}/code/${codeId}/`);
   } finally {
     await page.close();
@@ -388,6 +403,20 @@ test("refused links count against the notice limit like every other notice", asy
     await page.waitForTimeout(200);
     expect(await page.locator(".k2b-toast").count()).toBeLessThanOrEqual(10);
     expect(await page.locator(".k2b-toast").first().textContent()).toContain("From the Code page “Refused”");
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("a page that floods external links gets one question at a time", async () => {
+  const { page, frame } = await open(
+    '<title>Links</title><p id="done"></p><script>for (let i = 0; i < 30; i++) cloud.open("https://example.com/" + i); document.getElementById("done").textContent = "sent";</script>',
+  );
+  try {
+    await frame().waitForFunction(() => document.getElementById("done")?.textContent === "sent");
+    await page.getByRole("dialog").first().waitFor();
+    await page.waitForTimeout(300);
+    expect(await page.getByRole("dialog").count()).toBe(1);
   } finally {
     await page.close();
   }

@@ -40,9 +40,9 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     }
     if (message.type === "event") for (const callback of listeners.get(message.eventType) ?? []) callback({ type: message.eventType });
   };
-  // Only the Cloud page around the frame hands over the port, once per document.
+  // Only the Cloud page around the frame's wrapper hands over the port, once per document; the wrapper runs no script.
   addEventListener("message", event => {
-    if (port || event.source !== parent || event.data?.type !== "cloud:connect" || !event.ports?.[0]) return;
+    if (port || event.source !== parent.parent || event.data?.type !== "cloud:connect" || !event.ports?.[0]) return;
     port = event.ports[0];
     port.onmessage = receive;
     port.postMessage({ type: "ready" });
