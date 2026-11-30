@@ -281,9 +281,10 @@ Cloud uses a bounded matcher without backtracking, including for nested
 repetition. Counted repetition bounds cannot exceed 100; patterns compiling to
 more than 400 states fail as "Pattern too complex". All form fields in a view
 together may compile to at most 1,000 states. A value has at most 200 code
-units, so a full view check takes at most 200 × 1,000 = 200,000 matching state
-steps. A deduplicated active set visits each state at most once per input
-position. Compiled patterns use a bounded cache of 256 sources. Cloud rejects
+units, so a full view check visits at most 200 × 1,000 = 200,000 states, each
+at most once per input position. One visit tests a character against a class
+of up to about 200 entries, so the worst case is a few milliseconds per
+submission. Compiled patterns use a bounded cache of 256 sources. Cloud rejects
 excess forms and fields before parsing, then compiles patterns and checks
 initial values once during host validation; binding checks only shapes.
 
