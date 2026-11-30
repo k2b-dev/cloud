@@ -2017,7 +2017,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       null;
     await sql`UPDATE auth.users SET display_name='Lena' WHERE id=${authorId}::uuid`;
     try {
-      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena" });
+      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena", isYou: true });
       expect((await listCodeAdminCodes({ status: "paused" }, reviewer)).items).toContainEqual(
         expect.objectContaining({ id: code.id, status: "paused", pauseReason: "manual", pausedByName: "Lena" }),
       );

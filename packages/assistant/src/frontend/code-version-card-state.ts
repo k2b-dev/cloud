@@ -7,7 +7,7 @@ import { codeVersionCardMessages } from "./code-version-card-messages";
 import { codeVersionPageHref } from "./code-version-page";
 
 type CodeVersionCardCode = Pick<CodeVersionCardSnapshot["code"], "state" | "activeVersionId"> &
-  Partial<Pick<CodeVersionCardSnapshot["code"], "pausedAt" | "pausedBy">>;
+  Partial<Pick<CodeVersionCardSnapshot["code"], "pausedAt" | "pausedBy" | "pauseReason">>;
 
 export type CodeVersionCardLoaded = {
   refreshFailed?: boolean;
@@ -75,7 +75,22 @@ export function describeCodeVersionCard(input: {
   const runs: CodeVersionCardAction | undefined = base ? { id: "runs", label: t.seeRuns, href: `${base}?tab=runs` } : undefined;
   const name = review?.decidedBy?.name ?? t.adminSomeone;
   const keep = preview.running === version ? null : preview.running;
-  const unchanged = code?.state === "paused" ? c.currentPaused : code === null ? c.operatingUnavailable : c.stays({ keep });
+  const pausedLabel =
+    code?.pauseReason === "manual"
+      ? c.paused({ version })
+      : code?.pauseReason === "revoked"
+        ? c.revoked({ version })
+        : code?.pauseReason?.startsWith("policy_")
+          ? c.policyPaused
+          : c.codePaused;
+  const unchanged =
+    code?.state === "paused"
+      ? code.pauseReason === "manual"
+        ? c.currentPaused
+        : pausedLabel
+      : code === null
+        ? c.operatingUnavailable
+        : c.stays({ keep });
   const moment = (at: string) => formatCodeMoment(at, { locale, timeZone });
   const nextMoment = () => {
     if (!input.nextRun) return null;
@@ -114,9 +129,10 @@ export function describeCodeVersionCard(input: {
     else if (code.state === "paused" && code.activeVersionId === input.versionId) {
       result = {
         kind: "paused",
-        main: c.paused({ version }),
+        main: pausedLabel,
         quiet: join(
           preview.title,
+          code.pauseReason === "manual" ? c.pagesReachable : null,
           code.pausedAt ? c.since({ when: moment(code.pausedAt) }) : null,
           code.pausedBy ? c.by({ name: code.pausedBy.name }) : null,
         ),

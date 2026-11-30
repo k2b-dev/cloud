@@ -309,7 +309,6 @@ function ReadyPage(props: {
 }) {
   const t = props.text.t;
   const [currentCode, setCurrentCode] = createSignal(props.state.code);
-  const [snapshotAt, setSnapshotAt] = createSignal(Date.parse(props.data.dates.now));
   const pageState = (): CodePageReady => ({ ...props.state, code: currentCode() });
   const editor = () => pageState().permission === "editor";
   const live = createCodeLive(pageState());
@@ -319,7 +318,6 @@ function ReadyPage(props: {
     live,
     text: props.text,
     reconcile: (code) => {
-      setSnapshotAt(Date.now());
       setCurrentCode(code);
     },
   });
@@ -403,16 +401,18 @@ function ReadyPage(props: {
     const active = pageState().active;
     const code = pageState().code;
     if (revoked()) return replacementReady() ? t().revokedReplacementDescription : t().revokedDescription;
-    if (paused() && code.pauseReason === "manual" && code.pausedAt) return t().manualPauseNotice({ date: props.text.date(code.pausedAt) });
+    if (paused() && code.pauseReason === "manual" && code.pausedAt) {
+      const date = props.text.date(code.pausedAt);
+      return code.pausedBy?.isYou
+        ? t().manualPauseNotice({ date })
+        : code.pausedBy?.name
+          ? t().manualPauseByNotice({ date, name: code.pausedBy.name })
+          : t().manualPauseSinceNotice({ date });
+    }
     if (paused())
-      return code.pausedBy?.name &&
-        code.pausedAt &&
-        snapshotAt() - Date.parse(code.pausedAt) >= 0 &&
-        snapshotAt() - Date.parse(code.pausedAt) < 60_000
-        ? t().headPausedSince({ name: code.pausedBy.name })
-        : code.pausedAt
-          ? t().headPausedOn({ version: active?.number ?? null, date: props.text.short(code.pausedAt) })
-          : t().headPaused({ version: active?.number ?? null });
+      return code.pausedAt
+        ? t().headPausedOn({ version: active?.number ?? null, date: props.text.short(code.pausedAt) })
+        : t().headPaused({ version: active?.number ?? null });
     if (!active) return t().headNoVersion;
     // When and by whom the running version was switched on (Bild 19); older Core answers name its author instead.
     if (code.activatedAt)

@@ -136,9 +136,9 @@ export const readCode = async (codeId: string, context: CodeContext) => {
       AND workload_id=${code.activeVersionId} AND policy IS NOT NULL AND state IN ('active','paused')
     LIMIT 1`;
   // A detail snapshot may name the person from this exact manual pause. Never put audit reads on admission or live events.
-  let pausedBy: { name: string } | null = null;
+  let pausedBy: { name: string; isYou: boolean } | null = null;
   if (code.state === "paused" && code.pauseReason === "manual" && code.pausedAt) {
-    const [pause] = await sql<{ name: string | null }[]>`SELECT
+    const [pause] = await sql<{ name: string | null; is_you: boolean }[]>`SELECT e.actor_user_id=${viewer.id}::uuid AS is_you,
       COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS name
       FROM code.codes c JOIN audit.events e ON e.target_type='code' AND e.target_id=c.id AND e.created_at=c.paused_at
       JOIN auth.users u ON u.id=e.actor_user_id
@@ -147,7 +147,7 @@ export const readCode = async (codeId: string, context: CodeContext) => {
         AND e.created_at>=${code.pausedAt}::timestamptz AND e.created_at<${code.pausedAt}::timestamptz + interval '1 millisecond'
         AND (${viewer.roles.includes("user")} OR e.actor_user_id=${viewer.id}::uuid)
       ORDER BY e.id DESC LIMIT 1`;
-    if (pause?.name) pausedBy = { name: pause.name };
+    if (pause?.name) pausedBy = { name: pause.name, isYou: pause.is_you };
   }
   return { code: { ...code, pausedBy, needsReconfirmation: Boolean(legacy) }, permission };
 };

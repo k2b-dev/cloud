@@ -11,12 +11,20 @@ const badgeTone: Record<CodeStatusTone, StatusTone> = { success: "ok", warning: 
 export function CodeStatusBadge(props: { code: CodeSummary; status?: { key: CodeStatusKey; tone: CodeStatusTone } }) {
   const locale = useLocale();
   const status = () => props.status ?? codeStatus(props.code);
-  return <StatusBadge tone={badgeTone[status().tone]} variant="dot" label={codeStateLabel(status().key, locale())} />;
+  return (
+    <StatusBadge tone={badgeTone[status().tone]} variant="dot" label={codeStateLabel(status().key, locale(), props.code.pauseReason)} />
+  );
 }
 
 /** The visible word for one Code status. */
-export const codeStateLabel = (key: CodeStatusKey, locale: string) => {
+export const codeStateLabel = (key: CodeStatusKey, locale: string, pauseReason?: string | null) => {
   const t = assistantMessages.resolve([locale]).t;
+  if (key === "paused" && pauseReason !== "manual")
+    return pauseReason === "revoked"
+      ? t.codeStateRevoked
+      : pauseReason?.startsWith("policy_")
+        ? t.codeStatePolicyPaused
+        : t.codeStatePausedOther;
   return {
     on: t.codeStateOn,
     paused: t.codeStatePaused,

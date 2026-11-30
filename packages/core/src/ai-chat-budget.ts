@@ -5,6 +5,7 @@ import { accounts, coreSettings, isAccountAllowed, logger } from "@k2b/cloud/ser
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
 import { hasBillableAiPricing } from "@k2b/cloud/shared";
 import { aiWakeupMessages } from "./ai-wakeup-messages";
+import { codeAllowsTrigger } from "./code/admission";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
 import {
   CodeChatBudgetError,
@@ -32,12 +33,12 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
       await db`SELECT revision FROM code.policy WHERE singleton FOR SHARE`;
       await db`SELECT id FROM code.codes WHERE id=${origin.codeId} FOR SHARE`;
       const code = await findCode(origin.codeId, db);
-      const [run] = await db<{ version_id: string }[]>`SELECT version_id FROM code.runs
+      const [run] = await db<{ version_id: string; trigger: string }[]>`SELECT version_id,trigger FROM code.runs
         WHERE id=${origin.runId}::uuid AND code_id=${origin.codeId}`;
       if (
         !code ||
         !run ||
-        code.state !== "active" ||
+        !codeAllowsTrigger(code, run.trigger) ||
         code.activeVersionId !== run.version_id ||
         code.owner.kind !== "person" ||
         input.runConfig.actor?.kind !== "user" ||

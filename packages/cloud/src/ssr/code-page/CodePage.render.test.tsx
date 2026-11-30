@@ -237,6 +237,45 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     expect(words).not.toContain(locale === "de" ? "vor der Pause" : "before the pause");
   });
 
+  test.each(["de", "en"])("%s: manual pause notice attributes the viewer, another person or an unnamed person", (locale) => {
+    for (const who of ["viewer", "other", "hidden"] as const) {
+      const data = codePageFixture("with-pages", locale);
+      if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+      Object.assign(data.state.code, {
+        state: "paused",
+        pauseReason: "manual",
+        pausedAt: "2026-11-12T10:02:00.000Z",
+        pausedBy: who === "hidden" ? null : { name: "Lea Muster", isYou: who === "viewer" },
+      });
+      const words = renderedText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale,
+            get children() {
+              return createComponent(CodePage, { data });
+            },
+          }),
+        ),
+        " ",
+      );
+      const expected =
+        locale === "de"
+          ? who === "viewer"
+            ? "Du hast die Automationen am"
+            : who === "other"
+              ? "Lea Muster hat die Automationen am"
+              : "Die Automationen sind seit"
+          : who === "viewer"
+            ? "You paused the automations on"
+            : who === "other"
+              ? "Lea Muster paused the automations on"
+              : "Automations have been paused since";
+      expect(words).toContain(expected);
+      expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+      if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
+      if (who === "hidden") expect(words).not.toContain("Lea Muster");
+    }
+  });
   test("empty, loading and error keep the page's frame and say that nothing changed", () => {
     expect(text("empty")).toContain("Für info@moebel-beispiel.de gibt es noch keine Automation.");
     expect(text("empty")).toContain("Mit Gustav erstellen");

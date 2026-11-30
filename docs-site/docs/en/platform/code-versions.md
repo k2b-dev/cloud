@@ -416,7 +416,9 @@ of transient platform approval requests. An undecided expired request has
 events and manual automation runs cannot start or make further calls. Its pages
 and routes remain reachable, and route runs may read and write through
 capabilities and the Code database under the existing approval, mandate and
-access checks. Only a pause with `pauseReason: "manual"` permits this; policy
+access checks. During a manual pause, route runs can also write to the owner's
+chat under the same chat policy and budget checks; automation runs cannot.
+Only a pause with `pauseReason: "manual"` permits this; policy
 pauses and revoked active versions keep pages unavailable.
 `core.code.resume` at the same target checks current policy and live approval evidence
 before resuming that version's automations. Events arriving during the pause are not

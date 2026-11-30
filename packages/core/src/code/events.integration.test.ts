@@ -781,6 +781,61 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     ]);
     expect((await claimCodeRuns(3, limits))[0]?.input).toEqual(z.json().parse(envelope));
   });
+  test("manual pause refuses new catch-up and fences an already saved catch-up before admission", async () => {
+    const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
+      ok: true,
+      data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
+    });
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    const source = spyOn(catalogProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => ({
+      ok: true,
+      data: {
+        data: schema.parse(
+          invocation.capabilityId === "collection.read" ? { view: { title: "Fixture collection", permission: "admin" } } : event(990),
+        ),
+      },
+    }));
+    const observed = Promise.withResolvers<void>();
+    const dispatch = codeEventCatchupPumpConfig.dispatch;
+    const pausedDispatch = spyOn(codeEventCatchupPumpConfig, "dispatch").mockImplementation(async (request) => {
+      // The worker has claimed the saved operation, but the Code pauses before admission.
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+      try {
+        await expect(dispatch(request)).rejects.toMatchObject({
+          code: "CONFLICT",
+          message: "Catch-up version is no longer active. Start a new operation for the new version.",
+        });
+        observed.resolve();
+      } catch (error) {
+        observed.reject(error);
+      }
+      throw new Error("fixture_paused_before_catchup_admission");
+    });
+    let stop: (() => Promise<void>) | undefined;
+    const input = { operationId: id(990), versionId, events: [event(990)] };
+    try {
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+      await expect(startCodeEventCatchup(codeId, input, editor)).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Catch-up requires the active Code version.",
+      });
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
+      await startCodeEventCatchup(codeId, input, editor);
+      stop = await startCodeEventCatchupRuntime();
+      await observed.promise;
+      expect(await runs()).toHaveLength(0);
+    } finally {
+      await cancelCodeEventCatchup(codeId, input.operationId, editor);
+      await stop?.();
+      pausedDispatch.mockRestore();
+      catalog.mockRestore();
+      resource.mockRestore();
+      source.mockRestore();
+    }
+  });
   test("catch-up cancels, resumes a pinned snapshot and recovers a dispatch committed before checkpoint without broadcast", async () => {
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
       ok: true,

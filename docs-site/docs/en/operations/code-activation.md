@@ -22,8 +22,12 @@ Deploy matching Core and Cloud library versions together. A manual pause now
 stops schedules and event runs while the active version's pages and routes
 remain reachable. Route runs retain capability and database reads and writes,
 subject to the same current policy, version approval, mandate and resource
-access checks. No migration, setting or operator action is needed for this
+access checks. No setting or manual operator action is needed for this
 change; existing manual pauses use the same behavior after the upgrade.
+Startup also replaces the queue wakeup function, so queued page requests wake
+when capacity becomes available. Policy updates include manually paused Code;
+a policy pause replaces the manual pause and closes its pages until the current
+policy and approval checks pass again.
 
 Policy pauses and revoked active versions still stop all execution, including
 pages. Use **Pause automations** / **Automationen pausieren** for an automation

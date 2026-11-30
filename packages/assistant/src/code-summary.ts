@@ -12,6 +12,7 @@ const CodeItemSchema = z.object({
   state: z.enum(["draft", "active", "paused", "deleting"]),
   /** When the Code was paused; absent from older Core answers. */
   pausedAt: z.string().nullable().optional(),
+  pauseReason: z.string().nullable().optional(),
 });
 const CodeListSchema = z.object({ items: z.array(CodeItemSchema), nextCursor: z.string().nullable() });
 const RunListSchema = z.object({

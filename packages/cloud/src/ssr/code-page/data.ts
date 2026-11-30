@@ -38,7 +38,7 @@ const CodeSchema = z.object({
   activeVersionId: z.string().nullable(),
   activatedAt: z.string().nullable().optional(),
   activatedBy: z.object({ name: z.string() }).nullable().optional(),
-  pausedBy: z.object({ name: z.string() }).nullable().optional(),
+  pausedBy: z.object({ name: z.string(), isYou: z.boolean().optional() }).nullable().optional(),
   pausedAt: z.string().nullable().optional(),
   needsReconfirmation: z.boolean().optional(),
   pauseReason: z.string().nullable(),

@@ -99,7 +99,8 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     await lockOwnerCodeChats(owner, db);
     const [code] = await db`SELECT c.id FROM code.codes c JOIN code.runs r ON r.code_id=c.id
       WHERE c.id=${origin.id} AND r.id=${origin.runId ?? null}::uuid
-        AND c.owner_kind='person' AND c.owner_user_id=${owner}::uuid AND c.state='active'
+        AND c.owner_kind='person' AND c.owner_user_id=${owner}::uuid
+        AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual' AND r.trigger='path'))
         AND c.active_version_id=r.version_id FOR SHARE OF c NOWAIT`;
     if (!code || config.codeOrigin?.codeId !== origin.id || config.codeOrigin.runId !== origin.runId)
       throw new AiQueuedChatStartError("code_inactive");
@@ -130,7 +131,9 @@ validateQueuedChatStart.expiredReason = async () => {
   const expression = sql`(CASE
       WHEN q.submission#>>'{runConfig,send,accountId}' IS NULL
         OR NOT COALESCE(q.submission#>>'{runConfig,codeOrigin,runId}' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', false) THEN 'code_run_gone'
-      WHEN NOT EXISTS (SELECT 1 FROM code.codes c WHERE c.id = q.submission#>>'{runConfig,codeOrigin,codeId}' AND c.state = 'active') THEN 'code_inactive'
+      WHEN NOT EXISTS (SELECT 1 FROM code.codes c WHERE c.id = q.submission#>>'{runConfig,codeOrigin,codeId}'
+        AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual' AND EXISTS (
+          SELECT 1 FROM code.runs r WHERE r.code_id=c.id AND r.id=(q.submission#>>'{runConfig,codeOrigin,runId}')::uuid AND r.trigger='path')))) THEN 'code_inactive'
       WHEN (q.created_at AT TIME ZONE ${timeZone})::date < (clock_timestamp() AT TIME ZONE ${timeZone})::date THEN 'code_budget_day_ended'
       WHEN NOT EXISTS (SELECT 1 FROM code.runs r WHERE r.id = (q.submission#>>'{runConfig,codeOrigin,runId}')::uuid) THEN 'code_run_gone'
     END)`;

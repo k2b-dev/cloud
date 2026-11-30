@@ -73,6 +73,7 @@ import {
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
 import { simulateCode, testCode } from "./testing";
+import { setCodePaused } from "./versions";
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -516,13 +517,39 @@ suiteFor(
   test("manual pause admits only queued route runs and reconciliation preserves them", async () => {
     const code = await fixture(owner, false, true);
     const routes = await insertCodeRun({ ...code, trigger: "path", input: null });
-    for (const trigger of ["schedule", "event", "manual"] as const) await insertCodeRun({ ...code, trigger, input: null });
+    const automations = [];
+    for (const trigger of ["schedule", "event", "manual"] as const)
+      automations.push(await insertCodeRun({ ...code, trigger, input: null }));
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
     await reconcileCodeRuns();
     expect((await state(routes)).state).toBe("queued");
+    for (const id of automations) expect(await state(id)).toMatchObject({ state: "failed", outcome: "code_not_active" });
     const claimed = await claimCodeRuns(4, await readCodeRunLimits());
     expect(claimed.map((run) => run.id)).toEqual([routes]);
     expect(await codeRunnerLease(claimed[0]!, sign)).not.toBeNull();
+  });
+  test("manual pause wakes a queued page when owner capacity frees, across repeated migrations", async () => {
+    await migrateScheduling();
+    await migrateScheduling();
+    const code = await fixture(owner, false, true);
+    const running = await insertCodeRun({ ...code, trigger: "path", input: null });
+    await sql`UPDATE code.runs SET state='running' WHERE id=${running}::uuid`;
+    const waiting = await insertCodeRun({ ...code, trigger: "path", input: null });
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    await sql`DELETE FROM code.run_outbox`;
+    await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp() WHERE id=${running}::uuid`;
+    expect(await sql<{ run_id: string }[]>`SELECT run_id FROM code.run_outbox`).toEqual([{ run_id: waiting }]);
+  });
+  test("manual pause refuses schedule ticks and resume picks them up again", async () => {
+    const code = await fixture();
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    expect(await processCodeScheduleTick({ ...code, slot })).toBeNull();
+    expect(
+      await processCurrentCodeScheduleTick({ codeId: code.codeId, entrypoint: code.entrypoint, slot, cron: distantCron, timeZone: "UTC" }),
+    ).toBeNull();
+    expect(await sql`SELECT id FROM code.runs WHERE code_id=${code.codeId}`).toHaveLength(0);
+    await setCodePaused(code.codeId, false, context());
+    expect(await processCodeScheduleTick({ ...code, slot })).toMatchObject({ duplicate: false });
   });
   test("a cached paused route owner check never authorizes automation and stays within its SQL budget", async () => {
     const code = await fixture(owner, false, true);

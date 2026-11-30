@@ -212,7 +212,8 @@ databaseSuite()("Core Code data and Query authorization", () => {
     // Match the exact current transaction timestamp, including sub-millisecond database precision.
     await sql`INSERT INTO audit.events(action,outcome,actor_user_id,target_type,target_id,created_at)
       SELECT 'core.code.paused','allowed',${ids.owner}::uuid,'code',id,paused_at FROM code.codes WHERE id=${automation.id}`;
-    expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toEqual({ name: "Visible activator" });
+    expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toEqual({ name: "Visible activator", isYou: false });
+    expect((await readCode(automation.id, ctx(ids.owner))).code.pausedBy).toEqual({ name: "Visible activator", isYou: true });
     expect((await readCode(automation.id, guest)).code.pausedBy).toBeNull();
     await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${automation.id}`;
     expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toBeNull();

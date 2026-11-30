@@ -189,14 +189,14 @@ export async function codePolicyCandidates(db: SQL, cursor: string | null, limit
   // must not leave a pre-activation join snapshot attached to a newly active version.
   const locked = lock
     ? await db<{ id: string }[]>`SELECT id FROM code.codes
-    WHERE state='active' AND (${cursor}::text IS NULL OR id>${cursor}) ORDER BY id LIMIT ${limit} FOR UPDATE`
+    WHERE (state='active' OR (state='paused' AND pause_reason='manual')) AND (${cursor}::text IS NULL OR id>${cursor}) ORDER BY id LIMIT ${limit} FOR UPDATE`
     : null;
   if (locked && !locked.length) return [];
   return db<Candidate[]>`SELECT c.id,c.title,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,c.active_version_id,
     v.created_by AS author_id,v.manifest,
     ARRAY(SELECT row FROM code.policy_coverage WHERE version_id=v.id) AS coverage
     FROM code.codes c LEFT JOIN code.versions v ON v.id=c.active_version_id
-    WHERE c.state='active' AND (${cursor}::text IS NULL OR c.id>${cursor})
+    WHERE (c.state='active' OR (c.state='paused' AND c.pause_reason='manual')) AND (${cursor}::text IS NULL OR c.id>${cursor})
     ${
       locked
         ? db`AND c.id=ANY(${db.array(
