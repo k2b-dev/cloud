@@ -13,7 +13,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
-const { List, Row, Text } = await import("./content");
+const { List, Row, Table, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 
@@ -534,4 +534,22 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
+  const markup = renderToString(() =>
+    createComponent(Table<{ id: string; name: string }>, {
+      label: "Anfragen",
+      rows: [
+        { id: "a", name: "Erste" },
+        { id: "b", name: "Zweite" },
+      ],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Name", cell: (row) => row.name }],
+      phone: (row) => ({ lines: [row.name, row.id] }),
+    }),
+  );
+  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
+  expect(markup).toContain('class="k2-table-scroll"');
+  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
 });
