@@ -1,5 +1,4 @@
 import type { User } from "../contracts/shared";
-import type { AiAboutYou, AiAnswerStyle } from "./prefs";
 import { logger } from "../services/logging";
 import {
   AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS,
@@ -10,6 +9,7 @@ import {
 import { renderLiquidTemplate } from "../shared/template-rendering";
 import { renderAiConversationFileManifest } from "./file-context";
 import type { AiLocalClient } from "./local-tool-contracts";
+import type { AiAboutYou, AiAnswerStyle } from "./prefs";
 import type { AiSkillCatalogEntry } from "./skill-catalog";
 import { type AiRecentWork, renderAiRecentWork } from "./turn-guidance";
 import type { AiConversationFileSnapshot, AiProjectPromptSnapshot } from "./types";
