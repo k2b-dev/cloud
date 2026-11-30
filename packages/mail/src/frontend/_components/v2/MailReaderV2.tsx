@@ -28,6 +28,7 @@ import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } fr
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
+import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -137,6 +138,15 @@ function MessageV2(props: {
       return props.onDerive;
     },
     onSplitMessage: (messageId) => c().splitMessage(messageId),
+    get otherActions() {
+      return [
+        {
+          label: props.text.copyAsText,
+          icon: "ti ti-clipboard-text",
+          action: () => copyMailAsText({ messages: async () => [props.message], text: props.text, dateConfig: props.dateConfig }),
+        },
+      ];
+    },
     // Reply, Reply all and Forward lead, as in v1's message menu (MailMessageCard's response actions).
     get primaryActions() {
       const respond = props.onRespond;
