@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -11,6 +11,10 @@ import { measureV2Layout } from "./testing";
 // label and a quiet line under it, its history as bars of 56 px beside it with what they count between their first
 // and last time, and up to three figures at the end with a line between them; in a narrower pane and on the phone a
 // wide figure leaves, on the phone the others stand under it in equal columns, and the bars keep only their times.
+
+// `CLOUD_FIGURES_V2_SHOTS=<dir>` also saves a screenshot per width and theme of the page with both heads and the port.
+const shots = process.env.CLOUD_FIGURES_V2_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -127,6 +131,7 @@ for (const width of [1440, 390])
     test(`${width} px, ${theme}: Figures.List stands at the end of a ported statement with the figures' look`, async () => {
       await withPage(width, async (page) => {
         if (theme === "dark") await page.evaluate(() => document.body.setAttribute("data-theme", "dark"));
+        if (shots) await page.screenshot({ path: join(shots, `figures-${width}-${theme}.png`), fullPage: true });
         const list = await page.evaluate(() => {
           const dl = document.querySelector<HTMLElement>('dl[aria-label="Kennzahlen der Routen"]')!;
           const row = dl.parentElement!;
