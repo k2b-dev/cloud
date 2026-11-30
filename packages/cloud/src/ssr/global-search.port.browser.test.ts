@@ -387,7 +387,7 @@ describe("global search v2 (mockup port)", () => {
           // the newest one is selected and previewed
           expect(await selected(page).textContent()).toContain("Re: Rechnung 2026-118");
           await port(page).locator(".gs-pvh h3").getByText("Re: Rechnung 2026-118 – Küche Berger").waitFor();
-          await port(page).locator(".gs-pvb").getByText("Von").waitFor();
+          await port(page).locator(".gs-pvb").getByText("s.berger@example.org", { exact: false }).waitFor();
         }
         await shoot(page, `scenario-5-empty-${view.width}`);
         // opening it tells Core, so it stays among the recently opened

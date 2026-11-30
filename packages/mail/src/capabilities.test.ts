@@ -3527,7 +3527,9 @@ describe("mail capabilities", () => {
       for (const call of query.mock.calls)
         expect(call[0]).toMatchObject({ request: { sort: "newest", limit: 31 }, groupByConversation: false });
       const [first, second] = result.data.data;
-      expect(first?.context).toBe("carla@example.test · Sales");
+      // the sender says who wrote it, the mailbox where it lives
+      expect(first?.context).toBe("carla@example.test");
+      expect(first?.location).toBe("Sales");
       expect(first?.metadata).toEqual([
         { label: "From", value: "carla@example.test" },
         { label: "Recipients", value: "Ada, Ben, Dan +1" },
@@ -3539,7 +3541,8 @@ describe("mail capabilities", () => {
       // Both mails share one conversation; each row opens its own mail.
       expect(first?.links[0]?.href).toEndWith(`?message=${newer.id}`);
       expect(second?.links[0]?.href).toEndWith(`?message=${older.id}`);
-      expect(second?.context).toBe("Ben · Support");
+      expect(second?.context).toBe("Ben");
+      expect(second?.location).toBe("Support");
       expect(second?.metadata?.find((entry) => entry.label === "Date")).toEqual({
         label: "Date",
         value: "2026-10-30T08:00:00.000Z",
