@@ -80,7 +80,7 @@ export const newField = (type: Field["type"], id: string, name: string, tables: 
     case "list":
       return { ...base, type, maxItems: 100, columns: [{ id: "bezeichnung", name: "Bezeichnung", type: "text", required: true }] };
     case "formula":
-      return { ...base, type, expression: "" };
+      return { ...base, type, expression: "", result: { type: "decimal", scale: 2 }, rounding: "half-up" };
     case "sum":
       return { ...base, type, from: "", of: "" };
     default:
