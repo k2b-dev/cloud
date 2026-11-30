@@ -124,10 +124,18 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
   };
   // Set while Cloud repeats an approved click or submit; what it finally sends must be what the viewer approved.
   let approved = null;
+  // A yes is used once: the first send of the repeat must be the approved request. After that, or after a refusal,
+  // every further send of the repeat is refused; nothing restores the approval.
   const unapproved = request => {
-    if (!approved?.used || approved.request === request) return false;
-    approved.used = false;
-    post({ type: "unconfirmed" });
+    if (!approved?.used) return false;
+    if (!approved.spent && approved.request === request) {
+      approved.spent = true;
+      return false;
+    }
+    // One notice per repeat, and none for a second copy of the request that already went out.
+    if (!approved.told && (!approved.spent || approved.request !== request)) post({ type: "unconfirmed" });
+    approved.told = true;
+    approved.spent = true;
     return true;
   };
   const send = (form, submitter) => {
@@ -176,7 +184,8 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
       const current = activation && requestOf(activation.type, activation.target, activation.submitter);
       if (approved && !approved.used && activation && approved.target === activation.target && approved.question === question) {
         if (approved.request !== current) {
-          approved = null;
+          // Refused, and the rest of this repeat stays refused.
+          Object.assign(approved, { used: true, spent: true, told: true });
           post({ type: "unconfirmed" });
           return false;
         }

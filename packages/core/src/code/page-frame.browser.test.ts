@@ -388,7 +388,7 @@ test("a yes approves only the request that was asked about: a form changed befor
     `<title>Bound</title>
     <form id="form" method="post" action="./delete" onsubmit="if (!confirm('Delete order A1?')) return false;${extra}">
       <input name="id" value="A1"><button id="send">Delete</button></form>`;
-  const cases: { name: string; extra?: string; change?: string }[] = [
+  const cases: { name: string; extra?: string; change?: string; posts?: string[] }[] = [
     // The page changes the form while Cloud asks.
     {
       name: "changed while asking",
@@ -400,7 +400,12 @@ test("a yes approves only the request that was asked about: a form changed befor
     {
       name: "another submit during the replay",
       extra: " if (!window.again) { window.again = 1; document.getElementById('other').requestSubmit(); }",
+      posts: ["/delete id=A1"],
     },
+    // A refused send does not turn the check off: a second form.submit() of the same repeat is refused too.
+    { name: "changed, then submitted twice", extra: " this.elements.id.value = 'B2'; this.submit(); this.submit(); return false;" },
+    // The yes is used once: the same request sent twice in the repeat goes out once.
+    { name: "submitted twice unchanged", extra: " this.submit(); this.submit(); return false;", posts: ["/delete id=A1"] },
   ];
   for (const each of cases) {
     state.seen.length = 0;
@@ -418,9 +423,10 @@ test("a yes approves only the request that was asked about: a form changed befor
       const posts = state.seen.filter((seen) => seen.method === "POST");
       expect({ name: each.name, posts: posts.map((seen) => `${seen.path} ${seen.body}`) }).toEqual({
         name: each.name,
-        posts: each.extra?.includes("requestSubmit") ? ["/delete id=A1"] : [],
+        posts: each.posts ?? [],
       });
-      if (!each.extra?.includes("requestSubmit")) await page.locator(".k2b-toast", { hasText: "changed" }).waitFor();
+      // Nothing went out: Cloud says so. A repeat whose approved request went out once needs no notice.
+      if (!each.posts?.length) await page.locator(".k2b-toast", { hasText: "changed" }).waitFor();
     } finally {
       await page.close();
     }
