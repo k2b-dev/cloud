@@ -11,7 +11,7 @@ export const installationName = (settings: unknown): string => {
 /**
  * The frame of a share's visitor page (ported from the visitor frame of cloud-dev/w4-grids-home v3, `p-pubdoc`): the
  * installation's sign and name at the top, no app bar and no navigation, then the page's one column in a `Canvas`,
- * which holds the ported markup of `public.port.tsx`. It stands in `MinimalLayout measure="task"`.
+ * which holds the ported markup of `public.port.tsx`: a white page with the mockup's reading column of 680 px.
  */
 export function PublicFrame(props: { org: string; via: string; label: string; children: JSX.Element }) {
   return (

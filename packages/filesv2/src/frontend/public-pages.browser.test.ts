@@ -13,7 +13,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/te
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PublicShare } from "../contracts";
 
-// The visitor pages of a share as the server renders them inside `MinimalLayout ui="v2" measure="task"` beside a Core
+// The visitor pages of a share as the server renders them inside `MinimalLayout ui="v2"` beside a Core
 // that serves v2.css: a download link, an upload inbox, the password of a protected one and a dead link, each plain
 // and in the worst case, at 1440 and 390 px. The first view is the server's: it comes with its data and nothing loads;
 // the islands' interaction is covered by the behaviour tests (sharing, public-inbox, share-password).
@@ -182,7 +182,6 @@ const serverPage = async (state: State) => {
       createComponent(MinimalLayout, {
         c,
         ui: "v2",
-        measure: "task",
         get children() {
           if (state === "uploads")
             return createComponent(PublicFrame, {
@@ -297,10 +296,17 @@ describe("filesv2 share pages on v2", () => {
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
             state === "gone" || state === "uploads" ? 0 : 1,
           );
+          // the white page of the mockup: the frame spans the window down to the footer, the text stands in a column
+          // of 680 px in its middle (QA round 30: not a small card on grey)
+          const frame = await tab.locator("[data-k2-workspace]").boundingBox();
+          const footer = await tab.locator("footer").boundingBox();
+          expect(Math.round(frame!.width)).toBe(view.width);
+          expect(frame!.y + frame!.height).toBeGreaterThanOrEqual(footer!.y - 1);
+          const column = await tab.locator(".fp-pub-col").boundingBox();
           if (view.width >= 768) {
-            const card = await tab.locator("[data-k2-workspace]").boundingBox();
-            expect(Math.round(card!.width)).toBe(560);
-          }
+            expect(Math.round(column!.width)).toBe(680);
+            expect(Math.round(column!.x)).toBe((view.width - 680) / 2);
+          } else expect(Math.round(column!.width)).toBe(view.width);
           if (state.startsWith("download")) {
             // each file downloads from its own row; a folder opens from its title
             const rows = tab.locator('[data-k2-part="List"] [role="listitem"]');

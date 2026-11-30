@@ -36,7 +36,7 @@ const publicPage = (kind: "download" | "inbox") =>
     const facts = share && share !== "locked" ? publicShareFacts(share, { dateConfig: await getDateConfig(c), now: new Date() }) : [];
     c.get("page").title = publicShareTitle(share, locale);
     return () => (
-      <MinimalLayout c={c} ui="v2" measure="task">
+      <MinimalLayout c={c} ui="v2">
         <PublicShareView kind={kind} token={token} share={share} facts={facts} org={installationName(c.get("settings"))} locale={locale} />
       </MinimalLayout>
     );

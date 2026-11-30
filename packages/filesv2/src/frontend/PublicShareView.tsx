@@ -10,7 +10,7 @@ import { sharePasswordMessages } from "./share-password-messages";
 
 /**
  * The visitor page of a share on v2: a download link, an upload inbox, the password of a protected one, or the
- * sentence of a link that no longer works, each as one task in its measure with the installation at the top.
+ * sentence of a link that no longer works, each in the reading column of the white page with the installation at the top.
  */
 export function PublicShareView(props: {
   kind: "download" | "inbox";

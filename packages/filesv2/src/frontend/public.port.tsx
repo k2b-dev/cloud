@@ -101,7 +101,7 @@ export function PublicEntries(props: {
   );
 }
 
-/** The password of a protected share: the field, then the one action across the column. */
+/** The password of a protected share: the field on the name's edge, then the one action at its end. */
 export function PublicPasswordForm(props: { onSubmit: (event: SubmitEvent) => void; field: JSX.Element; submit: JSX.Element }) {
   return (
     <form class="fp-pub-form" onSubmit={(event) => props.onSubmit(event)}>

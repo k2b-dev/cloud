@@ -1,8 +1,8 @@
 /* PORT of cloud-dev/w4-grids-home v3, section p-pubdoc (the visitor frame of a shared document, as Grids ports it in
    #4345): the installation at the top, the head with its 40 px sign, a title and one sentence and the page's one
    action, the facts in words (label above value) and then the page's task. Files uses it for its share pages (a
-   download link, an upload inbox, the password of a protected one, a dead link), each as one task in
-   `MinimalLayout measure="task"`: below 480 px of its own width the column is the mockup's 390 frame. Every value maps
+   download link, an upload inbox, the password of a protected one, a dead link): a white page with the reading
+   column of 680 px; below 768 px of its own width the column is the mockup's 390 frame. Every value maps
    to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens and never names a
    v2 class. Scope: `.fp-pub` in the page's Canvas; the top is the Workspace head's own Bar. */
 
@@ -14,11 +14,15 @@
 .fp-pub :where(h1, h2, p, dl, dd, ol) {
   margin: 0;
 }
+/* ── the reading column of 680 px ── */
 .fp-pub-col {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 24px var(--k2-edge) 28px;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px 24px 40px;
 }
 
 /* ── the head: the sign of the share in the app's colour, its title and one sentence, the one action ── */
@@ -47,9 +51,9 @@
   background: var(--k2-n100);
 }
 .fp-pub-head h1 {
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 26px;
   color: var(--k2-text);
   overflow-wrap: anywhere;
 }
@@ -125,15 +129,19 @@
   display: none;
 }
 
-/* ── the password of a protected share: the field and the one action across the column ── */
+/* ── the password of a protected share: the field on the name's edge, the one action at the end of its foot ── */
 .fp-pub-form {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  max-width: 360px;
+  margin-left: 54px;
 }
 .fp-pub-foot {
-  display: grid;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
 }
 
 /* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */
@@ -329,9 +337,20 @@
 }
 
 /* ── the phone (the mockup's 390 frame): the one action of a download link under its entries, across the column ── */
-@container fp-pub (width < 480px) {
+@container fp-pub (width < 768px) {
   .fp-pub-col {
-    padding: 20px var(--k2-edge) 28px;
+    padding: 20px 16px 28px;
+  }
+  .fp-pub-head h1 {
+    font-size: 17px;
+    line-height: 24px;
+  }
+  .fp-pub-form {
+    max-width: none;
+    margin-left: 0;
+  }
+  .fp-pub-foot {
+    display: grid;
   }
   .fp-pub-mark {
     width: 36px;
