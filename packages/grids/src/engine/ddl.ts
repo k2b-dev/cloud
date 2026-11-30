@@ -20,6 +20,10 @@ export const metaTables: string[] = [
   // A schema change writes its record first, with a recount taken inside the same transaction.
   `CREATE TRIGGER grids_migrations_recheck BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.blocked') > 0 BEGIN SELECT RAISE(ABORT, 'grids:blocked'); END`,
   `CREATE TRIGGER grids_migrations_values BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.failed') > 0 BEGIN SELECT RAISE(ABORT, 'grids:conversion'); END`,
+  `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER grids_sequences_insert BEFORE INSERT ON grids_sequences WHEN EXISTS (SELECT 1 FROM grids_sequences WHERE name = NEW.name) BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
+  `CREATE TRIGGER grids_sequences_advance BEFORE UPDATE ON grids_sequences WHEN NEW.name IS NOT OLD.name OR NEW.prefix IS NOT OLD.prefix OR NEW.width IS NOT OLD.width OR NEW.next IS NOT OLD.next + 1 BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
+  `CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
 ];
@@ -28,7 +32,8 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
 
-export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by"];
+/** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
+export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
 const finaliseColumns = ["state", "finalised_at", "finalised_by"];
 
 /** Column definition with type CHECKs. STRICT tables make the storage class exact. */
@@ -42,6 +47,7 @@ function column(f: Field, table: Table): string | null {
     case "integer":
       return `${c} INTEGER${nn}${f.min !== undefined ? ` CHECK (${c} >= ${f.min})` : ""}`;
     case "decimal":
+      return `${c} INTEGER${nn}${f.min !== undefined ? ` CHECK (${c} >= ${scaled(f.min, f.scale)})` : ""}`;
     case "money":
     case "sum":
       return `${c} INTEGER${nn || (f.type === "sum" ? " NOT NULL" : "")}`;
@@ -58,7 +64,7 @@ function column(f: Field, table: Table): string | null {
     case "person":
       return f.multiple
         ? `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array')`
-        : `${c} TEXT${nn} CHECK (${c} GLOB 'account:?*' OR ${c} GLOB 'group:?*')`;
+        : `${c} TEXT${nn} CHECK (${personOk(c)})`;
     case "file":
       return `${c} TEXT${nn}`;
     case "list":
@@ -91,8 +97,17 @@ function listElementChecks(list: { name: string; fields: ListField[] }, row = "N
   ];
 }
 
+const personOk = (x: string) =>
+  `((${x} GLOB 'account:?*' OR ${x} GLOB 'group:?*') AND length(${x}) <= 80 AND substr(${x}, instr(${x}, ':') + 1) NOT GLOB '*[^A-Za-z0-9_-]*')`;
 const personListBad = (name: string, row: string) =>
-  `EXISTS (SELECT 1 FROM json_each(${row}.${q(name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'account:?*' OR j.value GLOB 'group:?*'))`;
+  `(EXISTS (SELECT 1 FROM json_each(${row}.${q(name)}) j WHERE j.type IS NOT 'text' OR NOT ${personOk("j.value")}) OR (SELECT count(*) FROM json_each(${row}.${q(name)})) <> (SELECT count(DISTINCT value) FROM json_each(${row}.${q(name)})))`;
+
+/** A decimal text at a scale, as the stored integer (the schema guarantees it has at most `scale` places). */
+function scaled(text: string, scale: number): string {
+  const [int, frac = ""] = text.replace(/^-/, "").split(".");
+  const digits = BigInt(`${int}${frac.padEnd(scale, "0")}`);
+  return String(text.startsWith("-") ? -digits : digits);
+}
 
 /** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
 function reversalBad(t: Table, row: string): string {
@@ -143,6 +158,7 @@ export function tableDdl(t: Table): string {
     `created_by TEXT NOT NULL`,
     `updated_at TEXT NOT NULL`,
     `updated_by TEXT NOT NULL`,
+    `revision INTEGER NOT NULL DEFAULT 0`,
     ...t.fields.map((f) => column(f, t)).filter((x): x is string => x !== null),
   ];
   if (t.rules.finalise) {
@@ -151,7 +167,7 @@ export function tableDdl(t: Table): string {
       `state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','final'))`,
       `finalised_at TEXT`,
       `finalised_by TEXT`,
-      `CHECK ((state = 'final') = (${seq} IS NOT NULL AND finalised_by IS NOT NULL))`,
+      `CHECK ((state = 'final' AND ${seq} IS NOT NULL AND finalised_by IS NOT NULL AND finalised_at IS NOT NULL) OR (state = 'draft' AND ${seq} IS NULL AND finalised_by IS NULL AND finalised_at IS NULL))`,
     );
   }
   // Same-row formulas compiled to integer SQL: the stored value must equal the formula on every write path.
@@ -183,6 +199,20 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${actor} IS NULL OR NEW.id IS NOT OLD.id OR NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
   );
   add("del_actor", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN ${actor} IS NULL BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`);
+
+  // INSERT OR REPLACE and UPDATE OR REPLACE would delete a conflicting row without its delete triggers
+  // (lock, audit). Every conflict is refused before SQLite could resolve it that way.
+  const unique = uniqueColumns(t).map(q);
+  const same = (o: string) => unique.map((c) => ` OR ${o}.${c} = NEW.${c}`).join("");
+  add(
+    "uniq_ins",
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id = NEW.id${same("o")}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+  );
+  if (unique.length)
+    add(
+      "uniq_upd",
+      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id IS NOT OLD.id AND (0${same("o")})) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+    );
 
   // Person (several): every entry is a plain user or group id.
   for (const f of t.fields)
@@ -277,6 +307,10 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
       `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${reversalBad(t, "NEW")} BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
     );
     add(
+      "reversal_fields",
+      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${reversalBad(t, "NEW")} BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+    );
+    add(
       "reversal_upd",
       `CREATE TRIGGER $N BEFORE UPDATE OF reverses_id ON ${T} WHEN NEW.reverses_id IS NOT OLD.reverses_id BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
     );
@@ -319,6 +353,13 @@ function searchExpr(t: Table): ((row: string) => string) | null {
 }
 
 /** Columns that exist in the table, in order. */
+/** Columns with a UNIQUE constraint besides id. */
+export function uniqueColumns(t: Table): string[] {
+  return t.fields
+    .filter((f) => f.type === "sequence" || (f.type === "text" && f.unique) || (f.type === "reference" && f.table === t.name))
+    .map((f) => f.name);
+}
+
 export function storedColumns(t: Table): string[] {
   return [...systemColumns, ...t.fields.filter((f) => stored(t, f)).map((f) => f.name), ...(t.rules.finalise ? finaliseColumns : [])];
 }

@@ -27,7 +27,8 @@ class RsqlBase implements BaseStore {
     return new Uint8Array(await response.arrayBuffer());
   }
   async duplicate(target: string) {
-    const name = `${this.name}__${target}`.replace(/[^a-zA-Z0-9_]/g, "_");
+    const name = `${this.name}__${target}`;
+    if (!/^[a-z0-9_]{1,120}$/.test(name)) throw new GridsDbError(`backup name ${target} is not a namespace name`, "name");
     unwrap(await this.client.namespaces.duplicate(this.name, name), "backup");
     return new RsqlBase(name, this.client);
   }
@@ -40,8 +41,11 @@ export class RsqlHost implements Host {
     private readonly client: RsqlClient,
     private readonly prefix: string,
   ) {}
+  /** Names map 1:1 to namespaces; a name that would need rewriting is refused, so two bases never share one. */
   private namespace(name: string) {
-    return `${this.prefix}_${name}`.replace(/[^a-zA-Z0-9_]/g, "_");
+    const ns = `${this.prefix}_${name}`;
+    if (!/^[a-z0-9_]{1,120}$/.test(ns)) throw new GridsDbError(`base name ${name} is not a namespace name`, "name");
+    return ns;
   }
   open(name: string): BaseStore {
     return new RsqlBase(this.namespace(name), this.client);

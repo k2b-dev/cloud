@@ -198,7 +198,10 @@ export function conditionSql(c: Condition, fields: Field[], ref: (name: string) 
       if (!left || !right) throw new FormulaError("this comparison cannot be checked by the database");
       const d = lcm(left.d, right.d);
       const scaled = (x: SqlQ) => (x.d === d ? `(${x.n})` : `(${x.n}) * ${d / x.d}`);
-      return `(${scaled(left)} ${op} ${scaled(right)})`;
+      const [l, r] = [scaled(left), scaled(right)];
+      // An int64 overflow turns into REAL and compares inexactly: such a row fails the rule.
+      // An empty field still leaves the rule open, as in SQL.
+      return `(CASE WHEN (${l}) IS NULL OR (${r}) IS NULL THEN NULL WHEN typeof(${l}) = 'integer' AND typeof(${r}) = 'integer' THEN ${l} ${op} ${r} ELSE 0 END)`;
     }
   }
 }

@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { BaseSchema, Condition, Formula } from "./model";
+import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
+import { conditionSql, FormulaError } from "./formula";
+import type { BaseSchema, Condition, Field, Formula, ListField, Table } from "./model";
 import { GridsDbError } from "./store";
 
 /**
@@ -11,7 +13,7 @@ const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 const count = z.number().int().min(0).max(1_000_000);
 const scale = z.number().int().min(0).max(12);
 const rounding = z.enum(["half-up", "half-even", "toward-zero"]);
-const decimalText = z.string().regex(/^-?\d{1,18}(\.\d{1,12})?$/);
+const decimalText = z.string().regex(/^-?\d{1,15}(\.\d{1,12})?$/);
 const label = z.string().max(200);
 
 const formula: z.ZodType<Formula> = z.lazy(() =>
@@ -125,5 +127,90 @@ const baseSchema = z.object({ version: z.number().int().min(0), tables: z.array(
 export function parseSchema(input: unknown): BaseSchema {
   const parsed = baseSchema.safeParse(input);
   if (!parsed.success) throw new GridsDbError(`invalid schema: ${parsed.error.issues[0]?.message ?? "unknown"}`, "schema");
+  const issue = meaningIssue(parsed.data);
+  if (issue) throw new GridsDbError(`invalid schema: ${issue}`, "schema");
   return parsed.data;
+}
+
+const reserved = new Set([...systemColumns, "state", "finalised_at", "finalised_by", "rowid", "oid", "_rowid_"]);
+const numeric = (f: Field | ListField | undefined) => !!f && ["integer", "decimal", "money", "sum", "refsum"].includes(f.type);
+const duplicate = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i);
+
+function formulaRefs(f: Formula, out: string[] = []): string[] {
+  if ("ref" in f) out.push(f.ref);
+  else if ("op" in f) {
+    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
+    else for (const x of f.args) formulaRefs(x, out);
+  }
+  return out;
+}
+
+/** What shape alone cannot show: names that collide and references that do not resolve. */
+function meaningIssue(schema: BaseSchema): string | null {
+  const tables = new Map(schema.tables.map((t) => [t.name, t]));
+  const dup = duplicate(schema.tables.map((t) => t.name));
+  if (dup) return `table ${dup} twice`;
+  for (const t of schema.tables) {
+    const field = (name: string) => t.fields.find((f) => f.name === name);
+    const dupField = duplicate(t.fields.map((f) => f.name));
+    if (dupField) return `${t.name}.${dupField} twice`;
+    for (const f of t.fields) {
+      const at = `${t.name}.${f.name}`;
+      if (reserved.has(f.name) || f.name.startsWith("grids_")) return `${at} is a reserved name`;
+      if (f.type === "reference" && !tables.has(f.table)) return `${at} points to an unknown table`;
+      if (f.type === "decimal" && f.min !== undefined && (f.min.split(".")[1]?.length ?? 0) > f.scale)
+        return `${at} minimum has more places than the field`;
+      if (f.type === "sum") {
+        const list = field(f.list);
+        if (list?.type !== "list" || !numeric(list.fields.find((x) => x.name === f.of))) return `${at} sums no number column of a list`;
+      }
+      if (f.type === "refsum") {
+        const child = tables.get(f.table);
+        const ref = child?.fields.find((x) => x.name === f.ref);
+        if (ref?.type !== "reference" || ref.table !== t.name || !numeric(child?.fields.find((x) => x.name === f.of)))
+          return `${at} sums no number of records that point here`;
+      }
+      if ("formula" in f && f.formula && formulaRefs(f.formula).some((r) => !numeric(field(r))))
+        return `${at} uses an unknown or non-number field`;
+      if (f.type === "list") {
+        const dupSub = duplicate(f.fields.map((x) => x.name));
+        if (dupSub) return `${at}.${dupSub} twice`;
+        for (const x of f.fields)
+          if ("formula" in x && x.formula && formulaRefs(x.formula).some((r) => !numeric(f.fields.find((y) => y.name === r))))
+            return `${at}.${x.name} uses an unknown or non-number column`;
+        if (f.search?.some((n) => !f.fields.some((x) => x.name === n))) return `${at} searches an unknown column`;
+      }
+    }
+    const fin = t.rules.finalise;
+    if (fin) {
+      if (field(fin.sequenceField)?.type !== "sequence") return `${t.name} finalises without a number field`;
+      if (fin.requires?.some((n) => !field(n))) return `${t.name} requires an unknown field`;
+    }
+    const rev = t.rules.reversal;
+    if (rev) {
+      const back = field("reverses_id");
+      if (back?.type !== "reference" || back.table !== t.name) return `${t.name} reverses without reverses_id`;
+      if (rev.negate.some((n) => !numeric(field(n)))) return `${t.name} negates an unknown or non-number field`;
+      const list = field(rev.invert.list);
+      if (list?.type !== "list" || !numeric(list.fields.find((x) => x.name === rev.invert.column)))
+        return `${t.name} inverts an unknown column`;
+    }
+    if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
+    const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
+    if (dupRule) return `${t.name} rule ${dupRule} twice`;
+    try {
+      for (const c of t.rules.checks ?? []) conditionSql(c.when, t.fields, (n) => n);
+    } catch (e) {
+      if (e instanceof FormulaError) return `${t.name}: ${e.message}`;
+      throw e;
+    }
+  }
+  // Generated objects (triggers, indexes, side and search tables) must not collide with each other or a table.
+  const objects = schema.tables.flatMap((t) => [
+    t.name,
+    ...tableTriggers(t, schema).map((x) => x.name),
+    ...[...tableSupport(t), searchDdl(t) ?? ""].flatMap((sql) => /^CREATE (?:VIRTUAL )?(?:TABLE|INDEX) "([^"]+)"/.exec(sql)?.[1] ?? []),
+  ]);
+  const clash = duplicate(objects);
+  return clash ? `${clash} is generated twice` : null;
 }

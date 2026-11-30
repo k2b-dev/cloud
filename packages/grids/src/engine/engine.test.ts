@@ -5,6 +5,7 @@ import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
 import { rulesSuite } from "./rules.suite";
 import { sumsSuite } from "./sums.suite";
+import { writePathsSuite } from "./write-paths.suite";
 
 // The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
 const host = new MemoryHost();
@@ -14,3 +15,4 @@ propertySuite(host);
 recipeSuite(host);
 automationSuite(host);
 integritySuite(host);
+writePathsSuite(host);

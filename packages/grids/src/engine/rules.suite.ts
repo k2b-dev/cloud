@@ -298,7 +298,7 @@ export function rulesSuite(host: Host) {
       // A hostile file: extra trigger and a broken sum. Import rebuilds triggers and rejects the sum.
       const hostile = Database.deserialize(file);
       hostile.run("CREATE TRIGGER evil AFTER INSERT ON customer BEGIN DELETE FROM grids_meta; END");
-      const clean = await importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock());
+      const clean = await importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock(), { bytes: 64 * 1024 * 1024 });
       const triggers = (await clean.store.query("SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name")).map((r) => r.name);
       const expected = [
         ...metaTables.flatMap((sql) => /^CREATE TRIGGER (\w+)/.exec(sql)?.[1] ?? []),
@@ -308,9 +308,11 @@ export function rulesSuite(host: Host) {
       // Someone edits the file outside Grids: drop its guards and break a sum.
       for (const tr of tableTriggers(invoicesSchema.tables[1]!, invoicesSchema)) hostile.run(`DROP TRIGGER ${tr.name}`);
       hostile.run("UPDATE invoice SET net_total = 1, gross_total = 1 + vat_total WHERE id = " + b);
-      expect(await code(importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock()))).toBe("import");
+      expect(
+        await code(importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock(), { bytes: 64 * 1024 * 1024 })),
+      ).toBe("import");
 
-      const copy = await importBase(host, `imp${n++}`, file, frozenClock());
+      const copy = await importBase(host, `imp${n++}`, file, frozenClock(), { bytes: 64 * 1024 * 1024 });
       for (const t of ["customer", "invoice", "grids_audit", "grids_sequences", "grids_meta"]) {
         expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(await base.store.query(`SELECT * FROM ${t} ORDER BY 1`));
       }

@@ -28,7 +28,9 @@ describe("rules compile to SQL that Grids writes itself", () => {
   test("text and date comparisons quote literals, number comparisons align scales", () => {
     expect(conditionSql({ op: "lte", args: [{ ref: "served" }, { ref: "issued" }] }, fields, q)).toBe('("served" <= "issued")');
     expect(conditionSql({ op: "eq", args: [{ ref: "kind" }, { text: "it's" }] }, fields, q)).toBe(`("kind" = 'it''s')`);
-    expect(conditionSql({ op: "gt", args: [{ ref: "a" }, { const: "1.5" }] }, fields, q)).toBe('(("a") > (15) * 10)');
+    expect(conditionSql({ op: "gt", args: [{ ref: "a" }, { const: "1.5" }] }, fields, q)).toBe(
+      `(CASE WHEN (("a")) IS NULL OR ((15) * 10) IS NULL THEN NULL WHEN typeof(("a")) = 'integer' AND typeof((15) * 10) = 'integer' THEN ("a") > (15) * 10 ELSE 0 END)`,
+    );
   });
 
   test("unknown fields and comparisons SQL cannot express exactly are refused", () => {
@@ -71,6 +73,51 @@ describe("a schema from outside cannot change generated SQL", () => {
     const internal = { version: 1, tables: [{ name: "grids_audit", label: "T", rules: {}, fields: [] }] };
     for (const bad of [withSql, lengthText, quoted, internal]) expect(() => parseSchema(bad)).toThrow(GridsDbError);
   });
+  test("names that collide with system columns, generated objects or each other, and unresolved references are refused", () => {
+    const table = (name: string, fields: unknown[], rules: unknown = {}) => ({ name, label: name, fields, rules });
+    const schemas = {
+      systemColumn: { version: 1, tables: [table("t", [{ name: "created_by", type: "text" }])] },
+      revisionColumn: { version: 1, tables: [table("t", [{ name: "revision", type: "integer" }])] },
+      triggerName: { version: 1, tables: [table("t", [{ name: "audit", type: "person", multiple: true }])] },
+      searchTable: {
+        version: 1,
+        tables: [table("a", [{ name: "n", type: "text" }], { search: ["n"] }), table("a_search", [])],
+      },
+      duplicateField: {
+        version: 1,
+        tables: [
+          table("t", [
+            { name: "n", type: "text" },
+            { name: "n", type: "integer" },
+          ]),
+        ],
+      },
+      duplicateTable: { version: 1, tables: [table("t", []), table("t", [])] },
+      prefixedField: { version: 1, tables: [table("t", [{ name: "grids_x", type: "text" }])] },
+      unknownSequence: { version: 1, tables: [table("t", [], { finalise: { sequenceField: "nr" } })] },
+      sequenceNotSequence: { version: 1, tables: [table("t", [{ name: "nr", type: "text" }], { finalise: { sequenceField: "nr" } })] },
+      unknownReference: { version: 1, tables: [table("t", [{ name: "r", type: "reference", table: "nope" }])] },
+      unknownFormulaField: {
+        version: 1,
+        tables: [table("t", [{ name: "x", type: "decimal", scale: 2, formula: { ref: "nope" } }])],
+      },
+      unknownRuleField: {
+        version: 1,
+        tables: [
+          table("t", [{ name: "x", type: "integer" }], { checks: [{ name: "r", when: { op: "empty", ref: "nope" }, message: "m" }] }),
+        ],
+      },
+      decimalMinTooPrecise: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 2, min: "0.001" }])] },
+    };
+    for (const [name, bad] of Object.entries(schemas)) expect(() => parseSchema(bad), name).toThrow(GridsDbError);
+  });
+  test("a base is created only from a valid schema", async () => {
+    const bad = {
+      version: 1,
+      tables: [{ name: "t", label: "T", fields: [{ name: "created_by", type: "text" }], rules: {} }],
+    } as BaseSchema;
+    expect(await code(GridsBase.create(new MemoryHost(), "bad", bad, frozenClock()))).toBe("schema");
+  });
 });
 
 describe("import reads only real tables", () => {
@@ -83,7 +130,9 @@ describe("import reads only real tables", () => {
     hostile.run(
       "CREATE VIEW grids_audit AS SELECT 1 AS id, '' AS at, '' AS actor, '' AS table_name, 1 AS row_id, '' AS op, '' AS before, '' AS after",
     );
-    expect(await code(importBase(host, "dst", new Uint8Array(hostile.serialize()), frozenClock()))).toBe("import");
+    expect(await code(importBase(host, "dst", new Uint8Array(hostile.serialize()), frozenClock(), { bytes: 64 * 1024 * 1024 }))).toBe(
+      "import",
+    );
   });
 });
 
