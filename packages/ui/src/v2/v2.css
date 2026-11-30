@@ -7675,6 +7675,36 @@
   font-weight: 500;
 }
 
+/* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
+   object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */
+.k2-ui .k2-pane-name {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.k2-ui .k2-pane-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-pane-name-rest {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-pane-name-text {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-rest {
+  visibility: hidden;
+}
+.k2-ui .k2-pane-name[data-away] > .k2-pane-name-text {
+  visibility: visible;
+}
 /* The deeds that cannot be taken back (DangerZone): a frame with a thin edge in the colour of wrong, a row per deed
    (title, sentence, its button at the end), lines in the same colour between the rows. In a column it stands on the
    text edge, as a flow part does; on a narrow screen the words wrap beside the button, which keeps its place. */
