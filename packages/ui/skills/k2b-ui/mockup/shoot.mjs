@@ -1,5 +1,6 @@
 // Screenshot a v2 mockup at every width and state, after its fonts have loaded.
-// Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst] [--dark] [--name screen]
+// Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst,detail] [--dark] [--name screen]
+// Each state is the page's #hash (one word, such as #detail for the open detail on the phone).
 // Needs Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`). Writes
 // <name>-<state>-<theme>-<width>.png, the naming a review gallery groups by theme and width.
 import { mkdirSync } from "node:fs";
@@ -28,6 +29,8 @@ try {
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
       for (const state of states) {
+        // a fresh page per state: a state that changed the page must not leak into the next one
+        await page.goto("about:blank");
         await page.goto(`${pathToFileURL(resolve(file)).href}#${state}`);
         await page.evaluate(async (dark) => {
           if (dark) document.body.dataset.theme = "dark";

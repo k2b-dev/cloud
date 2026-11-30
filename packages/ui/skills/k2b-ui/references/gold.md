@@ -14,26 +14,36 @@ miss means it is not ready.
    important things ranked, the eye path, and what 390, 1024, 1440 and
    1920 px show ([the look](look.md#1-write-the-screen-brief)).
 2. **One hero with real data.** The one figure or statement that answers
-   the screen's question stands first, from data the app really has, with
-   its real trend where one exists. No decoration: no chart that answers
-   nothing.
+   the screen's question stands first: at the top of the list column, or of
+   the page when there is no list (a head that only names the place is left
+   out). It comes from data the app really has, with its real trend where
+   one exists; no chart that answers nothing. When its data failed to load
+   it says so ("–", "Stand unbekannt"), never an old number.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
-   avatar). Grey only where nothing needs a look.
-4. **Density like the references.** Rows of 40, 44 or 52 px, text 13 px,
-   meta 12 px, a 20 px edge (16 on the phone); more information per screen
-   than today. No half-empty pane, no field stretched across a wide page,
-   no card holding a single line.
+   avatar). Grey only where nothing needs a look. Each list shows the shape
+   of its data in one column: over time (bars, ticks per day) or as a part
+   of a whole (ticks per item, a meter), never two pictures in a row.
+4. **Density like the references.** The numbers of [the look](look.md)
+   (rules 4, 5, 8, 9): the five type steps, a 20 px edge (16 on the phone),
+   a table row one line, a list beside its open detail two lines (name,
+   then meta), the tinted object head. More information per screen than
+   today. No half-empty pane, no field stretched across a wide page, no
+   card holding a single line.
 5. **Every state, drawn.** Empty (says what comes and how), loading (in
    the shape of what comes, no spinners), failed (in place, with one way
    to try again), and the worst case: long names, unbreakable addresses,
    a thousand rows, huge numbers. Every number on the screen agrees with
-   the state (an empty list has no hero of 6).
+   the state (an empty list has no hero of 6), and with no list there is
+   no open entry: the detail says what comes next instead.
 6. **Clean and flat.** 1 px lines in two weights: a stronger line between
    groups, a quiet line between rows, none under the last row. No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
-   edge, no gradient. Colour only for state and the one primary action.
+   edge, no gradient. Colour only for state and the one primary action:
+   OK is a grey dot and its word, a problem a coloured dot with its word in
+   that colour (a state column in a table is fine as dot and word, a pill in
+   every row is not). Only the open row is tinted.
 7. **Nothing moves.** A state change, a loaded image or an open menu never
    shifts the layout; heads and status rows keep their height.
 8. **Every width is designed.** 390 is not the desktop squeezed: one pane
@@ -45,8 +55,9 @@ miss means it is not ready.
 ## The self-review before showing
 
 Put your 1440 and 390 images next to today's version of the screen (the
-production screen, or the current version of the mockup) and next to the
-gold references at the same width. Answer honestly:
+production screen, or the current version of the mockup; for a new screen,
+the closest screen the app has today) and next to the gold references at
+the same width. Answer honestly:
 
 - Is it **visibly clearer** than today's version? Can a person see in three
   seconds what the screen is for and what needs them? If not, it is an MVP:
@@ -59,12 +70,15 @@ gold references at the same width. Answer honestly:
 
 ## Gold references
 
-Approved mockups that cleared the bar. Copy their rhythm, not their
-content.
+Approved mockups that cleared the bar, at 1440 and 390 px. Copy their
+rhythm, not their content. Two things in the mailbox are Mail's own and
+are not copied elsewhere: three-line rows (a message needs sender, subject
+and preview) and the edge on the open row.
 
 ### A mailbox: list and open conversation
 
 ![Mail mailbox at 1440 px](../images/gold-mail-mailbox-1440.png)
+![Mail mailbox at 390 px](../images/gold-mail-mailbox-390.png)
 
 - **The hero answers the question.** "5 brauchen dich heute" with the
   incoming mail of 14 days as a small chart. That is the first thing the
@@ -80,6 +94,7 @@ content.
 ### Settings of a policy: rows, a default, a context column
 
 ![Code policy settings at 1440 px](../images/gold-code-policy-1440.png)
+![Code policy settings at 390 px](../images/gold-code-policy-390.png)
 
 - **Settings are rows, not a form letter.** The label and a one-line
   explanation stand on the left, the value on the right at a fixed width
@@ -92,6 +107,7 @@ content.
 ### A note: room for the content, one floating tool
 
 ![A note at 1440 px](../images/gold-notebooks-note-1440.png)
+![A note at 390 px](../images/gold-notebooks-note-390.png)
 
 - **Maximum room for the content.** There is no head that only repeats the
   place: the note starts with its title, and the sidebar shows where you

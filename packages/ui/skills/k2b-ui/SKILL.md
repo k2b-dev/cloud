@@ -51,7 +51,9 @@ Cloud starts with [the handoff](HANDOFF.md).
 
 One rule wins over a mockup: a head that only says where you are (a path,
 a search, the main action) is left out. The active sidebar entry shows the
-place; the main action stands at the top of the sidebar.
+place; creating something new stands at the top of the sidebar. The one
+filled primary is the open object's main deed, in its head (floating on
+the phone).
 
 ## The 12/10 bar
 

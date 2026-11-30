@@ -21,16 +21,22 @@ A mockup ports mechanically when it already speaks the library's language.
   frames. No framework, no build step; a state that needs a click (an open
   menu, a dialog) is a frame of its own.
 - **The real tokens.** Load the `@k2b/ui/v2.css` of the version the app
-  uses and put `class="k2-ui"` on `<body>`, with the app's colour as
-  `--k2-app`. The mockup's CSS reads the tokens, never copies their values:
-  type `font: var(--k2-t-meta)` (also `-row`, `-body`, `-lead`, `-figure`),
-  ink `--k2-text`, `--k2-text-2`, `--k2-subtle`, lines `--k2-hairline` and
-  `--k2-hairline-subtle`, `--k2-surface`, `--k2-canvas`, the app
-  `--k2-app-tint` and `--k2-app-text`, states `--k2-ok`, `--k2-warn`,
-  `--k2-bad` with their `-dot` and `-tint` (and `--k2-warn-ink`), the edge
-  `--k2-edge`, the heights `--k2-h-head` (56), `--k2-h-status` (52),
-  `--k2-h-row` (40), `--k2-h-row-mark` (44), `--k2-h-row2` (52), the radii
-  `--k2-r-mark`, `--k2-r-control`, `--k2-r-round`.
+  uses and put `class="k2-ui"` on `<body>`; set the app's colour on
+  `body.k2-ui` (the starter shows how). The mockup's CSS reads the tokens,
+  never copies their values: type `font: var(--k2-t-meta)` (also `-row`,
+  `-body`, `-lead`), ink `--k2-text`, `--k2-text-2`, `--k2-subtle`, the
+  line colour `--k2-line` (`--k2-hairline` is a whole border:
+  `border-bottom: var(--k2-hairline)`), `--k2-surface`, `--k2-canvas`,
+  the app `--k2-app-tint` and `--k2-app-text`, states `--k2-ok`,
+  `--k2-warn`, `--k2-bad` with their `-dot` and `-tint` (and
+  `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
+  `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
+  `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
+  `--k2-r-round`. Newer releases add `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`: read
+  them with their value as fallback (`var(--k2-t-figure, 600 30px/34px
+  var(--k2-font))`) until the app's version has them. Check a name in the
+  package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
   weights. A number without a token stays a number: list it with its reason
@@ -46,7 +52,9 @@ A mockup ports mechanically when it already speaks the library's language.
   look (take it from a recipe or the UI pages in Fibel) and marked.
 - **Real, dense data.** Neutral example names (`example.org`), the states
   the screen has: empty, loading in the shape of what comes, failed, and the
-  worst case (long names, unbreakable addresses, huge counts).
+  worst case (long names, unbreakable addresses, huge counts). Chinese text
+  and emoji draw from the system's fonts: where the images are taken, install
+  Noto Sans CJK and Noto Color Emoji, or name those cases as unchecked.
 - **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
   the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
   starting point below. Take every screenshot only after
@@ -58,14 +66,16 @@ A mockup ports mechanically when it already speaks the library's language.
 - **Only what can be built.** No effect, data or interaction that has no
   way to be built exactly so. A mockup is a promise.
 - **Published for review.** Put it where the reviewer can open and comment
-  on every frame; number the frames and caption each.
+  on every frame: number the frames (`01-list`, `02-detail`) and caption
+  each with a title of a few words (at most 60 characters) and at most one
+  sentence (at most 160).
 
 Start from the kit beside the skill, not from an empty file:
 
 - `mockup/starter.html`: the frame of an app (sidebar, list with its
   statement, detail with a tinted head) at the system's numbers, with every
   state behind a `#hash` (`#empty`, `#loading`, `#failed`, `#worst`,
-  and `#default,detail` for the open detail on the phone). It loads the
+  and `#detail` for the open detail on the phone). It loads the
   styles and fonts from a CDN at a pinned version, so it works in any
   project; point the links at `node_modules/@k2b/ui/dist/` instead when the
   package is installed. A token that a published version does not have

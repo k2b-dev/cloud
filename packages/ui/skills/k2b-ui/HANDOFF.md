@@ -6,7 +6,8 @@ page first, then the skill.
 
 ## Where everything is
 
-- **The skill** ships inside the package: `node_modules/@k2b/ui/skills/k2b-ui/`.
+- **The skill** ships inside the package: `node_modules/@k2b/ui/skills/k2b-ui/`
+  (or it was handed to you as a folder with the same content).
   Start with `SKILL.md`. Read `references/mockups.md` (how a mockup is built
   and ported) and `references/gold.md` (the 12/10 bar and the gold
   references) before your first mockup.
@@ -29,14 +30,17 @@ page first, then the skill.
    colour (`--app` at the top of the CSS), and replace the content with
    your screen. Keep the frame's numbers.
 3. Fill it with realistic, dense, invented data; draw every state behind
-   its `#hash` (`#empty`, `#loading`, `#failed`, `#worst`).
+   its `#hash` (`#empty`, `#loading`, `#failed`, `#worst`, `#detail`
+   for the open detail on the phone). A state sets every number that
+   depends on it.
 4. Take the images:
-   `node mockup/shoot.mjs my-screen.html shots --states default,empty,loading,failed,worst`
+   `node mockup/shoot.mjs my-screen.html shots --states default,empty,loading,failed,worst,detail`
    (needs `playwright` with Chromium).
 5. Run the self-review in `references/gold.md`. Below 12, rework it before
    anyone sees it.
-6. Publish the HTML and the images where the reviewer can open and comment
-   on every frame. Name the version.
+6. Publish the HTML, the brief and the images where the reviewer can open
+   and comment on every frame; caption each frame with a short title and at
+   most one sentence. Name the version.
 
 ## What "done" means
 
