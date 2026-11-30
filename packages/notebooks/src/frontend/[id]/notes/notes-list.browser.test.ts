@@ -391,6 +391,7 @@ describe("the notes list on v2", () => {
     });
     try {
       await tab.mouse.move(0, 0);
+      await settled(tab);
       const row = tab.locator(".nb-notes .nb-tbl tr.nb-row").first();
       const star = row.getByRole("button", { name: "Favorit: Tourenplanung KW 48" });
       const menu = row.getByRole("button", { name: "Aktionen für Tourenplanung KW 48" });
@@ -399,6 +400,7 @@ describe("the notes list on v2", () => {
       // hidden until the row has the pointer or the focus; their room stays, so the row never moves
       expect([await opacity(star), await opacity(menu)]).toEqual(["0", "0"]);
       await row.locator(".nb-t").focus();
+      await settled(tab);
       expect([await opacity(star), await opacity(menu)]).toEqual(["1", "1"]);
       expect({ row: await row.boundingBox(), title: await row.locator(".nb-t").boundingBox() }).toEqual(before);
       // the keyboard reaches the star in the row's order, after the title and its tags
@@ -420,6 +422,7 @@ describe("the notes list on v2", () => {
       await tab.keyboard.press("Enter");
       await tab.getByRole("menuitem", { name: /Aus Favoriten entfernen/ }).waitFor();
       await tab.keyboard.press("Escape");
+      await settled(tab);
       // a press beside the actions still opens the note; a press on them is theirs
       const hit = await tab.evaluate(() => {
         const first = document.querySelector<HTMLElement>(".nb-notes tr.nb-row")!;
