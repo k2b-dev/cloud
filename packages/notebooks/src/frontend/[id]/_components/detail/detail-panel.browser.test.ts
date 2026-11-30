@@ -485,9 +485,9 @@ test("390: the details are the phone's page of the map: comments as a row of the
   const { page, release } = await open(390, false, "mockup");
   try {
     // the comments' short list gives way to their row of the index
-    expect(await page.locator(".nb-cmts").isVisible()).toBe(false);
+    await page.locator(".nb-cmts").waitFor({ state: "hidden" });
     const comments = page.locator('.nb-ix button[data-view="comments"]');
-    expect(await comments.isVisible()).toBe(true);
+    await comments.waitFor({ state: "visible" });
     expect(await comments.locator(".nb-ct").textContent()).toBe("12");
     expect((await box(page, ".nb-tree .nb-tn")).height).toBe(40);
     expect((await box(page, '.nb-ix button[data-view="linkedBy"]')).height).toBe(44);
