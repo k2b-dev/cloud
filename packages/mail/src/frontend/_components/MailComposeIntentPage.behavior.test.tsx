@@ -399,7 +399,7 @@ const renderIntentPage = async (
         initialMailboxId={props.initialMailboxId}
         directIdentityId={props.directIdentityId}
         commandPending={Boolean(props.commandLink)}
-        autoStart={false}
+        autoStart={Boolean(props.v2)}
         mailto={props.mailto === undefined ? "mailto:ada@example.test?subject=Hello" : props.mailto}
         returnHref={props.returnHref ?? null}
         contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
@@ -556,24 +556,22 @@ if (!isServer)
   });
 
 if (!isServer)
-  test("on UI v2 one mailbox with two senders starts from the remembered one, and a double click makes one draft", async () => {
+  test("on UI v2 New message opens the draft at once from the remembered sender, with what the email link brings", async () => {
     const page = await renderIntentPage(
       { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null, v2: true },
       { identities: [verifiedIdentity("Send01", "Support"), verifiedIdentity("Send02", "Sales")] },
     );
+    // remembered before the senders arrive (their request answers later)
     localStorage.setItem("cloud:mail:last-sender:mail01", "Send02");
     try {
-      await page.waitFor(() => page.button("Continue")?.disabled === false);
-      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-      expect(page.seedPosts()).toHaveLength(0);
-      page.button("Continue")!.click();
-      page.button("Continue")!.click();
       page.releaseSeed();
       await page.waitFor(() => page.opened.mock.calls.length === 1);
+      // nothing to choose first: no dialog, one draft from the remembered sender, opened over the mailbox
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
       expect(page.seedPosts()).toHaveLength(1);
-      expect(page.materializePosts()).toHaveLength(1);
-      expect(page.seedPosts()[0]!.body).toMatchObject({ origin: { input: { senderIdentityId: "Send02" } } });
-      // the mailbox under the dialog opens the draft as its window; the page itself does not move
+      expect(page.seedPosts()[0]!.body).toMatchObject({
+        origin: { input: { senderIdentityId: "Send02", to: [{ address: "ada@example.test" }], subject: "Hello" } },
+      });
       expect(page.opened.mock.calls[0]![0]).toMatchObject({ id: "Drf0New1", mailboxId: "mail01" });
       expect(page.replace).not.toHaveBeenCalled();
     } finally {
@@ -582,44 +580,29 @@ if (!isServer)
   });
 
 if (!isServer)
-  test("on UI v2 two mailboxes ask for the mailbox and start nothing on their own, and Cancel closes the dialog", async () => {
-    const page = await renderIntentPage({ mailboxIds: ["mail01", "mail02"], initialMailboxId: "", v2: true });
-    try {
-      await page.waitFor(() => Boolean(page.button("Continue")));
-      await Bun.sleep(20);
-      expect(page.button("Continue")?.disabled).toBe(true);
-      expect(page.requests).toHaveLength(0);
-      page.button("Cancel")!.click();
-      expect(page.closed).toHaveBeenCalledTimes(1);
-      expect(page.requests).toHaveLength(0);
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("on UI v2 a mailbox without a verified sender says so, and an email link that is not valid says why", async () => {
+  test("on UI v2 a mailbox without a verified sender says so with the way to its settings, and opens nothing", async () => {
     const page = await renderIntentPage(
       { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null, v2: true },
       { identities: [] },
     );
     try {
       await page.waitFor(() => Boolean(page.notice("warn")));
-      expect(page.button("Continue")?.disabled).toBe(true);
+      expect(page.seedPosts()).toHaveLength(0);
+      page.button("Cancel")!.click();
+      expect(page.closed).toHaveBeenCalledTimes(1);
     } finally {
       await page.cleanup();
     }
-    const invalid = await renderIntentPage({
-      mailboxIds: ["mail01"],
-      initialMailboxId: "mail01",
-      mailto: "mailto:not an address",
-      v2: true,
-    });
+  });
+
+if (!isServer)
+  test("on UI v2 an email link that is not valid says why and starts nothing", async () => {
+    const page = await renderIntentPage({ mailboxIds: ["mail01"], initialMailboxId: "mail01", mailto: "mailto:not an address", v2: true });
     try {
-      await invalid.waitFor(() => Boolean(invalid.notice("bad")));
-      expect(invalid.button("Continue")?.disabled).toBe(true);
-      expect(invalid.seedPosts()).toHaveLength(0);
+      await page.waitFor(() => Boolean(page.notice("bad")));
+      await Bun.sleep(20);
+      expect(page.seedPosts()).toHaveLength(0);
     } finally {
-      await invalid.cleanup();
+      await page.cleanup();
     }
   });

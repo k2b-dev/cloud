@@ -22,6 +22,8 @@ suite("Retired Mail rule history", () => {
   let mailboxShortId: string;
   let context: MailRequestContext;
   let assignedReader: MailRequestContext;
+  /** Manages the mailbox, so the history step reads its runs as well; the statement counts measure that full path. */
+  let manager: MailRequestContext;
   const item = automationLogItemSchema.parse({
     id: "11111111-1111-4111-8111-111111111111",
     at: "2026-11-01T12:00:00.000Z",
@@ -67,6 +69,15 @@ suite("Retired Mail rule history", () => {
     if (!assignedGrant) throw new Error("Missing assigned read grant");
     await sql`INSERT INTO mail.mailbox_assigned_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${assignedGrant.id}::uuid)`;
     assignedReader = { actor: { kind: "user", user: assignedUser }, accessSubject: { type: "user", userId: assignedUser.id } };
+    const [managerPerson] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
+      VALUES(${`rule-history-manager-${crypto.randomUUID()}`},'local','user',false) RETURNING id`;
+    const managerUser = managerPerson && (await accounts.users.get({ id: managerPerson.id }));
+    if (!managerUser) throw new Error("Missing history manager");
+    const [managerGrant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission)
+      VALUES(${managerUser.id}::uuid,'admin') RETURNING id`;
+    if (!managerGrant) throw new Error("Missing manager grant");
+    await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${managerGrant.id}::uuid)`;
+    manager = { actor: { kind: "user", user: managerUser }, accessSubject: { type: "user", userId: managerUser.id } };
     await sql`INSERT INTO mail.automation_log(id,mailbox_id,item,chain,created_at)
       VALUES(${item.id}::uuid,${mailboxId}::uuid,${item}::jsonb,${chain}::jsonb,${item.at}::timestamptz)`;
   });
@@ -80,15 +91,24 @@ suite("Retired Mail rule history", () => {
     expect(stored).toEqual({ item, chain });
   });
 
-  test("a reader of only assigned conversations sees the day but is told the runs are not theirs to read, without a retry", async () => {
+  test("readers without the export permission see the day but no runs, also when the address names a run", async () => {
     const code = `/app/mail/${mailboxShortId}/code`;
-    const history = await loadMailCodeHistory(
-      withOneAccessRead(assignedReader),
+    for (const reader of [assignedReader, context]) {
+      const history = await loadMailCodeHistory(
+        withOneAccessRead(reader),
+        mailboxId,
+        new URL(`https://cloud.test${code}?history=1&day=2026-11-01&run=${crypto.randomUUID()}`),
+        code,
+      );
+      expect(history).toMatchObject({ ok: true, data: { day: "2026-11-01", runs: null, runsForbidden: true, run: null } });
+    }
+    const managed = await loadMailCodeHistory(
+      withOneAccessRead(manager),
       mailboxId,
       new URL(`https://cloud.test${code}?history=1&day=2026-11-01`),
       code,
     );
-    expect(history).toMatchObject({ ok: true, data: { day: "2026-11-01", runs: null, runsForbidden: true } });
+    expect(managed).toMatchObject({ ok: true, data: { runs: { items: [] }, runsForbidden: false } });
   });
 
   test("historical read routes have no Undo or Redo mutation even for an existing entry", async () => {
@@ -112,7 +132,7 @@ suite("Retired Mail rule history", () => {
       let day: Awaited<ReturnType<typeof loadMailCodeHistory>> | undefined;
       const byDay = await meter.during(async () => {
         day = await loadMailCodeHistory(
-          withOneAccessRead(context),
+          withOneAccessRead(manager),
           mailboxId,
           new URL(`https://cloud.test${code}?history=1&day=2026-11-01`),
           code,
@@ -123,7 +143,7 @@ suite("Retired Mail rule history", () => {
       let entry: Awaited<ReturnType<typeof loadMailCodeHistory>> | undefined;
       const byEntry = await meter.during(async () => {
         entry = await loadMailCodeHistory(
-          withOneAccessRead(context),
+          withOneAccessRead(manager),
           mailboxId,
           new URL(`https://cloud.test${code}?history=1&entry=${item.id}`),
           code,
@@ -147,7 +167,7 @@ suite("Retired Mail rule history", () => {
         // Mail's part of the page: the mailbox with its counts, the sidebar, and the history step the address asks for
         const page = async (query: string) => {
           // one read of the grants for the whole page, as the page reads them
-          const scoped = withOneAccessRead(context);
+          const scoped = withOneAccessRead(manager);
           const [mailbox, , history] = await Promise.all([
             loadMailboxCodePageData(scoped, mailboxId),
             loadMailSidebarData(scoped),
