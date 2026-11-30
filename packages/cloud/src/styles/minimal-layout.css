@@ -246,6 +246,22 @@
   }
 }
 
+/* in the Empfang frame the language and theme menus are as quiet as the links: meta type, 28 px high where a pointer
+   aims (a finger keeps the control's height), 4 px apart */
+.minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] {
+  column-gap: 4px;
+}
+
+@media not (any-pointer: coarse) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-btn {
+    height: 28px;
+    padding: 0 8px;
+    font: var(--k2-t-meta);
+    font-weight: 500;
+    color: var(--k2-subtle);
+  }
+}
+
 /* the house that runs the door, quiet in the footer before the legal links, with its small logo, while a place shows
    its own plate on top */
 .minimal-reception-operator {

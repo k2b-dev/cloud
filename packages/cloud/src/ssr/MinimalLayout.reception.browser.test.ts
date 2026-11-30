@@ -178,6 +178,10 @@ describe("MinimalLayout reception", () => {
             },
             primary: getComputedStyle(document.querySelector(".minimal-reception-plate > a")!).backgroundColor,
             operator: box(".minimal-reception-operator"),
+            menus: Array.from(document.querySelectorAll("footer [data-footer-preferences] button"), (menu) => [
+              Math.round(menu.getBoundingClientRect().height),
+              getComputedStyle(menu).fontSize,
+            ]),
             legal: box("footer nav"),
           };
         });
@@ -185,6 +189,9 @@ describe("MinimalLayout reception", () => {
         const middle = (box: { top: number; bottom: number }) => Math.round((box.top + box.bottom) / 2);
         if (view >= 768) expect(Math.abs(middle(found.operator) - middle(found.legal))).toBeLessThanOrEqual(1);
         else expect(found.operator.bottom).toBeLessThanOrEqual(found.legal.top + 0.5);
+        // the language and theme menus are as quiet as the links: 12 px type, 28 px high where a pointer aims
+        expect(found.menus).toHaveLength(2);
+        if (view >= 768) for (const menu of found.menus) expect(menu).toEqual([28, "12px"]);
         // the place's sign is a strong tile in its colour, as large as the house's logo
         expect(found.mark.size).toEqual([44, 44]);
         expect(found.mark.fill).toBe(found.primary);
