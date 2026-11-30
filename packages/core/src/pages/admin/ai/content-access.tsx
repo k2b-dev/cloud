@@ -35,7 +35,7 @@ const SkillProjects = (props: { context: () => ProjectContext; retry: () => void
       })()}
     >
       {(names) => (
-        <Section icon="folders" title={props.t.skillProjectAccessTitle} count={names().length} summary={props.t.skillProjectAccessHelp}>
+        <Section title={props.t.skillProjectAccessTitle} count={names().length} summary={props.t.skillProjectAccessHelp}>
           <For each={names()}>{(name) => <Row icon="folder" lines={[name ?? props.t.skillProjectUnavailable]} />}</For>
         </Section>
       )}
