@@ -1,6 +1,12 @@
-import { AI_ANSWER_STYLES, type AiMemory, type AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiAnswerStyle, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
 import { arg, command, confirmFlag, flag, readCliInput } from "@k2b/cloud/cli";
 import { jsonRequest, printRows, printValue, queryString, readApi, requireConfirmation } from "./shared";
+
+/**
+ * The answer styles the server takes (`AI_ANSWER_STYLES`). The CLI imports types only from `@k2b/cloud/ai`: a value
+ * from its index pulls server modules with dynamic imports into the CLI, which must bundle into one file.
+ */
+const ANSWER_STYLES = ["short", "balanced", "detailed"] as const satisfies readonly AiAnswerStyle[];
 
 type PersonalizationSettings = Pick<AiUserPrefs, "memoryEnabled" | "memoryLearningEnabled" | "about">;
 
@@ -117,7 +123,7 @@ export const assistantPersonalizationCommands = [
       learning: flag.enum(["on", "off"] as const, { description: "Learn durable personalization from private chats" }),
       name: flag.string({ description: 'What Assistant calls you (at most 80 characters); "" clears it' }),
       role: flag.string({ description: 'What you do (at most 500 characters); "" clears it' }),
-      "answer-style": flag.enum([...AI_ANSWER_STYLES, "none"] as const, { description: "How Assistant answers you; none clears it" }),
+      "answer-style": flag.enum([...ANSWER_STYLES, "none"] as const, { description: "How Assistant answers you; none clears it" }),
     },
     async run({ ctx, flags }) {
       const style = flags["answer-style"];
