@@ -195,6 +195,32 @@ test("an owner-data page needs its own approval; a public owner-data page needs 
   }
 });
 
+test("a page with its own scripts needs approval, and the approval says that approved scripts can send data out", () => {
+  const scripted = {
+    ...manifest,
+    policyRows: ["page_scripts" as const],
+    entrypoints: [
+      ...manifest.entrypoints,
+      {
+        kind: "route" as const,
+        cron: null,
+        entrypoint: "page",
+        route: { method: "GET" as const, path: "/report", public: false, scripts: true as const },
+        file: "code.ts",
+        line: 3,
+      },
+    ],
+  };
+  for (const [locale, sentence] of [
+    ["en", "Approved scripts can send data out."],
+    ["de", "Freigegebene Skripte können Daten nach außen senden."],
+  ] as const) {
+    const model = present({ locale, manifest: scripted, policy: { page_scripts: "admin" } });
+    expect(model.changes.approval?.count).toBe(1);
+    expect(model.changes.approval?.reason).toContain(sentence);
+  }
+});
+
 test("unavailable readers hide free text without asserting that the reader lacks permission", () => {
   const model = present({ names: { ...names, target: () => ({ name: "ein Space", readable: false, unavailable: true }) } });
   expect(model.description.state).toBe("restricted");

@@ -12,7 +12,7 @@ export const codeReadModelMessages = i18n.define({
       approval_internet: "This change accesses an Internet destination.",
       approval_public_routes: "This change makes a page available to people who are not signed in.",
       approval_owner_data: "This change shows the owner's data to every member who opens a page.",
-      approval_page_scripts: "This change lets a page run its own scripts in its sealed frame.",
+      approval_page_scripts: "This change lets a page run its own scripts. Approved scripts can send data out.",
       modelLabel: "✦ Described by Gustav · not checked by Cloud",
       restricted: "The description names targets you cannot see",
       unresolvedDescription: "Cloud does not show the description, because it cannot check whether you may see every target.",
@@ -105,7 +105,8 @@ export const codeReadModelMessages = i18n.define({
       approval_internet: "Diese Änderung greift auf ein Ziel im Internet zu.",
       approval_public_routes: "Diese Änderung macht eine Seite für Personen ohne Anmeldung zugänglich.",
       approval_owner_data: "Diese Änderung zeigt allen Mitgliedern, die eine Seite öffnen, Daten mit den Rechten des Besitzers.",
-      approval_page_scripts: "Diese Änderung lässt eine Seite in ihrem abgeschlossenen Rahmen eigene Skripte ausführen.",
+      approval_page_scripts:
+        "Diese Änderung lässt eine Seite eigene Skripte ausführen. Freigegebene Skripte können Daten nach außen senden.",
       modelLabel: "✦ Von Gustav beschrieben · nicht von Cloud geprüft",
       restricted: "Die Beschreibung nennt Ziele, die du nicht sehen darfst",
       unresolvedDescription: "Cloud zeigt die Beschreibung nicht, weil es nicht prüfen kann, ob du alle Ziele sehen darfst.",
