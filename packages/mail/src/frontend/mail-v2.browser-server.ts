@@ -46,6 +46,8 @@ const frame = `html,body{margin:0;height:100%}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
 @media (max-width:767px){.v2-shell{inset:52px 0 0 0}}
+/* as Cloud's shell on the phone (cloud/styles/global.css): an open detail's way back takes the phone bar's row */
+@media (max-width:767px){.v2-shell:has([data-k2-part="Back"]){inset:0}}
 solid-island,solid-client{display:contents}`;
 
 export type MailV2Server = {

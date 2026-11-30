@@ -1,18 +1,13 @@
 import type { AccountsMessages } from "./messages";
 
-export type AccountsNavActiveKey =
-  | "dashboard"
-  | "users"
-  | "groups"
-  | "requests"
-  | "audit"
-  | "api-keys"
-  | "notifications"
-  | "deleted-accounts"
-  | "reminders"
-  | null;
+export type AccountsNavActiveKey = "dashboard" | "users" | "groups" | "requests" | "activity" | null;
 
-type NavProps = { active: AccountsNavActiveKey; pendingRequests: number };
+type NavProps = {
+  active: AccountsNavActiveKey;
+  pendingRequests: number;
+  /** Only `false` hides the administration's entries and the overview: everyone else starts at the groups. */
+  isAdmin?: boolean;
+};
 
 export type NavItem = {
   href: string;
@@ -22,13 +17,18 @@ export type NavItem = {
   badge?: string;
 };
 
-/** The entries of Accounts' navigation: everyone's, and the administration's. One list for every shell that shows them. */
+/**
+ * The entries of Accounts' navigation: everyone's, and the administration's. One list for every shell that shows them.
+ * The overview is an administrator's page; for everyone else Accounts opens at the groups.
+ */
 export const accountsNavItems = (
   messages: () => AccountsMessages,
   props: NavProps,
 ): { general: () => NavItem[]; admin: () => NavItem[] } => ({
   general: () => [
-    { href: "/app/accounts", icon: "ti ti-layout-dashboard", label: messages().dashboard, active: props.active === "dashboard" },
+    ...(props.isAdmin === false
+      ? []
+      : [{ href: "/app/accounts", icon: "ti ti-layout-dashboard", label: messages().dashboard, active: props.active === "dashboard" }]),
     { href: "/app/accounts/groups", icon: "ti ti-users-group", label: messages().groups, active: props.active === "groups" },
   ],
   admin: () => [
@@ -41,31 +41,8 @@ export const accountsNavItems = (
     },
     // the one account list: people, agents and API key accounts, with views for agents and shared addresses
     { href: "/app/accounts/users", icon: "ti ti-users", label: messages().accountList, active: props.active === "users" },
-    {
-      href: "/app/accounts/api-keys",
-      icon: "ti ti-user-key",
-      label: messages().serviceAccounts,
-      active: props.active === "api-keys",
-    },
-    {
-      href: "/app/accounts/notifications",
-      icon: "ti ti-mail-share",
-      label: messages().notifications,
-      active: props.active === "notifications",
-    },
-    { href: "/app/accounts/audit", icon: "ti ti-clipboard-list", label: messages().auditLog, active: props.active === "audit" },
-    {
-      href: "/app/accounts/deleted-accounts",
-      icon: "ti ti-user-off",
-      label: messages().deletedAccounts,
-      active: props.active === "deleted-accounts",
-    },
-    {
-      href: "/app/accounts/reminders",
-      icon: "ti ti-mail-share",
-      label: messages().reminderHistory,
-      active: props.active === "reminders",
-    },
+    // the audit log, notifications, reminders and deleted accounts are kinds of one list
+    { href: "/app/accounts/activity", icon: "ti ti-activity", label: messages().activity, active: props.active === "activity" },
   ],
 });
 

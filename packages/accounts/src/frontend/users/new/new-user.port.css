@@ -1,0 +1,186 @@
+/* MOCKUP PORT (29.11.): the new account page from the approved mockup cloud-dev/accounts-v2-mockup v4, screen 6
+   "Neues Konto" (taste-parts §3 Settings + mock.css .form/.frow/.seg2/.ffoot), ported nearly 1:1. Every value maps
+   to an @k2b/ui v2 token where one exists; the rest keep the mockup's number (listed in the PR). It only reads tokens
+   and never names a v2 class. Scope: `.nu`, inside the screen's Canvas. */
+
+.nu {
+  container: nu / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nu :where(h3, p, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.nu :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* the form scrolls; its two buttons stay at the pane's foot */
+.nu-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.nu-form {
+  max-width: 720px;
+  padding: 8px 32px 24px;
+}
+
+/* sections as in the mockup: a title, then label-left rows; a line separates one section from the next */
+.nu-sec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.nu-sec:first-child {
+  border-top: 0;
+}
+.nu-sec > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.nu-sec > h3 > .nu-act {
+  margin-left: auto;
+}
+.nu-lead {
+  margin: 0 0 6px;
+  color: var(--k2-n600);
+  font-size: 12.5px;
+}
+
+/* a row: the label at the left (180 px), the field beside it */
+.nu-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 9px 0;
+}
+.nu-row > .nu-label {
+  padding-top: 8px;
+  color: var(--k2-text-2);
+  font-size: 13px;
+}
+.nu-row > .nu-label em {
+  margin-left: 6px;
+  font-style: normal;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+.nu-field {
+  min-width: 0;
+}
+.nu-hint {
+  margin-top: 4px;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+.nu-error {
+  margin-top: 4px;
+  color: var(--k2-bad);
+  font-size: 12px;
+}
+.nu-value {
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nu-quiet {
+  color: var(--k2-n500);
+}
+
+/* the account type: three values side by side, one chosen (a choice of a value, not tabs) */
+.nu-seg {
+  display: inline-flex;
+  height: 34px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.nu-seg > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.nu-seg label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--k2-text-2);
+  border-left: 1px solid var(--k2-line-control);
+  cursor: pointer;
+}
+.nu-seg label:first-of-type {
+  border-left: 0;
+}
+.nu-seg input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.nu-seg label:has(input:checked) {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+  font-weight: 500;
+}
+.nu-seg label:has(input:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nu-seg label:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* the foot: cancel and create, always in sight at the pane's bottom */
+.nu-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 32px;
+  border-top: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+
+@container nu (max-width: 600px) {
+  .nu-form {
+    padding: 4px 16px 24px;
+  }
+  .nu-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .nu-row > .nu-label {
+    padding-top: 0;
+  }
+  .nu-foot {
+    padding: 12px 16px 20px;
+  }
+  .nu-foot > * {
+    flex: 1;
+  }
+}
