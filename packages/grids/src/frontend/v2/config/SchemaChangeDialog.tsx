@@ -1,8 +1,9 @@
 import { Button, Canvas, Check, Dialog, Icon, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { describeField, FIELD_ICONS, type Words } from "../describe";
+import { describeField, FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import type { DryRun } from "../model";
+import { WordsText } from "./FieldList";
 import type { FieldChange } from "./schema-change";
 
 export type SchemaChangeDialogProps = {
@@ -21,10 +22,6 @@ export type SchemaChangeDialogProps = {
   onAddInstead: () => void;
   onCancel: () => void;
 };
-
-const WordsText = (props: { words: Words }) => (
-  <For each={props.words}>{(part) => (part.mono ? <span class="gv-mono">{part.text}</span> : part.text)}</For>
-);
 
 /**
  * The schema change dialog, ported from cloud-dev/grids-v2-neu v19 (part 6): every change to the fields goes through
@@ -220,7 +217,17 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                                   →
                                 </td>
                                 <td>
-                                  <Show when={sample.after} fallback={<FailingValue href={props.recordHref(sample.id)} />}>
+                                  <Show
+                                    when={sample.after}
+                                    fallback={
+                                      <span class="gv-bad">
+                                        {t().notANumber.toLocaleLowerCase(locale())}
+                                        <a class="gv-link" href={props.recordHref(sample.id)}>
+                                          {t().fix}
+                                        </a>
+                                      </span>
+                                    }
+                                  >
                                     {(after) => after()}
                                   </Show>
                                 </td>
@@ -252,19 +259,5 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
         </div>
       </Canvas>
     </Dialog>
-  );
-}
-
-/** A value of the dry run that fails, with the way to correct it in its record. */
-function FailingValue(props: { href: string }) {
-  const locale = useLocale();
-  const t = () => v2Messages.resolve([locale()]).t;
-  return (
-    <span class="gv-bad">
-      {t().notANumber.toLocaleLowerCase(locale())}
-      <a class="gv-link" href={props.href}>
-        {t().fix}
-      </a>
-    </span>
   );
 }

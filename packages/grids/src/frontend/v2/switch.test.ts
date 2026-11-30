@@ -17,10 +17,10 @@ afterEach(() => {
 const router = () => {
   const errors: number[] = [];
   spies.push(
-    spyOn(ssr, "error").mockImplementation(((_c: unknown, status: number) => {
+    spyOn(ssr, "error").mockImplementation(async (_c, status) => {
       errors.push(status);
       return new Response(null, { status });
-    }) as typeof ssr.error),
+    }),
   );
   return { fetch: new Hono().route(GRIDS_V2_BASE, v2PageRoutes).fetch, errors };
 };

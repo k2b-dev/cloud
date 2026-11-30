@@ -701,7 +701,7 @@
   font-weight: 600;
 }
 /* the sheet on the phone shows only the values that fail, each with "Korrigieren" */
-@container gv-sc (max-width: 440px) {
+@container gv-sc (max-width: 400px) {
   .gv-dry {
     flex-wrap: wrap;
   }

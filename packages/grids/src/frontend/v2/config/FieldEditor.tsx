@@ -1,9 +1,10 @@
-import { Button, Check, Icon, Input, Menu, type MenuEntry, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { Button, Check, Input, Menu, type MenuEntry, Select, TagsInput, useLocale } from "@k2b/ui/v2";
+import { createMemo, createSignal, on } from "solid-js";
 import { describeColumn, FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
 import type { Field, ListColumn, Rounding } from "../model";
+import FieldEditorView, { type EditorRow } from "./FieldEditorView";
 
 export type FieldEditorProps = {
   field: Field;
@@ -27,48 +28,346 @@ const CURRENCIES = ["EUR", "CHF", "USD", "GBP"];
 /** A whole number typed into a field, or the fallback while it is no number. */
 const whole = (value: string, fallback: number) => (/^\d+$/.test(value.trim()) ? Number(value) : fallback);
 
+type FormulaListColumn = Extract<ListColumn, { type: "formula" }>;
+
+/** Narrows a field to one type, without a cast. */
+const isType = <K extends Field["type"]>(field: Field, type: K): field is Extract<Field, { type: K }> => field.type === type;
+
 /**
- * The editor of one field beside the list of fields (mockup part 4 A, the open list "Positionen"): its name, the
- * settings of its type, and for a list its columns with the open column's settings. Every change goes into the
- * table's draft; nothing is stored before the schema change dialog.
+ * The editor of one field (mockup part 4 A): its name, the settings of its type, and for a list its columns with the
+ * open column's settings. The controls are v2's; their arrangement is the drawing `FieldEditorView`. Every change goes
+ * into the table's draft; nothing is stored before the schema change dialog.
  */
 export default function FieldEditor(props: FieldEditorProps) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
-  const row = (label: string, control: JSX.Element) => (
-    <div class="gv-ef">
-      <span class="gv-ef-l" aria-hidden="true">
-        {label}
-      </span>
-      {control}
-    </div>
-  );
-  const name = () =>
-    row(t().name, <Input label={t().name} value={props.field.name} onInput={(value) => props.onChange({ ...props.field, name: value })} />);
-  const required = () => (
-    <div class="gv-ef">
-      <span />
+  const field = () => props.field;
+  const required = (): EditorRow => ({
+    label: "",
+    control: (
       <Check
         label={t().requiredField}
-        checked={props.field.required === true}
-        onChange={(checked) => props.onChange({ ...props.field, required: checked })}
+        checked={field().required === true}
+        onChange={(checked) => props.onChange({ ...field(), required: checked })}
       />
-    </div>
+    ),
+  });
+  const number = (label: string, value: () => number, apply: (next: number) => void, end?: string): EditorRow => ({
+    label,
+    control: <Input label={label} inputMode="numeric" value={String(value())} onInput={(text) => apply(whole(text, value()))} end={end} />,
+  });
+
+  // the open column of a list: the first computed one, as the mockup opens "Netto"
+  const [openColumn, setOpenColumn] = createSignal<string>();
+  const list = () => {
+    const value = field();
+    return value.type === "list" ? value : undefined;
+  };
+  const column = createMemo(() => {
+    const value = list();
+    if (!value) return undefined;
+    const id = openColumn() ?? value.columns.find((entry) => entry.type === "formula")?.id;
+    return value.columns.find((entry) => entry.id === id);
+  });
+  const formula = (): FormulaListColumn | undefined => {
+    const value = column();
+    return value?.type === "formula" ? value : undefined;
+  };
+  const setColumn = (next: ListColumn) => {
+    const value = list();
+    if (value) props.onChange({ ...value, columns: value.columns.map((entry) => (entry.id === next.id ? next : entry)) });
+  };
+
+  // The rows are made once per field and type, so a control keeps its focus while the person types; each control
+  // reads the field's current value through `of`, which narrows it to its type.
+  const of =
+    <K extends Field["type"]>(type: K) =>
+    (): Extract<Field, { type: K }> | undefined => {
+      const value = field();
+      return isType(value, type) ? value : undefined;
+    };
+  const patch = <K extends Field["type"]>(type: K, change: (value: Extract<Field, { type: K }>) => Field) => {
+    const value = of(type)();
+    if (value) props.onChange(change(value));
+  };
+  const rows = createMemo(
+    on([() => field().id, () => field().type], ([, type]): EditorRow[] => {
+      const name: EditorRow = {
+        label: t().name,
+        control: <Input label={t().name} value={field().name} onInput={(text) => props.onChange({ ...field(), name: text })} />,
+      };
+      switch (type) {
+        case "text":
+          return [
+            name,
+            {
+              label: t().maxLength,
+              control: (
+                <Input
+                  label={t().maxLength}
+                  inputMode="numeric"
+                  value={String(of("text")()?.maxLength ?? "")}
+                  onInput={(text) =>
+                    patch("text", (value) => ({ ...value, maxLength: text.trim() ? whole(text, value.maxLength ?? 0) : undefined }))
+                  }
+                  end={t().characters}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "select":
+          return [
+            name,
+            {
+              label: t().choices,
+              control: (
+                <TagsInput
+                  value={of("select")()?.options ?? []}
+                  onChange={(options) => patch("select", (value) => ({ ...value, options: [...options] }))}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "decimal":
+          return [
+            name,
+            number(
+              t().digitsLabel,
+              () => of("decimal")()?.scale ?? 2,
+              (scale) => patch("decimal", (value) => ({ ...value, scale })),
+            ),
+            {
+              label: t().unit,
+              control: (
+                <Input
+                  label={t().unit}
+                  value={of("decimal")()?.unit ?? ""}
+                  onInput={(text) => patch("decimal", (value) => ({ ...value, unit: text.trim() || undefined }))}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "money":
+          return [
+            name,
+            {
+              label: t().currency,
+              control: (
+                <Select
+                  label={t().currency}
+                  options={CURRENCIES}
+                  value={of("money")()?.currency ?? "EUR"}
+                  onChange={(currency) => patch("money", (value) => ({ ...value, currency }))}
+                />
+              ),
+            },
+            number(
+              t().digitsLabel,
+              () => of("money")()?.scale ?? 2,
+              (scale) => patch("money", (value) => ({ ...value, scale })),
+            ),
+            required(),
+          ];
+        case "sequence":
+          return [
+            name,
+            {
+              label: t().formatLabel,
+              control: (
+                <Input
+                  label={t().formatLabel}
+                  value={of("sequence")()?.format ?? ""}
+                  onInput={(format) => patch("sequence", (value) => ({ ...value, format }))}
+                />
+              ),
+            },
+          ];
+        case "reference":
+          return [
+            name,
+            {
+              label: t().table,
+              control: (
+                <Select
+                  label={t().table}
+                  options={props.tables}
+                  value={of("reference")()?.table ?? ""}
+                  onChange={(table) => patch("reference", (value) => ({ ...value, table }))}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "person":
+          return [
+            name,
+            {
+              label: "",
+              control: (
+                <Check
+                  label={t().severalPeople}
+                  checked={of("person")()?.multiple === true}
+                  onChange={(multiple) => patch("person", (value) => ({ ...value, multiple }))}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "date":
+          return [
+            name,
+            {
+              label: "",
+              control: (
+                <Check
+                  label={t().withTime}
+                  checked={of("date")()?.time === true}
+                  onChange={(time) => patch("date", (value) => ({ ...value, time }))}
+                />
+              ),
+            },
+            required(),
+          ];
+        case "formula":
+          return [
+            name,
+            {
+              label: t().formula,
+              control: (
+                <Input
+                  label={t().formula}
+                  value={of("formula")()?.expression ?? ""}
+                  onInput={(expression) => patch("formula", (value) => ({ ...value, expression }))}
+                />
+              ),
+            },
+          ];
+        case "sum":
+          return [name, { label: t().sumOf, control: `${of("sum")()?.from ?? ""} › ${of("sum")()?.of ?? ""}` }];
+        case "list":
+          return [
+            name,
+            number(
+              t().atMost,
+              () => of("list")()?.maxItems ?? 0,
+              (maxItems) => patch("list", (value) => ({ ...value, maxItems })),
+              t().rows,
+            ),
+            {
+              label: t().searchFinds,
+              control: (
+                <Select
+                  label={t().searchFinds}
+                  options={(of("list")()?.columns ?? [])
+                    .filter((entry) => entry.type === "text")
+                    .map((entry) => ({ value: entry.id, label: entry.name }))}
+                  value={of("list")()?.search ?? ""}
+                  onChange={(search) => patch("list", (value) => ({ ...value, search }))}
+                />
+              ),
+            },
+          ];
+        default:
+          return [name, required()];
+      }
+    }),
   );
+
+  const addColumn = () => {
+    const value = list();
+    if (!value) return;
+    const id = `spalte-${value.columns.length + 1}`;
+    props.onChange({ ...value, columns: [...value.columns, { id, name: t().newColumn, type: "text" }] });
+    setOpenColumn(id);
+  };
+
+  // made once per open column, so its controls keep their focus; each reads the column as it is now
+  const formulaRows = createMemo(
+    on(
+      () => formula()?.id,
+      (id): EditorRow[] => {
+        if (!id) return [];
+        const entry = () => formula();
+        const update = (change: (value: FormulaListColumn) => ListColumn) => {
+          const value = entry();
+          if (value) setColumn(change(value));
+        };
+        const currency = () => {
+          const result = entry()?.result;
+          return result?.type === "money" ? result.currency : undefined;
+        };
+        const resultLabel = (scale: number) =>
+          [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
+            .filter((part) => part !== undefined)
+            .join(" · ");
+        return [
+          {
+            label: t().formula,
+            control: (
+              <Input
+                label={t().formula}
+                value={entry()?.expression ?? ""}
+                onInput={(expression) => update((value) => ({ ...value, expression }))}
+              />
+            ),
+          },
+          {
+            label: t().result,
+            control: (
+              <Select
+                label={t().result}
+                options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
+                value={String(entry()?.result.scale ?? 2)}
+                onChange={(scale) =>
+                  update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))
+                }
+              />
+            ),
+          },
+          {
+            label: t().roundingLabel,
+            control: (
+              <Select
+                label={t().roundingLabel}
+                options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
+                value={entry()?.rounding ?? "half-up"}
+                onChange={(choice) =>
+                  update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
+                }
+              />
+            ),
+          },
+        ];
+      },
+    ),
+  );
+  const examples = (entry: FormulaListColumn) => {
+    const currency = entry.result.type === "money" ? entry.result.currency : undefined;
+    return (props.examples[`${field().id}/${entry.id}`] ?? []).map(([a, b]) => {
+      const result = product(a, b, entry.result.scale, entry.rounding);
+      return {
+        a: decimalText(a, locale()),
+        b: decimalText(b, locale(), currency),
+        exact: decimalText(result.exact, locale(), currency),
+        rounded: decimalText(result.rounded, locale(), currency),
+      };
+    });
+  };
+
   return (
-    <aside class="gv-editor" aria-label={props.field.name}>
-      <a class="gv-back" href={props.closeHref} onClick={(event) => props.onClose(event)}>
-        <Icon name="chevron-left" />
-        {t().fields}
-      </a>
-      <h2>
-        <span class="gv-mark gv-m28">
-          <Icon name={FIELD_ICONS[props.field.type]} />
-        </span>
-        <span class="gv-editor-nm">{props.field.name}</span>
-        <span class="gv-editor-acts">
+    <FieldEditorView
+      t={t()}
+      name={field().name}
+      icon={FIELD_ICONS[field().type]}
+      closeHref={props.closeHref}
+      onClose={props.onClose}
+      actions={
+        <>
           <Menu
-            label={t().fieldActions({ name: props.field.name })}
+            label={t().fieldActions({ name: field().name })}
             items={[
               { label: t().changeType, icon: "arrows-exchange", items: props.types((type) => props.onChangeType(type)) },
               "separator",
@@ -76,323 +375,27 @@ export default function FieldEditor(props: FieldEditorProps) {
             ]}
           />
           <Button variant="ghost" icon="x" label={t().close} href={props.closeHref} onClick={(event) => props.onClose(event)} />
-        </span>
-      </h2>
-      <div class="gv-ef-first">{name()}</div>
-      <Switch>
-        <Match when={props.field.type === "text" && props.field}>
-          {(field) => (
-            <>
-              {row(
-                t().maxLength,
-                <Input
-                  label={t().maxLength}
-                  inputMode="numeric"
-                  value={String(field().maxLength ?? "")}
-                  onInput={(value) =>
-                    props.onChange({ ...field(), maxLength: value.trim() ? whole(value, field().maxLength ?? 0) : undefined })
-                  }
-                  end={<span class="gv-suffix">{t().characters}</span>}
-                />,
-              )}
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "select" && props.field}>
-          {(field) => (
-            <>
-              {row(
-                t().choices,
-                <TagsInput value={field().options} onChange={(options) => props.onChange({ ...field(), options: [...options] })} />,
-              )}
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "decimal" && props.field}>
-          {(field) => (
-            <>
-              {row(
-                t().digitsLabel,
-                <Input
-                  label={t().digitsLabel}
-                  inputMode="numeric"
-                  value={String(field().scale)}
-                  onInput={(value) => props.onChange({ ...field(), scale: whole(value, field().scale) })}
-                />,
-              )}
-              {row(
-                t().unit,
-                <Input
-                  label={t().unit}
-                  value={field().unit ?? ""}
-                  onInput={(value) => props.onChange({ ...field(), unit: value.trim() || undefined })}
-                />,
-              )}
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "money" && props.field}>
-          {(field) => (
-            <>
-              {row(
-                t().currency,
-                <Select
-                  label={t().currency}
-                  options={CURRENCIES}
-                  value={field().currency}
-                  onChange={(currency) => props.onChange({ ...field(), currency })}
-                />,
-              )}
-              {row(
-                t().digitsLabel,
-                <Input
-                  label={t().digitsLabel}
-                  inputMode="numeric"
-                  value={String(field().scale ?? 2)}
-                  onInput={(value) => props.onChange({ ...field(), scale: whole(value, field().scale ?? 2) })}
-                />,
-              )}
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "sequence" && props.field}>
-          {(field) =>
-            row(
-              t().formatLabel,
-              <Input label={t().formatLabel} value={field().format} onInput={(format) => props.onChange({ ...field(), format })} />,
-            )
-          }
-        </Match>
-        <Match when={props.field.type === "reference" && props.field}>
-          {(field) => (
-            <>
-              {row(
-                t().table,
-                <Select
-                  label={t().table}
-                  options={props.tables}
-                  value={field().table}
-                  onChange={(table) => props.onChange({ ...field(), table })}
-                />,
-              )}
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "person" && props.field}>
-          {(field) => (
-            <>
-              <div class="gv-ef">
-                <span />
-                <Check
-                  label={t().severalPeople}
-                  checked={field().multiple === true}
-                  onChange={(multiple) => props.onChange({ ...field(), multiple })}
-                />
-              </div>
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "date" && props.field}>
-          {(field) => (
-            <>
-              <div class="gv-ef">
-                <span />
-                <Check label={t().withTime} checked={field().time === true} onChange={(time) => props.onChange({ ...field(), time })} />
-              </div>
-              {required()}
-            </>
-          )}
-        </Match>
-        <Match when={props.field.type === "formula" && props.field}>
-          {(field) =>
-            row(
-              t().formula,
-              <Input label={t().formula} value={field().expression} onInput={(expression) => props.onChange({ ...field(), expression })} />,
-            )
-          }
-        </Match>
-        <Match when={props.field.type === "sum" && props.field}>
-          {(field) => row(t().sumOf, <span class="gv-ro">{`${field().from} › ${field().of}`}</span>)}
-        </Match>
-        <Match when={props.field.type === "list" && props.field}>
-          {(field) => <ListSettings field={field()} examples={props.examples} onChange={props.onChange} />}
-        </Match>
-        <Match
-          when={
-            props.field.type === "longtext" || props.field.type === "boolean" || props.field.type === "file" || props.field.type === "app"
-          }
-        >
-          {required()}
-        </Match>
-      </Switch>
-    </aside>
-  );
-}
-
-/** A list's settings: how many rows, what the search finds, its columns, and the open column's settings. */
-function ListSettings(props: {
-  field: Extract<Field, { type: "list" }>;
-  examples: Record<string, [string, string][]>;
-  onChange: (next: Field) => void;
-}) {
-  const locale = useLocale();
-  const t = () => v2Messages.resolve([locale()]).t;
-  // the open column: the first computed one, as the mockup opens "Netto"
-  const [open, setOpen] = createSignal(props.field.columns.find((column) => column.type === "formula")?.id ?? props.field.columns[0]?.id);
-  const formulaColumn = createMemo(() => {
-    const entry = props.field.columns.find((column) => column.id === open());
-    return entry?.type === "formula" ? entry : undefined;
-  });
-  const addColumn = () => {
-    const id = `spalte-${props.field.columns.length + 1}`;
-    props.onChange({ ...props.field, columns: [...props.field.columns, { id, name: t().newColumn, type: "text" }] });
-    setOpen(id);
-  };
-  const setColumn = (next: ListColumn) =>
-    props.onChange({ ...props.field, columns: props.field.columns.map((entry) => (entry.id === next.id ? next : entry)) });
-  const texts = () => props.field.columns.filter((entry) => entry.type === "text");
-  return (
-    <>
-      <div class="gv-ef">
-        <span class="gv-ef-l" aria-hidden="true">
-          {t().atMost}
-        </span>
-        <Input
-          label={t().atMost}
-          inputMode="numeric"
-          value={String(props.field.maxItems)}
-          onInput={(value) => props.onChange({ ...props.field, maxItems: whole(value, props.field.maxItems) })}
-          end={<span class="gv-suffix">{t().rows}</span>}
-        />
-      </div>
-      <div class="gv-ef">
-        <span class="gv-ef-l" aria-hidden="true">
-          {t().searchFinds}
-        </span>
-        <Select
-          label={t().searchFinds}
-          options={texts().map((entry) => ({ value: entry.id, label: entry.name }))}
-          value={props.field.search ?? ""}
-          onChange={(search) => props.onChange({ ...props.field, search })}
-        />
-      </div>
-      <section class="gv-esec" aria-label={t().columnsTitle}>
-        <h3>
-          {t().columnsTitle}
-          <em>{props.field.columns.length}</em>
-          <span class="gv-esec-act">
-            <Button icon="plus" onClick={addColumn}>
-              {t().column}
-            </Button>
-          </span>
-        </h3>
-        <table class="gv-subtbl">
-          <tbody>
-            <For each={props.field.columns}>
-              {(entry) => (
-                <tr data-on={entry.id === open() ? "" : undefined}>
-                  <td>
-                    <Icon name="grip-vertical" />
-                  </td>
-                  <td>
-                    <button type="button" class="gv-subtbl-open" aria-pressed={entry.id === open()} onClick={() => setOpen(entry.id)}>
-                      {entry.name}
-                    </button>
-                  </td>
-                  <td class="gv-ty">{describeColumn(entry, t())}</td>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
-      </section>
-      <Show when={formulaColumn()}>
-        {(entry) => <FormulaColumn field={props.field} column={entry()} examples={props.examples} onChange={setColumn} />}
-      </Show>
-    </>
-  );
-}
-
-type FormulaListColumn = Extract<ListColumn, { type: "formula" }>;
-
-/** The open computed column of a list: its formula, its result, its rounding and an example with real rows. */
-function FormulaColumn(props: {
-  field: Extract<Field, { type: "list" }>;
-  column: FormulaListColumn;
-  examples: Record<string, [string, string][]>;
-  onChange: (next: ListColumn) => void;
-}) {
-  const locale = useLocale();
-  const t = () => v2Messages.resolve([locale()]).t;
-  const result = () => props.column.result;
-  const currency = () => {
-    const value = result();
-    return value.type === "money" ? value.currency : undefined;
-  };
-  const resultLabel = (scale: number) =>
-    [t().type(result().type), currency(), t().digits({ count: scale })].filter((part) => part !== undefined).join(" · ");
-  const examples = () => props.examples[`${props.field.id}/${props.column.id}`] ?? [];
-  return (
-    <section class="gv-esec" aria-label={t().columnNamed({ name: props.column.name })}>
-      <h3>{t().columnNamed({ name: props.column.name })}</h3>
-      <div class="gv-ef">
-        <span class="gv-ef-l" aria-hidden="true">
-          {t().formula}
-        </span>
-        <Input
-          label={t().formula}
-          value={props.column.expression}
-          onInput={(expression) => props.onChange({ ...props.column, expression })}
-        />
-      </div>
-      <div class="gv-ef">
-        <span class="gv-ef-l" aria-hidden="true">
-          {t().result}
-        </span>
-        <Select
-          label={t().result}
-          options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
-          value={String(result().scale)}
-          onChange={(scale) => props.onChange({ ...props.column, result: { ...result(), scale: whole(scale, result().scale) } })}
-        />
-      </div>
-      <div class="gv-ef">
-        <span class="gv-ef-l" aria-hidden="true">
-          {t().roundingLabel}
-        </span>
-        <Select
-          label={t().roundingLabel}
-          options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
-          value={props.column.rounding}
-          onChange={(value) =>
-            props.onChange({ ...props.column, rounding: ROUNDINGS.find((rounding) => rounding === value) ?? props.column.rounding })
-          }
-        />
-      </div>
-      <Show when={examples().length > 0}>
-        <p class="gv-example">
-          <For each={examples()}>
-            {([a, b], index) => {
-              const computed = () => product(a, b, result().scale, props.column.rounding);
-              return (
-                <>
-                  <Show when={index() > 0}>
-                    <br />
-                  </Show>
-                  {decimalText(a, locale())} × {decimalText(b, locale(), currency())} ={" "}
-                  {decimalText(computed().exact, locale(), currency())} → <b>{decimalText(computed().rounded, locale(), currency())}</b>
-                </>
-              );
-            }}
-          </For>
-        </p>
-      </Show>
-    </section>
+        </>
+      }
+      rows={rows()}
+      columns={
+        list()
+          ? {
+              entries: (list()?.columns ?? []).map((entry) => ({ id: entry.id, name: entry.name, type: describeColumn(entry, t()) })),
+              open: column()?.id,
+              onOpen: setOpenColumn,
+              add: (
+                <Button icon="plus" onClick={addColumn}>
+                  {t().column}
+                </Button>
+              ),
+            }
+          : undefined
+      }
+      column={(() => {
+        const entry = formula();
+        return entry ? { name: entry.name, rows: formulaRows(), examples: examples(entry) } : undefined;
+      })()}
+    />
   );
 }

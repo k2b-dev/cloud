@@ -1,13 +1,15 @@
 import { dnd } from "@k2b/stdlib/solid";
-import { Button, createDraft, Dialog, Icon, Menu, type MenuEntry, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { BACKUP_DAYS, dryRunFixture, FORMULA_EXAMPLES } from "../_fixtures/werkstatt";
-import { describeField, FIELD_ICONS, type Words } from "../describe";
+import GridsV2Frame from "../_frame/GridsV2Frame";
+import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type SchemaVersion, type TableConfig } from "../model";
 import { v2Paths } from "../paths";
-import ConfigFrame from "./ConfigFrame";
+import ConfigHead from "./ConfigHead";
 import FieldEditor from "./FieldEditor";
+import FieldList from "./FieldList";
 import SchemaChangeDialog from "./SchemaChangeDialog";
 import { changesOf, draftOf, type FieldChange, type FieldsDraft, fieldsOf, newField, ORDER, retyped } from "./schema-change";
 import VersionsDialog from "./VersionsDialog";
@@ -22,10 +24,6 @@ export type FieldsScreenProps = {
 };
 
 type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
-
-const WordsText = (props: { words: Words }) => (
-  <For each={props.words}>{(part) => (part.mono ? <span class="gv-mono">{part.text}</span> : part.text)}</For>
-);
 
 /**
  * The tab "Felder" of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (parts 4 A, B, F and 6): the
@@ -174,130 +172,106 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   };
 
   return (
-    <ConfigFrame
-      base={props.base}
-      table={{
-        id: props.config.id,
-        name: props.config.name,
-        schemaVersion: version(),
-        changed: changed(),
-        records: props.config.records,
-        finalised: props.config.finalised,
-        size: props.config.size,
-        fields: fields().length,
-        rules: props.config.rules,
-      }}
-      tab="felder"
-      open={openField() !== undefined}
-      primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}
-      actions={
-        <>
-          <Button icon="history" onClick={() => setShowVersions(true)}>
-            {t().versions}
-          </Button>
-          <Menu variant="primary" icon="plus" items={typeEntries(add)}>
-            {t().field}
-          </Menu>
-        </>
-      }
-      after={<UnsavedBar draft={draft} onSave={onSave} saveLabel={t().preview} />}
-    >
-      <div class="gv-tset" data-open={openField() ? "" : undefined}>
-        <div class="gv-content">
-          <ul class="gv-flist" aria-label={t().fields}>
-            <For each={fields()}>
-              {(field) => (
-                <li
-                  class="gv-r"
-                  data-on={field.id === open() ? "" : undefined}
-                  data-sys={field.type === "sequence" ? "" : undefined}
-                  data-over={sortable.overId() === field.id && sortable.activeId() !== field.id ? "" : undefined}
-                  ref={(element) => {
-                    sortable.droppable(element, () => ({ id: field.id, meta: field.id }));
+    <GridsV2Frame base={props.base} current={props.config.id} primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}>
+      <Pane label={t().configTitle({ table: props.config.name })} scrollKey="grids-config-felder">
+        <Canvas label={t().configTitle({ table: props.config.name })}>
+          <div class="gv-cfg" data-open={openField() ? "" : undefined}>
+            <ConfigHead
+              locale={locale()}
+              base={props.base}
+              table={{
+                id: props.config.id,
+                name: props.config.name,
+                schemaVersion: version(),
+                changed: changed(),
+                records: props.config.records,
+                finalised: props.config.finalised,
+                size: props.config.size,
+                fields: fields().length,
+                rules: props.config.rules,
+              }}
+              tab="felder"
+              actions={
+                <>
+                  <Button icon="history" onClick={() => setShowVersions(true)}>
+                    {t().versions}
+                  </Button>
+                  <Menu variant="primary" icon="plus" items={typeEntries(add)}>
+                    {t().field}
+                  </Menu>
+                </>
+              }
+            />
+            <div class="gv-tset" data-open={openField() ? "" : undefined}>
+              <div class="gv-content">
+                <FieldList
+                  t={t()}
+                  fields={fields()}
+                  open={open()}
+                  href={href}
+                  onOpen={(field, event) => go(field, event)}
+                  over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
+                  sortable={(element, field) => {
+                    sortable.droppable(element, () => ({ id: field, meta: field }));
                     sortable.draggable(element, () => ({
-                      id: field.id,
-                      meta: field.id,
+                      id: field,
+                      meta: field,
                       keyboard: true,
                       focusable: false,
                       handleSelector: ".gv-grip",
                       touchAction: "none",
                     }));
                   }}
-                >
-                  <span class="gv-grip" role="button" tabindex="0" aria-label={t().moveField({ name: field.name })}>
-                    <Icon name="grip-vertical" />
-                  </span>
-                  <a
-                    class="gv-r-open"
-                    href={href(field.id)}
-                    aria-current={field.id === open() ? "true" : undefined}
-                    onClick={(event) => go(field.id, event)}
-                  >
-                    <span class="gv-mark gv-m24 gv-m28-phone">
-                      <Icon name={FIELD_ICONS[field.type]} />
-                    </span>
-                    <span class="gv-r-main">
-                      <span class="gv-nm">{field.name}</span>
-                      <span class="gv-ty">
-                        <WordsText words={describeField(field, t())} />
-                      </span>
-                    </span>
-                    <span class="gv-flags">
-                      <Show when={field.required}>
-                        <span class="gv-badge">{t().required}</span>
-                      </Show>
-                    </span>
-                    <Icon name="chevron-right" />
-                  </a>
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
-        <Show when={openField()}>
-          {(field) => (
-            <FieldEditor
-              field={field()}
-              tables={tables()}
-              examples={FORMULA_EXAMPLES}
-              onChange={update}
-              types={typeEntries}
-              onChangeType={(type) => update(retyped(field(), type, tables()))}
-              onDelete={() => void remove(field())}
-              closeHref={href()}
-              onClose={(event) => go(undefined, event)}
+                />
+              </div>
+              <Show when={openField()}>
+                {(field) => (
+                  <FieldEditor
+                    field={field()}
+                    tables={tables()}
+                    examples={FORMULA_EXAMPLES}
+                    onChange={update}
+                    types={typeEntries}
+                    onChangeType={(type) => update(retyped(field(), type, tables()))}
+                    onDelete={() => void remove(field())}
+                    closeHref={href()}
+                    onClose={(event) => go(undefined, event)}
+                  />
+                )}
+              </Show>
+            </div>
+          </div>
+        </Canvas>
+        <Show when={pending()}>
+          {(state) => (
+            <SchemaChangeDialog
+              open
+              table={{
+                name: props.config.name,
+                recordName: props.config.recordName,
+                records: props.config.records,
+                schemaVersion: version(),
+              }}
+              base={props.base.name}
+              backupDays={BACKUP_DAYS}
+              changes={state().changes}
+              dryRun={state().dryRun}
+              recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
+              onChange={change}
+              onAddInstead={addInstead}
+              onCancel={() => settle(false)}
             />
           )}
         </Show>
-      </div>
-      <Show when={pending()}>
-        {(state) => (
-          <SchemaChangeDialog
-            open
-            table={{
-              name: props.config.name,
-              recordName: props.config.recordName,
-              records: props.config.records,
-              schemaVersion: version(),
-            }}
-            base={props.base.name}
-            backupDays={BACKUP_DAYS}
-            changes={state().changes}
-            dryRun={state().dryRun}
-            recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
-            onChange={change}
-            onAddInstead={addInstead}
-            onCancel={() => settle(false)}
-          />
-        )}
-      </Show>
-      <VersionsDialog
-        open={showVersions()}
-        onOpenChange={setShowVersions}
-        table={props.config.name}
-        versions={versions()}
-        onRestore={(made) => void restore(made)}
-      />
-    </ConfigFrame>
+        <VersionsDialog
+          open={showVersions()}
+          onOpenChange={setShowVersions}
+          table={props.config.name}
+          versions={versions()}
+          onRestore={(made) => void restore(made)}
+        />
+        <UnsavedBar draft={draft} onSave={onSave} saveLabel={t().preview} />
+      </Pane>
+    </GridsV2Frame>
   );
 }
