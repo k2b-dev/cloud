@@ -482,6 +482,12 @@ export default function Layout(props: LayoutProps) {
             // render in their document order, so their ids stay as they were.
             const content: ShellContentState = { workspaceNavigation: false, ownTitle: false };
             const script = swap && <ShellDataScript data={shellData} />;
+            // the notices above the page stand in one landmark of their own, so no content is outside one
+            const notices = [
+              user && announcements && <AnnouncementBanners banners={announcements.banners} />,
+              user && <ProfileWarnings user={user} locale={lang} />,
+              user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
+            ].filter(Boolean);
             const header = [
               <LayoutHeader
                 panelOpen={panel ? panelState.open : undefined}
@@ -492,9 +498,11 @@ export default function Layout(props: LayoutProps) {
                 breadcrumbs={user ? undefined : breadcrumbs}
                 loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}
               />,
-              user && announcements && <AnnouncementBanners banners={announcements.banners} />,
-              user && <ProfileWarnings user={user} locale={lang} />,
-              user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
+              notices.length > 0 && (
+                <section class="flex shrink-0 flex-col" aria-label={t.shellNotices}>
+                  {notices}
+                </section>
+              ),
             ].filter(Boolean);
             const page = (
               <ShellContentStateContext.Provider value={content}>

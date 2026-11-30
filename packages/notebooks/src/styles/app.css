@@ -450,7 +450,7 @@
 .notebook-book-content blockquote {
   color: var(--color-zinc-600);
   padding-left: 1rem;
-  border-left: 3px solid var(--ui-border-strong);
+  border-left: 2px solid var(--ui-border-strong);
 }
 .notebook-book-content :is(img, svg) {
   max-width: 100%;
@@ -542,9 +542,11 @@
 .dark .notebook-book-empty {
   color: var(--color-zinc-400);
 }
+/* A block that could not be shown is set off by a quiet neutral tint, not by a stripe at its start (UI-31). */
 .notebook-book-diagnostic {
-  border-left: 3px solid var(--ui-border);
   padding: 0.75rem 1rem;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-muted);
 }
 /* Chart frames keep their own spacing after the document's paragraph/table rules. */
 .notebook-book-content .notebook-book-chart__table {

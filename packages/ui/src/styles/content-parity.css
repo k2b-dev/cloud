@@ -348,9 +348,11 @@
     display: contents;
   }
 
-  /* One row: the title gives way and ends in "…" before Today or the views go to a row of their own. */
+  /* The navigation never gets narrower than its arrows and title, so the application's controls go to a row of their
+     own before they could cover an arrow; the rest of the row goes to the title. */
   .k2b-ui .k2b-calendar-header__navigation {
     flex: 1 1 0;
+    min-width: min-content;
   }
 
   .k2b-ui .k2b-calendar-header__title {
@@ -855,8 +857,9 @@
   font-weight: 600;
 }
 
-/* With a range the month scrolls through its weeks: five rows share the
-   height below the weekday row, which stays in place. Rows sit at their week's
+/* With a range the month scrolls through its weeks: six rows share the
+   height below the weekday row, which stays in place, so the first picture
+   of a month shows all of its weeks, also when it needs six. Rows sit at their week's
    place in the track, so rows that render or load later move nothing. */
 
 .k2b-ui .k2b-calendar-month-viewport {
@@ -895,12 +898,12 @@
   padding-block: 0;
 }
 
-/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the five rows
+/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the six rows
    shows whole, so focusing it scrolls nothing. The rows take their height from percentages of the scroller, which
    layout resolves, and not from container units: WebKit kept the place and height that server-rendered rows had
    before mount until a later restyle, even with the right week index already in their style. */
 .k2b-ui .k2b-calendar-month[data-continuous] .k2b-calendar-month__track {
-  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px)));
+  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px)));
 }
 
 /* Placed in the scroller, below the weekday row: there a percentage is of the scroller's visible height. */
@@ -908,9 +911,9 @@
   position: absolute;
   top: calc(
     var(--k2b-calendar-weekday-row) + var(--k2b-calendar-week-index) *
-      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px))
+      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px))
   );
-  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px));
+  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px));
   inset-inline: 0;
 }
 
@@ -2504,6 +2507,7 @@
      inside, so the entry inside keeps its box. */
   background: color-mix(in srgb, var(--k2b-calendar-accent) 12%, var(--k2b-surface));
   /* the edge at the inline start, on the right in a right-to-left page; every state below keeps it */
+  /* accent-stripes: allow the calendar band's edge, which the calendar lane removes */
   --k2b-calendar-band-edge: inset 3px 0 0 var(--k2b-calendar-edge);
   box-shadow: var(--k2b-calendar-band-edge);
   transition: background-color 150ms ease, opacity 180ms ease, box-shadow 180ms ease;
@@ -3947,24 +3951,6 @@
   overflow: hidden;
 }
 
-/* The day's load: only its colored pieces, no gray track that would read as a line. */
-.k2b-ui .k2b-calendar-week__load {
-  position: absolute;
-  right: 0.625rem;
-  bottom: 0.375rem;
-  left: 0.625rem;
-  display: flex;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-}
-
-.k2b-ui .k2b-calendar-week__load > span {
-  height: 100%;
-  flex: none;
-  opacity: 0.75;
-}
-
 .k2b-ui .k2b-calendar-week__cheer {
   position: absolute;
   inset: 0.25rem 0.25rem 0.625rem;
@@ -5194,11 +5180,10 @@
   color: var(--k2b-danger-text);
 }
 
-/* Inset bar and fill: the marked line keeps its geometry. The info surface
-   keeps every syntax colour readable. */
+/* The marked line is set off by its fill alone (no stripe at its start); the info surface keeps every syntax colour
+   readable and the line keeps its geometry. */
 .k2b-ui .k2b-code-diff__line[data-marked="true"] {
   background: var(--k2b-info-surface);
-  box-shadow: inset 3px 0 0 var(--k2b-action);
 }
 
 .k2b-ui .k2b-code-diff__fold {
@@ -5319,10 +5304,10 @@
   color: var(--k2b-text);
 }
 
+/* the lead of a document stands out by its size and its quiet colour, on the text edge (no stripe at its start) */
 .k2b-ui .k2b-content-doc-lead {
-  @apply pl-4 text-[15px] leading-7;
+  @apply text-[15px] leading-7;
   margin: 0;
-  border-left: 4px solid var(--k2b-action);
   color: var(--k2b-text-secondary);
 }
 
@@ -6607,8 +6592,8 @@
    sits on the prose edge, also without a page reset of the browser's indent. */
 .k2b-ui .k2b-content-markdown blockquote {
   margin-inline: 0;
-  padding-inline-start: calc(1rem - 3px);
-  border-inline-start: 3px solid var(--k2b-border-strong);
+  padding-inline-start: calc(1rem - 2px);
+  border-inline-start: 2px solid var(--k2b-border-strong);
   color: var(--k2b-text-secondary);
 }
 
@@ -7611,6 +7596,7 @@
   top: 0;
   bottom: 0;
   left: -1px;
+  /* accent-stripes: allow a marker on a time line, not the edge of a box */
   border-left: 2px dashed var(--k2b-timeline-accent);
 }
 
