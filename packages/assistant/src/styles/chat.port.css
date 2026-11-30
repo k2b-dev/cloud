@@ -646,11 +646,13 @@
 
 /* the phone's sheet (.sheet): 86 % of the screen, the same tabs and bodies, 16 px edges; the tab row starts under the
    handle, so the sheet's own body brings no padding of its own */
-.k2b-panel-dialog__body:has(> .gv-sheet) {
+.k2b-ui .k2b-bottom-sheet-viewport:has(.gv-sheet) .k2b-panel-dialog .k2b-panel-dialog__body {
   padding: 0;
+  overflow: hidden;
 }
 .gv-sheet {
-  height: calc(86dvh - 24px);
+  flex: none;
+  height: calc(86dvh - 32px);
 }
 .gv-sheet .gv-ptabs {
   gap: 16px;
