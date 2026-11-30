@@ -299,6 +299,8 @@ describe("global search v2 (mockup port)", () => {
       // the record's main Action leads the bar, its key stands in the footer, the others follow
       await rows(page).nth(4).click();
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
+      // the head says where the record lives and its date, as the mockup does
+      expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Grids · Datensatz in Rechnungen 2026 · 12.11.2026");
       expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual([
         "Zahlung erfassen",
         "Mahnung erstellen",

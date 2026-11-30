@@ -936,7 +936,7 @@ describe("capability v1 compilation", () => {
     };
     const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
     // the shapes of earlier releases, all before result Actions
-    const beforeActions = CloudResourceViewSchema.omit({ actions: true });
+    const beforeActions = CloudResourceViewSchema.omit({ actions: true, location: true });
     const untypedView = beforeActions.omit({ group: true }).extend({
       metadata: z
         .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())

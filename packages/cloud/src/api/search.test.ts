@@ -526,6 +526,7 @@ describe("global capability search", () => {
               preview: "A result",
               context: "Task in Planning",
               status: "Open",
+              location: "Planning",
               links: [{ rel: "open", href: "/app/demo/42" }],
             },
           ],
@@ -554,6 +555,7 @@ describe("global capability search", () => {
           preview: "A result",
           context: "Task in Planning",
           status: "Open",
+          location: "Planning",
           // the Query's first tag and the type's name: the search dialog's type filters and preview head use them
           tag: "item",
           typeName: "Item",

@@ -201,8 +201,10 @@ navigable search result with an `open` link, but consumers must not present it
 as programmatically readable. Search and read remain separate Queries: search
 finds bounded resource views; the Type's reader loads one known resource.
 
-Use `context`, `preview`, `icon`, `priority`, and `metadata` only when they
-help identify the resource. A `preview` semantic link lets Cloud load a
+Use `context`, `preview`, `icon`, `location`, `priority`, and `metadata` only
+when they help identify the resource. `location` names where the resource lives
+in the caller's locale, such as a mailbox or a base (at most 120 characters);
+the global search's preview head reads "Record in Invoices 2026 · 12.11.2026". A `preview` semantic link lets Cloud load a
 separate preview surface. A result row shows `context` below the title, or
 `preview` when there is no `context`; the details show every `metadata` entry
 and the `preview`.

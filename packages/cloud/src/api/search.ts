@@ -433,6 +433,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
             href: open.href,
             context: view.context,
             status: view.status,
+            location: view.location,
             preview: view.preview,
             icon: view.icon,
             priority: view.priority,

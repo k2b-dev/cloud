@@ -296,6 +296,21 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     if (action) void runAction(item, action);
     else props.onOpen(item);
   };
+  /** The preview's head line: "Grids · Datensatz in Rechnungen 2026 · 12.11.2026". */
+  const headLine = (item: SearchItem) => {
+    const entry = rowDate(item);
+    const date =
+      entry &&
+      (entry.format === "date"
+        ? dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry), style: "numeric" })
+        : dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: localTimeZone() }));
+    const what = item.location
+      ? tt()
+          .kindIn({ kind: item.typeName ?? "", location: item.location })
+          .trim()
+      : item.typeName;
+    return [item.appName, what, date].filter(Boolean).join(" · ");
+  };
   const actions = (item: SearchItem): ActionBarAction[] => {
     // while Cloud's approval of the main Action is open, its answers are the one way on: the bar does not repeat it
     const primary = waitingOn(item) ? undefined : primaryOf(item);
@@ -791,7 +806,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   </button>
                   <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
                   <div class="gs-hx">
-                    <div class="gs-k">{[item().appName, item().typeName, dateOf(item())].filter(Boolean).join(" · ")}</div>
+                    <div class="gs-k">{headLine(item())}</div>
                     {/* h3: the reader views' panels head with h4 */}
                     <h3>
                       <Marked text={item().title} words={words()} />

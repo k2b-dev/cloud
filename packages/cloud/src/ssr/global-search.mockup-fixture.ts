@@ -75,6 +75,7 @@ export const invoiceRows: Record<string, SearchItem[]> = {
       typeName: "Nachricht",
       icon: "ti ti-mail",
       context: "Sabine Berger",
+      location: "Buchhaltung",
       preview: "die Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag",
       metadata: at("2026-11-29T09:14:00+01:00"),
       actions: [{ action: "conversation.done", input: {}, label: "Erledigt", icon: "ti ti-check" }],
@@ -110,6 +111,7 @@ export const invoiceRows: Record<string, SearchItem[]> = {
       typeName: "Datensatz",
       icon: "ti ti-receipt",
       context: "Rechnungen 2026",
+      location: "Rechnungen 2026",
       preview: "Küche Eiche massiv · 16.993,20 € · überfällig",
       metadata: [{ label: "Rechnungsdatum", value: "2026-11-12", format: "date" as const }],
       actions: [

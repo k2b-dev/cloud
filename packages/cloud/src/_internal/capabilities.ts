@@ -1676,8 +1676,8 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
-  // the shapes before result Actions (`actions`) came
-  const withoutActions = CloudResourceViewSchema.omit({ actions: true });
+  // the shapes before result Actions (`actions`) and places (`location`) came
+  const withoutActions = CloudResourceViewSchema.omit({ actions: true, location: true });
   const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
