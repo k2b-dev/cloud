@@ -134,8 +134,17 @@ function Order() {
         </For>
       </Dialog>
       {/* a secret shown once: a stray press outside must not lose it; title and foot change once it is made */}
+      {/* `<html data-sign>`: the dialog is about one thing and carries its sign and one line of facts in its head */}
       <Dialog
-        title={made() ? "Zugang erstellt" : "Neuer Zugang"}
+        title={
+          made()
+            ? "Zugang erstellt"
+            : document.documentElement.dataset.sign === "long"
+              ? "Neuer Zugang für das Dienstkonto Code von Werkstatt Lindenstraße Nord und Ersatzteillager"
+              : "Neuer Zugang"
+        }
+        mark={document.documentElement.dataset.sign !== undefined ? { icon: "key", color: "#c2410c" } : undefined}
+        meta={document.documentElement.dataset.sign !== undefined ? "Werkstatt · Dienstkonto Code von Werkstatt" : undefined}
         open={secret()}
         onOpenChange={(next) => {
           setSecret(next);

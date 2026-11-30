@@ -3,6 +3,7 @@ export * from "./crypto";
 export * from "./dates";
 export * from "./encoding";
 export * from "./fileicons";
+export * from "./finance/decimal";
 export * from "./fuzzy";
 export * from "./gradients";
 export * from "./highlight";
