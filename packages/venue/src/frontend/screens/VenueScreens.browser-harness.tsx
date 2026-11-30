@@ -91,6 +91,7 @@ const screen = () => {
         initial={settings}
         dashboard={{ venue: settings.venue, myShiftCount: fixtureDashboard().myShiftCount, feedback: fixtureDashboard().feedback }}
         tab={tab}
+        now={FIXTURE_NOW}
       />
     );
   }

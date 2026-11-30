@@ -62,6 +62,25 @@ const weekdayShort = (dateKey: string, locale: string) =>
     .formatToParts(new Date(`${dateKey}T12:00:00Z`))
     .find((part) => part.type === "weekday")?.value ?? "";
 
+/** How a venue stands now, in words: "Geöffnet bis 16:00", "Öffnet Sa. um 10:00", "Heute geschlossen". */
+export const openStateWords = (
+  state: VenueOpenState,
+  timeZone: string,
+  now: string,
+  locale: string,
+  words: ReturnType<ReturnType<typeof useVenueWords>["words"]>,
+) => {
+  if (state.kind === "open") return words.openUntil({ time: formatVenueTime(state.until, timeZone, locale) });
+  if (state.kind === "staffed") return words.opensWhenStaffed;
+  if (state.kind === "closed") return words.closedToday;
+  const time = formatVenueTime(state.at, timeZone, locale);
+  const day = dayOf(state.at, timeZone);
+  const offset = daysBetween(dayOf(now, timeZone), day);
+  if (offset === 0) return words.opensToday({ time });
+  if (offset === 1) return words.opensTomorrow({ time });
+  return words.opensOn({ day: weekdayShort(day, locale), time });
+};
+
 type Day = { key: string; offset: number; shifts: UpcomingShift[] };
 
 /**
@@ -90,18 +109,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
     day.offset === 0 ? words().today : day.offset === 1 ? words().tomorrow : formatDateKey(day.key, locale(), { weekday: "long" });
   const dayNote = (day: Day) =>
     formatDateKey(day.key, locale(), day.offset <= 1 ? { weekday: "short", day: "numeric", month: "short" } : undefined);
-  const stateWords = (venue: OverviewVenue) => {
-    const state = venue.state;
-    if (state.kind === "open") return words().openUntil({ time: formatVenueTime(state.until, venue.timezone, locale()) });
-    if (state.kind === "staffed") return words().opensWhenStaffed;
-    if (state.kind === "closed") return words().closedToday;
-    const time = formatVenueTime(state.at, venue.timezone, locale());
-    const day = dayOf(state.at, venue.timezone);
-    const offset = daysBetween(dayOf(props.now, venue.timezone), day);
-    if (offset === 0) return words().opensToday({ time });
-    if (offset === 1) return words().opensTomorrow({ time });
-    return words().opensOn({ day: weekdayShort(day, locale()), time });
-  };
+  const stateWords = (venue: OverviewVenue) => openStateWords(venue.state, venue.timezone, props.now, locale(), words());
   const faces = (shift: UpcomingShift) => {
     const { names, count } = shift.coworkers;
     // k2b-ui gap: Avatar.Stack counts "+n" from its people; the server sends four names and the count, so the rest

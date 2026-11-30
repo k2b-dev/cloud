@@ -209,5 +209,8 @@ export const loadVenueSettings = async <T extends AuthContext>(c: Context<T>): P
   if (resolved.data.permission !== "admin") return { kind: "redirect", to: `/app/venue/${encodeURIComponent(id)}/shifts` };
   // the sidebar shows the same figures as on the venue's other pages
   const [settings, facts] = await Promise.all([loadVenueSettingsContext(resolved.data), venueService.navFacts(resolved.data, user)]);
-  return { kind: "ok", props: { initial: settings, dashboard: { venue: settings.venue, ...facts }, tab: tab ?? "general" } };
+  return {
+    kind: "ok",
+    props: { initial: settings, dashboard: { venue: settings.venue, ...facts }, tab: tab ?? "general", now: new Date().toISOString() },
+  };
 };

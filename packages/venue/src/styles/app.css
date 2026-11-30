@@ -3,6 +3,7 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./venue-overview.port.css";
+@import "./venue-settings.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

@@ -687,11 +687,17 @@ const layoutShifts = (tab: Page) =>
             .filter((font) => /\.woff2?\b|plex/.test(font.name))
             .map((font) => (font as PerformanceResourceTiming).responseEnd);
           const swap = (at: number) => fonts.some((end) => at >= end && at - end < 250);
+          const inScreen = (node: Node | null | undefined) => !!node && !!document.getElementById("root")?.contains(node);
           done(
             list
               .getEntries()
               .filter((entry) => !swap(entry.startTime))
-              .flatMap((entry) => ((entry as Shift).sources ?? []).map((source) => named(source.node))),
+              // only the screen: the shell around it is drawn by the server around an empty root in this test, and its
+              // row for the page title gives way (by CSS) once a workspace stands in the root, which a real page brings
+              // with its first picture
+              .flatMap((entry) =>
+                ((entry as Shift).sources ?? []).filter((source) => inScreen(source.node)).map((source) => named(source.node)),
+              ),
           );
         }).observe({ type: "layout-shift", buffered: true });
         // no entry at all is no shift: the observer stays silent, so the next frame answers
@@ -733,24 +739,32 @@ describe("Venue overview: the port of the approved mockup", () => {
   }, 90_000);
 
   test("the first picture is final: no layout shift, axe finds nothing in light and dark, and the keys reach every shift", async () => {
-    for (const view of [desktop, tablet, phone]) {
-      const { context, tab, errors } = await open(view, "/app/venue");
-      try {
-        expect({ width: view.width, moved: await layoutShifts(tab) }).toEqual({ width: view.width, moved: [] });
-        for (const theme of ["light", "dark"] as const) {
-          await tab.emulateMedia({ colorScheme: theme });
-          await tab.evaluate((next) => {
-            document.documentElement.classList.remove("light", "dark");
-            document.documentElement.classList.add(next);
-          }, theme);
-          await settled(tab);
-          expect({ width: view.width, theme, found: await violations(tab) }).toEqual({ width: view.width, theme, found: [] });
+    // the ported screens: the overview, and the settings' head with the schedule tab (the other tabs are built from v2
+    // parts and not ported; see the PR)
+    for (const address of ["/app/venue", "/app/venue/Cafe01/settings/schedule"])
+      for (const view of [desktop, tablet, phone]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          expect({ address, width: view.width, moved: await layoutShifts(tab) }).toEqual({ address, width: view.width, moved: [] });
+          for (const theme of ["light", "dark"] as const) {
+            await tab.emulateMedia({ colorScheme: theme });
+            await tab.evaluate((next) => {
+              document.documentElement.classList.remove("light", "dark");
+              document.documentElement.classList.add(next);
+            }, theme);
+            await settled(tab);
+            expect({ address, width: view.width, theme, found: await violations(tab) }).toEqual({
+              address,
+              width: view.width,
+              theme,
+              found: [],
+            });
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
         }
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
       }
-    }
     const { context, tab, errors } = await open(desktop, "/app/venue");
     try {
       const theke = tab.getByRole("region", { name: "Heute", exact: true }).getByRole("link", { name: "Theke" });
@@ -763,6 +777,20 @@ describe("Venue overview: the port of the approved mockup", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+    const settingsPage = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      const access = settingsPage.tab.getByRole("navigation", { name: "Einstellungen" }).getByRole("link", { name: "Zugriff" });
+      expect(await settingsPage.tab.getByRole("link", { name: "Zeiten und Schichten" }).getAttribute("aria-current")).toBe("page");
+      // the settings' areas are links in the head: Tab reaches them, Enter opens one
+      for (let step = 0; step < 40 && !(await access.evaluate((link) => link === document.activeElement)); step += 1)
+        await settingsPage.tab.keyboard.press("Tab");
+      expect(await access.evaluate((link) => link === document.activeElement)).toBe(true);
+      await settingsPage.tab.keyboard.press("Enter");
+      await settingsPage.tab.waitForURL(`${origin}/app/venue/Cafe01/settings/access`);
+      expect(settingsPage.errors).toEqual([]);
+    } finally {
+      await settingsPage.context.close();
     }
   }, 120_000);
 });

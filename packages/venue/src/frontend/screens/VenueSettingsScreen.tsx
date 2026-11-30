@@ -23,14 +23,13 @@ import {
   Section,
   Select,
   Setting,
-  Table,
-  Tabs,
   Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
+import { openStateAt } from "../../availability";
 import type { DateOverride, OpeningRule, ShiftTemplate, Venue, VenueDashboard } from "../../contracts";
 import { formatDateKey } from "../../time-format";
 import { ExceptionDialog, OpeningRuleDialog, ShiftTemplateDialog, slotTarget } from "../_components/venue-workspace/schedule";
@@ -38,9 +37,20 @@ import { bannerTransform, readError, sortOpeningRules, sortOverrides, sortShiftT
 import { venueSlugError } from "../venue-slug";
 import { PublicLinkDialog } from "./LinkDialogs";
 import { useVenueWords } from "./messages";
-import { iconName } from "./VenueOverviewScreen";
+import { iconName, openStateWords } from "./VenueOverviewScreen";
 import type { VenueSettingsTab } from "./venue-nav";
 import { venueNav, venueSettingsHref } from "./venue-nav";
+import {
+  ExceptionsPort,
+  type PortException,
+  type PortShift,
+  type PortWeekRow,
+  SchedulePort,
+  SectionPort,
+  SettingsHeadPort,
+  ShiftsPort,
+  WeekPort,
+} from "./venue-settings.port";
 
 export type VenueSettingsContext = Pick<VenueDashboard, "venue" | "openingRules" | "overrides" | "templates"> & {
   accessEntries: AccessEntry[];
@@ -52,6 +62,8 @@ export type VenueSettingsProps = {
   initial: VenueSettingsContext;
   dashboard: Pick<VenueDashboard, "venue" | "myShiftCount" | "feedback">;
   tab: VenueSettingsTab;
+  /** The page's clock: the server's now, so the first picture and the island say the same about now. */
+  now: string;
 };
 
 /** What the typed API client answers: enough to tell success and read the error. */
@@ -152,16 +164,55 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
       current: props.tab === id,
     }));
   const nav = () => venueNav(words, { ...props.dashboard, venue: venue() }, "settings", () => setLinking(true));
+  // the head's facts (mockup): how the venue stands now, its open hours a week, its recurring shifts
+  const facts = () => {
+    const current = settings();
+    const state = openStateAt({
+      venue: current.venue,
+      openingRules: current.openingRules,
+      overrides: current.overrides,
+      now: new Date(props.now),
+    });
+    const minutesOf = (time: string) => {
+      const [hours = 0, mins = 0] = time.split(":").map(Number);
+      return hours * 60 + mins;
+    };
+    const weekMinutes = current.openingRules.reduce((sum, rule) => {
+      const start = minutesOf(rule.startTime);
+      const end = minutesOf(rule.endTime);
+      return sum + (end > start ? end - start : 24 * 60 - start + end);
+    }, 0);
+    const recurring = current.templates.filter((template) => template.date === null).length;
+    const hours = new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(weekMinutes / 60);
+    return [
+      {
+        label: words.words().nowFact,
+        value: openStateWords(state, current.venue.timezone, props.now, locale(), words.words()),
+        dot: state.kind === "open" ? ("open" as const) : ("closed" as const),
+      },
+      { label: words.words().perWeekFact, value: words.words().hoursPerWeek({ hours }) },
+      { label: words.words().shiftsFact, value: words.words().recurring({ count: recurring }) },
+    ];
+  };
+  const meta = () =>
+    [venue().description?.split("\n")[0]?.trim(), venue().publicEnabled ? words.words().publiclyVisible : ""].filter(Boolean).join(" · ");
 
   return (
     <>
       <V2WorkspaceNavigation label={venue().name} groups={nav().groups} foot={nav().foot} />
-      <Workspace
-        sidebar={<Nav title={t().appName} icon={iconName(venue().icon)} groups={nav().groups} foot={nav().foot} />}
-        // The sidebar shows the venue and its settings as the open entry; the head holds the areas of the settings.
-        head={<Bar start={<Tabs label={words.words().settingsTabs} items={tabs()} />} />}
-      >
+      <Workspace sidebar={<Nav title={t().appName} icon={iconName(venue().icon)} groups={nav().groups} foot={nav().foot} />}>
         <Pane label={`${t().venueSettings} · ${venue().name}`} scrollKey={`venue-settings-${props.tab}`}>
+          {/* the head as the mockup draws it: the venue with its facts, the areas of the settings as tabs under them */}
+          <Canvas label={venue().name}>
+            <SettingsHeadPort
+              sign={{ icon: iconName(venue().icon), color: venue().accentColor }}
+              name={venue().name}
+              meta={meta() || undefined}
+              facts={facts()}
+              tabsLabel={words.words().settingsTabs}
+              tabs={tabs()}
+            />
+          </Canvas>
           <Show when={readFailed()}>
             <Notice
               tone="bad"
@@ -179,14 +230,16 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
             <AccessArea settings={settings()} blocked={blocked()} reread={reread} write={write} />
           </Show>
           <Show when={props.tab === "schedule"}>
-            <ScheduleArea
-              settings={settings()}
-              busy={busy()}
-              openSaving={openSaving}
-              submitter={submitter}
-              write={write}
-              locale={locale()}
-            />
+            <Canvas label={words.words().hoursAndShifts}>
+              <ScheduleArea
+                settings={settings()}
+                busy={busy()}
+                openSaving={openSaving}
+                submitter={submitter}
+                write={write}
+                locale={locale()}
+              />
+            </Canvas>
           </Show>
           <Show when={props.tab === "danger"}>
             <DangerArea venue={venue()} />
@@ -524,15 +577,6 @@ function ScheduleArea(props: {
     props.settings.templates
       .filter((template): template is ShiftTemplate & { date: string } => template.date !== null && template.date >= today())
       .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-  const describe = (entry: DateOverride) =>
-    [
-      entry.kind === "open" && entry.startTime && entry.endTime
-        ? t().specialOpening({ window: `${entry.startTime}–${entry.endTime}` })
-        : t().closed,
-      entry.note,
-    ]
-      .filter(Boolean)
-      .join(" · ");
   const del = (path: () => Promise<Answer>, failure: string) => async () => {
     const response = await path();
     if (!response.ok) throw new Error(await readError(response, failure));
@@ -661,186 +705,215 @@ function ScheduleArea(props: {
       active ? t().shiftResumed : t().shiftPaused,
     );
   };
-  const shiftRow = (shift: ShiftTemplate) => (
-    <Row
-      mark={{ icon: shift.active ? "calendar-event" : "player-pause", color: shift.active ? venue().accentColor : undefined }}
-      lines={[
-        shift.title,
-        [
-          shift.date ? day(shift.date) : weekday(shift.weekday),
-          `${shift.startTime}–${shift.endTime}`,
-          // the staffing in words, so "3–4" reads as people and not as a time
-          words().peopleNeeded({ count: shift.maxPeople ?? shift.minPeople, range: slotTarget(shift) }),
-          shift.active ? "" : t().paused,
-        ]
+  const shiftMenu = (shift: ShiftTemplate) => (
+    <Menu
+      label={`${t().editShift}: ${shift.title}`}
+      disabled={props.busy !== null}
+      items={[
+        { label: t().editShift, icon: "pencil", onClick: () => void editShift(shift) },
+        {
+          label: shift.active ? t().pauseShift : t().resumeShift,
+          icon: shift.active ? "player-pause" : "player-play",
+          onClick: () => void setActive(shift, !shift.active),
+        },
+        {
+          label: t().deleteShift,
+          icon: "trash",
+          danger: true,
+          onClick: () =>
+            void confirmThen(
+              { title: t().deleteShift, description: t().deleteShiftQuestion({ title: shift.title }) },
+              `shift:${shift.id}`,
+              del(
+                () => apiClient.venues[":id"].templates[":resourceId"].$delete({ param: { id: id(), resourceId: shift.id } }),
+                t().deleteShiftFailed,
+              ),
+              t().shiftDeleted,
+            ),
+        },
+      ]}
+    />
+  );
+  const exceptionMenu = (entry: DateOverride) => (
+    <Menu
+      label={`${t().editException}: ${day(entry.date)}`}
+      disabled={props.busy !== null}
+      items={[
+        { label: t().editException, icon: "pencil", onClick: () => void editException(entry) },
+        {
+          label: t().deleteException,
+          icon: "trash",
+          danger: true,
+          onClick: () =>
+            void confirmThen(
+              { title: t().deleteException, description: t().deleteExceptionQuestion({ date: day(entry.date) }) },
+              `exception:${entry.id}`,
+              del(
+                () => apiClient.venues[":id"].overrides[":resourceId"].$delete({ param: { id: id(), resourceId: entry.id } }),
+                t().deleteExceptionFailed,
+              ),
+              t().exceptionDeleted,
+            ),
+        },
+      ]}
+    />
+  );
+  const openingMenu = (rule: OpeningRule) => (
+    <Menu
+      label={`${t().editOpening}: ${weekday(rule.weekday)}`}
+      disabled={props.busy !== null}
+      items={[
+        { label: t().editOpening, icon: "pencil", onClick: () => void editOpening(rule) },
+        {
+          label: t().deleteOpening,
+          icon: "trash",
+          danger: true,
+          onClick: () =>
+            void confirmThen(
+              {
+                title: t().deleteOpening,
+                description: t().deleteOpeningQuestion({ label: `${weekday(rule.weekday)} ${rule.startTime}–${rule.endTime}` }),
+              },
+              `opening:${rule.id}`,
+              del(
+                () => apiClient.venues[":id"]["opening-rules"][":resourceId"].$delete({ param: { id: id(), resourceId: rule.id } }),
+                t().deleteOpeningFailed,
+              ),
+              t().openingDeleted,
+            ),
+        },
+      ]}
+    />
+  );
+  // the week on one scale from 06:00 to 24:00 (mockup), every day of the week, a closed day quiet
+  const minutes = (time: string) => {
+    const [hours = 0, mins = 0] = time.split(":").map(Number);
+    return hours * 60 + mins;
+  };
+  const SCALE_START = 6 * 60;
+  const SCALE_SPAN = 18 * 60;
+  const onScale = (value: number) => Math.min(100, Math.max(0, ((value - SCALE_START) / SCALE_SPAN) * 100));
+  const todayWeekday = () => new Date(`${today()}T12:00:00Z`).getUTCDay();
+  const weekRows = (): PortWeekRow[] =>
+    WEEKDAY_ORDER.flatMap((weekdayValue): PortWeekRow[] => {
+      const rules = sortOpeningRules(props.settings.openingRules.filter((rule) => rule.weekday === weekdayValue));
+      const isToday = weekdayValue === todayWeekday();
+      if (rules.length === 0)
+        return [
+          { key: `closed-${weekdayValue}`, day: weekday(weekdayValue), today: isToday ? words().today : undefined, time: t().closed },
+        ];
+      return rules.map((rule, index) => {
+        const start = onScale(minutes(rule.startTime));
+        // an opening that runs past midnight ends at the scale's end on its day
+        const end = onScale(minutes(rule.endTime) <= minutes(rule.startTime) ? 24 * 60 : minutes(rule.endTime));
+        return {
+          key: rule.id,
+          day: index === 0 ? weekday(weekdayValue) : undefined,
+          today: index === 0 && isToday ? words().today : undefined,
+          time: `${rule.startTime}–${rule.endTime}`,
+          bar: { left: start, width: Math.max(0.5, end - start), today: isToday },
+          menu: openingMenu(rule),
+        };
+      });
+    });
+  const hints = () =>
+    sortOpeningRules(props.settings.openingRules)
+      .filter((rule) => rule.note)
+      .map((rule) => `${weekday(rule.weekday)}: ${rule.note}`);
+  const monthShort = (date: string) =>
+    new Intl.DateTimeFormat(props.locale, { month: "short", timeZone: "UTC" })
+      .format(new Date(`${date}T12:00:00Z`))
+      .replace(".", "")
+      .toUpperCase();
+  const exceptionRows = (entries: DateOverride[]): PortException[] =>
+    entries.map((entry) => {
+      const special = entry.kind === "open";
+      return {
+        key: entry.id,
+        month: monthShort(entry.date),
+        day: String(Number(entry.date.slice(8, 10))),
+        name: entry.note || (special ? t().specialOpeningKind : t().closed),
+        meta: [day(entry.date), special && entry.startTime && entry.endTime ? `${entry.startTime}–${entry.endTime}` : ""]
           .filter(Boolean)
           .join(" · "),
-      ]}
-      end={
-        <Menu
-          label={`${t().editShift}: ${shift.title}`}
-          disabled={props.busy !== null}
-          items={[
-            { label: t().editShift, icon: "pencil", onClick: () => void editShift(shift) },
-            {
-              label: shift.active ? t().pauseShift : t().resumeShift,
-              icon: shift.active ? "player-pause" : "player-play",
-              onClick: () => void setActive(shift, !shift.active),
-            },
-            {
-              label: t().deleteShift,
-              icon: "trash",
-              danger: true,
-              onClick: () =>
-                void confirmThen(
-                  { title: t().deleteShift, description: t().deleteShiftQuestion({ title: shift.title }) },
-                  `shift:${shift.id}`,
-                  del(
-                    () => apiClient.venues[":id"].templates[":resourceId"].$delete({ param: { id: id(), resourceId: shift.id } }),
-                    t().deleteShiftFailed,
-                  ),
-                  t().shiftDeleted,
-                ),
-            },
-          ]}
-        />
-      }
-    />
-  );
-  const exceptionRow = (entry: DateOverride) => (
-    <Row
-      icon={entry.kind === "open" ? "calendar-plus" : "calendar-off"}
-      lines={[day(entry.date), describe(entry)]}
-      end={
-        <Menu
-          label={`${t().editException}: ${day(entry.date)}`}
-          disabled={props.busy !== null}
-          items={[
-            { label: t().editException, icon: "pencil", onClick: () => void editException(entry) },
-            {
-              label: t().deleteException,
-              icon: "trash",
-              danger: true,
-              onClick: () =>
-                void confirmThen(
-                  { title: t().deleteException, description: t().deleteExceptionQuestion({ date: day(entry.date) }) },
-                  `exception:${entry.id}`,
-                  del(
-                    () => apiClient.venues[":id"].overrides[":resourceId"].$delete({ param: { id: id(), resourceId: entry.id } }),
-                    t().deleteExceptionFailed,
-                  ),
-                  t().exceptionDeleted,
-                ),
-            },
-          ]}
-        />
-      }
-    />
+        badge: special ? t().specialOpeningKind : t().closed,
+        tone: special ? ("app" as const) : undefined,
+        menu: exceptionMenu(entry),
+      };
+    });
+  const weekdayShort = (value: number) =>
+    new Intl.DateTimeFormat(props.locale, { weekday: "short", timeZone: "UTC" })
+      .format(new Date(Date.UTC(2026, 0, 4 + value)))
+      .replace(".", "");
+  const shiftRows = (shifts: ShiftTemplate[]): PortShift[] =>
+    shifts.map((shift) => ({
+      key: shift.id,
+      sign: shift.active ? { icon: "calendar-event", color: venue().accentColor } : { icon: "player-pause" },
+      name: shift.title,
+      day: shift.date ? formatDateKey(shift.date, props.locale, { day: "numeric", month: "numeric" }) : weekdayShort(shift.weekday),
+      time: `${shift.startTime}–${shift.endTime}`,
+      // the staffing in words, so "3–4" reads as people and not as a time
+      need: words().peopleNeeded({ count: shift.maxPeople ?? shift.minPeople, range: slotTarget(shift) }),
+      paused: shift.active ? undefined : t().paused,
+      menu: shiftMenu(shift),
+    }));
+  const columns = () => ({ shift: words().shiftColumn, when: words().whenColumn, need: words().needColumn });
+  const addButton = (label: string, run: () => unknown) => (
+    <Button icon="plus" disabled={props.busy !== null} onClick={() => void run()}>
+      {label}
+    </Button>
   );
   return (
-    <>
-      <Section
-        icon="clock"
-        title={t().regularHours}
-        count={props.settings.openingRules.length}
-        actions={[{ label: t().newHours, icon: "plus", onClick: () => void addOpening() }]}
+    <SchedulePort>
+      <SectionPort
+        title={words().openingHoursShort}
+        count={
+          props.settings.openingRules.length
+            ? words().daysCount({ count: new Set(props.settings.openingRules.map((rule) => rule.weekday)).size })
+            : undefined
+        }
+        desc={words().regularHoursHint}
+        action={addButton(words().addHoursShort, addOpening)}
       >
         <Show when={props.settings.openingRules.length > 0} fallback={<Empty icon="clock" text={t().noRegularHours} />}>
-          {/* a dense table, one line per day (identity B): the day, its hours, a note */}
-          <Table
-            label={t().regularHours}
-            rows={sortOpeningRules(props.settings.openingRules)}
-            rowKey={(rule) => rule.id}
-            phone={(rule) => ({ lines: [weekday(rule.weekday), `${rule.startTime}–${rule.endTime}${rule.note ? ` · ${rule.note}` : ""}`] })}
-            columns={[
-              {
-                title: words().dayColumn,
-                width: { min: 120, default: 160 },
-                cell: (rule) => <Text weight="strong">{weekday(rule.weekday)}</Text>,
-              },
-              { title: words().hoursColumn, width: { min: 120, default: 140 }, cell: (rule) => `${rule.startTime}–${rule.endTime}` },
-              { title: words().noteColumn, width: { min: 120, default: 240 }, drop: true, cell: (rule) => rule.note ?? "" },
-              {
-                title: "",
-                align: "end",
-                width: { min: 56, default: 56 },
-                cell: (rule) => (
-                  <Menu
-                    label={`${t().editOpening}: ${weekday(rule.weekday)}`}
-                    disabled={props.busy !== null}
-                    items={[
-                      { label: t().editOpening, icon: "pencil", onClick: () => void editOpening(rule) },
-                      {
-                        label: t().deleteOpening,
-                        icon: "trash",
-                        danger: true,
-                        onClick: () =>
-                          void confirmThen(
-                            {
-                              title: t().deleteOpening,
-                              description: t().deleteOpeningQuestion({
-                                label: `${weekday(rule.weekday)} ${rule.startTime}–${rule.endTime}`,
-                              }),
-                            },
-                            `opening:${rule.id}`,
-                            del(
-                              () =>
-                                apiClient.venues[":id"]["opening-rules"][":resourceId"].$delete({
-                                  param: { id: id(), resourceId: rule.id },
-                                }),
-                              t().deleteOpeningFailed,
-                            ),
-                            t().openingDeleted,
-                          ),
-                      },
-                    ]}
-                  />
-                ),
-              },
-            ]}
-          />
+          <WeekPort label={t().regularHours} scale={["06", "10", "14", "18", "22"]} rows={weekRows()} hints={hints()} />
         </Show>
-      </Section>
-      <Section
-        icon="calendar-exclamation"
-        title={t().exceptions}
-        summary={words().exceptionsHint}
-        count={upcoming().length}
-        actions={[{ label: t().newException, icon: "plus", onClick: () => void addException() }]}
+      </SectionPort>
+      <SectionPort
+        title={words().exceptionsShort}
+        count={upcoming().length ? String(upcoming().length) : undefined}
+        desc={words().exceptionsHint}
+        action={addButton(words().addExceptionShort, addException)}
       >
         <Show when={upcoming().length > 0} fallback={<Empty icon="calendar-check" text={t().noUpcomingExceptions} />}>
-          <List label={t().exceptions}>
-            <For each={upcoming()}>{exceptionRow}</For>
-          </List>
+          <ExceptionsPort label={t().exceptions} rows={exceptionRows(upcoming())} />
         </Show>
-      </Section>
+      </SectionPort>
       <Show when={past().length > 0}>
-        <Section icon="history" title={t().pastExceptionsTitle} count={past().length}>
-          <List label={t().pastExceptionsTitle}>
-            <For each={past()}>{exceptionRow}</For>
-          </List>
-        </Section>
+        <SectionPort title={t().pastExceptionsTitle} count={String(past().length)}>
+          <ExceptionsPort label={t().pastExceptionsTitle} rows={exceptionRows(past())} />
+        </SectionPort>
       </Show>
-      <Section
-        icon="users"
+      <SectionPort
         title={t().shifts}
-        count={weekly().length}
-        actions={[{ label: t().newShift, icon: "plus", onClick: () => void addShift() }]}
+        count={weekly().length ? String(weekly().length) : undefined}
+        desc={words().shiftsHint}
+        action={addButton(words().addShiftShort, addShift)}
       >
         <Show when={weekly().length > 0} fallback={<Empty icon="calendar-off" text={t().noShifts} />}>
-          <List label={t().shifts}>
-            <For each={WEEKDAY_ORDER.flatMap((weekdayValue) => weekly().filter((shift) => shift.weekday === weekdayValue))}>{shiftRow}</For>
-          </List>
+          <ShiftsPort
+            label={t().shifts}
+            columns={columns()}
+            rows={shiftRows(WEEKDAY_ORDER.flatMap((weekdayValue) => weekly().filter((shift) => shift.weekday === weekdayValue)))}
+          />
         </Show>
-      </Section>
+      </SectionPort>
       <Show when={oneOff().length > 0}>
-        <Section icon="calendar-star" title={t().oneOffShifts} count={oneOff().length}>
-          <List label={t().oneOffShifts}>
-            <For each={oneOff()}>{shiftRow}</For>
-          </List>
-        </Section>
+        <SectionPort title={t().oneOffShifts} count={String(oneOff().length)}>
+          <ShiftsPort label={t().oneOffShifts} columns={columns()} rows={shiftRows(oneOff())} />
+        </SectionPort>
       </Show>
-    </>
+    </SchedulePort>
   );
 }
 
