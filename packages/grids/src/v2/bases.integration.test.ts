@@ -119,8 +119,11 @@ describe("Grids v2 base directory", () => {
     expect(dressed.ok && [dressed.data.name, dressed.data.icon, dressed.data.color]).toEqual(["Lager Nord", "tool", "orange"]);
     const listed = await listBases(anna.caller);
     expect(listed.ok && listed.data.find((b) => b.id === base.data.id)).toMatchObject({ icon: "tool", color: "orange" });
-    const odd = await updateBase(base.data.id, { icon: "<svg>" }, anna.caller);
-    expect(odd.ok ? 200 : odd.error.status).toBe(400);
+    // Only icons of Cloud's catalogue: a well-formed name that draws nothing is refused like markup.
+    for (const icon of ["<svg>", "star-filled", "no-such-icon"]) {
+      const odd = await updateBase(base.data.id, { icon }, anna.caller);
+      expect(odd.ok ? 200 : odd.error.status, icon).toBe(400);
+    }
     const readerDresses = await updateBase(base.data.id, { color: "red" }, ben.caller);
     expect(readerDresses.ok ? 200 : readerDresses.error.status).toBe(403);
     const [audited] = await sql<{ n: number }[]>`

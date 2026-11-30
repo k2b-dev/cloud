@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { createAccess, deleteAccess, hasPermission, type PermissionLevel, type Principal, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
@@ -62,8 +63,12 @@ export type V2BaseListItem = Pick<V2Base, "id" | "name" | "icon" | "color" | "up
 /** The colours a base may have: the palette of `@k2b/ui` cards. */
 export const BASE_COLORS = CAPABILITY_RESOURCE_COLORS;
 export type BaseColor = (typeof BASE_COLORS)[number];
-/** A Tabler icon name (`database`, `tool`); the picker offers the allowed set, the server keeps the form. */
-export const BASE_ICON = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/**
+ * The icons a base may have: Cloud's icon catalogue (`@k2b/cloud/shared`), by Tabler name. Only these are
+ * stored, so a base's icon always draws and never stands as an empty box (#4560).
+ */
+const BASE_ICONS: ReadonlySet<string> = new Set(icons.ICON_OPTIONS.map((option) => option.id.replace(/^ti ti-/, "")));
+export const isBaseIcon = (name: string) => BASE_ICONS.has(name);
 
 /** Default page and the platform's pagination cap. */
 const PAGE = 100;
@@ -248,8 +253,7 @@ export const updateBase = async (
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   const name = input.name === undefined ? undefined : cleanName(input.name);
   if (name && !name.ok) return name;
-  if (input.icon !== undefined && (!BASE_ICON.test(input.icon) || input.icon.length > 40))
-    return fail(err.badInput("An icon is a Tabler icon name."));
+  if (input.icon !== undefined && !isBaseIcon(input.icon)) return fail(err.badInput("An icon comes from Cloud's icon catalogue."));
   if (input.color !== undefined && !BASE_COLORS.includes(input.color)) return fail(err.badInput("Unknown colour."));
   const changed = await sql.begin(async (tx): Promise<Result<void>> => {
     const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
