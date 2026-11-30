@@ -36,6 +36,13 @@ export const basesApi = {
     const response = await client[":id"].$delete({ param: { id } });
     if (!response.ok) throw failure(response, words);
   },
+  /** Adds an empty table at the base's schema `version`; 409 means the base changed since (`stale`). */
+  addTable: async (id: string, version: number, name: string, words: FailureWords & { stale: string }) => {
+    const response = await client[":id"].tables.$post({ param: { id }, json: { version, name } });
+    if (response.status === 409) throw new Error(words.stale);
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
   access: async (id: string, words: FailureWords) => {
     const response = await client[":id"].access.$get({ param: { id } });
     if (!response.ok) throw failure(response, words);

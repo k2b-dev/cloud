@@ -1,26 +1,74 @@
-import { Canvas, Icon, Menu, Pane, useLocale } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { dates } from "@k2b/stdlib";
+import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from "@k2b/ui/v2";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
 import type { BaseLink, BaseView } from "./api";
-import { frameBase } from "./frame-base";
+import CreateTableDialog from "./CreateTableDialog";
+import { frameBase, tableGroups } from "./frame-base";
 import { basesMessages } from "./messages";
 
-export type BaseHomeProps = { base: BaseView; bases: readonly BaseLink[] };
+export type BaseHomeProps = {
+  base: BaseView;
+  bases: readonly BaseLink[];
+  /** People, groups and accounts with a grant of their own: the meta line's members. */
+  members: number;
+  /** The moment the server rendered, so relative times read the same in the first HTML and in the browser. */
+  now: string;
+  /** The viewer's time zone, for "vor 12 Min." and "gestern". */
+  timeZone: string;
+  /** The address asks for a new table (`?new=table`, the sidebar's "Neu"): the dialog opens with the page. */
+  create?: boolean;
+};
+
+type Doer = BaseView["activity"][number]["by"];
+
+/** A person's face; a Code or machine account has none and shows its sign. */
+const faceOf = (doer: Doer): Person => {
+  const user = doer.kind === "user" && doer.id.startsWith("account:") ? doer.id.slice("account:".length) : undefined;
+  return {
+    name: doer.name,
+    ...(user && doer.avatarHash
+      ? { image: `/api/accounts/users/${encodeURIComponent(user)}/avatar?rev=${encodeURIComponent(doer.avatarHash)}` }
+      : {}),
+  };
+};
 
 /**
- * A base's home in Grids v2: the head and the table of places of the approved home (cloud-dev/w4-grids-home v3,
- * p-home; the markup of `styles/base-home.port.css`, as the v1 home since #4196) on the stored base of slice 4. The
- * base's directory knows its tables by name and label only: the columns of entries, new records and the last change,
- * the line of what is stuck and the last changes come with the table pages (6b) and the runs (slice 10).
+ * A base's home in Grids v2, ported from cloud-dev/w4-grids-home v3 (p-home) on the markup of
+ * `styles/base-home.port.css` as on main since #4196, with the stored base of slices 4 and 5b: the tinted head with
+ * the base's facts, its tables in their groups with entries, new since Monday and who changed them last, and the
+ * last changes as sentences beside them. What is stuck (failed runs, records waiting) joins with Code in slice 10;
+ * until then the head has no such line.
  */
 export default function BaseHome(props: BaseHomeProps) {
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
+  const [creating, setCreating] = createSignal(props.create === true && props.base.permission === "admin");
   const number = (value: number) => value.toLocaleString(locale());
+  const relative = (at: string) => dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now });
+  const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
+  const manages = () => props.base.permission === "admin";
+
+  /** Who it was: a face, or the sign of a Code or machine account. */
+  const sign = (doer: Doer, small: boolean): JSX.Element =>
+    doer.kind === "user" ? (
+      small ? (
+        <span class="gp-av18">
+          <Avatar {...faceOf(doer)} decorative />
+        </span>
+      ) : (
+        <Avatar {...faceOf(doer)} decorative />
+      )
+    ) : (
+      <span class={small ? "gp-sys gp-s18" : "gp-sys"} role="img" aria-label={doer.kind === "code" ? t().codeAccount : t().machine}>
+        <Icon name={doer.kind === "code" ? "code" : "robot"} />
+      </span>
+    );
+
   return (
     <GridsV2Frame base={frameBase(props.base, t().tables)} bases={props.bases}>
-      <Pane label={props.base.name}>
+      <Pane label={props.base.name} scrollKey={`grids-v2-home-${props.base.id}`}>
         <Canvas label={props.base.name} height="fill">
           <div class="gp-home">
             <div class="gp-ohead">
@@ -30,7 +78,7 @@ export default function BaseHome(props: BaseHomeProps) {
                 </span>
                 <div class="gp-oname">
                   <h1>{props.base.name}</h1>
-                  <p class="gp-ometa">{t().baseMeta({ tables: props.base.tables.length })}</p>
+                  <p class="gp-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
                 </div>
                 <div class="gp-acts2">
                   <Menu
@@ -43,51 +91,135 @@ export default function BaseHome(props: BaseHomeProps) {
                 </div>
               </div>
             </div>
-            <div class="gp-body gp-solo">
+            <div class="gp-body" classList={{ "gp-solo": props.base.activity.length === 0 }}>
               <div class="gp-main">
                 <Show
                   when={props.base.tables.length > 0}
                   fallback={
-                    // a new base: what a table is for; making one comes with the table pages (slice 5)
+                    // a new base: what a table is for, and the one way to make it (templates come with slice 11)
                     <div class="gp-empty">
                       <span class="gp-mark gp-m40">
                         <Icon name="table-plus" />
                       </span>
                       <h2>{t().noTableYet}</h2>
                       <p>{t().noTableText}</p>
+                      <Show when={manages()}>
+                        <div class="gp-ea">
+                          <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                            {t().table}
+                          </Button>
+                        </div>
+                      </Show>
                     </div>
                   }
                 >
                   <table class="gp-tbl" aria-label={t().tables}>
-                    <tbody>
-                      <tr class="gp-grp">
-                        <th scope="rowgroup">
-                          <b>{t().tables}</b>
-                          {number(props.base.tables.length)}
+                    <thead>
+                      <tr>
+                        <th scope="col">{t().place}</th>
+                        <th scope="col" class="gp-num">
+                          {t().entries}
                         </th>
+                        <th scope="col" class="gp-num">
+                          {t().newSinceMonday}
+                        </th>
+                        <th scope="col">{t().lastChanged}</th>
                       </tr>
-                      <For each={props.base.tables}>
-                        {(table) => (
-                          <tr>
-                            <td class="gp-place">
-                              <span class="gp-mark">
-                                <Icon name="table" />
-                              </span>
-                              <a class="gp-open" href={v2Paths.table(props.base.id, table.name)}>
-                                {table.label}
-                              </a>
-                            </td>
+                    </thead>
+                    <For each={tableGroups(props.base, t().tables)}>
+                      {(group) => (
+                        <tbody>
+                          <tr class="gp-grp">
+                            <th scope="rowgroup" colSpan={4}>
+                              <b>{group.label}</b>
+                              {number(group.tables.length)}
+                            </th>
                           </tr>
-                        )}
-                      </For>
-                    </tbody>
+                          <For each={group.tables}>
+                            {(table) => (
+                              <tr>
+                                <td class="gp-place">
+                                  <span class="gp-mark">
+                                    <Icon name="table" />
+                                  </span>
+                                  <a class="gp-open" href={v2Paths.table(props.base.id, table.name)}>
+                                    {table.label}
+                                  </a>
+                                </td>
+                                <td class="gp-num">{number(table.records)}</td>
+                                <td class="gp-num" classList={{ "gp-none": table.createdSince === undefined }}>
+                                  <Show when={table.createdSince !== undefined} fallback="–">
+                                    <span class="gp-new" classList={{ "gp-zero": table.createdSince === 0 }}>
+                                      <span class="gp-plus" aria-hidden="true">
+                                        +
+                                      </span>
+                                      {number(table.createdSince ?? 0)}
+                                    </span>
+                                  </Show>
+                                </td>
+                                {/* who changed it last, short: a face (or the sign of Code) and a time */}
+                                <td class="gp-last" classList={{ "gp-none": !table.changedAt }}>
+                                  <Show when={table.changedAt}>
+                                    {(at) => (
+                                      <span class="gp-lst">
+                                        <Show when={table.changedBy}>
+                                          {(doer) => (
+                                            <>
+                                              {sign(doer(), true)}
+                                              <span class="gp-who">{doer().name}</span>
+                                            </>
+                                          )}
+                                        </Show>
+                                        <span>{relative(at())}</span>
+                                      </span>
+                                    )}
+                                  </Show>
+                                </td>
+                              </tr>
+                            )}
+                          </For>
+                        </tbody>
+                      )}
+                    </For>
                   </table>
                 </Show>
               </div>
+              {/* the last changes as sentences: who, what, where and when */}
+              <Show when={props.base.activity.length > 0}>
+                <div class="gp-side">
+                  <section class="gp-sec" aria-labelledby="gv-recent">
+                    <h2 id="gv-recent">{t().recentlyChanged}</h2>
+                    <ol class="gp-tl">
+                      <For each={props.base.activity}>
+                        {(change) => (
+                          <li class="gp-tli">
+                            {sign(change.by, false)}
+                            <div>
+                              <p>
+                                <b>{change.by.name}</b> {t().beforeRecord({ op: change.op })}{" "}
+                                <Show when={change.op !== "delete"} fallback={t().recordNo({ record: change.record })}>
+                                  <a href={v2Paths.record(props.base.id, change.table, String(change.record))}>
+                                    {t().recordNo({ record: change.record })}
+                                  </a>
+                                </Show>
+                                <Show when={t().afterRecord({ op: change.op })}>{(after) => ` ${after()}`}</Show>
+                              </p>
+                              <small>
+                                {labelOf(change.table)} · {relative(change.at)}
+                              </small>
+                            </div>
+                          </li>
+                        )}
+                      </For>
+                    </ol>
+                  </section>
+                </div>
+              </Show>
             </div>
           </div>
         </Canvas>
       </Pane>
+      <CreateTableDialog base={props.base} open={creating()} onOpenChange={setCreating} />
     </GridsV2Frame>
   );
 }

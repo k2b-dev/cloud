@@ -1,6 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { EMPTY_BASE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
+import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
@@ -28,7 +28,14 @@ render(
       {!baseId ? (
         <FirstStart />
       ) : base && !tableId ? (
-        <BaseHome base={base} bases={SWITCHER} />
+        <BaseHome
+          base={base}
+          bases={SWITCHER}
+          members={4}
+          now={FIXTURE_NOW}
+          timeZone={FIXTURE_TIME_ZONE}
+          create={params.get("new") === "table"}
+        />
       ) : base && settingsTab ? (
         <BaseSettings base={base} bases={SWITCHER} tab={settingsTab} entries={WERKSTATT_ACCESS} />
       ) : area === "konfiguration" && config ? (
