@@ -244,6 +244,7 @@ const inlineJson = value => {
 };
 // One transport chunk, independent of file size. Pulling the next chunk advances the source.
 function fileStream(body) {
+  const encoder = new TextEncoder();
   const reader = body instanceof ReadableStream ? body.getReader() : null;
   let released = false;
   const closeReader = async () => {
@@ -265,7 +266,7 @@ function fileStream(body) {
         for (let start = 0; start < value.length;) {
           let end = Math.min(start + 16384, value.length);
           if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
-          yield new TextEncoder().encode(value.slice(start, end)); start = end;
+          yield encoder.encode(value.slice(start, end)); start = end;
         }
       })() : [value];
       for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {

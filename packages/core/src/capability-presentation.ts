@@ -60,6 +60,7 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.public": "Ob die Route anonyme Besucher ohne Benutzer annimmt.",
   "manifest.entrypoints[].route.page":
     "Ob der Checker einen erreichbaren ctx.page-Aufruf für diese Route gefunden hat; bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
   "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",

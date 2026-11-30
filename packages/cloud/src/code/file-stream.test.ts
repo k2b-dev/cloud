@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { generateCodeSdk } from "./generator";
 
-test("c.file accepts a lazy stream of text and bytes without collecting the file", async () => {
+test.each(["text", "bytes"])("c.file accepts a lazy stream without collecting the file (%s)", async (format) => {
   const sdk = generateCodeSdk([], { mode: "personal" });
-  const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime).toString("base64")}`);
+  const runtime = await import(`data:text/javascript;base64,${Buffer.from(`${sdk.runtime}\n// ${format}`).toString("base64")}`);
+  const encoder = new TextEncoder();
   let produced = 0;
   runtime.app.get("/inventory.csv", (c: { file(body: AsyncIterable<string | Uint8Array>, options: { name: string }): Response }) =>
     c.file(
@@ -11,7 +12,8 @@ test("c.file accepts a lazy stream of text and bytes without collecting the file
         yield "id;name\r\n";
         for (let i = 0; i < 100_000; i++) {
           produced++;
-          yield new TextEncoder().encode(`${i};Inventory ${i}\r\n`);
+          const row = `${i};Inventory ${i}\r\n`;
+          yield format === "text" ? row : encoder.encode(row);
         }
       })(),
       { name: "inventory.csv" },

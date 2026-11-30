@@ -414,11 +414,12 @@ test("a link to a file route saves the file under the route's name", async () =>
     const download = page.waitForEvent("download");
     await frame().click("#export");
     const saved = await download;
-    expect(saved.suggestedFilename()).toBe("orders export.csv");
+    // Native downloads use the browser's filename sanitization; WebKit replaces spaces with underscores.
+    expect(saved.suggestedFilename()).toBe(browser.browserType().name() === "webkit" ? "orders_export.csv" : "orders export.csv");
     expect(await saved.failure()).toBeNull();
-    const path = await saved.path();
-    expect(path).not.toBeNull();
-    expect((await Bun.file(path!).text()).split("\n")).toHaveLength(100_002);
+    const path = join(root, "orders-export.csv");
+    await saved.saveAs(path);
+    expect((await Bun.file(path).text()).split("\n")).toHaveLength(100_002);
     expect(state.seen.filter((request) => request.path === "/export.csv")).toHaveLength(1);
     expect(state.seen.some((request) => request.path === "/~download/export")).toBe(true);
     expect(await page.locator("iframe").first().getAttribute("title")).toBe("Export");
