@@ -265,7 +265,7 @@ cursor pattern in [Data](data.md) when the task needs more pages.
 
 ## Routes and parameters
 
-Paths have literal segments and `:name` parameters, read with
+Paths have literal segments, which may hold dots (`/export.csv`), and `:name` parameters, read with
 `c.req.param(name)`; query strings with `c.req.query(name)`.
 
 <!-- check: personal -->

@@ -125,6 +125,12 @@ export function createCodeHostingRoutes(
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
+  // A page's relative addresses resolve against its URL, as on any website: `./orders` below `/code/<id>/` stays in
+  // this Code, below `/code/<id>` it would not.
+  router.on(["GET", "HEAD"], "/code/:codeId", (c) => {
+    const url = new URL(c.req.url);
+    return c.redirect(`${url.pathname}/${url.search}`, 308);
+  });
   router.use("/code/:codeId/*", middleware.noTransform(), auth.requireRole("*"));
   router.all(
     "/code/:codeId/*",
