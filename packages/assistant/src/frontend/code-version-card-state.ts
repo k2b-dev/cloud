@@ -95,7 +95,14 @@ export function describeCodeVersionCard(input: {
   const reviewQuiet = join(quote, review?.commentCount ? c.comments({ count: review.commentCount }) : null) || summary;
   let result: CodeVersionCardModel;
 
-  if (preview.running === version) {
+  if (review?.status === "revoked") {
+    result = {
+      kind: "revoked",
+      main: c.revoked({ version }),
+      quiet: c.revokedQuiet,
+      primary: input.canAsk ? action("different", t.buildDifferently) : details,
+    };
+  } else if (preview.running === version) {
     if (!code)
       result = {
         kind: "state-unavailable",

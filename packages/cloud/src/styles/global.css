@@ -35,6 +35,7 @@
 @import "./effects.css";
 @import "./approvals.css";
 @import "./blocks.css";
+@import "./blocks-panels.port.css";
 @import "./code-page.css";
 @import "./feat-code.css";
 @import "./input.css";
@@ -427,6 +428,14 @@ solid-island {
   /* Dark: a faint top edge keeps the card apart from the dark gradient. */
   .dark .cloud-app-canvas[data-layout-authenticated] .layout-content-main {
     border-top-color: var(--k2b-border);
+  }
+  /* A page without its card (`Layout surface={false}`, the start page): its content stands on the gradient, its
+     tiles are the cards. */
+  .cloud-app-canvas[data-layout-authenticated][data-layout-plain] .layout-content-main {
+    border-top-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
   /* The room of the phone bar's search, help and app menu at its end: three 2 rem buttons, their gaps and the bar's
      edge. Set on the canvas, so the bar and the content below it read the same width. */

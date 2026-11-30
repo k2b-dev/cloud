@@ -292,6 +292,12 @@ the app's accent, and `--k2-app-ink` is its nearest tone that keeps 4.5:1 on
 the v2 surface and tint in each theme. The shell around it stays v1. Use it only on
 a page whose content is built with `@k2b/ui/v2`.
 
+`surface={false}` leaves out the content card: the page's content stands on the
+page background itself, on a signed-in phone too, where the card under the
+title row goes. Use it for a page of tiles that are cards of their own, such as
+the start page, together with `Workspace plain`; a page with lists, tables or a
+reader keeps its card.
+
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
 search, help and the app menu beside it. The content starts at the top, and the
@@ -624,6 +630,9 @@ color, and the quiet footer with the legal links, the language and the theme.
   worked out on the server. The operator then stands quietly in the footer.
 - On the phone the column starts at the top, the name is a size smaller, and
   the plate's `action` takes the full width under the name.
+- `align: "top"` starts the column at one fixed height instead of centering
+  it. Use it where a visitor moves between pages whose task grows or shrinks,
+  such as the account types of the sign-in, so the plate never moves.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside

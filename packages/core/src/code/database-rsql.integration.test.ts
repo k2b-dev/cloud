@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type CodeDatabase, CodeDatabaseRequestSchema, type CodeKv, type CodeSdkBridge, generateCodeSdk } from "@k2b/cloud/code";
 import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
 
@@ -71,6 +73,47 @@ suiteFor("rsql")("Code database adapter against released RSQL", () => {
     await expect(
       client.execute(second, { operation: "db.exec", sql: "ATTACH DATABASE ? AS other", params: [first] }),
     ).rejects.toMatchObject({ code: "code_db_sql" });
+  });
+
+  test("kv uses the same SQLite namespace, survives runtime replacement and is included in exports", async () => {
+    let instance = 0;
+    const load = async (namespace: string) => {
+      const sdk = generateCodeSdk([], { mode: "personal" });
+      const runtime: { kv: CodeKv; db: CodeDatabase; __codeSdk: { bind(bridge: CodeSdkBridge): void } } = await import(
+        `data:text/javascript;base64,${Buffer.from(`${sdk.runtime}\n// RSQL kv ${++instance}`).toString("base64")}`
+      );
+      runtime.__codeSdk.bind({
+        call: (operation, input) => client.execute(namespace, CodeDatabaseRequestSchema.parse({ ...input, operation })),
+      });
+      return runtime;
+    };
+    const { kv, db } = await load(first);
+    await kv.set("sync/position", { after: "message-1" });
+    expect(await kv.get<{ after: string }>("sync/position")).toEqual({ after: "message-1" });
+    expect(await db.query("SELECT key FROM code_kv")).toEqual([{ key: "sync/position" }]);
+    expect(await (await load(first)).kv.get<{ after: string }>("sync/position")).toEqual({ after: "message-1" });
+    expect(await (await load(second)).kv.get("sync/position")).toBeUndefined();
+    expect(await kv.list("sync/")).toEqual(["sync/position"]);
+    const snapshot = new Uint8Array(await (await client.export(first, quota)).arrayBuffer());
+    // The exported snapshot contains the helper's ordinary table, including its durable row.
+    const exported = Database.deserialize(snapshot);
+    try {
+      expect(exported.query("SELECT key, value FROM code_kv").all()).toEqual([
+        { key: "sync/position", value: JSON.stringify({ after: "message-1" }) },
+      ]);
+    } finally {
+      exported.close();
+    }
+    await kv.set("sync/second", { after: "message-2" });
+    expect(await kv.list("sync/", { limit: 1 })).toEqual(["sync/position"]);
+    expect(await kv.list("sync/", { limit: 1, after: "sync/position" })).toEqual(["sync/second"]);
+    await kv.set("sync/\u{10FFFF}", true);
+    await kv.set("sync/\u{10FFFF}/nested", true);
+    expect(await kv.list("sync/\u{10FFFF}")).toEqual(["sync/\u{10FFFF}", "sync/\u{10FFFF}/nested"]);
+    expect(await kv.list("absent/")).toEqual([]);
+    expect(await kv.list("sync/", { after: "zzz" })).toEqual([]);
+    await kv.delete("sync/position");
+    expect(await kv.get("sync/position")).toBeUndefined();
   });
 
   test("RSQL enforces storage quota and the adapter bounds result bytes and statement time", async () => {
