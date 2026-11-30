@@ -150,7 +150,9 @@ for (const state of ["usual", "worst"] as const)
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // no head (head rule): the purpose leads the content, and the place search is one link away
         expect(await page.getByRole("link", { name: "Ortssuche einrichten", exact: true }).getAttribute("href")).toBe("/admin/base/places");
-        expect(await page.getByRole("spinbutton", { name: "Vorhersage wiederverwenden" }).inputValue()).toBe(state === "usual" ? "30" : "1440");
+        expect(await page.getByRole("spinbutton", { name: "Vorhersage wiederverwenden" }).inputValue()).toBe(
+          state === "usual" ? "30" : "1440",
+        );
         if (state === "worst") await page.getByText("Der gespeicherte Wert ist hier nicht lesbar. Speichern ersetzt ihn.").waitFor();
         if (shots) {
           mkdirSync(shots, { recursive: true });

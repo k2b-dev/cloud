@@ -1,7 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { readSettingsError } from "@k2b/ui";
 import { Canvas, createDraft, Input, type NavProps, Notice, Pane, Text, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, type JSX, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
 
@@ -21,24 +21,6 @@ export type WeatherAdminProps = {
   /** `unreadable[key]` marks a stored value this application cannot read; `initial` then holds the value in use. */
   unreadable: Partial<Record<Key, boolean>>;
 };
-
-/** One setting row of the mockup: its name and one-line hint on the left, the control at a fixed width on the right. */
-const Row = (props: { label: string; hint: JSX.Element; error?: string; children: JSX.Element }) => (
-  <div class="wx-ad-row">
-    <div class="wx-ad-name">
-      <b>{props.label}</b>
-      <p>{props.hint}</p>
-    </div>
-    <div class="wx-ad-value">
-      {props.children}
-      <Show when={props.error}>
-        <p class="wx-ad-error" role="alert">
-          {props.error}
-        </p>
-      </Show>
-    </div>
-  </div>
-);
 
 /**
  * `/admin/weather` on @k2b/ui v2: the place widgets fall back to and how long a forecast is reused, as setting rows.
@@ -95,53 +77,77 @@ export default function WeatherAdmin(props: WeatherAdminProps) {
             <section class="wx-ad-sec" aria-labelledby="wx-ad-location">
               <h3 id="wx-ad-location">{t().defaultLocation}</h3>
               <p class="wx-ad-lead">{t().defaultLocationDescription}</p>
-              <Row
-                label={t().coordinates}
-                hint={hint(["weather.default_lat", "weather.default_lon"], t().coordinatesHint)}
-                error={error(["weather.default_lat", "weather.default_lon"])}
-              >
-                <div class="wx-ad-pair">
-                  <Input
-                    name="weather.default_lat"
-                    label={t().latitude}
-                    inputMode="decimal"
-                    value={draft.value()["weather.default_lat"]}
-                    placeholder={t().latitude}
-                    onInput={(value) => set("weather.default_lat", value)}
-                  />
-                  <Input
-                    name="weather.default_lon"
-                    label={t().longitude}
-                    inputMode="decimal"
-                    value={draft.value()["weather.default_lon"]}
-                    placeholder={t().longitude}
-                    onInput={(value) => set("weather.default_lon", value)}
-                  />
+              <div class="wx-ad-row">
+                <div class="wx-ad-name">
+                  <b>{t().coordinates}</b>
+                  <p>{hint(["weather.default_lat", "weather.default_lon"], t().coordinatesHint)}</p>
                 </div>
-              </Row>
-              <Row label={t().locationSearch} hint={t().locationSearchHint}>
-                <Text href="/admin/base/places">{t().locationSearchOpen}</Text>
-              </Row>
+                <div class="wx-ad-value">
+                  <div class="wx-ad-pair">
+                    <Input
+                      name="weather.default_lat"
+                      label={t().latitude}
+                      inputMode="decimal"
+                      value={draft.value()["weather.default_lat"]}
+                      placeholder={t().latitude}
+                      onInput={(value) => set("weather.default_lat", value)}
+                    />
+                    <Input
+                      name="weather.default_lon"
+                      label={t().longitude}
+                      inputMode="decimal"
+                      value={draft.value()["weather.default_lon"]}
+                      placeholder={t().longitude}
+                      onInput={(value) => set("weather.default_lon", value)}
+                    />
+                  </div>
+                  <Show when={error(["weather.default_lat", "weather.default_lon"])}>
+                    {(message) => (
+                      <p class="wx-ad-error" role="alert">
+                        {message()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
+              </div>
+              <div class="wx-ad-row">
+                <div class="wx-ad-name">
+                  <b>{t().locationSearch}</b>
+                  <p>{t().locationSearchHint}</p>
+                </div>
+                <div class="wx-ad-value">
+                  <Text href="/admin/base/places">{t().locationSearchOpen}</Text>
+                </div>
+              </div>
             </section>
             <section class="wx-ad-sec" aria-labelledby="wx-ad-refresh">
               <h3 id="wx-ad-refresh">{t().refresh}</h3>
               <p class="wx-ad-lead">{t().forecastSource}</p>
-              <Row
-                label={t().cacheMinutes}
-                hint={hint(["weather.cache_minutes"], t().cacheMinutesDescription)}
-                error={error(["weather.cache_minutes"])}
-              >
-                <Input
-                  name="weather.cache_minutes"
-                  label={t().cacheMinutes}
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={draft.value()["weather.cache_minutes"]}
-                  onInput={(value) => set("weather.cache_minutes", value)}
-                  end={<Text muted>{t().minutes}</Text>}
-                />
-              </Row>
+              <div class="wx-ad-row">
+                <div class="wx-ad-name">
+                  <b>{t().cacheMinutes}</b>
+                  <p>{hint(["weather.cache_minutes"], t().cacheMinutesDescription)}</p>
+                </div>
+                <div class="wx-ad-value">
+                  <Input
+                    name="weather.cache_minutes"
+                    label={t().cacheMinutes}
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={draft.value()["weather.cache_minutes"]}
+                    onInput={(value) => set("weather.cache_minutes", value)}
+                    end={<Text muted>{t().minutes}</Text>}
+                  />
+                  <Show when={error(["weather.cache_minutes"])}>
+                    {(message) => (
+                      <p class="wx-ad-error" role="alert">
+                        {message()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
+              </div>
             </section>
           </div>
         </Canvas>

@@ -92,7 +92,13 @@ const worst: AdminSpaceRow[] = [
     openItems: 123456,
   },
   { ...usual[1]!, name: "倉庫管理システム · 東京営業所", description: "在庫と出荷" },
-  { ...usual[2]!, name: "X", description: null, access: [{ kind: "authenticated", id: null, name: "", avatarHash: null }], permissionCount: 1 },
+  {
+    ...usual[2]!,
+    name: "X",
+    description: null,
+    access: [{ kind: "authenticated", id: null, name: "", avatarHash: null }],
+    permissionCount: 1,
+  },
   ...usual.slice(3),
 ];
 /** The open Werkstatt beside the list: facts, who has access, who writes. */
@@ -123,7 +129,18 @@ const states: Record<string, (nav: AdminSpacesScreenProps["nav"]) => AdminSpaces
   open: (nav) => ({ ...base(nav, usual), detail }),
   nobody: (nav) => ({
     ...base(nav, usual),
-    detail: { ...detail, id: usual[1]!.id, name: "Altes Lager", description: null, color: "#b45309", access: [], accessTotal: 0, writers: [], changes: 0, lastChangeAt: "2026-04-28T09:00:00.000Z" },
+    detail: {
+      ...detail,
+      id: usual[1]!.id,
+      name: "Altes Lager",
+      description: null,
+      color: "#b45309",
+      access: [],
+      accessTotal: 0,
+      writers: [],
+      changes: 0,
+      lastChangeAt: "2026-04-28T09:00:00.000Z",
+    },
   }),
   worst: (nav) => ({ ...base(nav, worst), page: 3, pages: 14, summary: { total: 1384, orphaned: 213, active: 1001 } }),
   empty: (nav) => ({ ...base(nav, []), search: "Lagerhalle", summary: { total: 0, orphaned: 0, active: 0 } }),
@@ -227,12 +244,24 @@ for (const state of ["usual", "open", "nobody", "worst", "empty"] as const)
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // the views stand in the head with their counts; the table never scrolls sideways
         // (on the phone an open Space is a page of its own, without the list's head)
-        if (!phone || !state.match(/open|nobody/)) expect(await page.getByRole("link", { name: /Ohne Zugriff/ }).first().isVisible()).toBe(true);
-        const sideways = await page.locator(".sp-admin").first().evaluate((element) => element.scrollWidth - element.clientWidth);
+        if (!phone || !state.match(/open|nobody/))
+          await page
+            .getByRole("link", { name: /Ohne Zugriff/ })
+            .first()
+            .waitFor({ state: "visible" });
+        const sideways = await page
+          .locator(".sp-admin")
+          .first()
+          .evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(sideways).toBeLessThanOrEqual(0);
         if (state === "usual") {
           // nobody can reach "Altes Lager": the row says so in red words, not only a colour
-          await page.getByRole("row", { name: /Altes Lager/ }).getByText("niemand").filter({ visible: true }).first().waitFor();
+          await page
+            .getByRole("row", { name: /Altes Lager/ })
+            .getByText("niemand")
+            .filter({ visible: true })
+            .first()
+            .waitFor();
           // each row's deeds sit behind its menu, named for the Space, shown on hover and focus only
           const menu = page.getByRole("button", { name: "Aktionen für Werkstatt" });
           // (on the phone the deeds live in the open Space, a tap away)
@@ -243,15 +272,18 @@ for (const state of ["usual", "open", "nobody", "worst", "empty"] as const)
             await page.waitForFunction(() => getComputedStyle(document.querySelector(".sp-ad-row .sp-ad-act")!).opacity === "1");
           }
           // the three views with their counts; the row opens the Space beside the list
-          expect(await page.getByRole("link", { name: /Unverändert seit 30 Tagen/ }).first().isVisible()).toBe(true);
+          await page
+            .getByRole("link", { name: /Unverändert seit 30 Tagen/ })
+            .first()
+            .waitFor({ state: "visible" });
           expect(await page.getByRole("link", { name: "Werkstatt", exact: true }).getAttribute("href")).toBe("/admin/spaces?open=sp0000");
         }
         if (state === "empty") await page.getByText("Kein Space heißt wie „Lagerhalle“.").waitFor();
         if (state === "open") {
           // the open Space: its facts, who has access with the way to the permissions, who writes; × closes it
           await page.getByText("214 in 30 Tagen").waitFor();
-          expect(await page.getByRole("heading", { name: /Zugriff/ }).isVisible()).toBe(true);
-          expect(await page.getByRole("heading", { name: /Wer schreibt/ }).isVisible()).toBe(true);
+          await page.getByRole("heading", { name: /Zugriff/ }).waitFor({ state: "visible" });
+          await page.getByRole("heading", { name: /Wer schreibt/ }).waitFor({ state: "visible" });
           expect(await page.getByRole("link", { name: "Schließen" }).getAttribute("href")).toBe("/admin/spaces");
         }
         if (state === "nobody") await page.getByRole("alert").getByText("Niemand hat Zugriff").waitFor();
