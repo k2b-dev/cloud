@@ -49,7 +49,7 @@ app.get("/", async c => {
       <section class="section">
         <div class="row">
           <label class="field"><span>Quick filter</span><input id="quick" type="search" placeholder="Filter these rows"></label>
-          <a class="btn" href="./export?q=${encodeURIComponent(query)}">Export CSV</a>
+          <a class="btn" href="./open-tasks.csv?q=${encodeURIComponent(query)}">Export CSV</a>
         </div>
         ${rows.length === 0
           ? html`<p class="muted">No open task matches.</p>`
@@ -69,7 +69,7 @@ app.get("/", async c => {
   `;
 });
 
-app.get("/export", async c => {
+app.get("/open-tasks.csv", async c => {
   const { rows } = await openTasks((c.req.query("q") ?? "").trim().slice(0, 100));
   // A cell a spreadsheet would read as a formula starts with an apostrophe.
   const cell = (value: string) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;

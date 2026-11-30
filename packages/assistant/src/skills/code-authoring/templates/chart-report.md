@@ -74,14 +74,14 @@ app.get("/", async () => {
                 <thead><tr><th>Week of</th><th class="num">Created</th></tr></thead>
                 <tbody>${rows.map(row => html`<tr><td>${row.week}</td><td class="num">${row.created}</td></tr>`)}</tbody>
               </table>
-              <p><a class="btn" href="./per-week">Export CSV</a></p>
+              <p><a class="btn" href="./tasks-per-week.csv">Export CSV</a></p>
             </section>
           </div>`}
     </main>
   `;
 });
 
-app.get("/per-week", async c => {
+app.get("/tasks-per-week.csv", async c => {
   const { rows } = await perWeek();
   return c.file(["Week of,Created", ...rows.map(row => `${row.week},${row.created}`)].join("\r\n"), { name: "tasks-per-week.csv", type: "text/csv" });
 });
