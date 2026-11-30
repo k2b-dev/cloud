@@ -648,6 +648,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
+  Changes that are not fields of one form (a list of grants saved as a
+  whole) pass `changes={{ count, discard, save }}` instead of `draft` and
+  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
+  card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
@@ -934,7 +939,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,
-  `disabled`, `meta` (a quiet hint at the end, such as a key), `checked`
+  `disabled`, `meta` (a quiet hint at the end, such as a key), `description`
+  (one quiet sentence under the words, such as what a level of access allows or
+  why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none

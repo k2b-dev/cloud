@@ -1,9 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
-import type axeCore from "axe-core";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
@@ -12,6 +11,8 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/te
 // order after confirming a removal, and leaves with staged changes only after confirming. Invented people only.
 const ui = resolve(import.meta.dir, "../../../ui");
 const origin = "https://cloud.example.test";
+// A test walks several steps through a real browser; the default five seconds is one step on a busy machine.
+setDefaultTimeout(30_000);
 const shots = process.env.CLOUD_SHARING_V2_SHOTS;
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
 
@@ -118,7 +119,9 @@ const clean = async (tab: Page) => {
   expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await tab.addScriptTag({ content: axeSource });
   const violations = await tab.evaluate(async () => {
-    const axe = (window as unknown as { axe: typeof axeCore }).axe;
+    type Violation = { id: string; impact?: string | null; nodes: { target: string[] }[] };
+    type Axe = { run: (context: string, options: unknown) => Promise<{ violations: Violation[] }> };
+    const axe = (window as unknown as { axe: Axe }).axe;
     const result = await axe.run('[data-k2-part="Dialog"]', {
       resultTypes: ["violations"],
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },

@@ -476,7 +476,8 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               search("");
             }
           }}
-          end={levelChooser()}
+          // one level offered (such as Use of a template) needs no choice beside the field
+          end={addLevels().length > 1 ? levelChooser() : undefined}
         />
       </Show>
 
