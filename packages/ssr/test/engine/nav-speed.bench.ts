@@ -37,7 +37,7 @@ writeFileSync(
   `import { onMount, onCleanup } from "solid-js";
   import { installPageSwap } from ${navPath};
   export default function Rail(props) {
-    onMount(() => { onCleanup(installPageSwap(${values.prefetch ? "{ prefetch: true }" : "{}"})); document.documentElement.dataset.ready = "yes"; });
+    onMount(() => { onCleanup(installPageSwap(${values.prefetch ? '{ prefetch: { generationCookie: "sg" } }' : "{}"})); document.documentElement.dataset.ready = "yes"; });
     return <nav>{props.links.map((href) => <a href={href}>{href}</a>)}</nav>;
   }`,
 );
@@ -96,7 +96,14 @@ const server = Bun.serve({
       });
     }
     if (delay) await Bun.sleep(delay);
-    return new Response(page(url.pathname), { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
+    const generation = request.headers.get("cookie")?.match(/(?:^|;\s*)sg=([^;]+)/)?.[1];
+    return new Response(page(url.pathname), {
+      headers: {
+        "content-type": "text/html",
+        "cache-control": "private, no-store",
+        ...(generation ? { "Nav-Generation": generation } : {}),
+      },
+    });
   },
 });
 const origin = `http://127.0.0.1:${server.port}`;
@@ -143,6 +150,9 @@ try {
     });
   });
   await tab.goto(`${origin}/app/p0`);
+  await tab.evaluate(() => {
+    document.cookie = "sg=bench; path=/";
+  });
   await tab.waitForFunction(() => document.documentElement.dataset.ready === "yes");
   const steps: Record<string, number[]> = {};
   for (let run = 0; run < runs; run++) {

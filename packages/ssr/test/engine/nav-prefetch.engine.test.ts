@@ -42,9 +42,9 @@ beforeAll(async () => {
   writeFileSync(
     rail,
     `import { onMount, onCleanup } from "solid-js";
-    import { announceSessionChange, installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
+    import { installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
     export default function Rail() {
-      onMount(() => { onCleanup(installPageSwap({ prefetch: true })); document.documentElement.dataset.ready = "yes"; });
+      onMount(() => { onCleanup(installPageSwap({ prefetch: { generationCookie: "sg" } })); document.documentElement.dataset.ready = "yes"; });
       return <nav>
         <a id="b" href="/app/b">b</a><a id="c" href="/app/c">c</a>
         <a id="off" href="/app/off" data-nav-prefetch="off">off</a>
@@ -56,7 +56,6 @@ beforeAll(async () => {
         <a id="outside" href="/outside">outside</a>
         <a id="self" href="/app/a">self</a>
         <Link id="owned" href="/app/owned" onNavigate={(nav) => nav.push()}>owned</Link>
-        <button id="session" onClick={() => announceSessionChange()}>session</button>
       </nav>;
     }`,
   );
@@ -87,7 +86,11 @@ beforeAll(async () => {
         held.add(resolve);
         await promise;
       }
-      return new Response(html(label, seenRevision), { headers: { "content-type": "text/html" } });
+      // The page names the session generation it was rendered under: the one its request carried.
+      const generation = request.headers.get("cookie")?.match(/(?:^|;\s*)sg=([^;]+)/)?.[1];
+      return new Response(html(label, seenRevision), {
+        headers: { "content-type": "text/html", ...(generation ? { "Nav-Generation": generation } : {}) },
+      });
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
@@ -110,9 +113,15 @@ afterAll(async () => {
     }
   }
 });
-const open = async (page: Page) => {
+/** The browser's session generation cookie, as the server sets it with a session; `null` signs out without one. */
+const generation = (page: Page, value: string | null) =>
+  page.evaluate((next) => {
+    document.cookie = next === null ? "sg=; path=/; max-age=0" : `sg=${next}; path=/`;
+  }, value);
+const open = async (page: Page, sessionGeneration: string | null = "A") => {
   page.setDefaultTimeout(10_000);
   await page.goto(`${origin}/app/a`);
+  await generation(page, sessionGeneration);
   await page.waitForFunction(() => document.documentElement.dataset.ready === "yes" && document.querySelector("[data-mounted]") !== null);
   seen = [];
 };
@@ -230,7 +239,7 @@ test(`${browserName}: a write while the taken early answer still loads makes the
   }
 });
 
-test(`${browserName}: a session change announced in another tab makes the click fetch the page again`, async () => {
+test(`${browserName}: a page fetched under one session generation is never shown after another tab changed it`, async () => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -242,9 +251,27 @@ test(`${browserName}: a session change announced in another tab makes the click 
     const pressed = early(page, "/app/b");
     await page.mouse.down();
     await pressed;
-    await other.click("#session");
+    // Another tab signs in as someone else: the server's Set-Cookie moves the shared generation on.
+    await generation(other, "B");
     await page.mouse.up();
     releaseHeld();
+    await shows(page, "b r0");
+    expect(seen.map((request) => request.prefetch)).toEqual([true, false]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: without a session generation cookie an early answer is never shown`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page, null);
+    await page.hover("#b");
+    const pressed = early(page, "/app/b");
+    await page.mouse.down();
+    await pressed;
+    await page.mouse.up();
     await shows(page, "b r0");
     expect(seen.map((request) => request.prefetch)).toEqual([true, false]);
   } finally {

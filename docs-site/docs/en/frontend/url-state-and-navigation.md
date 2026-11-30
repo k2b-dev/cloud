@@ -324,7 +324,7 @@ milliseconds. Past it, the swap gives up and loads the document, so a hanging
 request never leaves the old page pending. Without `timeout` there is no
 limit.
 
-`installPageSwap({ prefetch: true })` starts a link's request when a mouse,
+`installPageSwap({ prefetch: { generationCookie } })` starts a link's request when a mouse,
 pen, or finger presses it, instead of at the click that follows. The press
 lasts about 100 ms with a mouse and longer with a finger, and the server works
 during that time. Only the click of that press uses the answer, at most 2
@@ -348,27 +348,32 @@ early request:
   with an `onNavigate` handler, because the island owns their click;
 - on data saver or 2G connections.
 
-A state change drops the early request, also when the click has already taken
-it and it is still loading. The swap then fetches the page again. These count
-as state changes:
+The server anchors the session. Each answer names the session generation it
+was rendered under in its `Nav-Generation` header. The swap reads the cookie
+`generationCookie` from `document.cookie` right before it commits and shows an
+early answer only when both are equal. The server gives that cookie a new value
+whenever the browser's session changes: sign-in, sign-out, renewal, or an
+account switch. That covers every way to change the session, form posts and
+other tabs included, because the cookie changes together with the session
+cookie. An answer without the header, or a browser without the cookie, never
+commits an early answer.
+
+A state change in this tab also drops the early request, even when the click
+has already taken it and it is still loading:
 
 - a `fetch()` or `XMLHttpRequest` with a method other than GET, HEAD, or
   OPTIONS, when it starts and when it ends;
 - a form submission;
-- a page restored from the back-forward cache;
-- `announceSessionChange()` in any tab of the origin.
+- a page restored from the back-forward cache.
 
-Call `announceSessionChange()` around every change of the session: sign-in,
-sign-out, account switch, and renewal. Also put the session into the
-`data-nav-shell` signature, so that a page fetched under another session never
-commits: the swap loads it as a document instead. An access right revoked
-between the press and the click, about 100 ms, races the early request exactly
-as it races any navigation already on its way: the server answered while the
-right still held. An early request sends the header `Purpose: prefetch`, so
-servers can count early requests. A route that must not do work before the
-click answers it with an error status; the click then loads the document. Give
-an in-scope link whose GET request changes something `data-nav-prefetch="off"`,
-or better make that change a POST.
+Whenever an early answer is not shown, the swap fetches the page again. An
+access right revoked between the press and the click, about 100 ms, races the
+early request exactly as it races any navigation already on its way: the
+server answered while the right still held. An early request sends the header
+`Purpose: prefetch`, so servers can count early requests. A route that must
+not do work before the click answers it with an error status; the click then
+loads the document. Give an in-scope link whose GET request changes something
+`data-nav-prefetch="off"`, or better make that change a POST.
 
 Right before such a document load, `window` receives `ssr:nav-fallback` with
 `detail: { reason, url, status? }`. `reason` is a stable code: `network`,
@@ -438,14 +443,12 @@ and the page's shell data and Help ids. Regular and full-page layouts can
 swap between each other.
 
 Cloud starts the request of a swapping link when it is pressed, as described
-for [`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages), and
-carries the browser session in the shell signature. Every sign-in, sign-out,
-account switch, and renewal request announces the change when it starts and
-when its answer arrives, before the page that sent it navigates. As a fallback,
-every page also compares its session with the last one this browser showed. A
-session change anywhere therefore drops the early requests of every tab. A
-press without a
-click, such as a touch that becomes a scroll, costs the server one page render.
+for [`installPageSwap({ prefetch })`](#swap-server-rendered-pages), with the
+[session generation cookie](/en/docs/identity/authentication#browser-sessions)
+`cloud_sg`. Every SSR page sends the generation it was rendered under as
+`Nav-Generation`, and the browser session is also part of the shell signature.
+A press without a click, such as a touch that becomes a scroll, costs the
+server one page render.
 In these apps `refreshCurrentPath()` is the
 [soft refresh](#swap-server-rendered-pages): show a change with it instead of a
 page swap of the current URL. While unsaved work defers it, the shell shows

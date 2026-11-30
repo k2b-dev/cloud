@@ -74,8 +74,9 @@ build, mount runtime, or adapters reaches every application: also run the
   An early request (`src/nav-prefetch.ts`) is the click's own request,
   started at the press; never a cache filled on hover or focus, which would
   show a page without the server's check at the click. A state change
-  (write, form submission, bfcache return, session announcement) makes it
-  stale until the commit, and the swap fetches again.
+  (write, form submission, bfcache return) makes it stale until the commit,
+  and so does a `Nav-Generation` header that differs from the host's
+  generation cookie (or is missing); the swap then fetches again.
   A soft refresh (`refreshCurrentPath()` in scope) updates the column in
   place. `data-key` gives records their identity; state and typed text never
   cross it. A dry run checks every node the refresh would remove, replace or

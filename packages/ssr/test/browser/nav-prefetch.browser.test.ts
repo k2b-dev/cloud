@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, beforeEach, expect, jest, spyOn, test } from "bun:test";
-import { announceSessionChange, installPrefetch, PREFETCH_TTL_MS, type Prefetcher, SESSION_CHANNEL } from "../../src/nav-prefetch";
+import { installPrefetch, type LoadedPage, PREFETCH_TTL_MS, type Prefetcher, type TakenPage } from "../../src/nav-prefetch";
 
 type Request = { url: string; headers: Headers; signal: AbortSignal; resolve: (response: Response) => void };
 let requests: Request[] = [];
 let answer: "now" | "held" = "now";
+/** The session generation the test server renders pages under; undefined sends no header. */
+let rendered: string | undefined = "g1";
 const page = (label: string) =>
   new Response(`<!doctype html><title>${label}</title><main data-nav-root><h1>${label}</h1></main>`, {
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { "content-type": "text/html; charset=utf-8", ...(rendered ? { "Nav-Generation": rendered } : {}) },
   });
 let prefetcher: Prefetcher;
 
@@ -32,7 +34,10 @@ beforeEach(() => {
   prefetcher = installPrefetch(
     (anchor) => (anchor.hasAttribute("data-skip") ? undefined : { url: new URL(anchor.href), scope: "/app" }),
     () => true,
+    "sg",
   );
+  rendered = "g1";
+  document.cookie = "sg=g1; path=/";
 });
 afterEach(() => {
   prefetcher.uninstall();
@@ -56,6 +61,12 @@ const links = new Map<string, HTMLAnchorElement>();
 const take = (path: string, scope = "/app", anchor = links.get(path.split("#")[0]!)!) =>
   prefetcher.take(anchor, new URL(path, location.href).href, scope);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Whether the swap would refuse this taken answer at its commit. */
+const stale = async (taken: TakenPage | undefined): Promise<boolean | undefined> => {
+  if (!taken) return undefined;
+  const loaded: LoadedPage = await taken.page;
+  return taken.stale(loaded);
+};
 
 test("a press starts the click's request at once with a purpose header, and only that click takes it, once", async () => {
   press(link("/app/a"));
@@ -64,7 +75,7 @@ test("a press starts the click's request at once with a purpose header, and only
   expect(requests[0]!.headers.get("accept")).toBe("text/html");
   const taken = take("/app/a#part");
   expect((await taken?.page)?.text).toContain("<h1>/app/a</h1>");
-  expect(taken?.stale()).toBe(false);
+  expect(await stale(taken)).toBe(false);
   expect(take("/app/a")).toBeUndefined();
 });
 
@@ -108,7 +119,7 @@ test("an early request older than its lifetime is not used", async () => {
 test("a write before the click drops the early request; one after the take marks the taken answer stale", async () => {
   press(link("/app/a"));
   await fetch("/api/read");
-  expect(take("/app/a")?.stale()).toBe(false);
+  expect(await stale(take("/app/a"))).toBe(false);
 
   answer = "held";
   press(link("/app/b"));
@@ -122,10 +133,10 @@ test("a write before the click drops the early request; one after the take marks
   answer = "now";
   press(link("/app/c"));
   const taken = take("/app/c")!;
-  expect(taken.stale()).toBe(false);
+  expect(await stale(taken)).toBe(false);
   answer = "held";
   const later = fetch("/api/later", { method: "PATCH" });
-  expect(taken.stale()).toBe(true);
+  expect(await stale(taken)).toBe(true);
   requests.at(-1)!.resolve(new Response("{}"));
   await later;
 });
@@ -135,7 +146,7 @@ test("form submissions and XMLHttpRequest writes drop the early request; reads k
   const read = new XMLHttpRequest();
   read.open("GET", "/api/read");
   read.send();
-  expect(take("/app/a")?.stale()).toBe(false);
+  expect(await stale(take("/app/a"))).toBe(false);
 
   press(link("/app/b"));
   const form = document.createElement("form");
@@ -150,26 +161,25 @@ test("form submissions and XMLHttpRequest writes drop the early request; reads k
   expect(take("/app/c")).toBeUndefined();
 });
 
-test("a session change in this or another tab drops the early request and marks a taken one stale", async () => {
+test("an answer from another session generation, or one without any, is never committed", async () => {
   press(link("/app/a"));
-  announceSessionChange();
-  expect(take("/app/a")).toBeUndefined();
+  const current = take("/app/a")!;
+  expect(await stale(current)).toBe(false);
 
+  // Another tab signed in or out: the server's Set-Cookie changed the shared cookie.
   press(link("/app/b"));
-  const taken = take("/app/b")!;
-  const other = new BroadcastChannel(SESSION_CHANNEL);
-  const arrived = new Promise<void>((resolve) => {
-    const listener = new BroadcastChannel(SESSION_CHANNEL);
-    listener.onmessage = () => {
-      listener.close();
-      resolve();
-    };
-  });
-  other.postMessage("session");
-  other.close();
-  await arrived;
-  await settle();
-  expect(taken.stale()).toBe(true);
+  const before = take("/app/b")!;
+  document.cookie = "sg=g2; path=/";
+  expect(await stale(before)).toBe(true);
+
+  // A server that names no generation, or a browser without the cookie, never commits an early answer.
+  rendered = undefined;
+  press(link("/app/c"));
+  expect(await stale(take("/app/c"))).toBe(true);
+  rendered = "g2";
+  document.cookie = "sg=; path=/; max-age=0";
+  press(link("/app/d"));
+  expect(await stale(take("/app/d"))).toBe(true);
 });
 
 test("a page restored from the back-forward cache drops the early request", () => {
@@ -181,7 +191,7 @@ test("a page restored from the back-forward cache drops the early request", () =
   expect(take("/app/a")).toBeUndefined();
 });
 
-test("a press with a modifier key starts nothing, and only the pressed link's own activation takes the request", () => {
+test("a press with a modifier key starts nothing, and only the pressed link's own activation takes the request", async () => {
   for (const modifier of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) press(link("/app/new-tab"), { [modifier]: true });
   press(link("/app/middle"), { button: 1, pointerType: "mouse" });
   expect(requests).toEqual([]);
@@ -192,7 +202,7 @@ test("a press with a modifier key starts nothing, and only the pressed link's ow
   expect(take("/app/same", "/app", link("/app/same"))).toBeUndefined();
   expect(requests[0]!.signal.aborted).toBe(true);
   press(pressed);
-  expect(take("/app/same", "/app", pressed)?.stale()).toBe(false);
+  expect(await stale(take("/app/same", "/app", pressed))).toBe(false);
 });
 
 test("an abandoned press frees its request when its time is up, without waiting for another press", async () => {

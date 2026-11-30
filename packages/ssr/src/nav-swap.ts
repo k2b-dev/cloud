@@ -365,9 +365,10 @@ export type PageSwapOptions = {
   timeout?: number;
   /**
    * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
-   * duration for the server. Only the click of that press uses the answer. Off by default.
+   * duration for the server. Only the click of that press uses the answer, and only while `generationCookie` still
+   * holds the session generation the answer names in its `Nav-Generation` header. Off by default.
    */
-  prefetch?: boolean;
+  prefetch?: { generationCookie: string };
 };
 
 /**
@@ -821,7 +822,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
     return { url, scope: context.scope };
   };
-  if (options.prefetch) state.prefetch = installPrefetch(prefetchTarget, inScope);
+  if (options.prefetch) state.prefetch = installPrefetch(prefetchTarget, inScope, options.prefetch.generationCookie);
   shared[swapKey] = state;
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
@@ -953,7 +954,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     if (!active()) return;
-    if (prefetched?.stale()) return restart();
+    if (prefetched?.stale(page)) return restart();
     finalUrl = new URL(page.url);
     const rejected: SwapFallbackReason | undefined =
       page.status !== 200
@@ -1010,7 +1011,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       }
       if (!active()) return;
     }
-    if (prefetched?.stale()) return restart();
+    if (prefetched?.stale(page)) return restart();
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {
