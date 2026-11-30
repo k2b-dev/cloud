@@ -227,7 +227,7 @@ requests the change again. Cloud never queues the blocked destination or
 discards work automatically. `openPanel()` still returns whether the opening
 request was accepted; `true` does not mean that a guarded switch completed.
 
-Keep normal draft persistence and native `beforeunload` protection as well.
+Keep normal draft persistence and protect unsaved input with `protectUnsavedInput()` from `@k2b/ssr/nav` as well, which also lets the browser ask before a document load.
 The guard cannot prevent hard navigation, closing a tab, browser termination,
 or a security-driven removal. Native unload prompts are browser best effort.
 Context withdrawal takes effect immediately and cannot be vetoed.

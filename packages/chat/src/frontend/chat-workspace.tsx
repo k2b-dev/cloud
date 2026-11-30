@@ -6,7 +6,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { CloudResourcePickerOptions } from "@k2b/cloud/browser/resource-picker";
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { Link, type LinkNavigateEvent, listenPopState, navigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, listenPopState, navigate, protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import {
@@ -2358,14 +2358,12 @@ export function ChatWorkspaceView(
     outbox = box;
     onCleanup(onPanelBeforeLeave(() => !box.unsent() && unsavedDrafts.size === 0 && !dialogCore.isOpen() && pendingSends === 0));
     setComposerReady(true);
-    const leave = (event: BeforeUnloadEvent) => {
-      if (box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", leave);
-    onCleanup(() => window.removeEventListener("beforeunload", leave));
+    // A page swap asks with this dialog, a document load with the browser's (#4765).
+    protectUnsavedInput({
+      dirty: () => box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0,
+      confirm: () =>
+        prompts.confirm(t().leaveUnsentDescription, { title: t().leaveUnsentTitle, confirmText: t().leaveUnsent, variant: "danger" }),
+    });
     const failed = new Set<string>();
     onCleanup(
       box.subscribe(() => {

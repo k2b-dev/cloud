@@ -79,6 +79,9 @@ export const assistantMessages = i18n.define({
       panelCheckSend: "Check message status",
       panelRetrySend: "Retry the same message",
       panelLeaveUnknown: "Leave despite unclear message status",
+      leaveUnsavedTitle: "Leave without saving?",
+      leaveUnsavedDescription: "Input in this chat that is not saved yet will be lost.",
+      leaveUnsaved: "Leave",
       panelLeaveUnknownHint: "You can also leave knowingly. First save other drafts and wait for uploads or saves to finish.",
       panelLeaveUnknownConfirm:
         "The message may already have been sent or may still be accepted. Leaving does not cancel it. Check the conversation later; nothing is retried automatically. Leaving discards the restored message and any later unsaved text or attachments in conversations with unclear message status. Leave now?",
@@ -382,6 +385,9 @@ export const assistantMessages = i18n.define({
       panelCheckSend: "Sendestatus prüfen",
       panelRetrySend: "Dieselbe Nachricht erneut versuchen",
       panelLeaveUnknown: "Trotz unklarem Versand verlassen",
+      leaveUnsavedTitle: "Seite ohne Speichern verlassen?",
+      leaveUnsavedDescription: "Eingaben in diesem Chat, die noch nicht gespeichert sind, gehen verloren.",
+      leaveUnsaved: "Verlassen",
       panelLeaveUnknownHint:
         "Du kannst auch bewusst verlassen. Speichere zuerst andere Entwürfe und warte, bis Uploads oder Speichervorgänge fertig sind.",
       panelLeaveUnknownConfirm:
