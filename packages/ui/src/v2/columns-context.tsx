@@ -31,3 +31,11 @@ export const OverPage = (props: { children: JSX.Element }) => (
     <InnerContext.Provider value={undefined}>{props.children}</InnerContext.Provider>
   </ColumnsContext.Provider>
 );
+
+/**
+ * A sidebar the person may put away (`Workspace collapsible`) tells the `Nav` in it: the first Nav (`claim`) carries
+ * the button that puts it away at the end of its title row, and the head's button then only brings it back. The claim
+ * gives back its release, for when that Nav goes; a later Nav then claims it.
+ */
+export type SidebarAway = { collapsible: () => boolean; controls: string; claim: () => (() => void) | undefined };
+export const SidebarAwayContext = createContext<SidebarAway>();
