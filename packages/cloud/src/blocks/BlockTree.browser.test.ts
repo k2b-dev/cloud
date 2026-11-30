@@ -14,6 +14,7 @@ import {
   type BlockScene,
   FIT_FIXTURE_COLOUR,
   fixtureImage,
+  gustavView,
   imageEdgeScenes,
   imageFitScenes,
   imageLayoutScenes,
@@ -375,6 +376,62 @@ describe("BlockTree", () => {
           await tab.close();
         }
       });
+
+  test("Gustav's analysis is a view he may show: the same check his show tool and cloud.view run", async () => {
+    const { checkGustavView } = await import("../ai/gustav-views");
+    expect(checkGustavView({ version: 1, blocks: gustavView })).toEqual({ view: { version: 1, blocks: gustavView } });
+  });
+
+  for (const width of [1440, 390])
+    test(`at ${width} px Gustav's chart and table in the chat stand side by side on a wide column and stack on a phone`, async () => {
+      const scene = scenes.find((entry) => entry.name === "08-gustav-auswertung")!;
+      const tab = await open(scene, width);
+      try {
+        await tab.locator(".cloud-blocks__cell[data-kind='Chart'] .k2b-chart__svg svg").waitFor();
+        const facts = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const chart = box(".cloud-blocks__cell[data-kind='Chart']");
+          const table = box(".cloud-blocks__cell[data-kind='Table']");
+          return {
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            chart: { top: Math.round(chart.top), left: Math.round(chart.left), width: Math.round(chart.width) },
+            table: {
+              top: Math.round(table.top),
+              left: Math.round(table.left),
+              width: Math.round(table.width),
+              bottom: Math.round(chart.bottom),
+            },
+            column: Math.round(box(".cloud-blocks").width),
+            points: document.querySelectorAll(".cloud-blocks__cell[data-kind='Chart'] svg [data-chart-role]").length,
+            // The rows a reader sees; a hidden copy keeps the table's room while its code loads.
+            rows: Array.from(document.querySelectorAll(".cloud-blocks__cell[data-kind='Table'] .k2b-data-table__row"))
+              .filter((row) => !row.closest("[aria-hidden='true']"))
+              .map((row) => row.textContent?.trim()),
+          };
+        });
+        expect(facts.overflow).toBe(0);
+        expect(facts.points).toBeGreaterThan(0);
+        expect(facts.rows).toHaveLength(4);
+        expect(facts.rows[0]).toContain("Galerie Albers");
+        if (width === 1440) {
+          // One row: the chart left, the table right, equally wide.
+          expect(facts.chart.top).toBe(facts.table.top);
+          expect(facts.table.left).toBeGreaterThan(facts.chart.left);
+          expect(Math.abs(facts.chart.width - facts.table.width)).toBeLessThanOrEqual(1);
+        } else {
+          // A phone stacks them, each the column's width.
+          expect(facts.table.top).toBeGreaterThanOrEqual(facts.table.bottom);
+          expect(facts.chart.width).toBe(facts.table.width);
+        }
+        const shots = process.env.CAPBLOCKS_SHOTS;
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await tab.screenshot({ path: resolve(shots, `${scene.name}-chat-light-${width}.png`), fullPage: true });
+        }
+      } finally {
+        await tab.close();
+      }
+    });
 
   for (const width of [1440, 390])
     test(`at ${width} px a search preview's picture keeps one 4:3 place while it loads, once drawn, and when refused`, async () => {
