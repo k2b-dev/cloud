@@ -18,7 +18,7 @@ test("file transport preserves its stable limit code and bounds each acknowledge
   const send = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
-        expect(init?.timeout).toBe(config.transportMs);
+        expect(init?.timeout).toBe(false);
         return Response.json({ code: "code_file_size_limit" }, { status: 413 });
       },
       { preconnect: fetch.preconnect },
@@ -31,6 +31,38 @@ test("file transport preserves its stable limit code and bounds each acknowledge
     await expect(
       bridge.file({ runId: INSTALLATION_ID, generation: 1, token: "proof", seq: 1, calls: 0, chunk: "QQ==" }, new AbortController().signal),
     ).rejects.toThrow("code_file_size_limit");
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("file acknowledgement aborts on its explicit budget and on caller cancellation", async () => {
+  const send = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Missing file deadline signal");
+        return new Promise<Response>((_resolve, reject) => {
+          const aborted = () => reject(signal.reason);
+          signal.addEventListener("abort", aborted, { once: true });
+          if (signal.aborted) aborted();
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const bridge = new CoreBridge(key, "http://core.test");
+    send.mockImplementationOnce(
+      Object.assign(async () => Response.json({ ...config, transportMs: 1000 }), { preconnect: fetch.preconnect }),
+    );
+    await bridge.configure(new AbortController().signal);
+    const proof = { runId: INSTALLATION_ID, generation: 1, token: "proof", seq: 1, calls: 0, chunk: "QQ==" };
+    await expect(bridge.file(proof, new AbortController().signal)).rejects.toMatchObject({ name: "TimeoutError" });
+    const caller = new AbortController();
+    const sending = bridge.file(proof, caller.signal).catch((error: unknown) => error);
+    caller.abort(new Error("fixture_cancelled"));
+    expect(await sending).toMatchObject({ message: "fixture_cancelled" });
   } finally {
     send.mockRestore();
   }

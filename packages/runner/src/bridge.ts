@@ -151,7 +151,8 @@ export class CoreBridge implements RunnerBridge {
       body: JSON.stringify(request),
       signal,
       redirect: "error",
-      timeout: config.transportMs,
+      // The explicit signal above bounds the acknowledgement, including reading its error body.
+      timeout: false,
     });
     if (!response.ok) {
       if (response.status === 409) {

@@ -322,9 +322,9 @@ const config :Workerd.Config = (
           outputLimits: runnerOutputLimits(lease),
         }),
         signal,
-        // Initial execution may be awaiting an SDK call with the existing four-minute bridge allowance.
+        // The run's abort signal owns execution time, including SDK calls and the file body.
         // The supervisor separately bounds each file read and acknowledgement after these headers.
-        timeout: 240_000,
+        timeout: false,
       });
       if (response.ok && lease.kind === "request") {
         const file = response.headers.get("X-Code-File");

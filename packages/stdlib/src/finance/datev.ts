@@ -200,8 +200,9 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
   return {
     header: `\uFEFF${renderHeader(batch)}\r\n${columns.join(";")}\r\n`,
     row(row) {
+      const r = { ...row };
       if (
-        !keys(row, [
+        !keys(r, [
           "amount",
           "direction",
           "account",
@@ -214,31 +215,29 @@ export function datevCsv(batch: Omit<DatevBatch, "rows">): { header: string; row
           "costCenter1",
           "costCenter2",
         ]) ||
-        !matches(row.amount, /^(?:0|[1-9]\d{0,9})\.\d{2}$/) ||
-        !/[1-9]/.test(row.amount) ||
-        !["S", "H"].includes(row.direction) ||
-        !account(row.account) ||
-        !account(row.counterAccount) ||
-        !date(row.documentDate) ||
-        !text(row.documentNumber, 36) ||
-        !/^[A-Za-z0-9_$&%*+\-/]+$/.test(row.documentNumber) ||
-        !optional(row.documentGuid, (value) =>
-          matches(value, /^[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}$/),
-        ) ||
-        !optional(row.text, (value) => text(value, 60)) ||
-        !optional(row.taxKey, (value) => matches(value, /^\d{4}$/)) ||
-        !optional(row.costCenter1, costCenter) ||
-        !optional(row.costCenter2, costCenter)
+        !matches(r.amount, /^(?:0|[1-9]\d{0,9})\.\d{2}$/) ||
+        !/[1-9]/.test(r.amount) ||
+        !["S", "H"].includes(r.direction) ||
+        !account(r.account) ||
+        !account(r.counterAccount) ||
+        !date(r.documentDate) ||
+        !text(r.documentNumber, 36) ||
+        !/^[A-Za-z0-9_$&%*+\-/]+$/.test(r.documentNumber) ||
+        !optional(r.documentGuid, (value) => matches(value, /^[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}$/)) ||
+        !optional(r.text, (value) => text(value, 60)) ||
+        !optional(r.taxKey, (value) => matches(value, /^\d{4}$/)) ||
+        !optional(r.costCenter1, costCenter) ||
+        !optional(r.costCenter2, costCenter)
       )
         throw Error("Invalid DATEV posting.");
       if (
-        row.documentDate < batch.periodStart ||
-        row.documentDate > batch.periodEnd ||
-        row.account.length > batch.accountLength + 1 ||
-        row.counterAccount.length > batch.accountLength + 1
+        r.documentDate < batch.periodStart ||
+        r.documentDate > batch.periodEnd ||
+        r.account.length > batch.accountLength + 1 ||
+        r.counterAccount.length > batch.accountLength + 1
       )
         throw Error("DATEV posting is outside the configured period or account length.");
-      return `${renderRow(row, batch.finalize)}\r\n`;
+      return `${renderRow(r, batch.finalize)}\r\n`;
     },
   };
 }

@@ -94,6 +94,21 @@ test("row formatter validates every posting field with seeded schema parity", ()
   }
 });
 
+test("row validation and rendering share one snapshot of posting getters", () => {
+  const { rows, ...header } = input();
+  const posting = rows[0]!;
+  let reads = 0;
+  const changing = {
+    ...posting,
+    get account() {
+      return ++reads === 1 ? posting.account : "1\n;9";
+    },
+  };
+  const writer = datevCsv(header);
+  expect(writer.row(changing)).toBe(writer.row(posting));
+  expect(reads).toBe(1);
+});
+
 test("CSV header validates once with the same rules as its schema", () => {
   const { rows: _, ...header } = input();
   const values: unknown[] = [null, undefined, true, 4.5, "", "1\r\n;9", "x".repeat(200), "2026-02-30", "2026-09-11T12:34:56.789Z"];

@@ -35,6 +35,7 @@ import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
 import { createCodeBridgeHost, requireCodeRunFence } from "./bridge";
 import { claimCodeWork } from "./dispatch";
+import * as fileChannel from "./file-channel";
 import { awaitCodeFileSettlement, closeCodeFile, codeFileBody, openCodeFile, receiveCodeFile, settleCodeFile } from "./file-channel";
 import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
 import { receiveCodeOutput, replayCodeOutput } from "./output";
@@ -405,6 +406,35 @@ suiteFor(
     } finally {
       await closeCodeFile(lease.runId);
       await meter.close();
+    }
+  });
+
+  test("file settlement broker failure does not reject an already saved completion", async () => {
+    const code = await fixture();
+    await enqueueMany(code, 1);
+    const lease = await take();
+    await receiveCodeFile(
+      {
+        runId: lease.runId,
+        token: lease.token,
+        generation: lease.generation,
+        seq: 0,
+        calls: 0,
+        head: { kind: "file", status: 200, name: "x.csv", type: "text/csv", body: "" },
+      },
+      AbortSignal.timeout(2000),
+    );
+    const settling = spyOn(fileChannel, "settleCodeFile").mockRejectedValue(new Error("fixture_broker_unavailable"));
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(completeCodeRun(await claims(lease), "succeeded")).resolves.toBeUndefined();
+      expect((await state(lease.runId)).state).toBe("succeeded");
+      expect(warning).toHaveBeenCalledTimes(1);
+      expect(warning).toHaveBeenCalledWith("code_file_settlement_unavailable", { runId: lease.runId });
+    } finally {
+      settling.mockRestore();
+      warning.mockRestore();
+      await closeCodeFile(lease.runId);
     }
   });
 

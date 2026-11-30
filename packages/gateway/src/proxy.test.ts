@@ -1186,7 +1186,7 @@ test.each(["complete", "cancel", "error", "deadline"] as const)("Code file idle 
   const upstream = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
-        expect(init?.timeout).toBe(240_000);
+        expect(init?.timeout).toBe(false);
         return new Response(new ReadableStream<Uint8Array>({ start: (c) => source.resolve(c) }), {
           headers: {
             "Content-Disposition": "attachment; filename=export.csv",
