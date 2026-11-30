@@ -417,6 +417,17 @@ export const fixturePreview = (): PublicStatus => {
       { kind: "regular", title: "Geöffnet", startsAt: "2026-11-27T07:00:00.000Z", endsAt: "2026-11-27T15:00:00.000Z" },
     ],
     upcomingExceptions: [],
+    // today, Wednesday 25 Nov, 08:00–16:00 in Berlin, and tomorrow the same
+    now: {
+      date: "2026-11-25",
+      state: "open",
+      until: "2026-11-25T15:00:00.000Z",
+      today: [{ startsAt: "2026-11-25T07:00:00.000Z", endsAt: "2026-11-25T15:00:00.000Z" }],
+      tomorrow: [{ startsAt: "2026-11-26T07:00:00.000Z", endsAt: "2026-11-26T15:00:00.000Z" }],
+      next: { startsAt: "2026-11-26T07:00:00.000Z", endsAt: "2026-11-26T15:00:00.000Z" },
+      exception: null,
+      regular: [{ startsAt: "2026-11-25T07:00:00.000Z", endsAt: "2026-11-25T15:00:00.000Z" }],
+    },
     openingRules: dashboard.openingRules,
     sections: dashboard.sections.filter((section) => section.enabled),
   };
