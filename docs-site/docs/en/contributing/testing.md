@@ -1105,6 +1105,14 @@ the oldest candidates of a background job, runs in a private database from
 `useMigratedDatabase()` in `scripts/fixtures/test-infra`. Call `drop()` in
 `afterAll` or `finally`.
 
+Bun runs a top-level `afterAll` or `beforeAll` hook even when every test in
+the file is skipped. Without `CLOUD_TEST_*` the platform `sql` is not started,
+so a top-level hook that closes or queries it fails with "sql used before
+platform start", and the run shows a failure that names no test. Guard such
+a hook on the gated database (`if (!database) return;`) or put it inside a
+gated suite. The `test-hook-sql` check rejects a top-level hook that uses the
+platform `sql` before a guard.
+
 Suites whose fixtures leave outbox work after cleanup use a private migrated database.
 Deleting fixture records can enqueue more rows through triggers, even after
 the suite has cleaned its application outbox. Those rows otherwise remain for
