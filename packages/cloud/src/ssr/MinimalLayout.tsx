@@ -53,11 +53,13 @@ export type MinimalLayoutProps = {
  * Without `plate` the plate is the operator's: the installation's logo and name (the `app.name` setting). A page of a
  * place gives its own `plate`: its mark (sign or picture on its colour), its name, one quiet line and at most one
  * action, the page's one primary. Its colour washes the top and paints the primary; the operator then stands quietly
- * in the footer.
+ * in the footer. `align: "top"` starts the column at one fixed height instead of centring it, for pages a visitor moves
+ * between whose task grows or shrinks, such as the kinds of account of the sign-in: the plate never moves.
  */
 export type MinimalLayoutReception = {
   width?: "form" | "share" | "document" | "wide";
   plate?: ReceptionPlate;
+  align?: "center" | "top";
 };
 
 export type ReceptionPlate = {
@@ -112,6 +114,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
     <main
       class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"}
       data-reception={width}
+      data-align={props.reception?.align === "top" ? "top" : undefined}
       // a place's colour, worked out on the server: the wash and the primary are final on the first paint
       {...(accent ? { "data-k2-accent": "", style: accent } : {})}
     >
@@ -123,7 +126,8 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
               {plate.mark.image ? <img src={plate.mark.image} alt="" /> : <Icon name={plate.mark.icon ?? "building"} />}
             </span>
           ) : (
-            <img class="minimal-reception-logo" src="/branding/logo" alt="" />
+            // a square box of its own from the first paint: the logo's load moves nothing
+            <img class="minimal-reception-logo" src="/branding/logo" alt="" width="44" height="44" />
           )}
           <div class="minimal-reception-who">
             <p class="minimal-reception-house">{plate?.name ?? operator}</p>
@@ -209,7 +213,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
             {/* a place's own plate stands on top; the house that runs the door is named here, quietly */}
             {v2Sheet && plate ? (
               <span class="minimal-reception-operator">
-                <img src="/branding/logo" alt="" />
+                <img src="/branding/logo" alt="" width="14" height="14" />
                 {operator}
               </span>
             ) : null}
