@@ -16,14 +16,21 @@ Open orders of a workshop: the sidebar holds the app's places, the head holds th
 
 The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each.
 
-- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
+- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A workspace without a head draws no row for that button: it stands at the start of the first column's head or status row, which moves its content past it. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
 - **Context column:** in a split of one main column and a `Pane side` after it, the context stands beside only where the split holds both at their default widths. With less it gives way to the end of the main column at its full width, and the split scrolls in one piece: the main column is never squeezed, and nothing hides. `side={{ from: 1400 }}` asks for a large screen (a table that needs its room). It needs no room of the workspace, so the sidebar never becomes a drawer for it. A list, its reader and an info column stay beside each other as before. Put `side` on the inner column only: an outer `Pane detail` with `side` becomes the list's context column and moves under the list. A split with no measuring place above it (in a dialog, a sidebar, outside a `Workspace`) never gives way.
 - **A split inside a column:** a column whose content is a split (a list of folders beside the files) asks the workspace for what the panes of that split need beside each other, so the sidebar becomes a drawer before the split runs past the window. A detail in it counts through the workspace's `detail`, open or closed (Files: `detail={320}`), so the sidebar does not jump when it opens. What stands in a dialog or a popover asks the workspace behind it for no room.
 - **A detail that grows:** the same part inside a `Pane detail`, under its one head: what it is on the left, who and what happened in a `Pane side` on the right. From a window of ~1680 px beside a list of 640 px it stands in two columns, below that in reading order.
-- **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head carries `floats` and leaves the head there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
+- **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head or in a status row carries `floats` and leaves there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
 - **One way back:** on the phone, the open entry's `Pane back` is the one way back to the list, with the list's address as `href`. Mark the close × of its head `Button closes`: it gives way there, so there are never two.
 - **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
 - **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
+
+## No head without a reason
+
+A head stands above the columns only when it adds something: the views of a list, the identity of a record with its facts or tabs, a list's filters and order. Where it would only say where the page stands, with a search and the main action, leave `head` out: the current row in the sidebar shows the place, and the workspace draws no head row on any width.
+
+- The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
+- On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
 
 ## Tabs or path?
 
@@ -64,6 +71,14 @@ A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) a
 
 <Props of="Pane" />
 
+### Board
+
+Tiles of an overview that the person arranges, such as the widgets of a start page: each tile a framed block with its mark, name and source in its head, "↗" to its own page, and its content below (a `List`, `Facts`, `Text`, or a state: `Loading`, `Failed`, `Empty`). A tile is `small` (one column), `medium` (two) or `large` (two columns and two rows); a row is 172 px. The board has four columns from about 960 px, two below; on the phone a medium or large tile takes the whole width, two small ones stand side by side, and each is as high as its content. The board stands directly in its `Pane` and fills it on a quiet ground.
+
+With `arrange` the board is arranged: each tile gets its grip, its sizes (S, M, L, as many as it offers), "Einstellen" where it has `onSettings`, and ← → ×; its content rests. Tiles move by drag at the grip (touch too), or on the keyboard: Space lifts the tile in focus, the arrows move it, Space drops it, Escape puts it back, Delete removes it. Every step is announced. The board holds no order of its own: `onOrder`, `onSize` and `onRemove` report each change, and the page saves. A long press on a tile while it is not arranged calls `onArrange`. Arranging moves no tile. `empty` stands in the board's room when it has no tiles: a sign, a title, one sentence and the way to add. `foot` holds quiet things under the tiles, such as legal links in an `Inline`. `BoardSizes` is the same S M L choice for a place that offers a tile before it stands on the board, such as a row of a widget gallery. Its code comes with it, so a page without a board loads none of its drag and drop.
+
+<Props of="Board BoardTile BoardArrange BoardSizes" />
+
 ### Bar
 
 A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay; people shown in the end (an `Avatar` that is no button) give way with the buttons, unlisted. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing. In a workspace's head the tabs go first, whole tab by whole tab into "Mehr", and the title last, so a Space's name keeps its words beside its views.
@@ -99,7 +114,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav`, its views in `Tabs`, and its main action in the head and in `Workspace primary`.
+- Put the app's places in `Nav`, its views in `Tabs`, and its main action in `Nav primary` and `Workspace primary` (or, where the page keeps a head, in the head with `floats`).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.

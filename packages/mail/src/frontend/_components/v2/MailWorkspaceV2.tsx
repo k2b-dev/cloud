@@ -31,8 +31,10 @@ import type { MailboxController, MailWorkspaceDom } from "../../mail-workspace";
 import { mailBulkActionLabel, mailLaterPresets } from "../MailBulkActionBar";
 import type { MailSidebarMailbox } from "../MailSidebar";
 import { createMailSearchFilterMenu } from "../MailWorkspaceHead";
-import { getMailAction, type MailActionId } from "../mail-actions";
+import { getMailAction, type MailActionId, spamActionForConversation } from "../mail-actions";
+import { useMailCloudId } from "../mail-cloud-id";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
+import { mailConversationRowMenuItems } from "../mail-conversation-menu";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
@@ -120,6 +122,40 @@ export default function MailWorkspaceV2(props: {
   // Rows, tabs and sidebar entries are real links (a new tab, a page before hydration); a plain click opens them in
   // place through the same controller paths as v1's rows, tabs and sidebar.
   const openView: OnNavigate = (nav) => c().navigateWorkspace(nav);
+  // A row's "…" and right-click menu: v1's row menu (`mailConversationRowMenuItems`) with the same controller deeds.
+  const cloudId = useMailCloudId();
+  const conversationMenu = (item: MailListItem): MenuEntry[] =>
+    mailV2MenuEntries(
+      mailConversationRowMenuItems({
+        t: c().conversationText(),
+        item,
+        canWrite: c().canWrite(),
+        currentUserId: props.session.currentUserId,
+        spamAction: spamActionForConversation({
+          viewFolderId: c().data.folderId,
+          activeFolderIds: item.activeFolderIds,
+          folders: c().data.folders,
+        }),
+        actions: {
+          itemAction: (target, actionId) => {
+            const resolved = c().actionTargetForItem(target, actionId);
+            if (resolved) void c().runAction(actionId, { targets: [resolved] });
+          },
+          manageTags: c().manageConversationTags,
+          merge: c().assignedOnly()
+            ? undefined
+            : (target) => {
+                if (target.conversationId)
+                  void c().mergeConversation({ conversationId: target.conversationId, revision: target.revision, subject: target.subject });
+              },
+          respond: (target, intent, options) => void c().respondToItem(target, intent, options),
+          assignToMe: c().canAssign() && c().sharedMailbox() && props.session.currentUserId ? c().assignItemToMe : undefined,
+          assigneeNames: c().assigneeNames,
+          setCompletion: c().setItemCompletion,
+        },
+        other: cloudId.actions({ conversationId: item.conversationId }),
+      }),
+    );
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
     c().navigateConversation(nav.href, item, nav.event.detail === 0 ? "keyboard" : "pointer");
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
@@ -599,6 +635,7 @@ export default function MailWorkspaceV2(props: {
                   assigneeNames={c().assigneeNames}
                   text={text()}
                   label={c().t().conversationList}
+                  menu={conversationMenu}
                   onOpen={openRow}
                   selection={
                     selecting()
