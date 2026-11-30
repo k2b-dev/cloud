@@ -204,8 +204,6 @@ export const screenMessages = i18n.define({
       olderQueries: ({ from, total }: { from: number; total: number }) => `Older queries (from ${from} of ${total})`,
       expectsEvery: ({ every }: { every: string }) => `expected every ${every}`,
       expectsDailyBy: ({ time }: { time: string }) => `expected daily by ${time}`,
-      allReceiveSign: "All sources receive",
-      storeDownSign: "Data store unreachable",
     },
     de: {
       bases: "Basen",
@@ -403,8 +401,6 @@ export const screenMessages = i18n.define({
       olderQueries: ({ from, total }) => `Ältere Abfragen (ab ${from} von ${total})`,
       expectsEvery: ({ every }) => `erwartet alle ${every}`,
       expectsDailyBy: ({ time }) => `erwartet täglich bis ${time}`,
-      allReceiveSign: "Alle Quellen empfangen",
-      storeDownSign: "Datenspeicher nicht erreichbar",
     },
   },
 });

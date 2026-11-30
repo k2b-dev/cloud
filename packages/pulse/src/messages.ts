@@ -174,7 +174,7 @@ export const pulseMessages = i18n.define({
       sqlLimitQueue: ({ baseSlots, cloudSlots, waiting, wait }: { baseSlots: string; cloudSlots: string; waiting: string; wait: string }) =>
         `Queue ${baseSlots} per base, ${cloudSlots} per Cloud, ${waiting} waiting, ${wait} s`,
       selectBase: "Switch base",
-      copySetupFailed: "Could not copy the command. Please try again.",
+      copySetupFailed: "Could not copy the command.",
       appName: "Pulse",
       scrapeTargetBlocked:
         "is an internal server and not released for this base. A Cloud admin can release it under Administration -> Pulse -> Internal targets.",
@@ -614,7 +614,7 @@ export const pulseMessages = i18n.define({
       sqlLimitQueue: ({ baseSlots, cloudSlots, waiting, wait }: { baseSlots: string; cloudSlots: string; waiting: string; wait: string }) =>
         `Warteschlange ${baseSlots} pro Basis, ${cloudSlots} pro Cloud, ${waiting} wartend, ${wait} s`,
       selectBase: "Basis wechseln",
-      copySetupFailed: "Der Befehl konnte nicht kopiert werden. Bitte versuche es erneut.",
+      copySetupFailed: "Der Befehl konnte nicht kopiert werden.",
       appName: "Pulse",
       scrapeTargetBlocked:
         "ist ein interner Server und für diese Basis nicht freigegeben. Ein Cloud-Admin kann ihn unter Verwaltung -> Pulse -> Interne Ziele freigeben.",

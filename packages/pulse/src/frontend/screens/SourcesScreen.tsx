@@ -48,7 +48,7 @@ import { BaseGone, createPulseWorkspaceQueries } from "../workspace/workspace-qu
 import BaseFrame, { baseHref } from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { EditSourceDialog, NewSourceDialog } from "./SourceDialogs";
-import { AttentionSection, formatEvery, SourcesHead, SourceWays, sourcesFacts, sourcesHealthy, sourcesLead } from "./SourcesStatus";
+import { AttentionSection, formatEvery, SourcesHead, SourceWays, sourcesFacts, sourcesLead } from "./SourcesStatus";
 import { FetchLogDrawing, HourlyDrawing, SourceHourDrawing } from "./sources-drawings";
 
 export type SourcesScreenProps = PulseWorkspaceProps & {
@@ -411,7 +411,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               />
             ) : store.down() ? (
               <SourcesHead
-                sign={{ icon: "alert-circle", tone: "bad", label: words().storeDownSign }}
                 lead={t().storeDownTitle}
                 facts={[...(storeDownSince() ? [t().storeDownSince({ time: when(storeDownSince()!) })] : []), t().storeDownChecks]}
               />
@@ -422,7 +421,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               />
             ) : figures() ? (
               <SourcesHead
-                sign={sourcesHealthy(figures()!) ? { icon: "circle-check", tone: "ok", label: words().allReceiveSign } : undefined}
                 lead={sourcesLead(figures()!, words(), number)}
                 facts={sourcesFacts(figures()!, words(), number, dateContext())}
               />

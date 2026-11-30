@@ -42,8 +42,8 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
         VALUES (${baseId}::uuid, ${sources[0]!.id}::uuid, ${at}::timestamptz, ${at}::timestamptz + interval '1 second', 600,
           ${index > 0}, 86)`;
     await sql`INSERT INTO pulse.base_activity(base_id, kind, actor, data)
-      VALUES (${baseId}::uuid, 'source.created', ${JSON.stringify({ kind: "user", id: memberId, name: "Page member" })}::jsonb,
-        ${JSON.stringify({ sourceId: server, name: "Server" })}::jsonb)`;
+      VALUES (${baseId}::uuid, 'source.created', ${JSON.stringify({ kind: "user", id: memberId, name: "Page member" })}::text::jsonb,
+        ${JSON.stringify({ sourceId: server, name: "Server" })}::text::jsonb)`;
   });
   afterAll(async () => {
     if (baseId) await sql`DELETE FROM pulse.bases WHERE id=${baseId}::uuid`;

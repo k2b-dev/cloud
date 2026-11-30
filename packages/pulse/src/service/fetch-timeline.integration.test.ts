@@ -130,8 +130,8 @@ suiteFor("database", "valkey")("Pulse fetch timeline", () => {
     const [server] = await sql<{ short_id: string }[]>`SELECT short_id FROM pulse.sources WHERE id = ${sourceId}::uuid`;
     const entry = async (kind: string, at: string, data: Record<string, unknown>, actor: Record<string, unknown> | null) =>
       sql`INSERT INTO pulse.base_activity(base_id, kind, actor, data, at)
-        VALUES (${baseId}::uuid, ${kind}, (${JSON.stringify(actor)}::jsonb #>> '{}')::jsonb,
-          (${JSON.stringify(data)}::jsonb #>> '{}')::jsonb, ${at}::timestamptz)`;
+        VALUES (${baseId}::uuid, ${kind}, ${JSON.stringify(actor)}::text::jsonb,
+          ${JSON.stringify(data)}::text::jsonb, ${at}::timestamptz)`;
     const me = { kind: "user", id: memberId, name: "Fetch member" };
     await entry("source.created", "2026-11-03T08:30:00Z", { sourceId: server!.short_id, name: "Server" }, me);
     await entry("source.updated", "2026-11-18T10:05:00Z", { sourceId: server!.short_id, name: "Server" }, me);

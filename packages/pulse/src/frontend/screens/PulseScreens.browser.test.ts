@@ -293,7 +293,7 @@ describe("Pulse on v2", () => {
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
     try {
       const rows = tab.locator('[data-k2-part="Table"] tbody tr');
-      expect(await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).isVisible()).toBe(true);
+      await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
       expect(await rows.count()).toBe(SOURCES_PAGE);
       await tab.getByRole("link", { name: "Nächste Seite" }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
@@ -303,7 +303,7 @@ describe("Pulse on v2", () => {
       // the next page replaces the rows: the DOM holds one page, not two
       expect(await rows.count()).toBe(SOURCES_PAGE);
       expect(await table.getByText("Quelle 1", { exact: true }).count()).toBe(0);
-      expect(await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).isVisible()).toBe(true);
+      await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
       // an opened source keeps its page in the address, so the list beside it, reload and back show the same rows
       await table.getByText(`Quelle ${SOURCES_PAGE + 2}`, { exact: true }).click();
       await tab.waitForURL((url) => url.pathname.includes("/sources/") && url.searchParams.get("offset") === String(SOURCES_PAGE));
@@ -331,7 +331,7 @@ describe("Pulse on v2", () => {
       await tab.locator('[data-k2-part="Table"]').getByText("Switch Halle 1").waitFor({ state: "detached" });
       await settled(tab);
       expect(calls.some((call) => call.path.endsWith("/sources") && call.query?.get("q") === "drucker")).toBe(true);
-      expect(await tab.locator('[data-k2-part="Table"]').getByText("Drucker Halle 2").isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Table"]').getByText("Drucker Halle 2").waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -341,11 +341,11 @@ describe("Pulse on v2", () => {
   test("before the first base Pulse shows only the way to begin and creates a base", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/pulse");
     try {
-      expect(await tab.getByText("Leg deine erste Basis an").isVisible()).toBe(true);
+      await tab.getByText("Leg deine erste Basis an").waitFor({ state: "visible" });
       await tab.getByRole("button", { name: "Neue Basis" }).first().click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
-      expect(await dialog.getByText("Pflichtfeld.").isVisible()).toBe(true);
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
       expect(writes(calls)).toEqual([]);
       await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlhaus");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
@@ -362,7 +362,7 @@ describe("Pulse on v2", () => {
     try {
       const row = tab.locator('[data-k2-part="Table"] tbody tr', { hasText: "Switch Halle 1" });
       // the first render reads the same time the server rendered with: on time, no relative time, nothing red
-      expect(await row.getByText("10:41", { exact: true }).isVisible()).toBe(true);
+      await row.getByText("10:41", { exact: true }).waitFor({ state: "visible" });
       expect(await row.getByText(/10:41 · vor/).count()).toBe(0);
       // the server's clock moves past two intervals of the source (60 s each); the next refresh brings it along
       serverNow = "2026-11-25T09:45:00.000Z";
@@ -385,7 +385,7 @@ describe("Pulse on v2", () => {
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s7Ee8Ff9`);
       await settled(tab);
       const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
-      expect(await detail.getByText("http://10.0.0.12:9100/metrics").isVisible()).toBe(true);
+      await detail.getByText("http://10.0.0.12:9100/metrics").waitFor({ state: "visible" });
       await shoot(tab, "source-open-1440");
       expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
       await detail.getByRole("link", { name: "Quelldetails schließen" }).click();
@@ -400,16 +400,16 @@ describe("Pulse on v2", () => {
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`);
     try {
       const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
-      expect(await detail.getByText("1 aktiv").isVisible()).toBe(true);
+      await detail.getByText("1 aktiv").waitFor({ state: "visible" });
       // the keys and the command live in the connect flow, not in the detail
       expect(await detail.getByText("curl").count()).toBe(0);
       await detail.getByRole("button", { name: "Verbinden" }).click();
       const dialog = tab.getByRole("dialog", { name: "Webshop-Ereignisse verbinden" });
       await dialog.waitFor();
       for (const step of ["1 · API-Schlüssel anlegen", "2 · Werte senden", "3 · Prüfen"]) {
-        expect(await dialog.getByText(step).isVisible()).toBe(true);
+        await dialog.getByText(step).waitFor({ state: "visible" });
       }
-      expect(await dialog.getByText("Webshop-Backend").isVisible()).toBe(true);
+      await dialog.getByText("Webshop-Backend").waitFor({ state: "visible" });
       await shoot(tab, "source-connect-1440");
       await dialog.getByRole("button", { name: "Fertig" }).click();
       await dialog.waitFor({ state: "hidden" });
@@ -429,8 +429,8 @@ describe("Pulse on v2", () => {
       await shoot(tab, "source-open-390");
       expect(await tab.locator(':text-is("Drucker Halle 2"):visible').count()).toBeGreaterThan(0);
       const back = tab.getByRole("link", { name: "Quellen" }).first();
-      expect(await back.isVisible()).toBe(true);
-      expect(await tab.getByRole("button", { name: "Jetzt abrufen" }).isVisible()).toBe(true);
+      await back.waitFor({ state: "visible" });
+      await tab.getByRole("button", { name: "Jetzt abrufen" }).waitFor({ state: "visible" });
       expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
       // the way back is a tap too, and leads to the list
       await back.tap();
@@ -449,7 +449,7 @@ describe("Pulse on v2", () => {
       await dialog.getByRole("radio", { name: /abrufen|Pull|Pulse ruft/i }).click();
       await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
-      expect(await dialog.getByText("Pflichtfeld.").isVisible()).toBe(true);
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
       await dialog.getByRole("textbox", { name: /Endpunkt|URL/ }).fill("https://kuehlung.example/metrics");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s9Zz8Yy7`);
@@ -495,7 +495,7 @@ describe("Pulse on v2", () => {
       await settled(tab);
       const run = writes(calls).find((call) => call.path.endsWith("/sql"));
       expect(run?.body).toMatchObject({ params: { kind: "order" } });
-      expect(await tab.locator('[data-k2-part="Table"]').getByText("30").isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
       expect(errors).toEqual([]);
@@ -511,7 +511,7 @@ describe("Pulse on v2", () => {
       await tab.getByRole("menuitem", { name: /CPU je Stunde/ }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}/sql/q1Ab2Cd3`);
       await settled(tab);
-      expect(await tab.getByText("CPU je Stunde, letzter Tag").first().isVisible()).toBe(true);
+      await tab.getByText("CPU je Stunde, letzter Tag").first().waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
