@@ -56,6 +56,22 @@ export const app = defineApp({
     requiresRoles: ["user"],
   },
   settings: {
+    "grids.v2_preview": {
+      kind: "boolean",
+      default: false,
+      label: "Grids v2 (preview)",
+      description:
+        "Shows the new Grids under /app/grids/v2 while it is being built. Off: every page and interface of the new Grids answers “not found”. Existing bases are not affected.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Grids v2 (Vorschau)",
+            description:
+              "Zeigt das neue Grids unter /app/grids/v2, solange es entsteht. Aus: Alle Seiten und Schnittstellen des neuen Grids antworten mit „nicht gefunden“. Bestehende Basen bleiben unverändert.",
+          },
+        },
+      },
+    },
     "grids.workflow_concurrency": {
       kind: "number",
       label: "Concurrent workflow runs",

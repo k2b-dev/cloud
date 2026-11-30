@@ -14,7 +14,12 @@ export type UnsavedBarProps<T extends object> = {
    * Stores the values and resolves with what is stored now, or with nothing when that is what was sent. A save that
    * throws keeps the bar with the error's message and "Erneut versuchen".
    */
-  onSave: (value: T) => Promise<T | undefined | void> | T | undefined | void;
+  onSave: (value: T) => Promise<T | undefined | void | false> | T | undefined | void | false;
+  /**
+   * The words of the save button when saving takes a step first, such as "Vorschau" for a change that is checked in
+   * a dialog before it is stored. `onSave` then resolves `false` when the person steps back: the draft stays as it is.
+   */
+  saveLabel?: string;
 };
 
 /** What Escape belongs to before the bar: an open dialog, menu, list or a control that holds something open. */
@@ -59,6 +64,8 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
     setFailure(undefined);
     try {
       const stored = await props.onSave(sent);
+      // the person stepped back from the step before the save: nothing was stored
+      if (stored === false) return;
       leaving(() => {
         props.draft.saved(stored ?? sent, sent);
         setSaving(false);
@@ -129,7 +136,7 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
           {t().discard}
         </Button>
         <Button variant="primary" busy={saving()} onClick={() => void save()}>
-          {failure() ? t().retry : t().save}
+          {failure() ? t().retry : (props.saveLabel ?? t().save)}
         </Button>
       </section>
     </Show>
