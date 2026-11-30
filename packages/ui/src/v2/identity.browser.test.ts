@@ -6,6 +6,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-identity.client";
 import { measureV2Layout } from "./testing";
+import { radii } from "./tokens";
 
 // Things with a face, in the browser (design pass 26.11.): a mark's size comes from its place, a thumbnail lies over
 // the symbol or leaves it when it fails, people stack with "+n", cards hold figures, people and a history, the card
@@ -116,6 +117,14 @@ test("a mark takes its size from its place: 20 in the sidebar and a sentence, 32
     expect(await box(page, '.k2-row[data-lines="2"][data-mark] > .k2-row-lead > .k2-mk')).toBe("32x32");
     expect(await box(page, ".k2-tiles[data-variant='card'] .k2-tile-top > .k2-mk")).toBe("36x36");
     expect(await box(page, ".k2-row[data-activity] .k2-row-l1 .k2-mk")).toBe("20x20");
+    // a sign of 20 and 24 px has the sign's radius, as the approved lists draw a place's sign (6 px)
+    for (const place of [".k2-ni .k2-mk", '.k2-row[data-lines="1"] > .k2-row-lead > .k2-mk', ".k2-row[data-activity] .k2-row-l1 .k2-mk"])
+      expect(
+        await page
+          .locator(place)
+          .first()
+          .evaluate((element) => getComputedStyle(element).borderTopLeftRadius),
+      ).toBe(`${radii.sign}px`);
     // a sidebar entry without a colour keeps its plain symbol
     expect(await page.locator(".k2-ni", { hasText: "Papierkorb" }).locator(".k2-mk").count()).toBe(0);
     // the mark is decoration beside its name, unless it carries one

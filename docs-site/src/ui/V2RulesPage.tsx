@@ -61,6 +61,7 @@ const rules: readonly V2Rule[] = [
         "export const typeRoles = {",
         "  meta: { size: 12, lineHeight: 16, weight: 400 },",
         "  row: { size: 13, lineHeight: 20, weight: 400 },",
+        "  column: { size: 12.5, lineHeight: 18, weight: 400 },",
         "  body: { size: 14, lineHeight: 20, weight: 400 },",
         "  lead: { size: 18, lineHeight: 24, weight: 600 },",
         "  figure: { size: 30, lineHeight: 34, weight: 600 },",
@@ -215,6 +216,7 @@ const roleExamples: Record<keyof typeof typeRoles, string> = {
   lead: "the main statement or a name",
   body: "a title in a head, reading text",
   row: "rows and controls",
+  column: "quiet values in a row's columns: time, place, urgency",
   meta: "labels, times, counters",
   figure: "the one number that answers the page's question (Figures)",
 };
@@ -264,7 +266,7 @@ export function V2RulesPage(props: { title: string; description: string }) {
                   >
                     <figure class="ui-v2-rule__excerpt">
                       <div class="ui-v2-rule__roles">
-                        <For each={["lead", "body", "row", "meta"] as const}>
+                        <For each={["lead", "body", "row", "column", "meta"] as const}>
                           {(role) => (
                             <span class={`k2-t-${role}`}>
                               {role} {typeRoles[role].size}/{typeRoles[role].lineHeight} · {roleExamples[role]}

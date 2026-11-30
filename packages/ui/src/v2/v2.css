@@ -106,6 +106,8 @@
 
   /* radii by role: marks, controls and overlays, the app card; structure stays square */
   --k2-r-mark: 4px;
+  /* the sign of a thing (Mark) at 20 and 24 px, as the approved lists draw a place's sign */
+  --k2-r-sign: 6px;
   --k2-r-control: 8px;
   --k2-r-overlay: 8px;
   --k2-r-round: 999px;
@@ -122,11 +124,13 @@
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
-  /* the four type roles and three weights */
+  /* the type roles and three weights */
   --k2-font: "IBM Plex Sans", system-ui, sans-serif;
   --k2-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
+  /* the quiet values in a row's columns: a time, a place, an urgency */
+  --k2-t-column: 400 12.5px/18px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
   --k2-t-lead: 600 18px/24px var(--k2-font);
   --k2-t-figure: 600 30px/34px var(--k2-font);
@@ -202,13 +206,16 @@
   }
 }
 
-/* Type: four roles, three weights. Meta is quiet by itself. */
+/* Type: the roles and three weights. Meta is quiet by itself. */
 .k2-ui .k2-t-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
 .k2-ui .k2-t-row {
   font: var(--k2-t-row);
+}
+.k2-ui .k2-t-column {
+  font: var(--k2-t-column);
 }
 .k2-ui .k2-t-body {
   font: var(--k2-t-body);
@@ -3992,7 +3999,8 @@
 }
 
 /* ── Mark: what a thing looks like. Its symbol on a tint of its colour, or its picture, in one square place; the
-   place sets the size (20 sidebar and sentence, 24 row of one line, 32 row of two or three lines, 36 tile) ──── */
+   place sets the size (20 sidebar and sentence, 24 row of one line, 32 row of two or three lines, 36 tile) and the
+   radius (the sign's 6 at 20 and 24, a quarter of the size above) ──── */
 .k2-ui .k2-mk {
   position: relative;
   display: inline-grid;
@@ -4000,7 +4008,7 @@
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--k2-r-sign);
   overflow: hidden;
   background: color-mix(in srgb, var(--k2-c, var(--k2-n500)) 13%, var(--k2-surface));
   color: var(--k2-c-fg, color-mix(in srgb, var(--k2-c, var(--k2-n500)) 88%, var(--k2-ink-mix)));
@@ -4041,7 +4049,7 @@
 .k2-ui :is(.k2-ni, .k2-row-l1, .k2-text, .k2-sh) .k2-mk {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--k2-r-sign);
 }
 .k2-ui :is(.k2-ni, .k2-row-l1, .k2-text, .k2-sh) .k2-mk > .k2-icon {
   font-size: 13px;

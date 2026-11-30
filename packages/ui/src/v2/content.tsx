@@ -36,7 +36,7 @@ import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, ty
 
 export type TextProps = {
   /**
-   * One of the four type roles. Without one, text takes the role of its place (13/20 in a pane, the role of the
+   * One of the type roles. Without one, text takes the role of its place (13/20 in a pane, the role of the
    * sentence it stands in). (Named `type`, not `role`, so it never reads as an ARIA role.)
    */
   type?: TypeRole;
@@ -68,11 +68,11 @@ export type TextProps = {
   children: JSX.Element;
 };
 
-const typeClass = { meta: "k2-t-meta", row: "k2-t-row", body: "k2-t-body", lead: "k2-t-lead" } as const;
+const typeClass = { meta: "k2-t-meta", row: "k2-t-row", column: "k2-t-column", body: "k2-t-body", lead: "k2-t-lead" } as const;
 const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
 
 /**
- * Text in one of the four type roles. Standing in the flow of a column (a pane, a band, a section, a group) it is a
+ * Text in one of the type roles. Standing in the flow of a column (a pane, a band, a section, a group) it is a
  * block that carries the text edge itself; anywhere else (a bar, a row, a sentence) it runs inline, and in a bar it is
  * cut to one line with "…". The stylesheet decides by place, so text passed as data behaves the same.
  */

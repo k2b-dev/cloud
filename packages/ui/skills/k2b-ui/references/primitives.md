@@ -550,7 +550,9 @@ one.
 
 ### Text
 
-`type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
+`type`: `meta` 12/16, `row` 13/20 (default), `column` 12.5/18 (a quiet
+value in a row's column: a time, a place, an urgency), `body` 14/20,
+`lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, such as the hero's state), `href`
