@@ -43,6 +43,7 @@ import { getDisplayRuntimeContext, getLocalizedRuntimeContext, type RuntimeConte
 import ShellRuntime from "./ShellRuntime.island";
 import { type ShellContentState, ShellContentStateContext } from "./shell-content-state";
 import { type ShellData, ShellDataProvider, ShellDataScript } from "./shell-data";
+import { requireShellData } from "./shell-preload";
 import WorkspaceFrame from "./WorkspaceFrame.island";
 
 // Types
@@ -180,6 +181,8 @@ function ExpiryWarnings({ user, dateConfig, locale }: { user: User; dateConfig: 
 // below; eager destructuring would render children before `LocaleProvider`
 // (and the workspace layout provider) exist.
 export default function Layout(props: LayoutProps) {
+  // the shell's data (rail, announcements, Help, panel consent, screen) is read for a page that shows it, here
+  requireShellData(props.c);
   const { c, title, fullPage, fullWidth, focusMode, flushCanvas, workspaceSidebarCollapsible } = props;
   const runtime = getLocalizedRuntimeContext(c);
   const cookie = c.req.raw.headers.get("Cookie") ?? "";

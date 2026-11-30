@@ -18,7 +18,7 @@ packages/chat/src/frontend/v2/ChatV2.browser.test.ts | 3
 packages/cloud/examples/app-pwa/test/Kiosk.browser.test.ts | 1
 packages/cloud/src/access/PermissionEditor.browser.test.ts | 1
 packages/cloud/src/ai/chat/live-turn.browser.test.ts | 2
-packages/cloud/src/approvals/approval-scenes.browser.test.ts | 3
+packages/cloud/src/approvals/approval-scenes.browser.test.ts | 2
 packages/cloud/src/browser/CloudResourceSearch.browser.test.ts | 1
 packages/cloud/src/browser/choose-files.browser.test.ts | 3
 packages/cloud/src/geo/CloudMap.browser.test.ts | 1
@@ -42,7 +42,6 @@ packages/core/src/pages/admin/ai/AiInsight.browser.test.ts | 1
 packages/core/src/pages/admin/ai/AiReview.browser.test.ts | 7
 packages/core/src/pages/admin/ai/AiSettings.browser.test.ts | 3
 packages/core/src/pages/admin/apps/page.browser.test.ts | 7
-packages/core/src/pages/admin/code/CodeArea.browser.test.ts | 1
 packages/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 packages/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
 packages/core/src/pages/admin/storage/StorageArea.browser.test.ts | 5
@@ -62,12 +61,11 @@ packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts | 2
 packages/mail/src/frontend/mail-shell.browser-suite.ts | 36
 packages/mail/src/frontend/mail-v2-later.browser.test.ts | 5
 packages/mail/src/frontend/mail-v2.browser.test.ts | 1
-packages/notebooks/src/frontend/[id]/_components/detail/detail-panel.browser.test.ts | 6
-packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 10
+packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 9
 packages/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 2
 packages/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts | 5
 packages/notebooks/src/frontend/[id]/_components/full-width.browser.test.ts | 10
-packages/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 12
+packages/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 9
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts | 2
 packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 packages/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
@@ -142,4 +140,3 @@ packages/weather/src/frontend/weather-geo.browser.test.ts | 1
 pwas/notes/src/app.browser.test.ts | 8
 pwas/pwa-auth/src/decision.browser.test.ts | 1
 pwas/pwa-auth/src/pairing.browser.test.ts | 2
-tests/approval-parity.browser.test.ts | 4

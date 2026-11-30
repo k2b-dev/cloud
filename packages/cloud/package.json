@@ -133,6 +133,7 @@
     "./services/document-extraction": "./src/services/document-extraction.ts",
     "./services/outbox": "./src/services/outbox.ts",
     "./services/migration-ddl": "./src/services/migration-ddl.ts",
+    "./services/rsql": "./src/services/rsql.ts",
     "./services/ipa/service-account": null,
     "./services/*": "./src/services/*",
     "./ai": "./src/ai/index.ts",
@@ -204,6 +205,7 @@
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {
+    "@k2b/rsql": "1.2.0",
     "@babel/parser": "8.1.0",
     "@codemirror/state": "6.7.6",
     "@firecrawl/anydoc": "0.2.4",
