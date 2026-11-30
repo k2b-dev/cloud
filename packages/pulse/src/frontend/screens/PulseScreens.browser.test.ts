@@ -369,7 +369,7 @@ describe("Pulse on v2", () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/pulse/g6Ts3vL8");
     try {
       const sidebar = tab.locator('[data-k2-part="Nav"]');
-      expect(await sidebar.getByText("Wird gelöscht").isVisible()).toBe(true);
+      await sidebar.getByText("Wird gelöscht").waitFor({ state: "visible" });
       expect(await sidebar.getByRole("link", { name: /Testbasis Herbst/ }).getAttribute("href")).toBe("/app/pulse/f2Qr7uK4");
       expect(await sidebar.getByRole("link", { name: /Altes Lager/ }).getAttribute("aria-current")).toBe("page");
       await shoot(tab, "deleting-failed-1440");

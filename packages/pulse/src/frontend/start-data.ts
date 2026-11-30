@@ -2,8 +2,8 @@ import { type AuthContext, expectUserBackedActor } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import type { PulseBaseNav } from "../contracts";
 import { baseNav } from "../service/base-nav";
+// server data only: no screen module, whose JSX a plain server import (and its integration test) cannot load
 import { rememberedBase } from "./base-cookie";
-import { baseHref } from "./screens/base-nav";
 
 export type PulseStart = { kind: "open"; href: string } | { kind: "start"; deleting: PulseBaseNav[] };
 
@@ -16,6 +16,6 @@ export const loadPulseStart = async <T extends AuthContext>(c: Context<T>): Prom
   const remembered = rememberedBase(c);
   const nav = await baseNav(expectUserBackedActor(c), { currentId: remembered });
   const base = nav.bases.find((entry) => entry.id === remembered) ?? nav.bases[0];
-  if (base) return { kind: "open", href: baseHref(base.id) };
+  if (base) return { kind: "open", href: `/app/pulse/${encodeURIComponent(base.id)}` };
   return { kind: "start", deleting: nav.deleting };
 };
