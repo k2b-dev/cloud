@@ -1,4 +1,5 @@
-import { AccessSummary, type GrantableLevel, openAccessDialog, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { AccessSummary, type GrantableLevel, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { Button, prompts, SettingsGroup } from "@k2b/ui";
 import { createComputed, createSignal, on, onCleanup } from "solid-js";
