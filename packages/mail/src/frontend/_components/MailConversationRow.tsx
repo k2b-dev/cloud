@@ -1,9 +1,8 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { AvatarFaces, ContextMenu, Dropdown, type DropdownItem, type HoverPreviewController, Tooltip, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import type { MailActionId } from "./mail-actions";
 import { useMailCloudId } from "./mail-cloud-id";
-import { type MailRespondIntent, mailConversationMenuItems } from "./mail-conversation-menu";
+import { type MailConversationRowMenuActions, mailConversationRowMenuItems } from "./mail-conversation-menu";
 import { MAX_MAIL_CONVERSATION_SELECTION } from "./mail-conversation-selection";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
 import { buildMailAttachmentDownloadHref, buildMailSelectionHref, isMailListItemActive, type MailListItem } from "./mail-navigation";
@@ -41,19 +40,9 @@ type MailConversationRowState = {
   currentUserId: string | null;
 };
 
-type MailConversationRowActions = {
+type MailConversationRowActions = MailConversationRowMenuActions & {
   navigate: (href: string, item: MailListItem, activation: "keyboard" | "pointer") => void | Promise<void>;
   toggleSelection: (item: MailListItem, range: boolean) => void;
-  itemAction: (item: MailListItem, actionId: MailActionId) => void | Promise<void>;
-  manageTags: (item: MailListItem) => void | Promise<void>;
-  /** Absent for a person who sees only assigned conversations. */
-  merge?: (item: MailListItem) => void | Promise<void>;
-  /** Opens the conversation and answers its latest message there or in a window of its own. */
-  respond: (item: MailListItem, intent: MailRespondIntent, options: { window: boolean }) => void;
-  /** Absent where nobody can be assigned, as in a personal mailbox. */
-  assignToMe?: (item: MailListItem) => void;
-  assigneeNames: (userIds: readonly string[]) => string[];
-  setCompletion: (item: MailListItem, completion: "done" | "open") => void;
 };
 
 /** The list's quick look card; rows anchor it and report mouse rests, with the row and the pointer, and leaves for its request. */
@@ -77,7 +66,6 @@ export default function MailConversationRow(props: {
   const state = createMemo(() => props.state);
   // A selection or a new controller must not rebuild an unchanged action menu.
   const spamAction = createMemo(() => state().spamAction);
-  const canMerge = createMemo(() => Boolean(props.actions.merge));
   const canWrite = createMemo(() => state().canWrite);
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -128,48 +116,16 @@ export default function MailConversationRow(props: {
 
   const cloudId = useMailCloudId();
   // The row's "…" and right-click menus are the reader's menu for this conversation.
-  const menuItems = (): DropdownItem[] => {
-    const item = props.item;
-    const currentUserId = state().currentUserId;
-    const assignToMe = props.actions.assignToMe;
-    return mailConversationMenuItems({
+  const menuItems = (): DropdownItem[] =>
+    mailConversationRowMenuItems({
       t: t(),
-      ...(canWrite()
-        ? {
-            respond: { replyAll: false, run: (intent, options) => props.actions.respond(item, intent, options) },
-            ...(assignToMe && currentUserId
-              ? {
-                  assignToMe: {
-                    assigned: item.assigneeUserIds.includes(currentUserId),
-                    others: props.actions.assigneeNames(item.assigneeUserIds.filter((userId) => userId !== currentUserId)),
-                    run: () => assignToMe(item),
-                  },
-                }
-              : {}),
-            ...(item.workStatus
-              ? {
-                  completion: {
-                    done: item.workStatus === "done",
-                    run: () => props.actions.setCompletion(item, item.workStatus === "done" ? "open" : "done"),
-                  },
-                }
-              : {}),
-            organize: {
-              unread: item.unread,
-              flagged: item.flagged,
-              spamAction: spamAction(),
-              kept: item.kept,
-              run: (actionId: MailActionId) => props.actions.itemAction(item, actionId),
-              manageTags: () => props.actions.manageTags(item),
-            },
-            ...(canMerge()
-              ? { conversation: [{ label: t().mergeWithConversation, icon: "ti ti-git-merge", action: () => props.actions.merge?.(item) }] }
-              : {}),
-          }
-        : {}),
-      other: cloudId.actions({ conversationId: item.conversationId }),
+      item: props.item,
+      canWrite: canWrite(),
+      currentUserId: state().currentUserId,
+      spamAction: spamAction(),
+      actions: props.actions,
+      other: cloudId.actions({ conversationId: props.item.conversationId }),
     });
-  };
   const time = () => (
     <span class="mail-row-time-cell">
       <span class="mail-row-dot" aria-hidden="true" />

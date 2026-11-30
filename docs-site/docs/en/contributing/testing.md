@@ -486,6 +486,10 @@ cleanup error; the probe reports that the page or browser is closed. Do not
 call Playwright between catching an error and reporting it: after the browser
 closed, Playwright rejects every call with one shared error object and
 rewrites its message, so the reported error names the later call.
+The probe also lists what the page itself fetched (its last ten resource
+timing entries) and the scripts the document holds, so a module script whose
+imports the page never asked for shows apart from a network event the test
+missed.
 No commit with an open document request points to the server or network.
 A commit with an open subresource points to that request. A silent main
 thread after a commit points to a blocked page; see
@@ -1439,6 +1443,15 @@ never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
 
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
@@ -1455,7 +1468,7 @@ optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
 rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-Unit tests run in fourteen shards, WebKit tests in twenty-six, and integration
+Unit tests run in fifteen shards, WebKit tests in twenty-six, and integration
 tests in six. Each mode uses its own measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
@@ -1855,7 +1868,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in twenty-six shards with `bun run test --browser`, against
+them again in WebKit in thirty shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the
