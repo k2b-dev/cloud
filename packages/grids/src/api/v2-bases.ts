@@ -41,7 +41,14 @@ const BaseSchema = z.object({
   ),
   groups: z.array(GroupSchema),
   activity: z.array(
-    z.object({ at: z.string(), by: PersonSchema, table: z.string(), record: z.number(), op: z.enum(["insert", "update", "delete"]) }),
+    z.object({
+      at: z.string(),
+      by: PersonSchema,
+      table: z.string(),
+      record: z.number(),
+      op: z.enum(["insert", "update", "delete"]),
+      title: z.string().optional(),
+    }),
   ),
 });
 const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, updatedAt: true }));
