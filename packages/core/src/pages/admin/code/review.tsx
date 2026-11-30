@@ -508,6 +508,7 @@ function ReviewApproval(props: { review: CodeReview }) {
   const sentence = (): string => {
     const lost = review.unknown();
     if (lost) return t().unknownSentence({ n: p.number });
+    if (p.status === "revoked") return t().revokedSentence({ n: p.number });
     if (decision) {
       const who = decision.by;
       if (decision.outcome === "approved") return mine ? t().youApproved({ n: p.number }) : t().otherApproved({ who, n: p.number });
@@ -519,6 +520,7 @@ function ReviewApproval(props: { review: CodeReview }) {
   };
   const why = (): string => {
     if (review.unknown()) return t().unknownWhy;
+    if (p.status === "revoked") return t().afterRevoked;
     // The author reading their own decided version is addressed directly, not told about a notification to themselves.
     if (decision?.outcome === "approved") return p.own ? t().afterApprovedSelf : t().afterApproved({ who: p.recipient });
     if (decision?.outcome === "changes_requested")
@@ -532,6 +534,7 @@ function ReviewApproval(props: { review: CodeReview }) {
   /** For assistive technology only: the visible sentence already says the state once. */
   const status = (): NonNullable<ApprovalFrameProps["status"]> => {
     if (review.unknown()) return { tone: "warning", label: t().statusUnknown };
+    if (p.status === "revoked") return { tone: "error", label: t().statusRevoked };
     if (decision?.outcome === "approved") return { tone: "done", label: t().statusApproved };
     if (decision?.outcome === "changes_requested") return { tone: "warning", label: t().statusChanges };
     if (decision?.outcome === "rejected") return { tone: "error", label: t().statusRejected };

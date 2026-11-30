@@ -110,6 +110,20 @@ export async function migrate(db: SQL = sql): Promise<void> {
       FOR EACH ROW EXECUTE FUNCTION code.guard_version_evidence();
       CREATE OR REPLACE TRIGGER immutable_decision BEFORE UPDATE ON code.version_decisions
       FOR EACH ROW EXECUTE FUNCTION code.guard_version_evidence();`.simple();
+    await tx`CREATE TABLE IF NOT EXISTS code.version_revocations (
+      version_id UUID PRIMARY KEY REFERENCES code.version_decisions(version_id) ON DELETE CASCADE,
+      revoked_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+      revoked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`.simple();
+    await tx`CREATE OR REPLACE FUNCTION code.guard_version_revocation() RETURNS TRIGGER AS $$
+    BEGIN
+      IF NEW.revoked_by IS NULL AND (to_jsonb(NEW)-'revoked_by')=(to_jsonb(OLD)-'revoked_by') THEN RETURN NEW; END IF;
+      RAISE EXCEPTION 'code version revocation is immutable' USING ERRCODE='55000';
+    END $$ LANGUAGE plpgsql`.simple();
+    await tx`CREATE OR REPLACE TRIGGER immutable_revocation BEFORE UPDATE ON code.version_revocations
+      FOR EACH ROW EXECUTE FUNCTION code.guard_version_revocation();
+      CREATE OR REPLACE TRIGGER revocation_live AFTER INSERT ON code.version_revocations
+      FOR EACH ROW EXECUTE FUNCTION code.version_card_live();`.simple();
     await tx`CREATE OR REPLACE TRIGGER decision_live AFTER INSERT ON code.version_decisions
       FOR EACH ROW EXECUTE FUNCTION code.version_card_live();
       CREATE OR REPLACE TRIGGER withdrawal_live AFTER INSERT ON code.version_withdrawals

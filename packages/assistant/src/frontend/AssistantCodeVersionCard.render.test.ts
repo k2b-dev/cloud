@@ -193,3 +193,25 @@ test("a replaced version names what replaced it and leads there, without saying 
     expect(model.primary?.label).toBe(locale === "de" ? "Zu Version 2" : "Go to version 2");
   }
 });
+
+for (const locale of ["en", "de"])
+  test(`${locale}: revoked approval overrides running and paused card state`, () => {
+    for (const state of ["on", "paused"] as const) {
+      const value = approvalFixture(state, locale);
+      value.review!.status = "revoked";
+      const model = describeCodeVersionCard({
+        value,
+        version: 1,
+        versionId: approvalVersionId,
+        locale,
+        timeZone: "UTC",
+        activation: { kind: "idle" },
+        nextRun: null,
+        canAsk: true,
+      });
+      expect(model.kind).toBe("revoked");
+      expect(model.main).toBe(locale === "en" ? "Approval for version 1 was revoked." : "Die Freigabe für Version 1 wurde widerrufen.");
+      expect(model.primary?.id).toBe("different");
+      expect(render(model, locale)).not.toContain(locale === "en" ? "Continue on the Code page" : "Auf der Code-Seite fortsetzen");
+    }
+  });

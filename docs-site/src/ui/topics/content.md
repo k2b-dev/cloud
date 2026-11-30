@@ -90,6 +90,12 @@ A year of days as a picture, such as the mails of a mailbox: one column per week
 
 <Props of="Heat HeatDay" />
 
+### DayBar
+
+A day as a bar over its whole hours (`from` to `to`), such as the appointments of today above their list: each span at its time in its data colour, a red line at `now`, and the hours under it at the start, every third hour and the end. `now` comes from the server, as hours with a fraction, so the first paint is final. Spans outside the hours are cut at the bar's edges. It is one picture with one `label` for assistive technology; the list after it says the same in words.
+
+<Props of="DayBar DaySpan" />
+
 ### Disclosure
 
 Something that opens in place, such as the answer to a question. Its content is made only while it is open: a closed answer is not in the page, so the browser's find in page does not reach it.

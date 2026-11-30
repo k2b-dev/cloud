@@ -31,7 +31,10 @@ export function measureBar(bar: HTMLElement): BarFound {
   // the buttons that fold (`foldable` above, kept in one text so this body stays its own)
   const plain =
     '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
-  const givesWay = ":is(.k2-av, .k2-avs):not(button, a)";
+  // the people a head shows and a trend at the end (a status row's `Spark`): they give way with the buttons, unlisted
+  const givesWay = ":is(.k2-av, .k2-avs):not(button, a), .k2-spark";
+  // what gives way before the start's words are cut, whatever stands after it: a trend has no words to lose
+  const yieldsFirst = ".k2-spark";
   // what stands after the "…" that takes the folded buttons without folding itself
   const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
   const folds = (part: Element) => part.matches(plain) || part.hasAttribute("data-k2-submenu");
@@ -109,9 +112,21 @@ export function measureBar(bar: HTMLElement): BarFound {
     widths.reduce((sum, width) => sum + width, 0) +
     gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
+  // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
+  // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
+  const startBox = start?.getBoundingClientRect().width ?? 0;
+  let whole = used - startBox + (start ? Math.max(startBox, start.scrollWidth) : 0);
+  for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
+    const part = controls[index]!;
+    if (!part.matches(yieldsFirst)) continue;
+    folded.unshift(part);
+    used -= widths[index]! + gaps[index]!;
+    whole -= widths[index]! + gaps[index]!;
+  }
   // not a fraction over: the start would give that fraction, and a tab of it would hide
   for (let index = controls.length - 1; index >= 0 && used > room; index--) {
     const part = controls[index]!;
+    if (folded.includes(part)) continue;
     const listed = folds(part);
     if (!listed && !part.matches(givesWay)) continue;
     folded.unshift(part);
@@ -126,6 +141,8 @@ export function measureBar(bar: HTMLElement): BarFound {
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   if (saved <= 0) return none;
+  // in the end's order, as the keyboard reads it
+  folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
   return { folded, host: listed ? host : undefined, listed };
