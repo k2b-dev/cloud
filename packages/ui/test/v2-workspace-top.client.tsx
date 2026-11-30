@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Band, Bar, List, Pane, Row, Text, Workspace } from "../src/v2";
+import { Band, Bar, List, Nav, Pane, Row, Text, Workspace } from "../src/v2";
 
 // A list with the page's top above it (a mirror's figure and its last sync) and a detail that opens and closes in
 // place (`window.__k2Open`): the top spans the list and the detail, and keeps its place whatever opens.
@@ -10,6 +10,7 @@ declare global {
     __k2Mounted?: boolean;
     __k2Open?: (open: boolean) => void;
     __k2Start?: boolean;
+    __k2Side?: boolean;
   }
 }
 
@@ -21,6 +22,15 @@ const rows = Array.from({ length: 40 }, (_, index) => `host-${String(index + 1).
 render(
   () => (
     <Workspace
+      sidebar={
+        window.__k2Side ? (
+          <Nav
+            title="Administration"
+            icon="settings"
+            groups={[{ items: [{ label: "Hosts", icon: "server", href: "#", current: true }] }]}
+          />
+        ) : undefined
+      }
       detail={open() ? 400 : undefined}
       top={
         <Band>
