@@ -7332,10 +7332,16 @@
 
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
    Speichern" on a light floating card (the approved settings frames: one line, an edge and a shadow, no lines of the
-   frame). It stands last in its pane's column, sticks 22 px above the column's bottom in the middle
-   and, with less content than the column holds, sits at its bottom (auto margin). Being in the column, it keeps the
-   room of its own height at the end: scrolled to the end, the last row stands above it, and nothing moves when it
-   comes. On a narrow pane it spans the pane, 12 px from its edges and 16 px above the bottom and the safe area. */
+   frame), 22 px above the bottom of its pane, in the middle. It never covers what it is about: while it shows, the pane
+   keeps a room of its own at its bottom (the bar, 22 px under it and 12 px over it) and its column ends above that
+   room, so the last field is never under the bar, scrolled or not (Grids' record, design QA round 35). On a narrow
+   pane it spans the pane, 12 px from its edges and 16 px above the bottom and the safe area. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+  position: relative;
+  /* the bar (its control and 8 px around it), 12 px over it, and under it 22 px, or on a narrow pane 16 px and the
+     safe area, whichever is more */
+  padding-bottom: calc(var(--k2-h-control-small) + 16px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+}
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
   bottom: 22px;
@@ -7352,6 +7358,15 @@
   border-radius: 12px;
   box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
   font: var(--k2-t-row);
+}
+/* docked in the pane's room, out of the column's flow */
+.k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  white-space: nowrap;
 }
 .k2-ui .k2-unsaved-text > b {
   font-weight: 600;
@@ -7391,7 +7406,27 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
-
+  .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
+    left: 12px;
+    right: 12px;
+    translate: none;
+    margin: 0;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
+   bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
+   it scrolled to the end), and the pane keeps no room of its own. */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
+    position: static;
+    padding-bottom: 0;
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-unsaved {
+    position: sticky;
+    left: auto;
+    right: auto;
+  }
 }
 
 /* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
