@@ -1,4 +1,5 @@
-import { AccessSummary, openAccessDialog } from "@k2b/cloud/access/ui";
+import { AccessSummary } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Button,
