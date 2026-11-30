@@ -80,6 +80,9 @@ const photoScreens: Record<string, { count: number; mode?: "markup"; reverse?: b
   "image-markup": { count: 2, mode: "markup" },
 };
 
+// the harness's own start: the test bundle (every Tools screen at once) is parsed and evaluated by now, so a screen's
+// time is measured from here
+performance.mark("harness-start");
 const params = new URL(location.href).searchParams;
 const screen = location.pathname === "/tools/webhooks" ? "webhooks" : (params.get("screen") ?? "catalog");
 const photos = photoScreens[screen];

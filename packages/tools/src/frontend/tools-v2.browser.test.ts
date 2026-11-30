@@ -755,12 +755,16 @@ test("the longest request list is ready quickly, says it is full, and never scro
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await webhooks(page, "/tools/webhooks?fixture=huge");
-    // the page's own clock, from its navigation to the drawn page of rows; the runner's tab and request setup is not the
-    // screen's cost (with it, WebKit on CI measured 1541 ms on 29.11.)
-    const ready = await // 0 is falsy, so the wait goes on until the rows are drawn
-    (
-      await page.waitForFunction(() => (document.querySelectorAll('[data-k2-part="Table"] tbody tr').length >= 100 ? performance.now() : 0))
-    ).jsonValue();
+    // the page's own clock, from the harness's start to the drawn page of rows. Neither the runner's tab and request
+    // setup nor the test bundle with every Tools screen is this screen's cost: with the first, WebKit on CI measured
+    // 1541 ms on 29.11.; with the second, WebKit spent ~400 ms before the harness ran (30.11.). 0 is falsy, so the wait
+    // goes on until the rows are drawn.
+    const drawn = await page.waitForFunction(() =>
+      document.querySelectorAll('[data-k2-part="Table"] tbody tr').length >= 100
+        ? performance.now() - performance.getEntriesByName("harness-start")[0]!.startTime
+        : 0,
+    );
+    const ready = await drawn.jsonValue();
     expect(await status(page)).toContain("neuesten 100 Anfragen");
     const nodes = await page.locator("#app *").count();
     const rows = await page.locator('[data-k2-part="Table"] tbody tr').count();
