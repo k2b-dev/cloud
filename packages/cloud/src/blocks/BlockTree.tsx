@@ -67,8 +67,10 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search. */
-  host: "result" | "review" | "preview";
+  /** `result` in the conversation, `review` inside an approval, `preview` in search, `widget` in a dashboard tile. */
+  host: "result" | "review" | "preview" | "widget";
+  /** Owning application's accent for a dashboard tile. */
+  accent?: string;
   locale: string;
   timeZone: string;
   choice?: BlockChoiceState;
@@ -188,7 +190,7 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
       }
     >
       <Match when={props.host === "review"}>{list()}</Match>
-      <Match when={props.host === "preview" || props.host === "result"}>
+      <Match when={props.host === "preview" || props.host === "result" || props.host === "widget"}>
         <div class="k2-ui">
           <DetailPanel block={props.block} locale={props.locale} host={props.host} />
         </div>
@@ -725,7 +727,15 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: { block: Block; host: Host; locale: string; timeZone: string; choice?: BlockChoiceState; draft?: BlockDraftState }) {
+function Leaf(props: {
+  block: Block;
+  host: Host;
+  locale: string;
+  timeZone: string;
+  accent?: string;
+  choice?: BlockChoiceState;
+  draft?: BlockDraftState;
+}) {
   const words = () => blockWords(props.locale);
   const block = props.block;
   switch (block.kind) {
@@ -818,7 +828,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
         </Show>
       );
     default:
-      // Forms, buttons and actions belong to Code pages; the contract keeps them out of every other host.
+      // Code controls render on their pages. View forms are a contract until their submission flow is available.
       return null;
   }
 }
@@ -834,6 +844,7 @@ function Blocks(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  accent?: string;
 }) {
   const groups = createMemo(() => {
     const result: Block[][] = [];
@@ -861,6 +872,7 @@ function Blocks(props: {
                   host={props.host}
                   locale={props.locale}
                   timeZone={props.timeZone}
+                  accent={props.accent}
                   choice={props.choice}
                   draft={props.draft}
                 />
@@ -886,6 +898,7 @@ export function BlockTree(props: BlockTreeProps): JSX.Element {
         host={props.host}
         locale={props.locale}
         timeZone={props.timeZone}
+        accent={props.accent}
         choice={props.choice}
         draft={props.draft}
       />

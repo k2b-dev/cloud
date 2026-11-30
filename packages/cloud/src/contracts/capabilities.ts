@@ -42,6 +42,8 @@ import { AuthenticatedPrincipalSchema } from "./shared";
 import { DASHBOARD_WIDGET_SIZES, type DashboardWidgetSize, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "./widgets";
 
 export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
+/** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
+export const CAPABILITY_WIDGET_SIZE_HEADER = "x-cloud-widget-size";
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;
 export { CAPABILITY_MAX_RESULT_BYTES } from "./capability-limits";
 export const CAPABILITY_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
@@ -675,6 +677,8 @@ export const UniversalSearchDataSchema = z.array(CloudResourceViewSchema).max(10
 export type UniversalSearchData = z.infer<typeof UniversalSearchDataSchema>;
 
 export type CapabilityExecutionContext = {
+  /** Dashboard tile metadata, present only for widget invocations. */
+  widget?: { size: DashboardWidgetSize };
   /** One read-only cross-app dependency under this invocation, through Core. */
   query?: <T extends z.ZodType>(
     invocation: CapabilityInvocationBody & { appId: string; capabilityId: string; signal?: AbortSignal },

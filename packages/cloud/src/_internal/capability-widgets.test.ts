@@ -58,6 +58,15 @@ const compile = (extra: Record<string, unknown> = {}, presentation?: CapabilityP
   compileCapabilities("example", definitions(extra, presentation));
 
 describe("widget Query declaration", () => {
+  test("rejects reserved setting names before the dashboard can discard them", () => {
+    expect(() =>
+      compile({
+        input: z.object({ constructor: z.boolean().optional().describe("Reserved.") }).strict(),
+        inputRefs: undefined,
+        widget: { sizes: ["small"], settings: { constructor: { label: "Reserved" } } },
+      }),
+    ).toThrow("must not be an Object.prototype member");
+  });
   test("compiles four setting shapes, defaults and enum options in input order; registry and catalog retain them", () => {
     const { manifest } = compile();
     const expected: CapabilityWidgetManifest = {

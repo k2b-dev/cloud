@@ -229,6 +229,7 @@ test("generated capability routes hand resolved invocation authority to execute,
           headers: {
             authorization: `Bearer ${candidate}`,
             "x-cloud-capability-schema-hash": hash,
+            "x-cloud-widget-size": "medium",
             ...(origin === undefined ? {} : { "x-cloud-capability-origin": origin }),
             ...(stream ? { "x-cloud-stream-offer": Buffer.from(JSON.stringify(stream)).toString("base64url") } : {}),
           },
@@ -277,7 +278,8 @@ test("generated capability routes hand resolved invocation authority to execute,
           "stream.abort",
           "stream.status",
         ]);
-        for (const { context } of contexts) {
+        for (const { handler, context } of contexts) {
+          expect(context.widget).toEqual(handler === "query" ? { size: "medium" } : undefined);
           expect(context.via).toBe(origin === "mcp" || origin === "assistant" ? origin : null);
           expect(context.authority).toEqual(authority);
           expect(context.authority?.actor).toBe(authority.actor);

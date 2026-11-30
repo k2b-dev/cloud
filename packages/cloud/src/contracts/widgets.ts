@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BoundBlockView } from "../blocks/schema";
 import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./resource-reference";
 
 /**
@@ -109,10 +110,10 @@ export const WIDGET_REQUEST_MAX_BYTES =
 /** A widget's editable setting; resource values carry identity, never authorization. */
 export type WidgetSettingField =
   | { kind: "choice"; label: string; options: readonly { label: string; value: string }[]; default?: string }
-  | { kind: "resource"; label: string; type: string }
+  | { kind: "resource"; label: string; type: string; default?: string }
   | { kind: "toggle"; label: string; default?: boolean }
-  | { kind: "text"; label: string; placeholder?: string; maxLength?: number };
-/** Settings keyed by short camelCase names, shared by discovery and request validation. */
+  | { kind: "text"; label: string; placeholder?: string; maxLength?: number; default?: string };
+/** Settings keyed by input field names, shared by discovery and request validation. */
 export type WidgetSettingsDeclaration = Readonly<Record<string, WidgetSettingField>>;
 /** A validated setting value; a handler must still authorize every resource reference. */
 export type WidgetSettingValue = string | boolean | CloudResourceRef;
@@ -392,6 +393,10 @@ export const WidgetResponseSchema = z
   })
   .strip();
 export type WidgetResponse = z.infer<typeof WidgetResponseSchema>;
+/** A capability widget sends only its checked, bound view and tile presentation to the browser. */
+export type WidgetViewResponse = Pick<WidgetResponse, "title" | "icon" | "href" | "meta" | "headline"> & { view: BoundBlockView };
+/** The two widget providers share one stream while older handlers remain supported. */
+export type WidgetAnswerResponse = WidgetResponse | WidgetViewResponse;
 
 /** A widget's stable key on the dashboard and in the widget stream: `<appId>/<widgetId>`. */
 export const widgetKey = (appId: string, widgetId: string): string => `${appId}/${widgetId}`;
@@ -415,7 +420,7 @@ export type WidgetStreamLine =
       id?: string;
       key: string;
       status: "ok";
-      widget: WidgetResponse;
+      widget: WidgetAnswerResponse;
       ms: number;
     }
   | {

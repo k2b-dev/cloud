@@ -28,6 +28,7 @@ const widget = (key: string, title: string, sizes: DashboardCatalogWidget["sizes
 });
 const props = (board: { id: string; key: string; size: "small" | "medium" | "large" }[]) => ({
   greeting: "Hallo, Mara",
+  timeZone: "UTC",
   today: "Samstag, 10. Oktober",
   apps: [],
   legalLinks: [],
@@ -110,5 +111,30 @@ test("widgets the server render has show at once, and the page renders the same 
   expect(html.match(/data-k2-part="Loading"/g)).toHaveLength(1);
   expect(html).toContain("3 Aufgaben fällig");
   // the island gets the same props as JSON: its first render is the server's markup
+  expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
+});
+
+test("a capability widget renders its bound view through BlockTree in SSR and hydration props", () => {
+  const input = {
+    ...props([{ id: "spaces/today", key: "spaces/today", size: "large" }]),
+    answered: {
+      "spaces/today": {
+        type: "widget" as const,
+        id: "spaces/today",
+        key: "spaces/today",
+        status: "ok" as const,
+        ms: 1,
+        widget: {
+          title: "Today",
+          headline: "Three tasks due",
+          view: { version: 1 as const, blocks: [{ kind: "Text" as const, text: "A capability answer" }] },
+        },
+      },
+    },
+  };
+  const html = render(input);
+  expect(html).toContain('data-host="widget"');
+  expect(html).toContain("A capability answer");
+  expect(html).toContain("Three tasks due");
   expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
 });

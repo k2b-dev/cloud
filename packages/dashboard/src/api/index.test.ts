@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as cloud from "@k2b/cloud";
-import { type User, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "@k2b/cloud/contracts";
+import { CAPABILITY_MAX_REQUEST_BYTES, type User, WIDGET_SETTINGS_MAX_FIELDS } from "@k2b/cloud/contracts";
 import * as server from "@k2b/cloud/server";
 import { session } from "@k2b/cloud/services/session";
 import { dashboardSettingsService } from "../service";
@@ -20,10 +20,11 @@ describe("dashboard save validation", () => {
     expect(accepts([entry, { ...entry, id: "two" }])).toBeTrue();
   });
   test("bounds settings and accepts a resource title snapshot", () => {
+    expect(accepts([{ ...entry, settings: { space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) } }])).toBeTrue();
     expect(accepts([{ ...entry, settings: { a: true, b: true, c: true, d: true, e: true } }])).toBeFalse();
-    expect(accepts([{ ...entry, settings: { note: "x".repeat(WIDGET_SETTING_TEXT_MAX_LENGTH + 1) } }])).toBeFalse();
+    expect(accepts([{ ...entry, settings: { note: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1) } }])).toBeFalse();
     expect(accepts([{ ...entry, settings: { space: { type: "spaces.space", id: "a", title: "Home" } } }])).toBeTrue();
-    for (const name of ["bad_name", "constructor", "toString", "a".repeat(33)]) {
+    for (const name of ["", "constructor", "toString", "a".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1)]) {
       expect(accepts([{ ...entry, settings: { [name]: true } }])).toBeFalse();
     }
     expect(accepts([{ ...entry, settings: { space: { type: "spaces.space", id: "a", extra: true } } }])).toBeFalse();
@@ -113,8 +114,8 @@ describe("PUT /settings", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  test("rejects overlong text", async () => {
-    expect((await put([{ ...entry, settings: { note: "x".repeat(WIDGET_SETTING_TEXT_MAX_LENGTH + 1) } }])).status).toBe(400);
+  test("rejects settings beyond a capability request budget", async () => {
+    expect((await put([{ ...entry, settings: { note: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1) } }])).status).toBe(400);
     expect(save).not.toHaveBeenCalled();
   });
 

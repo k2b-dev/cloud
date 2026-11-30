@@ -5,7 +5,7 @@ section: Platform services
 order: 553
 description: Show a capability result, an approval's details, and a search preview with the same declarative blocks as Code pages.
 tags: [capabilities, views, blocks, approvals, search]
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Capability views
@@ -27,6 +27,7 @@ sees it.
 | Result of a Query or Action | `CapabilityResult.view` | The origin line "App · Title", **Open large**, and the data toggle |
 | Approval of an Action | `review.view` of the Action's review | Head, sentence, reason, expiry, answers, and outcome line ([Approvals](#approvals)) |
 | Preview of a search hit | The `view` of the result of the Type's `reader` | App, title, and **Open in App** ([Search previews](#search-previews)) |
+| Dashboard widget | The `view` of a Query declaring `widget` | Tile title, size, settings and local loading or failure states ([Dashboard widgets](/en/docs/platform/dashboard-widgets)) |
 
 There is no third contract field. The search preview calls the reader of the
 active hit, so the reader's permission check applies.
@@ -87,16 +88,16 @@ locale.
 
 ## Blocks by place
 
-| Block | Code page | Result | Approval | Search preview |
-| --- | --- | --- | --- | --- |
-| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes |
-| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
-| `Cards`, `Image`, `Explorer` | no | yes | yes | yes |
-| `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
-| `Form` | own Code form | yes | no | yes |
-| `Button` | yes | no | no | no |
-| `Choice` | no | yes | no | no |
-| `Draft` | no | no | yes | no |
+| Block | Code page | Result | Approval | Search preview | Widget |
+| --- | --- | --- | --- | --- | --- |
+| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes | yes |
+| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes | yes |
+| `Cards`, `Image`, `Explorer` | no | yes | yes | yes | yes, no `Cards.choose` |
+| `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths | same as Result |
+| `Form` | own Code form | yes | no | yes | contract only |
+| `Button` | yes | no | no | no | no |
+| `Choice` | no | yes | no | no | no |
+| `Draft` | no | no | yes | no | no |
 
 New and changed blocks:
 
@@ -164,6 +165,19 @@ its `cause` lists each rule with its place, such as
 `{ path: ["views", 0, "y"], message: "Unknown column id; …" }`.
 
 ## Limits
+
+Dashboard views use the `widget` place. Its tile budget overrides the general
+node, row, column and form field limits below:
+
+| Widget size | Nodes | Total Table rows and Cards items | Table columns | Form fields |
+| --- | --- | --- | --- | --- |
+| `small` | 6 | 3 | 2 | 2 |
+| `medium` | 8 | 3 | 4 | 3 |
+| `large` | 16 | 8 | 6 | 6 |
+
+A widget may declare one view Form; submission follows in a later release.
+Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Links use
+the result place's rules. A limit violation throws `blocks_limit`.
 
 | Limit | Value |
 | --- | --- |

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   WIDGET_REQUEST_MAX_ID_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettingsDeclaration,
 } from "@k2b/cloud/contracts";
@@ -279,6 +279,11 @@ test("old entries gain ids, distinct instances survive, and the first duplicate 
 });
 
 test("stored settings tolerate invalid members and bound title snapshots", () => {
+  expect(
+    normalizeDashboardBoard([
+      { key: "demo/query", size: "small", settings: { space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) } },
+    ])?.[0]?.settings,
+  ).toEqual({ space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) });
   const settings = {
     place: "berlin",
     done: false,
@@ -293,7 +298,7 @@ test("stored settings tolerate invalid members and bound title snapshots", () =>
   for (const settings of [
     [],
     new Date(),
-    { constructor: true, bad_name: "x", text: "x".repeat(WIDGET_SETTING_TEXT_MAX_LENGTH + 1), ref: { type: "", id: "a" } },
+    { constructor: true, "": "x", text: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1), ref: { type: "", id: "a" } },
   ]) {
     expect(normalizeDashboardBoard([{ ...entry, settings }])?.[0]).not.toHaveProperty("settings");
   }

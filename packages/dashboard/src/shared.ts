@@ -1,12 +1,11 @@
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   type DashboardWidgetPresentation,
   type DashboardWidgetSize,
   fitWidgetSize,
   isDashboardWidgetSize,
-  WIDGET_SETTING_NAME_MAX_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettings,
   type WidgetSettingsDeclaration,
@@ -45,6 +44,8 @@ export type DashboardSettings = {
 
 /** A declared widget the person may see, as the board, the gallery, and the default board know it. */
 export type DashboardCatalogWidget = {
+  /** The provider is a capability Query; legacy handlers remain available during migration. */
+  capability?: true;
   key: string;
   appId: string;
   appName: string;
@@ -159,13 +160,12 @@ const plainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
-const settingName = new RegExp(`^[a-z][a-zA-Z0-9]{0,${WIDGET_SETTING_NAME_MAX_LENGTH - 1}}$`);
 const normalizeEntrySettings = (value: unknown): DashboardEntrySettings | undefined => {
   if (!plainObject(value)) return undefined;
   const settings: DashboardEntrySettings = {};
   for (const [name, raw] of Object.entries(value).slice(0, WIDGET_SETTINGS_MAX_FIELDS)) {
-    if (!settingName.test(name) || name in Object.prototype) continue;
-    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= WIDGET_SETTING_TEXT_MAX_LENGTH)) settings[name] = raw;
+    if (!name || name.length > CAPABILITY_MAX_REQUEST_BYTES || name in Object.prototype) continue;
+    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= CAPABILITY_MAX_REQUEST_BYTES)) settings[name] = raw;
     else if (
       plainObject(raw) &&
       typeof raw.type === "string" &&

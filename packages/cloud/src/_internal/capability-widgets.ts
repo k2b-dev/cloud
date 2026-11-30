@@ -46,6 +46,7 @@ export const normalizeCapabilityWidget = (
   }
   const settings = Object.entries(properties).map(([name, property]) => {
     const at = `${label} setting "${name}"`;
+    if (name in Object.prototype) throw new Error(`${at} must not be an Object.prototype member`);
     let field = property;
     const seen = new Set<unknown>();
     while (field.$ref !== undefined) {

@@ -18,6 +18,13 @@
   gap: 0.875rem;
 }
 
+/* A tile reads from top to bottom; widths never create another grid inside the board. */
+.k2b-ui .cloud-blocks[data-host="widget"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .k2b-ui .cloud-blocks__cell[data-span="2"] {
   grid-column: span 2;
 }

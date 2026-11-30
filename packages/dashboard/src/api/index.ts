@@ -1,10 +1,9 @@
 import { listWidgets } from "@k2b/cloud";
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   DASHBOARD_WIDGET_SIZES,
-  WIDGET_SETTING_NAME_MAX_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   widgetKey,
 } from "@k2b/cloud/contracts";
@@ -48,16 +47,15 @@ const ShortcutSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const settingName = new RegExp(`^[a-z][a-zA-Z0-9]{0,${WIDGET_SETTING_NAME_MAX_LENGTH - 1}}$`);
 const EntrySettingsSchema = z
   .record(
     z
       .string()
-      .max(WIDGET_SETTING_NAME_MAX_LENGTH)
-      .regex(settingName)
+      .min(1)
+      .max(CAPABILITY_MAX_REQUEST_BYTES)
       .refine((name) => !(name in Object.prototype)),
     z.union([
-      z.string().max(WIDGET_SETTING_TEXT_MAX_LENGTH),
+      z.string().max(CAPABILITY_MAX_REQUEST_BYTES),
       z.boolean(),
       z.strictObject({
         type: z.string().min(1).max(CAPABILITY_QUALIFIED_ID_MAX_LENGTH),
