@@ -898,9 +898,18 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > :last-child {
   margin-bottom: auto;
 }
-/* its lines of text stand centred over what follows, as a title over the cards; on the phone at the start */
+/* its lines of text stand centred over what follows, as a title over the cards, and so does a line of buttons, the
+   way to begin where there is only one; on the phone both at the start */
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
   text-align: center;
+}
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
+  justify-content: center;
+}
+/* a section under them (a start's few entries, such as what is still being deleted) stands in the start block of the
+   first-start mockup (empty-start-tiles v4): its content 920 px across, centred, never as wide as four cards */
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-sec {
+  width: min(100%, calc(920px + 2 * var(--k2-edge)));
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-pane[data-center] > .k2-scroll > :first-child {
@@ -908,6 +917,9 @@
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
     text-align: start;
+  }
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
+    justify-content: flex-start;
   }
 }
 /* panes side by side inside content: the list beside its reader, the main column beside its info column */
@@ -2132,6 +2144,10 @@
   flex-direction: column;
   min-width: 0;
 }
+/* the line separates a section from what follows: the last section of a pane has nothing below it, so it draws none */
+.k2-ui .k2-pane > .k2-scroll > .k2-sec:last-child {
+  border-bottom: 0;
+}
 /* a section with `measure` keeps its head, its sentence and its rows to the reading measure, as Prose: in a wide pane
    a short list stays together; the section itself, and so its line, still reaches the edges of its column */
 .k2-ui .k2-sec[data-measure] > :not(.k2-sec-body),
@@ -3000,6 +3016,27 @@
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
+}
+/* A group inside one list (ListGroup): a small quiet label with its count over its rows, a quiet line under it; the line
+   of the row before it is not in sight, so no two lines meet. */
+.k2-ui .k2-list-group {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 12px var(--k2-edge) 6px;
+  border-bottom: var(--k2-hairline-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-list-group-count::before {
+  content: "· ";
+}
+/* The label stands one pixel up, over the line of the row before it, on its own surface: a selector from the label
+   back to that row (`:has(+ …)`) would cost every page that redraws many nodes its time in WebKit (island-css cost). */
+.k2-ui .k2-list > .k2-list-group:not(:first-child) {
+  margin-top: -1px;
+  background: var(--k2-surface);
 }
 /* A task's tick (Row tick): a round face of 18 px in the lead, never the square box of a selection. Its check is
    always there: the pointer over it shows it in the colour of done, done fills the face; nothing moves. A done row's
