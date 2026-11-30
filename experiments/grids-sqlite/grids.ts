@@ -4,7 +4,7 @@ import { type BaseStore, GridsDbError, type Host, type Statement } from "./exec"
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 
-export type Actor = { id: string; scope?: "all" | "own" };
+export type Actor = { id: string };
 type Row = Record<string, unknown>;
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 // Stamps come from the transaction context, never from parameters.
@@ -35,11 +35,11 @@ export class GridsBase {
   async tx(actor: Actor, statements: Statement[]) {
     const results = await this.store.transaction([
       {
-        sql: "UPDATE grids_context SET actor = ?, now = ?, scope = ? WHERE id = 1",
-        params: [actor.id, this.clock(), actor.scope ?? "all"],
+        sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
+        params: [actor.id, this.clock()],
       },
       ...statements,
-      { sql: "UPDATE grids_context SET actor = NULL, now = NULL, scope = NULL WHERE id = 1" },
+      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
     ]);
     return results.slice(1, -1);
   }
@@ -73,7 +73,7 @@ export class GridsBase {
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
       if (!f || !stored(t, f)) continue;
-      out[k] = f && (f.type === "list" || f.type === "grouped") ? JSON.stringify(v) : v;
+      out[k] = jsonField(f) ? JSON.stringify(v) : v;
     }
     return out;
   }
@@ -109,7 +109,7 @@ export class GridsBase {
     const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
     if (!row) return null;
     const t = this.table(table);
-    for (const f of t.fields) if (f.type === "list" || f.type === "grouped") row[f.name] = JSON.parse(row[f.name] as string);
+    for (const f of t.fields) if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
     return row;
   }
 
@@ -133,13 +133,27 @@ export class GridsBase {
   }
 
   /** The number comes from the base's own sequence inside the same statement; triggers check it. */
-  async finalise(actor: Actor, table: string, id: number) {
+  /**
+   * Finalise, optionally together with field changes (e.g. the PDF a Code page
+   * just rendered): one statement, one transaction. Either everything is stored
+   * and locked, or nothing changes and no number is used.
+   */
+  async finalise(actor: Actor, table: string, id: number, patch: Row = {}) {
     const t = this.table(table);
     const seq = t.rules.finalise!.sequenceField;
+    let cols: string[] = [];
+    let row: Row = {};
+    if (Object.keys(patch).length) {
+      const current = await this.get(table, id);
+      if (!current) throw new GridsDbError("not found", "not_found");
+      const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
+      row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
+      cols = Object.keys(row).filter((c) => c !== seq);
+    }
     await this.tx(actor, [
       {
-        sql: `UPDATE ${q(table)} SET state = 'final', ${q(seq)} = (SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ?), finalised_by = ${ACTOR}, finalised_at = ${NOW}, updated_at = ${NOW}, updated_by = ${ACTOR} WHERE id = ?`,
-        params: [`${table}.${seq}`, id],
+        sql: `UPDATE ${q(table)} SET ${cols.map((c) => `${q(c)} = ?, `).join("")}state = 'final', ${q(seq)} = (SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ?), finalised_by = ${ACTOR}, finalised_at = ${NOW}, updated_at = ${NOW}, updated_by = ${ACTOR} WHERE id = ?`,
+        params: [...cols.map((c) => row[c] as string | number | null), `${table}.${seq}`, id],
       },
     ]);
   }
@@ -159,15 +173,9 @@ export class GridsBase {
     return this.insert(actor, table, { ...inputs, reverses_id: id, ...patch });
   }
 
-  /** Lists apply the row rule on read; the base enforces it on write. */
-  async list(actor: Actor, table: string, opts: { search?: string } = {}) {
-    const t = this.table(table);
+  async list(_actor: Actor, table: string, opts: { search?: string } = {}) {
     const where: string[] = [];
     const params: (string | number)[] = [];
-    if (t.rules.rowRule && actor.scope === "own") {
-      where.push("created_by = ?");
-      params.push(actor.id);
-    }
     if (opts.search) {
       where.push(`id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ?)`);
       params.push(opts.search);
@@ -181,6 +189,13 @@ export class GridsBase {
   async audit(table: string, id: number) {
     return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? ORDER BY id`, [table, id]);
   }
+}
+
+const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || f.type === "grouped" || (f.type === "person" && !!f.multiple));
+
+/** Display name for a stored person id. Deleted people and groups stay as ids and read as deleted. */
+export function personLabel(id: string, directory: Map<string, string>): string {
+  return directory.get(id) ?? (id.startsWith("group:") ? "Gelöschte Gruppe" : "Gelöschte Person");
 }
 
 function computeItem(fields: ListField[], input: Row): Row {

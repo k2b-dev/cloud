@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { tableTriggers } from "./ddl";
 import { GridsDbError, hosts } from "./exec";
-import { anna, ben, dec, frozenClock, lena, sampleLines, stdlibTotals } from "./fixtures";
-import { applyChange, dryRun, GridsBase, importBase } from "./grids";
+import { anna, ben, dec, frozenClock, sampleLines, stdlibTotals } from "./fixtures";
+import { applyChange, dryRun, GridsBase, importBase, personLabel } from "./grids";
 import { invoicesSchema } from "./model";
 
 const code = async (p: Promise<unknown>) => {
@@ -30,7 +30,7 @@ for (const host of hosts()) {
     };
     const draft = (base: GridsBase, customer: number, lines = sampleLines) =>
       base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines });
-    const issue = (base: GridsBase, id: number) => base.finalise(ben, "invoice", id);
+    const issue = (base: GridsBase, id: number) => base.finalise(ben, "invoice", id, { pdf: "file:rechnung.pdf" });
 
     test("line × price is rounded per line, VAT per rate on the sum, exactly as @k2b/stdlib finance", async () => {
       const { base, customer } = await fresh();
@@ -99,7 +99,7 @@ for (const host of hosts()) {
       const c = await draft(base, customer);
       expect((await base.get("invoice", a))!.state).toBe("draft"); // creating never finalises
       await base.update(anna, "invoice", a, { order_ref: "still editable" });
-      await base.finalise(ben, "invoice", a);
+      await issue(base, a);
       await base.delete(anna, "invoice", b); // drafts have no number, deleting leaves no gap
       await issue(base, c);
       expect((await base.get("invoice", a))!.number).toBe("RE-2026-00001");
@@ -110,7 +110,7 @@ for (const host of hosts()) {
         await code(
           base.tx(ben, [
             {
-              sql: `UPDATE invoice SET state = 'final', number = 'RE-2026-00009', finalised_by = 'user:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'user:ben' WHERE id = ?`,
+              sql: `UPDATE invoice SET pdf = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'user:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'user:ben' WHERE id = ?`,
               params: [d],
             },
           ]),
@@ -167,15 +167,39 @@ for (const host of hosts()) {
       expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_audit" }]))).toBe("audit_append_only");
     });
 
-    test("row rule: with the 'own' grant a person sees and changes only rows they created", async () => {
+    test("fields and finalising in one step: the PDF a Code page renders is stored and locked with the record", async () => {
       const { base, customer } = await fresh();
-      const mine = await base.insert(lena, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines: [] });
-      const other = await draft(base, customer);
-      expect((await base.list(lena, "invoice")).map((r) => r.id)).toEqual([mine]);
-      expect((await base.list(anna, "invoice")).map((r) => r.id)).toEqual([mine, other]);
-      expect(await code(base.update(lena, "invoice", other, { order_ref: "x" }))).toBe("not_own");
-      expect(await code(base.delete(lena, "invoice", other))).toBe("not_own");
-      await base.update(lena, "invoice", mine, { order_ref: "meins" });
+      const a = await draft(base, customer);
+      // Without the required file nothing happens and no number is used.
+      expect(await code(base.finalise(ben, "invoice", a))).toBe("required_before_finalise");
+      // A patch that breaks a rule rolls back the whole step.
+      expect(await code(base.finalise(ben, "invoice", a, { pdf: "file:x.pdf", order_ref: "x".repeat(101) }))).toBe("check");
+      expect((await base.get("invoice", a))!.state).toBe("draft");
+      await base.finalise(ben, "invoice", a, { pdf: "file:re-2026-00001.pdf" });
+      const done = (await base.get("invoice", a))!;
+      expect([done.state, done.number, done.pdf]).toEqual(["final", "RE-2026-00001", "file:re-2026-00001.pdf"]);
+      expect(await code(base.update(anna, "invoice", a, { pdf: "file:other.pdf" }))).toBe("locked");
+      const audit = await base.audit("invoice", a);
+      expect(audit.length).toBe(2); // insert, then one update that stored the file and finalised
+    });
+
+    test("Person stores plain user and group ids; deleted ones keep their id and read as deleted", async () => {
+      const { base, customer } = await fresh();
+      const id = await base.insert(anna, "invoice", {
+        customer_id: customer,
+        issue_date: "2026-11-29",
+        kind: "invoice",
+        lines: [],
+        assignees: ["user:anna", "group:buero", "user:gone"],
+      });
+      expect((await base.get("invoice", id))!.assignees).toEqual(["user:anna", "group:buero", "user:gone"]);
+      expect(await code(base.update(anna, "invoice", id, { assignees: ["anna"] }))).toBe("person_assignees");
+      const directory = new Map([["user:anna", "Anna Roth"]]);
+      expect(["user:anna", "group:buero", "user:gone"].map((p) => personLabel(p, directory))).toEqual([
+        "Anna Roth",
+        "Gelöschte Gruppe",
+        "Gelöschte Person",
+      ]);
     });
 
     test("search covers columns and embedded list text (FTS5, diacritics folded)", async () => {

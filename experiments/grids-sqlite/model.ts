@@ -31,6 +31,10 @@ export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decim
 export type Field =
   | ScalarField
   | (Base & { type: "reference"; table: string })
+  /** Plain principal ids (user:<id>, group:<id>); no cascade when Cloud deletes one. */
+  | (Base & { type: "person"; multiple?: boolean })
+  /** A stored file reference; Grids keeps files, Code generates them. */
+  | (Base & { type: "file" })
   /** Gapless per table, assigned at finalisation. */
   | (Base & { type: "sequence"; prefix: string; width: number })
   /** Embedded list with a declared row schema, e.g. invoice lines. */
@@ -50,13 +54,11 @@ export type Field =
 
 export type TableRules = {
   /** Finalising is an explicit action; new records start unfinalised. Finalised records are locked by trigger; the sequence field is assigned on finalise. */
-  finalise?: { sequenceField: string };
+  finalise?: { sequenceField: string; requires?: string[] };
   /** Corrections of finalised records are new records that negate these fields; invert names the input that flips sign. */
   reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (SQL CHECK). */
   checks?: { name: string; sql: string; message: string }[];
-  /** Row rule: "own" lets a person with that grant touch only rows they created. */
-  rowRule?: boolean;
   search?: string[];
 };
 
@@ -98,6 +100,8 @@ export const invoicesSchema: BaseSchema = {
         { name: "kind", type: "select", options: ["invoice", "reversal"], required: true },
         { name: "reverses_id", type: "reference", table: "invoice" },
         { name: "order_ref", type: "text", label: "Bestellnummer", maxLength: 100 },
+        { name: "assignees", type: "person", label: "Zuständig", multiple: true },
+        { name: "pdf", type: "file", label: "PDF" },
         {
           name: "lines",
           type: "list",
@@ -152,7 +156,7 @@ export const invoicesSchema: BaseSchema = {
         },
       ],
       rules: {
-        finalise: { sequenceField: "number" },
+        finalise: { sequenceField: "number", requires: ["pdf"] },
         reversal: { negate: ["net_total", "vat_total", "gross_total"], invert: { list: "lines", column: "qty" } },
         checks: [
           {
@@ -161,7 +165,6 @@ export const invoicesSchema: BaseSchema = {
             message: "Nur Stornos verweisen auf eine Rechnung",
           },
         ],
-        rowRule: true,
         search: ["number"],
       },
     },

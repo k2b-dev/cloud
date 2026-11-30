@@ -86,7 +86,7 @@ if (!reuse) {
     );
     if (next() < 0.8)
       batch.push({
-        sql: `UPDATE invoice SET state = 'final', number = (SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = 'invoice.number'), finalised_by = (SELECT actor FROM grids_context), finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?`,
+        sql: `UPDATE invoice SET pdf = 'file:bench.pdf', state = 'final', number = (SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = 'invoice.number'), finalised_by = (SELECT actor FROM grids_context), finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?`,
         params: [i],
       });
     if (batch.length >= 2000) await flush();
@@ -154,7 +154,7 @@ async function measure(host: string, g: GridsBase) {
   };
   await time("edit_10_lines", 200, (i) => editLines(small[i]!));
   await time("edit_500_lines", 40, (i) => editLines(large[i]!));
-  await time("finalise", 200, (i) => g.finalise(actor, "invoice", small[i]!));
+  await time("finalise", 200, (i) => g.finalise(actor, "invoice", small[i]!, { pdf: "file:bench.pdf" }));
   await time("payment_write_updates_sum", 200, () =>
     g.insert(actor, "payment", {
       invoice_id: 1 + Math.floor(next() * INVOICES),

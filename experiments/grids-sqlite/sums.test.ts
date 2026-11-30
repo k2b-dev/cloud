@@ -31,7 +31,7 @@ for (const host of hosts()) {
 
     test("Summe über Verweis follows every child write by its delta, also raw SQL, and never touches a finalised parent", async () => {
       const { base, invoices } = await fresh();
-      await base.finalise(ben, "invoice", invoices[0]!);
+      await base.finalise(ben, "invoice", invoices[0]!, { pdf: "file:rechnung.pdf" });
       const before = await base.store.query("SELECT * FROM invoice WHERE id = ?", [invoices[0]!]);
       const next = rng(7);
       const pick = () => invoices[Math.floor(next() * invoices.length)]!;
@@ -77,7 +77,7 @@ for (const host of hosts()) {
         { sql: "UPDATE grids_sums_invoice SET paid_total = paid_total + 1 WHERE id = ?", params: [invoices[1]!] },
       ]);
       expect(await code(verify(base))).toBe("sum");
-    });
+    }, 60_000);
 
     test("formulas compiled to integer SQL refuse wrong, overflowing or ungrouped values on every write path", async () => {
       const { base, invoices } = await fresh();

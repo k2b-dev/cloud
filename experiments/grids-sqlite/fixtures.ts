@@ -3,7 +3,6 @@ import type { Actor } from "./grids";
 
 export const anna: Actor = { id: "user:anna" };
 export const ben: Actor = { id: "user:ben" };
-export const lena: Actor = { id: "user:lena", scope: "own" };
 
 /** Frozen clock: one second per call from a fixed instant. */
 export function frozenClock() {

@@ -10,7 +10,7 @@ export const metaTables: string[] = [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
   // One row. Each Grids transaction sets the actor first and clears it last, so
   // triggers know who writes and a write without an actor is refused.
-  `CREATE TABLE grids_context (id INTEGER PRIMARY KEY CHECK (id = 1), actor TEXT, now TEXT, scope TEXT) STRICT`,
+  `CREATE TABLE grids_context (id INTEGER PRIMARY KEY CHECK (id = 1), actor TEXT, now TEXT) STRICT`,
   `INSERT INTO grids_context (id) VALUES (1)`,
   `CREATE TABLE grids_sequences (name TEXT PRIMARY KEY, prefix TEXT NOT NULL, width INTEGER NOT NULL, next INTEGER NOT NULL CHECK (next >= 1)) STRICT`,
   `CREATE TABLE grids_migrations (version INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, steps TEXT NOT NULL CHECK (json_valid(steps)), report TEXT NOT NULL CHECK (json_valid(report))) STRICT`,
@@ -52,6 +52,12 @@ function column(f: Field, table: Table): string | null {
       return `${c} TEXT UNIQUE`;
     case "refsum":
       return null;
+    case "person":
+      return f.multiple
+        ? `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array')`
+        : `${c} TEXT${nn} CHECK (${c} GLOB 'user:?*' OR ${c} GLOB 'group:?*')`;
+    case "file":
+      return `${c} TEXT${nn}`;
     case "list":
     case "grouped":
       return `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array'${f.type === "list" ? ` AND json_array_length(${c}) <= ${f.maxItems}` : ""})`;
@@ -131,12 +137,16 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   );
   add("del_actor", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN ${actor} IS NULL BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`);
 
-  // Row rule "own": with scope = 'own' only rows created by the actor can change.
-  if (t.rules.rowRule) {
-    const own = `${ctx("scope")} = 'own' AND OLD.created_by IS NOT ${actor}`;
-    add("own_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${own} BEGIN SELECT RAISE(ABORT, 'grids:not_own'); END`);
-    add("own_del", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN ${own} BEGIN SELECT RAISE(ABORT, 'grids:not_own'); END`);
-  }
+  // Person (several): every entry is a plain user or group id.
+  for (const f of t.fields)
+    if (f.type === "person" && f.multiple) {
+      const bad = `EXISTS (SELECT 1 FROM json_each(NEW.${q(f.name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'user:?*' OR j.value GLOB 'group:?*'))`;
+      add(`${f.name}_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:person_${f.name}'); END`);
+      add(
+        `${f.name}_upd`,
+        `CREATE TRIGGER $N BEFORE UPDATE OF ${q(f.name)} ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:person_${f.name}'); END`,
+      );
+    }
 
   // Embedded lists: validated on every write path, not only in the form.
   for (const f of t.fields)
@@ -211,6 +221,11 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
       "fin_number",
       `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (NEW.${seq} IS NOT ${expected} OR NEW.finalised_by IS NOT ${actor} OR NEW.finalised_at IS NOT ${now}) BEGIN SELECT RAISE(ABORT, 'grids:number'); END`,
     );
+    if (fin.requires?.length)
+      add(
+        "fin_requires",
+        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (${fin.requires.map((r) => `NEW.${q(r)} IS NULL`).join(" OR ")}) BEGIN SELECT RAISE(ABORT, 'grids:required_before_finalise'); END`,
+      );
     add(
       "fin_advance",
       `CREATE TRIGGER $N AFTER UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' BEGIN UPDATE grids_sequences SET next = next + 1 WHERE name = ${seqName}; END`,
