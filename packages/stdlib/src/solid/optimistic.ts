@@ -67,8 +67,12 @@ type Optimistic<T> = {
   pending: (key: string) => boolean;
 };
 
-type Field = { value: unknown; change: number };
-type Entry = { fields: Map<PropertyKey, Field>; running: Set<number>; saved: Map<number, { at: number; revision?: number }> };
+type Layer = { value: unknown; change: number };
+/**
+ * Per field a stack of layers, newest last: the newest shows. A failed or cancelled change removes only its own layer,
+ * so the value beneath it, an earlier accepted one or the snapshot, shows again.
+ */
+type Entry = { fields: Map<string | symbol, Layer[]>; running: Set<number>; saved: Map<number, { at: number; revision?: number }> };
 
 const plain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -87,8 +91,8 @@ const structural = (left: unknown, right: unknown): boolean => {
 /**
  * Creates an optimistic overlay: a change shows at once on top of the server's snapshot and reconciles with the server.
  *
- * - Every field belongs to the newest change that set it, so an older change that fails or is cancelled never takes
- *   back a newer choice.
+ * - Every field shows the newest change that set it, so an older change that fails or is cancelled never takes back
+ *   a newer choice, and a newer one that fails shows the earlier accepted value again.
  * - A failed change goes back and calls `onError`; nothing fails silently.
  * - A saved change stays until a snapshot confirms it (same values, or the answered revision), at most `ttlMs`, so a
  *   refetch that started before the save cannot flash the old value.
@@ -122,14 +126,22 @@ const create = <T extends object>(options: OptimisticOptions<T>): Optimistic<T> 
   const forget = (key: string, entry: Entry): void => {
     if (entry.fields.size === 0 && entry.running.size === 0) entries.delete(key);
   };
-  /** Gives back the fields this change still owns: the snapshot shows through again. */
+  /** Removes this change's layers: what lies beneath (an earlier accepted value, or the snapshot) shows again. */
   const release = (key: string, id: number): void => {
     const entry = entries.get(key);
     if (!entry) return;
-    for (const [field, owner] of [...entry.fields]) if (owner.change === id) entry.fields.delete(field);
+    for (const [field, layers] of [...entry.fields]) {
+      const rest = layers.filter((layer) => layer.change !== id);
+      if (rest.length === 0) entry.fields.delete(field);
+      else entry.fields.set(field, rest);
+    }
     entry.saved.delete(id);
     forget(key, entry);
   };
+  const layersOf = (entry: Entry, id: number): [string | symbol, Layer][] =>
+    [...entry.fields].flatMap(([field, layers]) =>
+      layers.filter((layer) => layer.change === id).map((layer) => [field, layer] as [string | symbol, Layer]),
+    );
   /** Drops what a snapshot confirmed and what expired; answers without writing signals, so it may run in a memo. */
   const reconcile = (item: T): T => {
     const key = options.key(item);
@@ -140,20 +152,20 @@ const create = <T extends object>(options: OptimisticOptions<T>): Optimistic<T> 
     for (const [id, saved] of [...entry.saved]) {
       const expired = time - saved.at >= ttl;
       const newer = revision !== undefined && saved.revision !== undefined && revision >= saved.revision;
-      const owned = [...entry.fields].filter(([, owner]) => owner.change === id);
-      const confirmed = owned.every(([field, owner]) => equals(Reflect.get(item, field), owner.value));
+      const confirmed = layersOf(entry, id).every(([field, layer]) => equals(Reflect.get(item, field), layer.value));
       if (expired || newer || confirmed) release(key, id);
     }
     if (!entries.has(key) || entry.fields.size === 0) return item;
     const view = { ...item };
-    for (const [field, owner] of entry.fields) Reflect.set(view, field, owner.value);
+    for (const [field, layers] of entry.fields) Reflect.set(view, field, layers.at(-1)!.value);
     return view;
   };
 
   const change: Optimistic<T>["change"] = (key, patch, action) => {
     const id = ++counter;
     const entry = entryOf(key);
-    for (const field of Reflect.ownKeys(patch)) entry.fields.set(field, { value: Reflect.get(patch, field), change: id });
+    for (const field of Reflect.ownKeys(patch))
+      entry.fields.set(field, [...(entry.fields.get(field) ?? []), { value: Reflect.get(patch, field), change: id }]);
     entry.running.add(id);
     changed();
     const controller = new AbortController();
@@ -191,12 +203,12 @@ const create = <T extends object>(options: OptimisticOptions<T>): Optimistic<T> 
       }
       if (outcome) return outcome;
       finish("saved");
-      if (answer) {
-        // The server's values win over the patch; a field a newer change took stays with it.
-        for (const field of Reflect.ownKeys(answer)) {
-          const owner = entry.fields.get(field);
-          if (owner?.change === id) owner.value = Reflect.get(answer, field);
-        }
+      for (const [field, layer] of layersOf(entry, id)) {
+        // The server's values win over the patch; a newer change on top still shows its own.
+        if (answer && Reflect.ownKeys(answer).includes(field)) layer.value = Reflect.get(answer, field);
+        // Accepted now: earlier layers beneath it are history.
+        const layers = entry.fields.get(field)!;
+        entry.fields.set(field, layers.slice(layers.indexOf(layer)));
       }
       const revision = answer ? options.revision?.(answer) : undefined;
       entry.saved.set(id, { at: now(), ...(revision !== undefined && Number.isFinite(revision) ? { revision } : {}) });

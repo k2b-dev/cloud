@@ -144,7 +144,7 @@ optimistic.create<T extends object>(options: OptimisticOptions<T>): Optimistic<T
 
 Rules:
 
-- Every field belongs to the newest change that set it. An older change that fails or is cancelled never takes back a newer choice.
+- Every field shows the newest change that set it. An older change that fails or is cancelled never takes back a newer choice; a newer one that fails or is cancelled shows the earlier accepted value again, not a stale snapshot.
 - Changes to one item reach the server one after another, in the order they were made. The first one starts at once.
 - A saved change stays until a snapshot shows its values (or the answered revision), at most `ttlMs`. A refetch that started before the save cannot flash the old value back.
 - A failed change goes back at once, then `onError` runs.

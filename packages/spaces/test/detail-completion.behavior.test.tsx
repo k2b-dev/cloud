@@ -127,10 +127,20 @@ describe("Spaces completes a task in the detail panel optimistically", () => {
       await waitFor(() => panel.dom.document.body.textContent?.includes("The task is locked.") === true);
       const retry = [...panel.dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Retry");
       expect(retry).toBeDefined();
-      retry!.click();
-      await waitFor(() => answers.length === 2 && panel.label() === "Reopen");
-      expect(answers[1]!.completed).toBe(true);
-      answers[1]!.resolve(Response.json({ ...item, completedAt: now }));
+      // The failed try reconciled nothing; the retry takes the same success path as a first try.
+      let reconciled = 0;
+      const count = () => reconciled++;
+      window.addEventListener("spaces-data-invalidated", count);
+      try {
+        retry!.click();
+        await waitFor(() => answers.length === 2 && panel.label() === "Reopen");
+        expect(answers[1]!.completed).toBe(true);
+        expect(reconciled).toBe(0);
+        answers[1]!.resolve(Response.json({ ...item, completedAt: now }));
+        await waitFor(() => reconciled === 1);
+      } finally {
+        window.removeEventListener("spaces-data-invalidated", count);
+      }
     } finally {
       await panel.close();
     }

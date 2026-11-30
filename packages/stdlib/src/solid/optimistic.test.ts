@@ -89,6 +89,45 @@ describe("optimistic", () => {
     expect(errors).toHaveLength(1);
   });
 
+  it("a newer change that fails or is cancelled shows the earlier accepted value again, not the stale snapshot", async () => {
+    const { overlay, errors } = setup();
+    expect(await overlay.change("a", { done: true }, async () => {}).done).toBe("saved");
+    // The refetch has not arrived: the snapshot still says not done.
+    const failing = overlay.change("a", { done: false, title: "Newer" }, async () => {
+      throw new Error("refused");
+    });
+    expect(overlay.item(task())).toEqual(task({ done: false, title: "Newer" }));
+    expect(await failing.done).toBe("failed");
+    expect(overlay.item(task())).toEqual(task({ done: true }));
+    expect(errors).toHaveLength(1);
+
+    const held = deferred<void>();
+    const cancelled = overlay.change("a", { done: false }, () => held.promise);
+    expect(overlay.item(task()).done).toBe(false);
+    cancelled.cancel();
+    expect(overlay.item(task()).done).toBe(true);
+    held.resolve();
+    expect(await cancelled.done).toBe("cancelled");
+    expect(overlay.item(task()).done).toBe(true);
+    // Once the snapshot confirms the accepted value, the snapshot rules again.
+    expect(overlay.item(task({ done: true }))).toEqual(task({ done: true }));
+    expect(overlay.item(task({ done: false, revision: 3 }))).toEqual(task({ done: false, revision: 3 }));
+  });
+
+  it("an earlier saved value beneath a running change ends when the snapshot confirms it", async () => {
+    const { overlay } = setup();
+    await overlay.change("a", { done: true }, async () => {}).done;
+    const held = deferred<void>();
+    const running = overlay.change("a", { done: false }, () => held.promise);
+    // The refetch confirms the first change while the second still runs: the second still shows.
+    expect(overlay.item(task({ done: true })).done).toBe(false);
+    held.reject(new Error("refused"));
+    expect(await running.done).toBe("failed");
+    // Nothing is left beneath: the snapshot, which already confirmed the first change, shows.
+    expect(overlay.item(task({ done: true })).done).toBe(true);
+    expect(overlay.item(task({ done: false })).done).toBe(false);
+  });
+
   it("cancel takes a change back without an error, also one still waiting for its turn", async () => {
     const { overlay, errors } = setup();
     const running = deferred<void>();

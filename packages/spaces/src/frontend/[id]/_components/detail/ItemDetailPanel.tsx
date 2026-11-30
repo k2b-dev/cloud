@@ -466,11 +466,12 @@ export default function ItemDetailPanel(props: Props) {
     if (!claim || props.item.id !== itemId) return;
     // A shortcut never focuses the button, so a screen reader is told what changed.
     announce(completed ? t.itemCompleted : t.itemReopened);
-    const change = completion.change(itemId, { completedAt: completed ? new Date().toISOString() : null }, async () => {
+    // The success path lives in the action, so a retry from the error toast reconciles like the first try.
+    completion.change(itemId, { completedAt: completed ? new Date().toISOString() : null }, async () => {
       const saved = await setItemCompleted({ spaceId: props.spaceId, itemId, completed, ...claim }, t.updateItemFailed);
+      reconcileAfterWrite();
       return { completedAt: saved.completedAt };
     });
-    if ((await change.done) === "saved") reconcileAfterWrite();
   };
 
   const claimMutation = mutations.create<string | null, "claim" | "release" | "take-over">({
