@@ -803,6 +803,7 @@ describe("Assistant on v2", () => {
         // HEAD RULE: no head row; "Mit Gustav anlegen" stands in the list's own bar, in Gustav's plum.
         expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
         const create = pane.getByRole("button", { name: "Mit Gustav anlegen" });
+        await settled(page);
         expect(await create.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
         await create.click();
         await until(() => created() === 1);
@@ -840,8 +841,8 @@ describe("Assistant on v2", () => {
       await pane.getByRole("link", { name: "Läufe" }).first().waitFor();
       await settled(page);
       await shoot(page, "390-code-run");
-      expect(await pane.locator(".cp-head").isVisible()).toBe(false);
-      expect(await pane.locator(".cp-rleft").isVisible()).toBe(false);
+      await pane.locator(".cp-head").waitFor({ state: "hidden" });
+      await pane.locator(".cp-rleft").waitFor({ state: "hidden" });
       await pane.getByRole("heading", { level: 3, name: /Lauf vom/ }).waitFor();
       expect(errors).toEqual([]);
     } finally {

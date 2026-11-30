@@ -179,7 +179,7 @@ function RunDetail(props: { data: CodePageData; state: CodePageReady; detail: Co
     props.state.permission === "editor" &&
     props.state.code.state === "active";
   const rerun = async () => {
-    if (props.detail.inputTooLarge) return toast(t().rerunNeedsInput, { status: "bad" });
+    if (props.detail.inputTooLarge) return toast(t().rerunNeedsInputTitle, { status: "bad" });
     const did = words()?.untilThen.items ?? [];
     const confirmed = await prompts.confirm(
       <div class="cloud-code__dialog">

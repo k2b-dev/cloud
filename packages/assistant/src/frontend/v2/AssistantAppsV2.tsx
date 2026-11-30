@@ -45,12 +45,11 @@ export default function AssistantAppsV2(props: CodeOverviewProps) {
     const status = cardStatus(item);
     return { tone: TONE[status], word: status === "on" ? v2().codeStateOn : STATE[status].word(t()) };
   };
+  // Gustav's page is plum already (`data-k2b-primary="ai"` on the page), so its primary needs no scope of its own.
   const create = () => (
-    <span class="k2-ui cp-ai" data-k2b-primary="ai">
-      <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
-        {t().codeCreateWithGustav}
-      </Button>
-    </span>
+    <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
+      {t().codeCreateWithGustav}
+    </Button>
   );
   return (
     <Pane label={t().myCode}>

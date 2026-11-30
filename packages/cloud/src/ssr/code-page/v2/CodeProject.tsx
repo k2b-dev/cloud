@@ -307,7 +307,7 @@ function ChatMissing(props: { state: CodePageReady; binding: CodeChatBinding; te
     }).catch(() => null);
     setRestoring(false);
     if (!response?.ok) {
-      toast(t().chatRestoreFailed, { status: "bad", retry: () => restore(id) });
+      toast(t().chatRestoreFailedTitle, { status: "bad", retry: () => restore(id) });
       return;
     }
     refreshCurrentPath();
