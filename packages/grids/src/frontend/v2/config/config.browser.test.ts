@@ -196,7 +196,8 @@ describe("Konfiguration › Felder", () => {
 describe("Konfiguration › Felder, read only", () => {
   test("a member who may not manage the base sees the same fields with nothing to change, at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, `${RECHNUNGEN}?as=read&field=positionen`);
+      // on the phone an open field is a page of its own without the head: the list shows the sign there
+      const { context, tab, errors } = await openV2(view, `${RECHNUNGEN}?as=read${view === wide ? "&field=positionen" : ""}`);
       try {
         await shoot(tab, `config-read-light-${view.name}`);
         await expectClean(tab);
@@ -208,6 +209,9 @@ describe("Konfiguration › Felder, read only", () => {
         // nothing to change: no new field, no grip, no field menu, no inputs in the editor, no save bar
         expect(await tab.getByRole("button", { name: /Feld verschieben|verschieben/ }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: /^Feld$/ }).count()).toBe(0);
+        expect(await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).count()).toBe(0);
+        expect(errors).toEqual([]);
+        if (view !== wide) continue;
         const editor = tab.getByRole("complementary", { name: "Positionen" });
         await editor.waitFor();
         expect(await editor.getByRole("textbox").count()).toBe(0);
