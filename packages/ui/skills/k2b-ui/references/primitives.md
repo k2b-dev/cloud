@@ -815,6 +815,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
+  `spokenLabel` (its whole name for a screen reader where its words alone
+  do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
+  end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
   `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
@@ -989,7 +992,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
-  middle; below 768 px a sheet from the bottom that a swipe down closes.
+  middle; `wide` makes it 720 px for a list, a table or settings in
+  sections (all chats of a project). Below 768 px a sheet from the bottom
+  that a swipe down closes, `wide` or not.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
