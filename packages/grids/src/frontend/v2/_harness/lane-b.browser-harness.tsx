@@ -2,10 +2,14 @@ import { LocaleProvider } from "@k2b/ui";
 import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
+import DisplayScreen from "../config/DisplayScreen";
+import FormScreen from "../config/FormScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -157,7 +161,22 @@ const CalendarPage = () => {
   );
 };
 
+/** What a configuration tab hands back on a change lands on `<body data-settings>`. */
+const keep = (settings: unknown) => {
+  document.body.dataset.settings = JSON.stringify(settings);
+};
+
 const screens: Record<string, () => JSX.Element> = {
+  darstellung: () => (
+    <DisplayScreen
+      base={WERKSTATT}
+      config={DISPLAY_CONFIGS.ersatzteile!}
+      settings={DISPLAY_SETTINGS.ersatzteile!}
+      preview={PREVIEW_RECORDS.ersatzteile!}
+      onChange={keep}
+    />
+  ),
+  formular: () => <FormScreen base={WERKSTATT} config={DISPLAY_CONFIGS.auftraege!} settings={FORM_SETTINGS} onChange={keep} />,
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,
   export: () => <ExportScreen />,

@@ -1,11 +1,14 @@
 import { type AuthContext, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
 import ConfigPending from "./ConfigPending.island";
+import DisplayScreen from "./DisplayScreen.island";
 import FieldsScreen from "./FieldsScreen.island";
+import FormScreen from "./FormScreen.island";
 
 /** A colour for a person's initials when Cloud gives none: the same for the same name. */
 const colourOf = (name: string) => `hsl(${[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360} 45% 38%)`;
@@ -18,7 +21,10 @@ const colourOf = (name: string) => `hsl(${[...name].reduce((sum, char) => sum + 
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = v2Messages.resolve([locale]);
-  const config = c.req.param("baseId") === WERKSTATT.id ? TABLE_CONFIGS[c.req.param("tableId") ?? ""] : undefined;
+  const config =
+    c.req.param("baseId") === WERKSTATT.id
+      ? (TABLE_CONFIGS[c.req.param("tableId") ?? ""] ?? DISPLAY_CONFIGS[c.req.param("tableId") ?? ""])
+      : undefined;
   const tab = c.req.param("tab") ?? "felder";
   const known = CONFIG_TABS.find((entry) => entry === tab);
   if (!config || !known) return ssr.error(c, 404);
@@ -30,6 +36,10 @@ export default ssr<AuthContext>(async (c) => {
     <Layout c={c} fullWidth ui="v2" title={title}>
       {known === "felder" ? (
         <FieldsScreen base={WERKSTATT} config={config} field={c.req.query("field") || undefined} person={person} />
+      ) : known === "darstellung" && DISPLAY_SETTINGS[config.id] && PREVIEW_RECORDS[config.id] ? (
+        <DisplayScreen base={WERKSTATT} config={config} settings={DISPLAY_SETTINGS[config.id]!} preview={PREVIEW_RECORDS[config.id]!} />
+      ) : known === "formular" && config.id === "auftraege" ? (
+        <FormScreen base={WERKSTATT} config={config} settings={FORM_SETTINGS} />
       ) : (
         <ConfigPending base={WERKSTATT} config={config} tab={known satisfies ConfigTab} />
       )}
