@@ -20,8 +20,8 @@
 .nb-look:not([data-cover]) {
   padding-top: 12px;
 }
+/* the pickers place themselves in .nb-look, under the control that opened them, wherever it stands */
 .nb-look-col {
-  position: relative;
   max-width: min(100% - 2rem, var(--notebook-measure));
   margin-inline: auto;
 }
