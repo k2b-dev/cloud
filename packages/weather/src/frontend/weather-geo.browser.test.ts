@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { weatherScreenFixtures } from "./weather-screen.fixture";
+import { renderWeatherShell } from "./weather-shell.browser-fixture";
 
 const provenance = {
   provider: "geoapify",
@@ -24,7 +25,11 @@ const removed = () => deleted;
 let searches = 0;
 let searchFailure = false;
 let settingsSaved: unknown;
+// With CLOUD_WEATHER_SHOTS the screens stand in the real Cloud shell (rail, tinted page, Plex, Weather's colour), so the
+// pictures can sit beside the mockup; the tests without pictures keep the bare page.
+let shell: Awaited<ReturnType<typeof renderWeatherShell>> | undefined;
 beforeAll(async () => {
+  if (process.env.CLOUD_WEATHER_SHOTS) shell = await renderWeatherShell();
   const ui = resolve(import.meta.dir, "../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -99,6 +104,33 @@ beforeAll(async () => {
       }
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
+      // the shell's fonts (plex.css) and logo; its other assets are not part of these pictures
+      if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
+      if (url.pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
+      if (/\.[a-z0-9]+$/.test(url.pathname)) return new Response(null, { status: 404 });
+      const fixture = weatherScreenFixtures[url.searchParams.get("screen") ?? ""];
+      if (shell && fixture) {
+        const title = [
+          { title: "Start", href: "/" },
+          { title: "Wetter", href: "/app/weather" },
+        ];
+        const page = await shell.page(
+          `/app/weather/${fixture.open?.id ?? ""}`,
+          fixture.open ? [...title, { title: fixture.open.name }] : title,
+        );
+        return new Response(
+          page
+            .replace(
+              "</head>",
+              '<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
+            )
+            .replace(
+              "</body>",
+              '<script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><script type="module" src="/entry.js"></script></body>',
+            ),
+          { headers: { "Content-Type": "text/html" } },
+        );
+      }
       return new Response(
         `<!doctype html><html lang="de" class="${url.searchParams.has("dark") ? "dark" : "light"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script type="module" src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
@@ -108,6 +140,7 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
+  shell?.restore();
   await browser?.close();
   await server?.stop(true);
 });
