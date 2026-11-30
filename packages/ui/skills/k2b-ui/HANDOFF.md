@@ -16,7 +16,8 @@ page first, then the skill.
   `shoot.mjs` (screenshots at 390, 1024, 1440 and 1920 px after the fonts
   have loaded).
 - **Styles and fonts** come from the same package: `dist/v2.css`,
-  `dist/plex.css` and `dist/tabler.css`. Load them from `node_modules`, or
+  `dist/plex.css` and `dist/tabler.css` (imported in code as
+  `@k2b/ui/v2.css`, `@k2b/ui/fonts/plex.css`, `@k2b/ui/icons/tabler.css`). Load them from `node_modules`, or
   from a CDN with the exact version your app uses
   (`https://cdn.jsdelivr.net/npm/@k2b/ui@<version>/dist/v2.css`).
 - **The rules of v2** are in the skill. When your app's own guide says
@@ -41,7 +42,8 @@ page first, then the skill.
    anyone sees it.
 6. Publish the HTML, the brief and the images where the reviewer can open
    and comment on every frame; caption each frame with a short title and at
-   most one sentence. Name the version.
+   most one sentence. Name the version in the mockup's header comment and in
+   the published title or label ("v3").
 
 ## What "done" means
 

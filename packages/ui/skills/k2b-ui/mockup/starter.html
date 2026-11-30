@@ -61,10 +61,10 @@
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     .sum { display: flex; align-items: center; gap: 14px; padding: 14px var(--k2-edge) 10px; }
-    .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+    .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
-    .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }
+    .spark span { display: flex; align-items: flex-end; gap: 3px; height: 32px; }
     .spark i { width: 4px; border-radius: 1px; background: var(--app-soft); }
     .spark i:last-child { background: var(--k2-app-text); }
     .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); }
@@ -77,13 +77,16 @@
     .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--line-soft); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
     .rows { overflow: auto; }
-    .row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px var(--k2-edge); border-top: 1px solid var(--line-soft); }
+    /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
+    .row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 12px; padding: 9px var(--k2-edge); border-top: 1px solid var(--line-soft); }
+    .row .l { grid-column: 2; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+    .row .l > :first-child { flex: 1; min-width: 0; }
     .row:first-child { border-top: 0; }
     .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
     .row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row .m { grid-column: 2; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row .when { justify-self: end; font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
-    .row .st { grid-column: 3; justify-self: end; }
+    .row .m { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .when { flex: none; font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .row .st { flex: none; }
     .row[aria-current] { background: var(--k2-app-tint); }
 
     /* a state: a dot and its word; colour only where it asks for something */
@@ -137,8 +140,15 @@
     body[data-state="empty"] .rows, body[data-state="failed"] .rows { display: none; }
     body[data-state="empty"] .state.empty, body[data-state="failed"] .state.failed { display: block; }
     /* with no list there is no open entry: the detail says what comes instead of showing an old one */
-    body:is([data-state="empty"], [data-state="failed"]) .detail > :not(.state) { display: none; }
-    body[data-state="empty"] .detail > .state.empty-detail, body[data-state="failed"] .detail > .state.failed-detail { display: block; }
+    body:is([data-state="empty"], [data-state="failed"]) .detail > :not(.state, .next) { display: none; }
+    body[data-state="empty"] .detail > .empty-detail, body[data-state="failed"] .detail > .state.failed-detail { display: block; }
+    /* with nothing open the detail says what comes next, at a reading width, never an empty pane */
+    .next { display: none; max-width: 640px; }
+    .next li { display: grid; grid-template-columns: 48px 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+    .next li:first-child { border-top: 0; }
+    .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
+    .next b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
     body[data-state="loading"] .row :is(.t, .m, .when, .st) { color: transparent; background: var(--k2-n100); border-radius: 4px; }
     body[data-state="loading"] .row .st::before, body[data-state="loading"] .detail .st::before { visibility: hidden; }
     /* loading: everything that waits for data keeps its shape; the frame and the labels stay */
@@ -146,7 +156,7 @@
     body[data-state="failed"] .spark { visibility: hidden; }
     body:is([data-state="empty"], [data-state="failed"]) .sum { border-bottom: 1px solid var(--k2-line); }
     body[data-state="loading"] .spark i { background: var(--k2-n100); }
-    body[data-state="loading"] :is(.hero, .sum b, .sum small, .exc .st, .exc span, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd) {
+    body[data-state="loading"] :is(.sec h2 em, .hero, .sum b, .sum small, .exc .st, .exc span, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd) {
       color: transparent; background: var(--k2-n100); border-radius: 4px; width: fit-content; max-width: 100%; }
     body[data-state="loading"] :is(.facts dd, .sec p, .log p, .kv dd) * { color: transparent; }
     body[data-state="loading"] :is(.ohead .acts, .log .av) { visibility: hidden; }
@@ -164,6 +174,13 @@
       body[data-state="detail"] .fab.detail-only, body:not([data-state="detail"]) .fab.list-only { display: inline-flex; }
       .list { padding-bottom: 72px; }
       .detail { padding-bottom: 72px; }
+      /* on the phone what comes next stands under the empty list */
+      body[data-state="empty"] .app { grid-template-rows: auto auto minmax(0, 1fr); }
+      body[data-state="empty"] .detail { display: flex; border-top: 1px solid var(--k2-line); }
+      .state { padding: 32px 16px 40px; }
+      body[data-state="empty"] .list { padding-bottom: 0; }
+      .next li { grid-template-columns: 48px 24px minmax(0, 1fr); }
+      .next li > span:last-child { display: none; }
     }
     /* from 1680 px the list keeps its width; the detail grows a second column: what it is left, who and what
        happened right */
@@ -205,15 +222,15 @@
       </div>
       <div class="tools"><span>38 offen · älteste zuerst</span><span class="end">+ Filter</span></div>
       <ul class="rows">
-        <li class="row" aria-current="true"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Heizung im Lager 3 fällt nachts aus</span><span class="when">09:42</span><span class="m">Nordhaus Logistik · Technik</span><span class="st bad">seit 4 T.</span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Rechnung 2026-1184 doppelt gebucht</span><span class="when">09:15</span><span class="m">Auental Werke · Abrechnung</span><span class="st warn">wartet 2 T.</span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Torantrieb Rampe 2 quietscht</span><span class="when">gestern</span><span class="m">Lindqvist Metall · Technik</span><span class="st">neu</span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Gutschrift für Lieferung KW 47</span><span class="when">Mo.</span><span class="m">Oswald Verpackung · Abrechnung</span><span class="st">in Arbeit</span></li>
-        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="t">Abholung Altpaletten verschieben</span><span class="when">Mo.</span><span class="m">Bauhof Nordtal · Logistik</span><span class="st">wartet auf Kunde</span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Scanner an Packplatz 4 liest keine Codes</span><span class="when">So.</span><span class="m">Holzwerk Brandt · Technik</span><span class="st warn">wartet 1 T.</span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="t">Skonto auf Rechnung 2026-1121 fehlt</span><span class="when">Fr.</span><span class="m">Lackfabrik Weiß · Abrechnung</span><span class="st">in Arbeit</span></li>
-        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="t">Zeitfenster Anlieferung Donnerstag</span><span class="when">Fr.</span><span class="m">Oswald Verpackung · Logistik</span><span class="st">neu</span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="t">Wartung Gabelstapler 7 nachholen</span><span class="when">Do.</span><span class="m">Lager & Technik · Technik</span><span class="st">in Arbeit</span></li>
+        <li class="row" aria-current="true"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Heizung im Lager 3 fällt nachts aus</span><span class="when">09:42</span></span><span class="l"><span class="m">Nordhaus Logistik · Technik</span><span class="st bad">seit 4 T.</span></span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Rechnung 2026-1184 doppelt gebucht</span><span class="when">09:15</span></span><span class="l"><span class="m">Auental Werke · Abrechnung</span><span class="st warn">wartet 2 T.</span></span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Torantrieb Rampe 2 quietscht</span><span class="when">gestern</span></span><span class="l"><span class="m">Lindqvist Metall · Technik</span><span class="st">neu</span></span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Gutschrift für Lieferung KW 47</span><span class="when">Mo.</span></span><span class="l"><span class="m">Oswald Verpackung · Abrechnung</span><span class="st">in Arbeit</span></span></li>
+        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="l"><span class="t">Abholung Altpaletten verschieben</span><span class="when">Mo.</span></span><span class="l"><span class="m">Bauhof Nordtal · Logistik</span><span class="st">wartet auf Kunde</span></span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Scanner an Packplatz 4 liest keine Codes</span><span class="when">So.</span></span><span class="l"><span class="m">Holzwerk Brandt · Technik</span><span class="st warn">wartet 1 T.</span></span></li>
+        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Skonto auf Rechnung 2026-1121 fehlt</span><span class="when">Fr.</span></span><span class="l"><span class="m">Lackfabrik Weiß · Abrechnung</span><span class="st">in Arbeit</span></span></li>
+        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="l"><span class="t">Zeitfenster Anlieferung Donnerstag</span><span class="when">Fr.</span></span><span class="l"><span class="m">Oswald Verpackung · Logistik</span><span class="st">neu</span></span></li>
+        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Wartung Gabelstapler 7 nachholen</span><span class="when">Do.</span></span><span class="l"><span class="m">Lager & Technik · Technik</span><span class="st">in Arbeit</span></span></li>
       </ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button"><i class="ti ti-plus"></i>Neue Anfrage</a>
       <div class="state empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen. Neue erscheinen hier, sobald sie eingehen.</p></div>
@@ -250,7 +267,13 @@
       </div>
       <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
       <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
-      <div class="state empty-detail"><i class="ti ti-calendar-event"></i><p>Morgen sind 2 Wartungstermine geplant: Lager 3 um 08:00, Rampe 2 um 10:30.</p></div>
+      <section class="sec next empty-detail" aria-label="Als Nächstes"><h2>Als Nächstes <em>morgen, Di. 02.12.</em></h2>
+        <ol>
+          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b>Wartung Heizung Lager 3</b><span>Tom Keller · vor Ort</span></li>
+          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b>Abholung Altpaletten</b><span>Bauhof Nordtal · Rampe 2</span></li>
+          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b>Gutschrift KW 47 fällig</b><span>Oswald Verpackung</span></li>
+        </ol>
+      </section>
     </article>
   </div>
   <script>

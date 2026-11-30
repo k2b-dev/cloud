@@ -24,7 +24,9 @@ miss means it is not ready.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
-   avatar). Grey only where nothing needs a look. Each list shows the shape
+   avatar). Grey only where nothing needs a look. Pick the app colour away
+   from the state colours (green, amber, red) and from the primary blue; the
+   starter's teal is an example to replace. Each list shows the shape
    of its data in one column: over time (bars, ticks per day) or as a part
    of a whole (ticks per item, a meter), never two pictures in a row; in a
    list row the picture is at most 72 px wide and gives way before the name.
