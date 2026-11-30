@@ -1,5 +1,5 @@
 import { MinimalLayout, type MinimalLayoutProps } from "@k2b/cloud/ssr";
-import { Bar, Button, Canvas, Field, Inline, Input, Mark, Pane, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Field, Input, Mark, Pane, Text, Workspace } from "@k2b/ui/v2";
 import { publicAttachmentMessages } from "./public-attachment-messages";
 
 type PublicAttachmentUnlockPageProps = {
@@ -41,11 +41,11 @@ export default function PublicAttachmentUnlockPage(props: PublicAttachmentUnlock
         head={
           <Bar
             start={
-              <Inline>
+              <>
                 <Mark icon="cloud" image="/branding/logo" />
-                <span class="mp-pub-org">{org}</span>
-                <span class="mp-pub-via">{t.sharedThrough}</span>
-              </Inline>
+                <Text weight="medium">{org}</Text>
+                <Text muted>{t.sharedThrough}</Text>
+              </>
             }
           />
         }

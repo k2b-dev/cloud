@@ -13,34 +13,6 @@
   margin: 0;
 }
 
-/* the top, in the Workspace's head: the installation's name, and how the link reached the visitor (the phone keeps the
-   name alone); a long name ends in an ellipsis */
-.mp-pub-org,
-.mp-pub-via {
-  min-width: 0;
-  font: var(--k2-t-row);
-  white-space: nowrap;
-}
-/* the name gives way, as the head's own title does (the Inline keeps its parts at their size otherwise) */
-[data-k2-part="Bar"] [data-k2-part="Inline"] > .mp-pub-org {
-  flex: 0 1 auto;
-}
-.mp-pub-org {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.mp-pub-via {
-  flex: none;
-  color: var(--k2-muted);
-}
-@media (width < 480px) {
-  .mp-pub-via {
-    display: none;
-  }
-}
-
 .mp-pub-col {
   padding: 24px 24px 28px;
 }
