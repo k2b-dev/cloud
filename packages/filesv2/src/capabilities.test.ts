@@ -593,7 +593,20 @@ test("canonical entry reader exposes an authorized stable open link", async () =
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error("Expected entry");
   expect(result.data.refs).toEqual([{ type: "filesv2.entry", id: "entry-id", title: "report", context: "File in Home" }]);
-  expect(result.data.links).toEqual([{ rel: "open", href: "/app/filesv2/ref/entry-id" }]);
+  expect(result.data.links).toEqual([
+    { rel: "open", href: "/app/filesv2/ref/entry-id" },
+    { rel: "download", href: "/api/filesv2/entries/entry-id/download" },
+  ]);
+  // The download link names Files' checked route, never a lease that works without the reader's session.
+  expect(downloads).toEqual([]);
+});
+
+test("a folder's reader offers no download link", async () => {
+  ids.set("folder-id", { baseId: "base", path: "Docs" });
+  items = [{ ...entry("Docs"), directory: true }];
+  const result = await filesCapabilities.queries["entry.read"].run({ id: "folder-id" }, context);
+  if (!result.ok) throw new Error("Expected folder");
+  expect(result.data.links).toEqual([{ rel: "open", href: "/app/filesv2/ref/folder-id" }]);
 });
 
 test("entry.search-in-base reaches every search option of the API and rejects a search without q or filter", async () => {
@@ -641,7 +654,10 @@ test("stable refs pass through listing, universal search and the reader unchange
   const read = await filesCapabilities.queries["entry.read"].run({ id: stable }, context);
   if (!read.ok) throw new Error("expected reader success");
   expect(read.data.refs).toEqual([{ type: "filesv2.entry", id: stable, title: "report", context: "File in Docs" }]);
-  expect(read.data.links).toEqual([{ rel: "open", href: `/app/filesv2/ref/${encodeURIComponent(stable)}` }]);
+  expect(read.data.links).toEqual([
+    { rel: "open", href: `/app/filesv2/ref/${encodeURIComponent(stable)}` },
+    { rel: "download", href: `/api/filesv2/entries/${encodeURIComponent(stable)}/download` },
+  ]);
 });
 
 for (const query of ["entry.list", "entry.search-in-base"] as const) {
@@ -1563,9 +1579,33 @@ for (const [locale, size, modified, folder] of [
   });
 }
 
-test("entry reader shows no picture for documents, PDFs, or folders", async () => {
+for (const [locale, page] of [
+  ["en", "report.pdf, page 1"],
+  ["de", "report.pdf, Seite 1"],
+] as const) {
+  test(`entry reader previews a PDF in ${locale} with its first page as an upright A4 picture from the same checked route`, async () => {
+    ids.set("pdf-id", { baseId: "base", path: "Docs/report.pdf" });
+    items = [{ ...entry("Docs/report.pdf"), name: "report.pdf", revision: "r2" }];
+    const result = await filesCapabilities.queries["entry.read"].run({ id: "pdf-id" }, { ...context, locale });
+    if (!result.ok) throw new Error("Expected readable entry");
+    const view = bindView(result.data.view, result.data.data);
+    validateBlocks(view.blocks, "preview", { appId: "filesv2", appPrefixes: ["/app/filesv2", "/api/filesv2"], envelope: result.data });
+    expect(view.blocks.map((block) => block.kind)).toEqual(["Image", "Detail"]);
+    expect(view.blocks[0]).toEqual({ kind: "Image", src: "/api/filesv2/entries/pdf-id/image?rev=r2", alt: page, ratio: 210 / 297 });
+    expect(downloads).toEqual([]);
+  });
+}
+
+test("entry reader shows the first page of office documents too", async () => {
+  ids.set("docx-id", { baseId: "base", path: "Docs/offer.docx" });
+  items = [{ ...entry("Docs/offer.docx"), name: "offer.docx" }];
+  const result = await filesCapabilities.queries["entry.read"].run({ id: "docx-id" }, context);
+  if (!result.ok) throw new Error("Expected readable entry");
+  expect(bindView(result.data.view, result.data.data).blocks[0]).toMatchObject({ kind: "Image", alt: "offer.docx, page 1" });
+});
+
+test("entry reader shows no picture for text, vector graphics, or folders", async () => {
   for (const [path, name] of [
-    ["Docs/report.pdf", "report.pdf"],
     ["Docs/notes.txt", "notes.txt"],
     ["Docs/vector.svg", "vector.svg"],
     ["", "Home"],
