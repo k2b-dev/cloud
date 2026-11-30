@@ -64,7 +64,7 @@ for (const width of [1440, 1024, 390])
       expect(await format.getByRole("radio", { checked: true }).textContent()).toBe("WebP");
       // one frame of a control's height, its values side by side
       const before = await boxes(page, "Format");
-      expect(before[0]!.box.split(" ")[3]).toBe("32");
+      expect(before[0]!.box.split(" ")[3]).toBe("36");
       expect(new Set(before.slice(1).map((each) => each.box.split(" ")[1])).size).toBe(1);
       // the chosen value alone has a fill; every value keeps the same weight
       expect(before.slice(1).map((each) => each.fill)).toEqual([false, false, true]);

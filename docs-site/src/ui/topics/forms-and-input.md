@@ -147,7 +147,7 @@ One choice from a few options, all visible.
 
 ### SegmentedControl
 
-A few short values side by side in one frame, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value takes a quiet fill, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
 
 <Props of="SegmentedControl" />
 
