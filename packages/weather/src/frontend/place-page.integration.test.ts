@@ -9,6 +9,7 @@ import { weatherService } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -117,9 +118,9 @@ suite("the weather place page's statement budget and payload (integration)", () 
         await meter.close();
       }
       // the screen's data: the island's serialized props as the page sends them (seven places, one open)
-      const props = html.match(/data-props="([^"]*)"[^>]*data-file="WeatherScreen\.island\.tsx"/)?.[1];
-      expect(props).toBeDefined();
-      console.log(`weather place page: html ${html.length} B, island props ${props!.length} B`);
+      const screen = islandProps(html).islands.find((island) => island.file?.endsWith("WeatherScreen.island.tsx"));
+      expect(screen).toBeDefined();
+      console.log(`weather place page: html ${html.length} B, island props ${screen!.bytes} B`);
       expect(html).toContain(`Ulm`);
       expect(forecasts).toHaveBeenCalledTimes(14);
     } finally {

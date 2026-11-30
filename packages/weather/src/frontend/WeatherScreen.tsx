@@ -22,13 +22,13 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
 import DayChart from "./_components/DayChart";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
-import { temperatureColor, temperatureStops, toneColor, type WeatherTone } from "./weather-scale";
+import { temperatureColor, temperatureStops, toneColor } from "./weather-scale";
 import type { GeoResult, WeatherNow, WeatherOpen, WeatherPlace } from "./weather-view";
 
 export type WeatherScreenProps = {
@@ -109,6 +109,18 @@ export default function WeatherScreen(props: WeatherScreenProps) {
     { label: t().removeLocation, icon: "trash", danger: true, onClick: () => void remove(open.id) },
   ];
 
+  // the open place's meta line: its state and the station that measured now
+  const meta = (open: WeatherOpen) =>
+    [open.state, props.weather ? `${t().station} ${props.weather.station}` : null].filter(Boolean).join(" · ");
+  // the week's one scale: every day's bar stands on the coldest low and the warmest high of the week
+  const week = (w: WeatherNow): [number, number] => [
+    Math.min(...w.daily.map((day) => day.low)),
+    Math.max(...w.daily.map((day) => day.high)),
+  ];
+  const rainColor = toneColor("rain");
+
+  // The whole place is one drawing in the Canvas, ported from cloud-dev/wetter-ort-v2 (styles/weather-place.port.css);
+  // its markup stands here in one piece, since free markup belongs directly inside the Canvas.
   return (
     <>
       <V2WorkspaceNavigation label={props.open?.name ?? t().appName} groups={groups()} />
@@ -119,35 +131,213 @@ export default function WeatherScreen(props: WeatherScreenProps) {
               <Show
                 when={props.open}
                 fallback={
-                  props.missing ? (
-                    <Statement icon="map-pin-off" title={t().locationNotFound} text={t().locationNotFoundDescription} />
-                  ) : (
-                    <Statement icon="map-pin" title={t().noLocationsTitle} text={t().noLocationsDescription}>
+                  // one quiet statement where the content would stand: no place yet, or a place that is not saved
+                  <div class="wxp-none">
+                    <Icon name={props.missing ? "map-pin-off" : "map-pin"} />
+                    <h2>{props.missing ? t().locationNotFound : t().noLocationsTitle}</h2>
+                    <p>{props.missing ? t().locationNotFoundDescription : t().noLocationsDescription}</p>
+                    <Show when={!props.missing}>
                       {/* the phone adds through the floating button; the stylesheet hides this one there */}
                       <span class="wxp-add">
                         <Button variant="primary" icon="map-pin-plus" onClick={() => setAdding(true)}>
                           {t().addLocation}
                         </Button>
                       </span>
-                    </Statement>
-                  )
+                    </Show>
+                  </div>
                 }
               >
                 {(open) => (
                   <>
-                    <Hero open={open()} weather={props.weather} menu={<Menu label={t().locationOptions} items={menu(open())} />} />
+                    {/* the first lines of a place: its name with state and station and its menu, then now as the
+                        screen's one figure, its sign in the colour of the weather, today's high and low, and what stands
+                        out as a sign and words */}
+                    <div class="wxp-hero">
+                      <div class="wxp-place">
+                        <div>
+                          <h1 class="wxp-name">{open().name}</h1>
+                          <Show when={meta(open())}>
+                            <p class="wxp-meta">{meta(open())}</p>
+                          </Show>
+                        </div>
+                        <Menu label={t().locationOptions} items={menu(open())} />
+                      </div>
+                      <Show when={props.weather}>
+                        {(w) => (
+                          <div class="wxp-now">
+                            <span>
+                              <span class="wxp-sign">
+                                <Icon name={w().icon} color={toneColor(w().tone)} />
+                              </span>
+                              <span class="wxp-figure">{w().temperature}</span>
+                              <span class="wxp-cond">{w().condition}</span>
+                            </span>
+                            <Show when={w().today}>
+                              {(today) => (
+                                <span class="wxp-facts">
+                                  <span>
+                                    {t().high} <b>{today().high}</b>
+                                  </span>
+                                  <span>
+                                    {t().low} <b>{today().low}</b>
+                                  </span>
+                                </span>
+                              )}
+                            </Show>
+                            <For each={w().alerts}>
+                              {(alert) => (
+                                <span class="wxp-alert">
+                                  <Icon
+                                    name={alert.kind === "rain" ? "droplet" : "wind"}
+                                    color={toneColor(alert.kind === "rain" ? "rain" : "plain")}
+                                  />
+                                  {alert.text}
+                                </span>
+                              )}
+                            </For>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
                     <Show
                       when={props.weather}
                       fallback={
                         // the place's name and menu stay above, so a place without a forecast can still be removed
-                        <Statement icon="cloud-off" title={t().weatherUnavailable} text={t().weatherUnavailableGermany}>
+                        <div class="wxp-none">
+                          <Icon name="cloud-off" />
+                          <h2>{t().weatherUnavailable}</h2>
+                          <p>{t().weatherUnavailableGermany}</p>
                           <Button icon="refresh" onClick={() => window.location.reload()}>
                             {t().retry}
                           </Button>
-                        </Statement>
+                        </div>
                       }
                     >
-                      {(weather) => <WeatherRecord open={open()} weather={weather()} />}
+                      {(w) => (
+                        <>
+                          {/* the full day from 560 px of room, the phone's quieter day below it: the stylesheet shows
+                              one of the two. The drawing's own words are decoration; its label says the day in a
+                              sentence, and the rows below hold the values. */}
+                          <Show when={w().hourly.length > 1}>
+                            <div
+                              class="wxp-day"
+                              role="img"
+                              aria-label={t().dayAhead({
+                                now: `${w().temperature} ${w().condition}`,
+                                from: w().hourly[0]?.temperature ?? w().temperature,
+                                to: w().hourly.at(-1)?.temperature ?? w().temperature,
+                              })}
+                            >
+                              <div class="wx-day-wide">
+                                <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} />
+                              </div>
+                              <div class="wx-day-phone">
+                                <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} compact />
+                              </div>
+                            </div>
+                          </Show>
+                          <div class="wxp-split">
+                            <div class="wxp-main">
+                              {/* the week: one line per day on the week's one scale; on the phone the condition's words
+                                  give way to the sign's name, and sunshine goes */}
+                              <section class="wxp-sec wxp-week" aria-label={t().sevenDayForecast}>
+                                <h2>{t().sevenDayForecast}</h2>
+                                <Show when={w().daily.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                  <For each={w().daily}>
+                                    {(day, index) => (
+                                      <div class="wxp-wk">
+                                        <span class="dy" data-today={index() === 0 ? "" : undefined}>
+                                          {day.day}
+                                        </span>
+                                        <span class="wxp-sg">
+                                          <Icon name={day.icon} label={day.condition} color={toneColor(day.tone)} />
+                                          <span aria-hidden="true">{day.condition}</span>
+                                        </span>
+                                        <span class="lo">{day.lowText}</span>
+                                        <RangeBar from={day.low} to={day.high} domain={week(w())} stops={temperatureStops} decorative />
+                                        <span class="hi">{day.highText}</span>
+                                        <span class="wxp-v rn" data-none={day.rainChance === null ? "" : undefined}>
+                                          <Show when={day.rainChance !== null}>
+                                            <Icon name="droplet" color={rainColor} />
+                                          </Show>
+                                          {day.rain}
+                                        </span>
+                                        <span class="wxp-v sn">{day.sunshine}</span>
+                                      </div>
+                                    )}
+                                  </For>
+                                </Show>
+                              </section>
+                              {/* the hours: time, sign, degrees with a thermometer in their colour, rain */}
+                              <section class="wxp-sec wxp-hours" aria-label={t().nextHours}>
+                                <h2>{t().nextHours}</h2>
+                                <Show when={w().hourly.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                  <For each={w().hourly}>
+                                    {(hour, index) => (
+                                      <div class="wxp-hr">
+                                        <span class="tm" data-now={index() === 0 ? "" : undefined}>
+                                          {hour.time}
+                                        </span>
+                                        <span class="wxp-sg">
+                                          <Icon name={hour.icon} label={hour.condition} color={toneColor(hour.tone)} />
+                                          <span aria-hidden="true">{hour.condition}</span>
+                                        </span>
+                                        <span class="wxp-v dg">
+                                          <Icon name="temperature" color={temperatureColor(hour.degrees)} />
+                                          {hour.temperature}
+                                        </span>
+                                        <span class="wxp-v rn" data-none={hour.rainChance === null ? "" : undefined}>
+                                          <Show when={hour.rainChance !== null}>
+                                            <Icon name="droplet" color={rainColor} />
+                                          </Show>
+                                          {hour.rain}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </For>
+                                </Show>
+                              </section>
+                            </div>
+                            {/* beside them: what was measured (the name left), the radar, and the sources */}
+                            <div class="wxp-side">
+                              <section class="wxp-sec" aria-label={t().measuredNow}>
+                                <h2>{t().measuredNow}</h2>
+                                <dl class="wxp-dl">
+                                  <For
+                                    each={[
+                                      [t().humidity, w().humidity],
+                                      [t().wind, w().wind],
+                                      [t().clouds, w().clouds],
+                                      [t().precipitation, w().rain],
+                                      [t().pressure, w().pressure],
+                                      [t().dewPoint, w().dewPoint],
+                                      [t().visibility, w().visibility],
+                                      [t().sunshine, w().sunshine],
+                                    ]}
+                                  >
+                                    {([label, value]) => (
+                                      <>
+                                        <dt>{label}</dt>
+                                        <dd>{value}</dd>
+                                      </>
+                                    )}
+                                  </For>
+                                </dl>
+                              </section>
+                              <section class="wxp-sec" aria-label={t().rainRadar}>
+                                <h2>{t().rainRadar}</h2>
+                                <RadarCard showLegend locale={locale()} />
+                              </section>
+                              <Show when={open().geoapify}>
+                                <p class="wxp-src">
+                                  {t().location}: <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
+                                  <a href="https://www.openstreetmap.org/copyright">{t().openStreetMap}</a>
+                                </p>
+                              </Show>
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </Show>
                   </>
                 )}
@@ -160,203 +350,6 @@ export default function WeatherScreen(props: WeatherScreenProps) {
       <Show when={props.open}>
         {(open) => <DisplayDialog open={displaying()} onOpenChange={setDisplaying} lat={open().lat} lon={open().lon} />}
       </Show>
-    </>
-  );
-}
-
-/** One quiet statement where the content would stand: no place yet, a place that is not saved, no forecast. */
-function Statement(props: { icon: string; title: string; text: string; children?: JSX.Element }) {
-  return (
-    <div class="wxp-none">
-      <Icon name={props.icon} />
-      <h2>{props.title}</h2>
-      <p>{props.text}</p>
-      {props.children}
-    </div>
-  );
-}
-
-/**
- * The first lines of a place: its name with its state and station and the place's menu, then now as the screen's
- * one figure, its sign in the colour of the weather, today's high and low, and what stands out as a sign and words.
- */
-function Hero(props: { open: WeatherOpen; weather: WeatherNow | null; menu: JSX.Element }) {
-  const locale = useLocale();
-  const t = () => weatherMessages.resolve([locale()]).t;
-  const meta = () => [props.open.state, props.weather ? `${t().station} ${props.weather.station}` : null].filter(Boolean).join(" · ");
-  return (
-    <div class="wxp-hero">
-      <div class="wxp-place">
-        <div>
-          <h1 class="wxp-name">{props.open.name}</h1>
-          <Show when={meta()}>
-            <p class="wxp-meta">{meta()}</p>
-          </Show>
-        </div>
-        {props.menu}
-      </div>
-      <Show when={props.weather}>
-        {(w) => (
-          <div class="wxp-now">
-            <span>
-              <span class="wxp-sign">
-                <Icon name={w().icon} color={toneColor(w().tone)} />
-              </span>
-              <span class="wxp-figure">{w().temperature}</span>
-              <span class="wxp-cond">{w().condition}</span>
-            </span>
-            <Show when={w().today}>
-              {(today) => (
-                <span class="wxp-facts">
-                  <span>
-                    {t().high} <b>{today().high}</b>
-                  </span>
-                  <span>
-                    {t().low} <b>{today().low}</b>
-                  </span>
-                </span>
-              )}
-            </Show>
-            <For each={w().alerts}>
-              {(alert) => (
-                <span class="wxp-alert">
-                  <Icon name={alert.kind === "rain" ? "droplet" : "wind"} color={toneColor(alert.kind === "rain" ? "rain" : "plain")} />
-                  {alert.text}
-                </span>
-              )}
-            </For>
-          </div>
-        )}
-      </Show>
-    </div>
-  );
-}
-
-/** A sign in the colour of its weather and its words; on the phone the words of a day give way to the sign's name. */
-const Sign = (props: { icon: string; tone: WeatherTone; condition: string }) => (
-  <span class="wxp-sg">
-    <Icon name={props.icon} label={props.condition} color={toneColor(props.tone)} />
-    <span aria-hidden="true">{props.condition}</span>
-  </span>
-);
-
-/** A value with a small sign in its colour, such as rain with a drop; none is a quiet dash. */
-const Value = (props: { class: string; icon?: string; color?: string; value: string; none?: boolean }) => (
-  <span class={`wxp-v ${props.class}`} data-none={props.none ? "" : undefined}>
-    <Show when={!props.none && props.icon}>
-      <Icon name={props.icon!} color={props.color} />
-    </Show>
-    {props.value}
-  </span>
-);
-
-/** The open place: the day, the week on one scale, the hours, and beside them what was measured, the radar and sources. */
-function WeatherRecord(props: { open: WeatherOpen; weather: WeatherNow }) {
-  const locale = useLocale();
-  const t = () => weatherMessages.resolve([locale()]).t;
-  const w = () => props.weather;
-  // the week's one scale: every day's bar stands on the coldest low and the warmest high of the week
-  const week = (): [number, number] => [Math.min(...w().daily.map((day) => day.low)), Math.max(...w().daily.map((day) => day.high))];
-  const rain = "droplet";
-  return (
-    <>
-      {/* the full day from 560 px of room, the phone's quieter day below it: the stylesheet shows one of the two. The
-          drawing's own words are decoration; its label says the day in a sentence, and the rows below hold the values. */}
-      <Show when={w().hourly.length > 1}>
-        <div
-          class="wxp-day"
-          role="img"
-          aria-label={t().dayAhead({
-            now: `${w().temperature} ${w().condition}`,
-            from: w().hourly[0]?.temperature ?? w().temperature,
-            to: w().hourly.at(-1)?.temperature ?? w().temperature,
-          })}
-        >
-          <div class="wx-day-wide">
-            <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} />
-          </div>
-          <div class="wx-day-phone">
-            <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} compact />
-          </div>
-        </div>
-      </Show>
-      <div class="wxp-split">
-        <div class="wxp-main">
-          <section class="wxp-sec wxp-week" aria-label={t().sevenDayForecast}>
-            <h2>{t().sevenDayForecast}</h2>
-            <Show when={w().daily.length > 0} fallback={<p>{t().noForecast}</p>}>
-              <For each={w().daily}>
-                {(day, index) => (
-                  <div class="wxp-wk">
-                    <span class="dy" data-today={index() === 0 ? "" : undefined}>
-                      {day.day}
-                    </span>
-                    <Sign icon={day.icon} tone={day.tone} condition={day.condition} />
-                    <span class="lo">{day.lowText}</span>
-                    <RangeBar from={day.low} to={day.high} domain={week()} stops={temperatureStops} decorative />
-                    <span class="hi">{day.highText}</span>
-                    <Value class="rn" icon={rain} color={toneColor("rain")} value={day.rain} none={day.rainChance === null} />
-                    <Value class="sn" value={day.sunshine} />
-                  </div>
-                )}
-              </For>
-            </Show>
-          </section>
-          <section class="wxp-sec wxp-hours" aria-label={t().nextHours}>
-            <h2>{t().nextHours}</h2>
-            <Show when={w().hourly.length > 0} fallback={<p>{t().noForecast}</p>}>
-              <For each={w().hourly}>
-                {(hour, index) => (
-                  <div class="wxp-hr">
-                    <span class="tm" data-now={index() === 0 ? "" : undefined}>
-                      {hour.time}
-                    </span>
-                    <Sign icon={hour.icon} tone={hour.tone} condition={hour.condition} />
-                    <Value class="dg" icon="temperature" color={temperatureColor(hour.degrees)} value={hour.temperature} />
-                    <Value class="rn" icon={rain} color={toneColor("rain")} value={hour.rain} none={hour.rainChance === null} />
-                  </div>
-                )}
-              </For>
-            </Show>
-          </section>
-        </div>
-        <div class="wxp-side">
-          <section class="wxp-sec" aria-label={t().measuredNow}>
-            <h2>{t().measuredNow}</h2>
-            <dl class="wxp-dl">
-              <For
-                each={[
-                  [t().humidity, w().humidity],
-                  [t().wind, w().wind],
-                  [t().clouds, w().clouds],
-                  [t().precipitation, w().rain],
-                  [t().pressure, w().pressure],
-                  [t().dewPoint, w().dewPoint],
-                  [t().visibility, w().visibility],
-                  [t().sunshine, w().sunshine],
-                ]}
-              >
-                {([label, value]) => (
-                  <>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </>
-                )}
-              </For>
-            </dl>
-          </section>
-          <section class="wxp-sec" aria-label={t().rainRadar}>
-            <h2>{t().rainRadar}</h2>
-            <RadarCard showLegend locale={locale()} />
-          </section>
-          <Show when={props.open.geoapify}>
-            <p class="wxp-src">
-              {t().location}: <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
-              <a href="https://www.openstreetmap.org/copyright">{t().openStreetMap}</a>
-            </p>
-          </Show>
-        </div>
-      </div>
     </>
   );
 }
