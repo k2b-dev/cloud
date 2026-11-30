@@ -10,7 +10,12 @@ import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 // Each fixture types its browser window locally; other harnesses use the same property.
 declare const window: {
   harness: DetailPanelHarness;
-  axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+  axe?: {
+    run: (
+      context: unknown,
+      options: unknown,
+    ) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: string[] }[] }[] }>;
+  };
 };
 
 const activityPage = {

@@ -11,6 +11,7 @@ import BookGraphWorkspace from "./_components/graph/BookGraphWorkspace.island";
 import NotebookGraphWorkspace from "./_components/graph/NotebookGraphWorkspace.island";
 import { parseGraphViewState } from "./_components/graph/view-state";
 import NotebookCommands from "./_components/NotebookCommands.island";
+import NoteComposeCommand from "./_components/NoteComposeCommand.island";
 import NoteWorkspace from "./_components/NoteWorkspace.island";
 import RememberNotebook from "./_components/RememberNotebook.island";
 import WorkspaceEventBridge from "./_components/sidebar/WorkspaceEventBridge.island";
@@ -86,6 +87,7 @@ export default ssr<AuthContext>(async (c) => {
         title={data.notebook.name}
       >
         <RememberNotebook notebookId={data.notebook.id} />
+        <NoteComposeCommand notebookId={data.notebook.id} canWrite={data.canWrite} />
         <BookSurface
           userId={data.ctx.userId}
           notebookId={data.notebook.id}

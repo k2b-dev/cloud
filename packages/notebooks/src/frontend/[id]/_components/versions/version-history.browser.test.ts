@@ -9,7 +9,12 @@ import type { VersionSample } from "./version-history.browser-harness";
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
 declare global {
   interface Window {
-    axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+    axe?: {
+      run: (
+        context: unknown,
+        options: unknown,
+      ) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: string[] }[] }[] }>;
+    };
   }
 }
 const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();

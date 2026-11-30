@@ -136,7 +136,12 @@ const shoot = async (tab: Page, name: string) => {
 };
 declare global {
   interface Window {
-    axe?: { run: (context: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+    axe?: {
+      run: (
+        context: unknown,
+        options: unknown,
+      ) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: string[] }[] }[] }>;
+    };
   }
 }
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", `${ui}/`), "utf8");

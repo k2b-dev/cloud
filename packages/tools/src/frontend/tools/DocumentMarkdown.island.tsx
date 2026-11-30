@@ -1,7 +1,7 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Canvas, Empty, Notice, Pane, Prose, RecordHead, Section, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Band, Button, Canvas, Empty, Icon, Notice, Pane, Prose, Text, useToast } from "@k2b/ui/v2";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
 import ToolsScreen from "../ToolsScreen";
@@ -45,6 +45,16 @@ const markOf = (format: string) => {
   if (["ppt", "pptx", "odp"].includes(kind)) return { icon: "file-type-ppt", color: "#c2410c" };
   if (["xlsx", "ods", "csv"].includes(kind)) return { icon: "file-type-xls", color: "#15803d" };
   return { icon: "file-text", color: "#52525b" };
+};
+
+/** The name a person knows a document's kind by, such as "Word" for .docx. */
+const formatName = (format: string) => {
+  const kind = format.toLowerCase();
+  if (["doc", "docx"].includes(kind)) return "Word";
+  if (["ppt", "pptx"].includes(kind)) return "PowerPoint";
+  if (kind === "xlsx") return "Excel";
+  if (["odt", "ods", "odp"].includes(kind)) return "OpenDocument";
+  return kind.toUpperCase();
 };
 
 export const markdownDownloadName = (filename: string): string => {
@@ -230,59 +240,11 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   return (
     <ToolsScreen
       tool="document-markdown"
-      item={result()?.filename ?? (busy() ? selectedFilename() : undefined)}
+      // head rule: no path row; the sidebar's current entry shows the place and its top holds "Dokument wählen"
+      headless
       primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
-      end={
-        <>
-          <Show when={busy()}>
-            <Button variant="ghost" icon="x" onClick={cancel}>
-              {t().cancel}
-            </Button>
-          </Show>
-          <Button variant="primary" floats icon="file-upload" busy={busy()} onClick={choose}>
-            {t().chooseDocument}
-          </Button>
-        </>
-      }
     >
-      <Pane
-        label={t().previewTitle}
-        scrollKey="tools-document-markdown"
-        head={
-          // the converted document names itself: its kind, its name, what it was and what it became; its two deeds
-          <Show when={result()}>
-            {(resolved) => (
-              <Bar
-                start={
-                  <>
-                    <RecordHead
-                      name={resolved().filename}
-                      mark={{ ...markOf(resolved().format), kind: resolved().format.toUpperCase().slice(0, 4) }}
-                    />
-                    {/* k2b-ui gap: RecordHead ids are cut without "…" where the head has no room; the facts stand as meta text, which is */}
-                    <Text type="meta" muted>
-                      {t().resultFacts({
-                        input: formatBytes(resolved().inputBytes),
-                        output: formatBytes(resolved().outputBytes),
-                      })}
-                    </Text>
-                  </>
-                }
-                end={
-                  <>
-                    <Button icon="copy" onClick={() => copy(resolved().markdown)}>
-                      {t().copyMarkdown}
-                    </Button>
-                    <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
-                      {t().downloadMd}
-                    </Button>
-                  </>
-                }
-              />
-            )}
-          </Show>
-        }
-      >
+      <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
         <Show when={refusal()}>
           {(refused) => (
             <Notice tone="warn" title={refused().title} actions={[{ label: t().hide, onClick: () => setRefusal(null) }]}>
@@ -301,7 +263,8 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
           when={result()}
           fallback={
             <Show when={!error()}>
-              <Empty icon="markdown" text={waiting()} />
+              {/* while a document converts, its way out stands with the word that says so */}
+              <Empty icon="markdown" text={waiting()} action={busy() ? { label: t().cancel, icon: "x", onClick: cancel } : undefined} />
             </Show>
           }
         >
@@ -312,38 +275,83 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
                   {t().truncatedBody}
                 </Notice>
               </Show>
-              {/* the source and how it reads, side by side; on the phone only the source (how it reads is a second long page) */}
-              <Pane.Split>
-                <Pane label={t().sourceTitle} width={{ min: 320, default: 520 }}>
-                  <Section title={t().sourceTitle} count={t().lines({ count: resolved().markdown.split("\n").length })}>
-                    {/* The Markdown is drawn text: it scrolls inside its column. */}
-                    {/* k2b-ui gap: no v2 code block yet (#4244); the Markdown stands in a Canvas until it lands. */}
-                    <Canvas label={t().extractedFromAria({ filename: resolved().filename })} height={640}>
-                      <pre
+              {/* MOCKUP PORT (cloud-dev/u2-tools-mockup v1, screen document-markdown; styles/document-markdown.port.css):
+                  the file's tinted head over the Markdown as written and how it reads, nearly 1:1. @k2b/ui gives the
+                  frame, the buttons, the icons and the reading text (Prose); the drawing is the mockup's. */}
+              <Canvas label={t().previewTitle} height="fill">
+                <div class="dm">
+                  <header class="dm-head">
+                    <span class="dm-mark" style={{ "--c": markOf(resolved().format).color }}>
+                      <Icon name={markOf(resolved().format).icon} />
+                    </span>
+                    <div class="dm-title">
+                      <h1>{resolved().filename}</h1>
+                      <p class="dm-meta">
+                        {t().resultFacts({
+                          format: formatName(resolved().format),
+                          input: formatBytes(resolved().inputBytes),
+                          output: formatBytes(resolved().outputBytes),
+                        })}
+                      </p>
+                    </div>
+                    <div class="dm-deeds">
+                      <span class="dm-copy">
+                        <Button icon="copy" onClick={() => copy(resolved().markdown)}>
+                          {t().copyMarkdown}
+                        </Button>
+                      </span>
+                      <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
+                        {t().downloadMd}
+                      </Button>
+                    </div>
+                  </header>
+                  <div class="dm-split">
+                    <section class="dm-col" aria-label={t().sourceTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().sourceTitle}</b>
+                        <span>{t().lines({ count: resolved().markdown.split("\n").length })}</span>
+                      </div>
+                      {/* the Markdown as written scrolls by keyboard too: a named region; its headings stand out, a quote is quiet */}
+                      <div
+                        class="dm-scroll"
+                        role="region"
                         tabIndex={0}
-                        style={{
-                          margin: 0,
-                          // the text stands on the pane's 20 px edge, as every row and field does
-                          padding: "0 20px 16px",
-                          "box-sizing": "border-box",
-                          height: "100%",
-                          overflow: "auto",
-                          "white-space": "pre-wrap",
-                          "overflow-wrap": "anywhere",
-                          font: "13px/20px var(--k2-font-mono)",
-                        }}
+                        aria-label={t().extractedFromAria({ filename: resolved().filename })}
                       >
-                        {resolved().markdown}
-                      </pre>
-                    </Canvas>
-                  </Section>
-                </Pane>
-                <Pane label={t().renderedTitle}>
-                  <Section title={t().renderedTitle}>
-                    <Prose markdown={resolved().markdown} />
-                  </Section>
-                </Pane>
-              </Pane.Split>
+                        <pre class="dm-src">
+                          <For each={resolved().markdown.split("\n")}>
+                            {(line) => (
+                              <>
+                                <Show
+                                  when={/^#{1,6}\s/.test(line)}
+                                  fallback={
+                                    <Show when={line.startsWith(">")} fallback={line}>
+                                      <span class="dm-q">{line}</span>
+                                    </Show>
+                                  }
+                                >
+                                  <span class="dm-h">{line}</span>
+                                </Show>
+                                {"\n"}
+                              </>
+                            )}
+                          </For>
+                        </pre>
+                      </div>
+                    </section>
+                    <section class="dm-col" aria-label={t().renderedTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().renderedTitle}</b>
+                      </div>
+                      <div class="dm-scroll">
+                        <div class="dm-read">
+                          <Prose markdown={resolved().markdown} />
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </Canvas>
             </>
           )}
         </Show>
