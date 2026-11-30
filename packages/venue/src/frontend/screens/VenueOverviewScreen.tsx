@@ -3,27 +3,22 @@ import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import {
   Avatar,
-  Bar,
   Button,
+  Canvas,
   Dialog,
   Empty,
   Field,
-  Icon,
   Input,
   Nav,
   type NavGroup,
   Notice,
   Pane,
-  Row,
-  Section,
   Select,
-  StatusRow,
-  Text,
   useLocale,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { UpcomingShift, UpcomingShifts, VenueOpenState, VenueSign, VenueTemplateSummary } from "../../contracts";
 import { formatDateKey, formatVenueTime, formatVenueTimeRange } from "../../time-format";
@@ -31,6 +26,7 @@ import { readError } from "../_components/venue-workspace/utils";
 import { assignmentSelectionId, scheduleHref } from "../schedule-url";
 import { slugFromName, venueSlugError } from "../venue-slug";
 import { useVenueWords } from "./messages";
+import { type PortDay, type PortVenue, VenueOverviewPort } from "./venue-overview.port";
 
 /** How far ahead "Deine nächsten Schichten" looks; the server reads the same window. */
 const SHIFT_DAYS = 14;
@@ -70,7 +66,8 @@ type Day = { key: string; offset: number; shifts: UpcomingShift[] };
 
 /**
  * Where a person lands in Venue: what they do next across all their venues, by day, then their venues with how each
- * stands now. "Neuer Standort" heads the venues; the search looks through all of them on the server.
+ * stands now, as the approved mockup draws it (venue-overview.port.tsx). "Neuer Standort" heads the venues; the
+ * sidebar's search looks through all of them on the server.
  */
 export default function VenueOverviewScreen(props: VenueOverviewProps) {
   const { t, words } = useVenueWords();
@@ -148,54 +145,62 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
       : []),
   ];
   const createAction = () => ({ label: t().newVenue, icon: "plus", onClick: () => setCreating(true) });
+  // the port's day rows and venue rows: words and addresses worked out here, the markup is the mockup's
+  const portDays = (): PortDay[] =>
+    days().map((day) => ({
+      key: day.key,
+      name: dayTitle(day),
+      date: dayNote(day),
+      shifts: day.shifts.map((shift) => ({
+        id: shift.id,
+        href: scheduleHref(shift.venue.id, { date: day.key, shift: assignmentSelectionId(shift.id) }),
+        time: formatVenueTimeRange(shift.startsAt, shift.endsAt, shift.venue.timezone, locale()),
+        title: shift.title ?? t().freeTime,
+        venue: shift.venue.name,
+        sign: sign(shift.venue),
+        faces: shift.coworkers.count > 0 ? faces(shift) : undefined,
+      })),
+    }));
+  const portVenues = (): PortVenue[] =>
+    props.venues.map((venue) => ({
+      id: venue.id,
+      href: `/app/venue/${venue.id}`,
+      name: venue.name,
+      sign: sign(venue),
+      open: venue.state.kind === "open",
+      state: stateWords(venue),
+    }));
+  const sub = () =>
+    props.shifts.total > 0
+      ? `${words().nextShiftsLead({ count: props.shifts.total, days: SHIFT_DAYS })}, ${words().at} ${props.shifts.venues} ${words().venuesAt({ count: props.shifts.venues })}`
+      : undefined;
+  const runSearch = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      search(query());
+    } else if (event.key === "Escape" && (query() || props.initialQuery)) {
+      event.preventDefault();
+      setQuery("");
+      if (props.initialQuery) search("");
+    }
+  };
   return (
     <>
       <V2WorkspaceNavigation label={t().appName} groups={groups()} />
       <Workspace
-        sidebar={<Nav title={t().appName} icon="building-carousel" groups={groups()} />}
-        sidebarLabel={t().yourVenues}
-        head={
-          <Show when={!firstTime()}>
-            <Bar
-              start={<Text type="lead">{words().nextShifts}</Text>}
-              end={
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().searchVenues}
-                  placeholder={t().searchVenuesPlaceholder}
-                  value={query()}
-                  onInput={setQuery}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.isComposing) {
-                      event.preventDefault();
-                      search(query());
-                    } else if (event.key === "Escape" && (query() || props.initialQuery)) {
-                      event.preventDefault();
-                      setQuery("");
-                      if (props.initialQuery) search("");
-                    }
-                  }}
-                />
-              }
-            />
-          </Show>
+        // the mockup has no head: the title stands in the column. The search of the venues is the sidebar's, under
+        // the app's name, as it searches what the sidebar lists (on the server, all of them).
+        sidebar={
+          <Nav
+            title={t().appName}
+            icon="building-carousel"
+            search={firstTime() ? undefined : { label: t().searchVenues, value: query(), onInput: setQuery, onKeyDown: runSearch }}
+            groups={groups()}
+          />
         }
+        sidebarLabel={t().yourVenues}
       >
-        <Pane
-          label={words().nextShifts}
-          scrollKey="venue-overview"
-          // the one sentence under the title, as in the mockup: how much there is, and where
-          status={
-            props.shifts.total > 0 ? (
-              // the count of venues gives way on the phone, the statement stays
-              <StatusRow
-                lead={words().nextShiftsLead({ count: props.shifts.total, days: SHIFT_DAYS })}
-                facts={[{ before: words().at, value: props.shifts.venues, after: words().venuesAt({ count: props.shifts.venues }) }]}
-              />
-            ) : undefined
-          }
-        >
+        <Pane label={words().nextShifts} scrollKey="venue-overview">
           <Show
             when={!firstTime()}
             fallback={
@@ -203,85 +208,45 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
               <Empty icon="building-carousel" text={t().noVenues} action={createAction()} />
             }
           >
-            <Show
-              when={days().length > 0}
-              fallback={
-                <Empty
-                  icon="calendar-off"
-                  text={words().noShiftsSoon({ days: SHIFT_DAYS })}
-                  action={
-                    props.venues[0] ? { label: words().toSchedule, icon: "calendar", href: scheduleHref(props.venues[0].id) } : undefined
-                  }
-                />
-              }
-            >
-              <For each={days()}>
-                {(day, index) => (
-                  // the day's date stands quiet after its name, as the count of a section would
-                  <Section
-                    title={dayTitle(day)}
-                    count={dayNote(day)}
-                    more={
-                      index() === days().length - 1 && props.shifts.next
-                        ? {
-                            label: words().moreShiftsAt({ venue: props.shifts.next.venueName }),
-                            href: `/app/venue/${props.shifts.next.venueId}/my-shifts`,
-                            forward: true,
-                          }
-                        : undefined
+            <Canvas label={words().nextShifts}>
+              <VenueOverviewPort
+                title={words().nextShifts}
+                sub={sub()}
+                days={portDays()}
+                noShifts={
+                  <Empty
+                    icon="calendar-off"
+                    text={words().noShiftsSoon({ days: SHIFT_DAYS })}
+                    action={
+                      props.venues[0] ? { label: words().toSchedule, icon: "calendar", href: scheduleHref(props.venues[0].id) } : undefined
                     }
-                  >
-                    <For each={day.shifts}>
-                      {(shift) => (
-                        // two lines everywhere (identity B: the phone always has two): the shift, then its time and
-                        // venue. k2b-ui gap: a row has no leading time column (the mockup sets the time before the
-                        // sign on one line), and a one-line row lays `time` and `end` over each other.
-                        <Row
-                          mark={sign(shift.venue)}
-                          lines={[
-                            shift.title ?? t().freeTime,
-                            `${formatVenueTimeRange(shift.startsAt, shift.endsAt, shift.venue.timezone, locale())} · ${shift.venue.name}`,
-                          ]}
-                          end={shift.coworkers.count > 0 ? faces(shift) : undefined}
-                          href={scheduleHref(shift.venue.id, { date: day.key, shift: assignmentSelectionId(shift.id) })}
-                        />
-                      )}
-                    </For>
-                  </Section>
-                )}
-              </For>
-            </Show>
-            {/* k2b-ui gap: a list has no two-column flow; the mockup sets the venues in two columns from the tablet on */}
-            <Section
-              title={words().venues}
-              actions={[createAction()]}
-              more={props.morePages ? { label: words().moreVenues, href: pageHref(props.page + 1), forward: true } : undefined}
-            >
-              <For each={props.venues}>
-                {(venue) => (
-                  <Row
-                    mark={sign(venue)}
-                    lines={[venue.name]}
-                    // how it stands is a dot and words, quiet at the end; green only while it is open
-                    // k2b-ui gap: no plain state dot beside words (Dot is internal, the icon font has no filled
-                    // point); the round `point` stands in for it
-                    time={
-                      <>
-                        <Icon name="point" tone={venue.state.kind === "open" ? "ok" : "subtle"} /> {stateWords(venue)}
-                      </>
-                    }
-                    href={`/app/venue/${venue.id}`}
                   />
-                )}
-              </For>
-            </Section>
-            <Show when={props.venues.length === 0}>
-              <Empty
-                icon="search"
-                text={props.initialQuery ? t().noMatchingVenues : t().noVenues}
-                action={props.initialQuery ? { label: t().clearSearch, href: "/app/venue" } : createAction()}
+                }
+                moreShifts={
+                  props.shifts.next
+                    ? {
+                        label: words().moreShiftsAt({ venue: props.shifts.next.venueName }),
+                        href: `/app/venue/${props.shifts.next.venueId}/my-shifts`,
+                      }
+                    : undefined
+                }
+                venuesTitle={words().venues}
+                create={
+                  <Button variant="ghost" icon="plus" onClick={() => setCreating(true)}>
+                    {t().newVenue}
+                  </Button>
+                }
+                venues={portVenues()}
+                noVenues={
+                  <Empty
+                    icon="search"
+                    text={props.initialQuery ? t().noMatchingVenues : t().noVenues}
+                    action={props.initialQuery ? { label: t().clearSearch, href: "/app/venue" } : createAction()}
+                  />
+                }
+                moreVenues={props.morePages ? { label: words().moreVenues, href: pageHref(props.page + 1) } : undefined}
               />
-            </Show>
+            </Canvas>
           </Show>
         </Pane>
         <CreateVenueDialog

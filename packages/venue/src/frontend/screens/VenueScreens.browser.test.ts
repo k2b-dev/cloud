@@ -223,12 +223,16 @@ describe("Venue on v2", () => {
     const { context, tab, errors } = await open(desktop, "/app/venue");
     try {
       await tab.getByText("5 Schichten in den nächsten 14 Tagen").waitFor({ state: "visible" });
-      expect((await tab.locator('[data-k2-part="StatusRow"]').innerText()).replace(/\s+/g, " ")).toContain("an 4 Standorten");
+      // the sentence under the title, as in the mockup: how much there is, and where
+      await tab.getByText("5 Schichten in den nächsten 14 Tagen, an 4 Standorten", { exact: true }).waitFor({ state: "visible" });
       // Wednesday 25 Nov is today: tonight's bar, tomorrow's lunch, then the days by name with their date
       const day = (name: string) => tab.getByRole("region", { name, exact: true });
       expect(await day("Heute").innerText()).toContain("Mi., 25. Nov.");
       await day("Heute").getByRole("link", { name: "Theke" }).waitFor({ state: "visible" });
-      expect(await day("Heute").innerText()).toContain("20:00–00:00 · Kellerbar");
+      // one line per shift: its time, its sign, its name, its venue quiet after it, the faces at the end
+      expect((await day("Heute").getByRole("link", { name: "Theke" }).innerText()).replace(/\s+/g, " ")).toContain(
+        "20:00–00:00 Theke Kellerbar",
+      );
       expect(await day("Morgen").innerText()).toContain("Mittagstheke");
       expect(await day("Mittwoch").innerText()).toContain("2. Dez.");
       expect(await day("Samstag").innerText()).toContain("Freier Zeitraum");
@@ -636,8 +640,126 @@ describe("Venue on v2", () => {
       expect(ready).toBeLessThan(1500);
       // the server sends a page of 50 by name; the next page is one link away
       const venues = tab.getByRole("region", { name: "Standorte", exact: true });
-      expect(await venues.locator('[data-k2-part="Row"]').count()).toBe(50);
+      expect(await venues.getByRole("listitem").count()).toBe(50);
       expect(await venues.getByRole("link", { name: "Weitere Standorte" }).getAttribute("href")).toBe("/app/venue?page=2");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+});
+
+/** axe-core as @k2b/ui's browser tests load it (resolved from there, so Venue takes on no dependency). */
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+
+/** The rule violations axe finds on the page as it stands (WCAG 2.0/2.1 A and AA, and best practice). */
+const violations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    type Found = { id: string; nodes: { target: string[] }[] };
+    const axe = (window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Found[] }> } }).axe;
+    const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } });
+    // the bare test page has no layout around the screen (no main landmark, no title: Layout gives both); its parts are
+    // named regions
+    return result.violations
+      .filter((found) => !["region", "landmark-one-main", "document-title"].includes(found.id))
+      .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
+
+/** The elements the page moved while it loaded, where the browser reports layout shifts (Chromium); none elsewhere. */
+const layoutShifts = (tab: Page) =>
+  tab.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift")) return done([]);
+        type Shift = PerformanceEntry & { sources?: { node?: Node | null }[] };
+        const named = (node: Node | null | undefined) =>
+          node instanceof Element
+            ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${node.textContent?.slice(0, 24) ?? ""}`
+            : "?";
+        new PerformanceObserver((list, observer) => {
+          observer.disconnect();
+          // a font that arrives re-sets every text (the test page routes its requests, which keeps the browser from caching
+          // them): a shift in the frames right after a font arrived is the font swap, not the screen
+          const fonts = performance
+            .getEntriesByType("resource")
+            .filter((font) => /\.woff2?\b|plex/.test(font.name))
+            .map((font) => (font as PerformanceResourceTiming).responseEnd);
+          const swap = (at: number) => fonts.some((end) => at >= end && at - end < 250);
+          done(
+            list
+              .getEntries()
+              .filter((entry) => !swap(entry.startTime))
+              .flatMap((entry) => ((entry as Shift).sources ?? []).map((source) => named(source.node))),
+          );
+        }).observe({ type: "layout-shift", buffered: true });
+        // no entry at all is no shift: the observer stays silent, so the next frame answers
+        requestAnimationFrame(() => requestAnimationFrame(() => done([])));
+      }),
+  );
+
+describe("Venue overview: the port of the approved mockup", () => {
+  test("days stand in a column beside their shifts, venues in two columns, and the phone stacks both", async () => {
+    for (const [view, columns] of [
+      [desktop, 2],
+      [tablet, 2],
+      [phone, 1],
+    ] as const) {
+      const { context, tab, errors } = await open(view, "/app/venue");
+      try {
+        const box = (selector: string) =>
+          tab
+            .locator(selector)
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().toJSON());
+        const name = await box(".vo-day .vo-d");
+        const shift = await box(".vo-day .vo-shift");
+        // the day's name beside its first shift on a wide pane, above it on the phone
+        if (columns === 2) expect(Math.round(shift.left - name.left)).toBe(130);
+        else expect(shift.top).toBeGreaterThan(name.top + name.height - 1);
+        const lefts = await tab
+          .locator(".vo-vrow")
+          .evaluateAll((rows) => [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().left)))]);
+        expect(lefts).toHaveLength(columns);
+        // one line per shift, whatever its words
+        expect(Math.round(shift.height)).toBeLessThanOrEqual(30);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("the first picture is final: no layout shift, axe finds nothing in light and dark, and the keys reach every shift", async () => {
+    for (const view of [desktop, tablet, phone]) {
+      const { context, tab, errors } = await open(view, "/app/venue");
+      try {
+        expect({ width: view.width, moved: await layoutShifts(tab) }).toEqual({ width: view.width, moved: [] });
+        for (const theme of ["light", "dark"] as const) {
+          await tab.emulateMedia({ colorScheme: theme });
+          await tab.evaluate((next) => {
+            document.documentElement.classList.remove("light", "dark");
+            document.documentElement.classList.add(next);
+          }, theme);
+          await settled(tab);
+          expect({ width: view.width, theme, found: await violations(tab) }).toEqual({ width: view.width, theme, found: [] });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    const { context, tab, errors } = await open(desktop, "/app/venue");
+    try {
+      const theke = tab.getByRole("region", { name: "Heute", exact: true }).getByRole("link", { name: "Theke" });
+      // Tab walks the page in its order until the first shift has the focus; Enter opens it in its schedule
+      for (let step = 0; step < 40 && !(await theke.evaluate((link) => link === document.activeElement)); step += 1)
+        await tab.keyboard.press("Tab");
+      expect(await theke.evaluate((link) => link === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await tab.waitForURL(`${origin}/app/venue/Bar002/shifts?cd=2026-11-25&shift=a:Mine10`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
