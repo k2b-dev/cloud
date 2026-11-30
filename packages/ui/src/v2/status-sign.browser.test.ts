@@ -9,8 +9,8 @@ import type {} from "../../test/v2-status-sign.client";
 import { measureV2Layout } from "./testing";
 
 // A status row that says how a list stands (test/v2-status-sign.client.tsx, Pulse's sources): the sign of its state
-// before the statement, in its colour, and its key figures, which stay on the phone on a line of their own under the
-// statement. A row without figures keeps its one line of 52 px.
+// before the statement, in its colour, and its key figures, which stay on the phone in the row's one line where they
+// fit, whole. The row keeps the mockup's 52 px (44 in a head's block) with or without them.
 
 declare global {
   interface Window {
@@ -58,9 +58,18 @@ const read = (page: Page) =>
     const box = row.getBoundingClientRect();
     const sign = row.querySelector<HTMLElement>(".k2-status-sign");
     const lead = row.querySelector<HTMLElement>(".k2-status-lead")!.getBoundingClientRect();
+    // a figure in sight stands whole in the figures' one line; one that gave way wrapped out of it, whole
+    const strip = row.querySelector<HTMLElement>(".k2-status-facts")?.getBoundingClientRect();
     const facts = [...row.querySelectorAll<HTMLElement>(".k2-fact")].map((fact) => {
       const r = fact.getBoundingClientRect();
-      const inside = r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5;
+      const inside =
+        !!strip &&
+        r.width > 0 &&
+        r.left >= strip.left - 0.5 &&
+        r.right <= strip.right + 0.5 &&
+        r.top >= strip.top - 0.5 &&
+        r.bottom <= strip.bottom + 0.5 &&
+        r.right <= box.right + 0.5;
       return { text: fact.textContent, shown: getComputedStyle(fact).display !== "none" && inside, below: r.top >= lead.bottom - 1 };
     });
     const signBox = sign?.getBoundingClientRect();
@@ -120,17 +129,18 @@ for (const flags of ["", "head"])
   });
 
 for (const flags of ["", "head"])
-  test(`at 390${flags ? " in a head's block" : ""}: the figures stay, on a line of their own under the statement, and the end keeps its place`, async () => {
+  test(`at 390${flags ? " in a head's block" : ""}: the figures stay in the row's one line where they fit, whole, and the row keeps its height`, async () => {
     await withPage(390, flags, async (page) => {
       const found = await read(page);
       expect(found.sign).toMatchObject({ status: "warn", before: true, sameLine: true });
-      expect(found.facts.map((fact) => [fact.text, fact.shown, fact.below])).toEqual([
-        ["14 aktuell", true, true],
-        ["zuletzt vor 5 Min.", true, true],
-      ]);
+      // the mockup's one line: 52 px, 44 in a head's block
+      expect(found.height).toBe(flags ? 44 : 52);
+      // the figures in sight are the first ones, each whole, in the lead's line; the later ones gave way whole
+      const seen = found.facts.map((fact) => fact.shown);
+      expect(seen).toEqual(seen.map((_, index) => index < seen.filter(Boolean).length));
+      expect(found.facts.filter((fact) => fact.shown).every((fact) => !fact.below)).toBe(true);
       // the end is whole and in the row as before, folded where it has no room (bar-fold)
       expect(found.ends.every(Boolean)).toBe(true);
-      expect(found.height).toBeGreaterThan(flags ? 44 : 52);
       expect((await measureV2Layout(page)).problems).toEqual([]);
       expect(await axe(page)).toEqual([]);
     });
@@ -152,15 +162,14 @@ for (const width of [390, 1440])
     await withPage(width, "spark head", async (page) => {
       const found = await page.evaluate(() => {
         const row = document.querySelector<HTMLElement>("[data-k2-part='StatusRow']")!;
-        const start = row.querySelector<HTMLElement>(".k2-bar-start")!.getBoundingClientRect();
         const lead = row.querySelector<HTMLElement>(".k2-status-lead")!;
         const spark = row.querySelector<HTMLElement>(".k2-spark")!;
         // where the lead is cut (at its own length: Mail's German lead is longer than a phone's row in some engines)
         const cut = lead.scrollWidth > lead.clientWidth + 0.5;
         return {
           lead: lead.textContent,
-          // a cut lead reaches the end of the start: nothing beside it took its room
-          room: !cut || lead.getBoundingClientRect().right >= start.right - 1,
+          // a cut lead: the spark that gave way takes none of the row's room from the start
+          room: !cut || row.querySelector<HTMLElement>(".k2-bar-end")!.getBoundingClientRect().width <= 8,
           spark: spark.getBoundingClientRect().width > 0 && spark.checkVisibility(),
           facts: [...row.querySelectorAll<HTMLElement>(".k2-fact")].map((fact) => fact.getBoundingClientRect().width > 0),
         };
