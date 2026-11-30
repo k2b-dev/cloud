@@ -1,7 +1,7 @@
 import { type AuthContext, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_RECEIVED, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
@@ -37,9 +37,15 @@ export default ssr<AuthContext>(async (c) => {
       {known === "felder" ? (
         <FieldsScreen base={WERKSTATT} config={config} field={c.req.query("field") || undefined} person={person} />
       ) : known === "darstellung" && DISPLAY_SETTINGS[config.id] && PREVIEW_RECORDS[config.id] ? (
-        <DisplayScreen base={WERKSTATT} config={config} settings={DISPLAY_SETTINGS[config.id]!} preview={PREVIEW_RECORDS[config.id]!} />
+        <DisplayScreen
+          base={WERKSTATT}
+          config={config}
+          settings={DISPLAY_SETTINGS[config.id]!}
+          preview={PREVIEW_RECORDS[config.id]!}
+          views={2}
+        />
       ) : known === "formular" && config.id === "auftraege" ? (
-        <FormScreen base={WERKSTATT} config={config} settings={FORM_SETTINGS} />
+        <FormScreen base={WERKSTATT} config={config} settings={FORM_SETTINGS} received={FORM_RECEIVED} />
       ) : (
         <ConfigPending base={WERKSTATT} config={config} tab={known satisfies ConfigTab} />
       )}

@@ -5,6 +5,7 @@ import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import TileGrid from "../tiles/TileGrid";
 import type { TileRecord } from "../tiles/tiles-model";
+import { fileSize } from "../transfer/ExportDialog";
 import ConfigHead from "./ConfigHead";
 import { displayMessages } from "./display-messages";
 import { type DisplaySettings, fieldsOfType, HEAD_FACTS, readableFields, TILE_FIELDS } from "./display-model";
@@ -14,6 +15,8 @@ export type DisplayScreenProps = {
   base: Base;
   config: TableConfig;
   settings: DisplaySettings;
+  /** How many views the table has, a fact of the tab's head. */
+  views: number;
   /** One record of the table with its values as the server writes them, for the preview. */
   preview: { values: Record<string, string>; picture: { color: string; icon: string }; colour: string };
   /** Every change applies at once (no schema change): the page saves it. */
@@ -32,6 +35,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
   const locale = useLocale();
   const t = () => displayMessages.resolve([locale()]).t;
   const tv = () => v2Messages.resolve([locale()]).t;
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const [settings, setSettings] = createSignal(props.settings);
   const change = (next: DisplaySettings) => {
     setSettings(next);
@@ -75,6 +79,11 @@ export default function DisplayScreen(props: DisplayScreenProps) {
               base={props.base}
               table={{ ...props.config, fields: props.config.fields.length }}
               tab="darstellung"
+              facts={[
+                { label: tv().records, value: number(props.config.records) },
+                { label: t().views, value: number(props.views) },
+                { label: tv().size, value: fileSize(props.config.size, locale()) },
+              ]}
             />
             <div class="gs-tset">
               <div class="gs-content">

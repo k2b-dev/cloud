@@ -14,6 +14,8 @@ export type FormScreenProps = {
   base: Base;
   config: TableConfig;
   settings: FormSettings;
+  /** Records the public form created in the last 30 days, a fact of the tab's head. */
+  received: number;
   /** Every change applies at once (no schema change): the page saves it. */
   onChange?: (settings: FormSettings) => void;
 };
@@ -35,6 +37,7 @@ export default function FormScreen(props: FormScreenProps) {
   const locale = useLocale();
   const t = () => displayMessages.resolve([locale()]).t;
   const tv = () => v2Messages.resolve([locale()]).t;
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const toast = useToast();
   const visibilityWords = (visibility: FormVisibility) =>
     ({ required: t().visibilityRequired, visible: t().visibilityVisible, internal: t().visibilityInternal })[visibility];
@@ -75,6 +78,10 @@ export default function FormScreen(props: FormScreenProps) {
               base={props.base}
               table={{ ...props.config, fields: props.config.fields.length }}
               tab="formular"
+              facts={[
+                { label: tv().records, value: number(props.config.records) },
+                { label: t().received, value: `${number(props.received)} ${t().inDays({ days: 30 })}` },
+              ]}
             />
             <div class="gs-tset" data-form="">
               <div class="gs-content">
