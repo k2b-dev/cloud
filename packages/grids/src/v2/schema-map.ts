@@ -60,7 +60,14 @@ function uiField(schema: BaseSchema, t: Table, f: Field, labels: Map<string, str
       return { ...base, type: f.type };
     case "decimal":
     case "money":
-      if (f.formula) return { ...base, type: "formula", expression: formulaWords(f.formula, labels) };
+      if (f.formula)
+        return {
+          ...base,
+          type: "formula",
+          expression: formulaWords(f.formula, labels),
+          result: f.type === "money" ? { type: "money", currency: f.currency, scale: scaleOf(f) } : { type: "decimal", scale: f.scale },
+          rounding: f.rounding ?? "half-up",
+        };
       return f.type === "decimal"
         ? { ...base, type: "decimal", scale: f.scale, ...(f.unit ? { unit: f.unit } : {}) }
         : { ...base, type: "money", currency: f.currency, ...(f.scale !== undefined ? { scale: f.scale } : {}) };
@@ -132,7 +139,7 @@ type Mapped = { ok: true; schema: BaseSchema } | { ok: false; issues: MapIssue[]
  */
 export function withTableFields(schema: BaseSchema, table: string, fields: UiField[]): Mapped {
   const t = schema.tables.find((x) => x.name === table);
-  if (!t) return { ok: false, issues: [{ field: "", code: "table", message: "Die Tabelle gibt es nicht" }] };
+  if (!t) return { ok: false, issues: [{ field: "", code: "table", message: "unknown table" }] };
   const issues: MapIssue[] = [];
   const before = new Map(t.fields.map((f) => [f.name, f]));
   const taken = new Set(fields.filter((f) => before.has(f.id)).map((f) => f.id));
@@ -190,35 +197,25 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
         return { ...base, type: "person", ...(ui.multiple ? { multiple: true } : {}) };
       case "app": {
         const app = ui.app.toLowerCase();
-        if (!/^[a-z][a-z0-9-]{0,62}$/.test(app)) issues.push({ field: ui.id, code: "app", message: "Diese App gibt es nicht" });
+        if (!/^[a-z][a-z0-9-]{0,62}$/.test(app)) issues.push({ field: ui.id, code: "app", message: `unknown app ${ui.app}` });
         return { ...base, type: "app", app };
       }
       case "reference": {
         const target = tableByLabel.get(ui.table) ?? schema.tables.find((x) => x.name === ui.table);
-        if (!target) issues.push({ field: ui.id, code: "table", message: `Die Tabelle „${ui.table}“ gibt es nicht` });
+        if (!target) issues.push({ field: ui.id, code: "table", message: `unknown table ${ui.table}` });
         return { ...base, type: "reference", table: target?.name ?? ui.table };
       }
       case "sequence": {
         const parts = /^([^#]*)(#{1,12})$/.exec(ui.format);
-        if (!parts) issues.push({ field: ui.id, code: "format", message: "Das Format endet mit einem # je Ziffer" });
+        if (!parts) issues.push({ field: ui.id, code: "format", message: "a format ends with one # per digit" });
         return { ...base, type: "sequence", prefix: parts?.[1] ?? "", width: parts?.[2]!.length ?? 1 };
       }
       case "formula": {
         const tree = formula(ui.expression, labels, { field: ui.id });
-        // Until the screen picks a result type, a formula keeps the type it has, or computes a decimal with 2 places.
-        const shape = prev && (prev.type === "money" || prev.type === "decimal") && prev.formula ? prev : undefined;
-        return tree === undefined
-          ? undefined
-          : shape?.type === "money"
-            ? {
-                ...base,
-                type: "money",
-                currency: shape.currency,
-                ...(shape.scale !== undefined ? { scale: shape.scale } : {}),
-                rounding: shape.rounding,
-                formula: tree,
-              }
-            : { ...base, type: "decimal", scale: shape?.scale ?? 2, rounding: shape?.rounding ?? "half-up", formula: tree };
+        if (tree === undefined) return undefined;
+        return ui.result.type === "money"
+          ? { ...base, type: "money", currency: ui.result.currency, scale: ui.result.scale, rounding: ui.rounding, formula: tree }
+          : { ...base, type: "decimal", scale: ui.result.scale, rounding: ui.rounding, formula: tree };
       }
       case "list": {
         const columnIds = new Set<string>();
@@ -254,10 +251,10 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
             field: ui.id,
             code: "sum",
             message: !child
-              ? `„${ui.from}“ ist weder eine Liste noch eine Tabelle`
+              ? `${ui.from} is neither a list nor a table`
               : !of
-                ? `„${ui.of}“ ist kein Feld von „${ui.from}“`
-                : `„${ui.from}“ verweist nicht genau einmal hierher`,
+                ? `${ui.of} is no field of ${ui.from}`
+                : `${ui.from} does not point here exactly once`,
           });
           return undefined;
         }
@@ -272,7 +269,7 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
     const list = mapped.find((x) => x?.name === f.list);
     const column = list?.type === "list" ? list.fields.find((x) => labelOf(x) === ui.of) : undefined;
     if (!column) {
-      issues.push({ field: ui.id, code: "sum", message: `„${ui.of}“ ist keine Spalte von „${ui.from}“` });
+      issues.push({ field: ui.id, code: "sum", message: `${ui.of} is no column of ${ui.from}` });
       continue;
     }
     mapped[i] = { ...f, of: column.name, ...numberShape(column) };

@@ -67,7 +67,9 @@ describe("v2 schema mapping", () => {
     });
     expect(t.fields.find((f) => f.name === "bezahlt")).toMatchObject({ type: "refsum", table: "zahlungen", ref: "rechnung", of: "betrag" });
     expect(t.fields.find((f) => f.name === "offen")).toMatchObject({
-      type: "decimal",
+      type: "money",
+      currency: "EUR",
+      scale: 2,
       formula: { op: "sub", args: [{ ref: "brutto" }, { ref: "bezahlt" }] },
     });
     expect(withoutIds(fieldsOfTable(schema, "rechnungen"))).toEqual(withoutIds(invoice));
@@ -106,8 +108,14 @@ describe("v2 schema mapping", () => {
       return result.ok ? [] : result.issues.map((x) => `${x.field}:${x.code}`);
     };
     expect(issues([{ id: "a", name: "A", type: "reference", table: "Lager" }])).toEqual(["a:table"]);
-    expect(issues([{ id: "a", name: "A", type: "formula", expression: "Rabatt × 2" }])).toEqual(["a:name"]);
-    expect(issues([{ id: "a", name: "A", type: "formula", expression: "×" }])).toEqual(["a:expression"]);
+    expect(
+      issues([
+        { id: "a", name: "A", type: "formula", expression: "Rabatt × 2", result: { type: "decimal", scale: 2 }, rounding: "half-up" },
+      ]),
+    ).toEqual(["a:name"]);
+    expect(
+      issues([{ id: "a", name: "A", type: "formula", expression: "×", result: { type: "decimal", scale: 2 }, rounding: "half-up" }]),
+    ).toEqual(["a:expression"]);
     expect(issues([{ id: "a", name: "A", type: "sequence", format: "RE-#-2026" }])).toEqual(["a:format"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Kunden", of: "Name" }])).toEqual(["a:sum"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Lager", of: "Menge" }])).toEqual(["a:sum"]);

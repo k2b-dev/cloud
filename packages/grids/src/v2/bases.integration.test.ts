@@ -243,7 +243,13 @@ describe("Grids v2 base directory", () => {
       await previewFields(
         id,
         "kunden",
-        { version, fields: [...shown.fields, { id: "x", name: "X", type: "formula", expression: "Rabatt ×" }] },
+        {
+          version,
+          fields: [
+            ...shown.fields,
+            { id: "x", name: "X", type: "formula", expression: "Rabatt ×", result: { type: "decimal", scale: 2 }, rounding: "half-up" },
+          ],
+        },
         anna.caller,
       ),
     );
