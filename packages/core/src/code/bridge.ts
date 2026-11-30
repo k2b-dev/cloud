@@ -173,6 +173,7 @@ export async function authorizeCodeCall(
   const [evidence] = await db<
     {
       binding_valid: boolean;
+      revoked: boolean;
       approved: boolean | null;
       decision_valid: boolean | null;
       decision_binding_valid: boolean | null;
@@ -188,12 +189,14 @@ export async function authorizeCodeCall(
       (s.binding->>'codeId'=${code.id} AND s.binding->>'versionId'=${call.claims.versionId}
       AND s.binding->>'sourceHash'=v.source_hash AND s.binding->>'bundleHash'=v.bundle_hash) AS binding_valid,
       d.approved, d.binding=s.binding AS decision_binding_valid, (s.evidence->>'database')::boolean AS database,
+      EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=s.version_id) AS revoked,
       (u.auth_epoch=d.auth_epoch AND (d.decided_device_id IS NULL OR EXISTS
         (SELECT 1 FROM auth.app_devices device WHERE device.id=d.decided_device_id AND device.user_id=d.decided_by AND device.revoked_at IS NULL))) AS decision_valid
     FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id
     LEFT JOIN code.version_decisions d ON d.version_id=s.version_id LEFT JOIN auth.users u ON u.id=d.decided_by
     WHERE s.version_id=${call.claims.versionId}::uuid AND s.code_id=${code.id}`;
   if (!evidence) denied("code_approval_required");
+  if (evidence.revoked) denied("code_approval_revoked");
   const policy = codePolicySnapshotFromRow({ ...evidence.policy, updated_at: new Date(evidence.policy.updated_at) });
   const membership = codePolicyGroupsFromRows(
     z.array(z.object({ id: z.string(), provider: z.string(), ancestor_id: z.string() })).parse(evidence.memberships),

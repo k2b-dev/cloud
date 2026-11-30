@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { redis, sql } from "@k2b/cloud";
 import * as ai from "@k2b/cloud/ai";
 import * as provider from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
+import { generateCodeSdk } from "@k2b/cloud/code";
 import type { CapabilityAppExecutionContext, CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import {
   CAPABILITY_MAX_RESULT_BYTES,
@@ -18,6 +22,7 @@ import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { createCodeAdminRoutes } from "../api/code-admin";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
@@ -25,7 +30,10 @@ import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
+import { migrate as migrateActivation } from "../migrate/core/code-activation";
+import { migrate as migrateJobs } from "../migrate/core/code-jobs";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
+import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migratePwa } from "../migrate/core/pwa";
@@ -33,6 +41,8 @@ import { migrate as migrateSettings } from "../migrate/core/settings";
 import type { CoreNotificationSender } from "../notifications";
 import type { CodeContext } from "./access";
 import * as access from "./access";
+import { processCodeActivation } from "./activation";
+import { readCodeAdminApproval } from "./admin";
 import { codeAuthoringServices } from "./authoring";
 import * as authoringChecks from "./authoring-check";
 import { codeAuthoringContracts } from "./authoring-contracts";
@@ -41,15 +51,18 @@ import type { Code, CodeSourceFiles } from "./contracts";
 import type { CodePolicyRow } from "./policy-contracts";
 import * as explanations from "./read-model/explanation";
 import { loadCodeVersionReadModel } from "./read-model/load";
+import { codeRequestVersion } from "./requests";
 import { readCodeReview, waitCodeReview } from "./review";
 import { cancelCodeReviewRevision } from "./review-chat";
 import { stopCodeReviewTurn } from "./review-chat-state";
 import { createCodeReviewComment, deleteCodeReviewComment, listCodeReviewComments } from "./review-comments";
 import { CODE_REVIEW_COMMENT_LIMIT } from "./review-contracts";
 import { createCodeReviewNotificationOutbox, deliverCodeReviewNotice } from "./review-notifications";
+import { createRunnerCodeTestingHost, fenceCodeJob } from "./runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { loadCodeSourceTab } from "./source-tab";
 import { addCodeShare, codeBundleHash, codeSourceHash, createCode, findCode, readCode, readCodeVersion } from "./store";
+import { readCodeVersionCards } from "./version-cards";
 import type { CodeCheckedVersionManifest, CodeVersionSubmission } from "./version-contracts";
 import { codeVersionDiff } from "./version-diff";
 import {
@@ -61,7 +74,9 @@ import {
   requireCodeVersionApproval,
   reviewCodeExecutionChange,
   reviewCodeVersionDecision,
+  reviewCodeVersionRevocation,
   reviewCodeVersionSubmission,
+  revokeCodeVersion,
   setCodePaused,
   startCodeVersionApprovals,
   submitCodeVersion,
@@ -207,6 +222,9 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await migratePolicy();
     await migrateApprovals();
     await migrateVersions();
+    await migrateScheduling();
+    await migrateActivation();
+    await migrateJobs();
     // C5's population lock conflicts with VACUUM/ANALYZE. Keep automatic maintenance
     // out of this private fixture; test conflicts explicitly below.
     await sql`ALTER TABLE auth.users SET (autovacuum_enabled=false)`;
@@ -1012,6 +1030,265 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const [decision] =
       await sql`SELECT jsonb_typeof(binding) AS kind,binding FROM code.version_decisions WHERE version_id=${pending.version.id}::uuid`;
     expect(decision).toEqual({ kind: "object", binding: pending.binding });
+  });
+  test("revocation permanently refuses approval, resume and page admission, and fences every production trigger", async () => {
+    const code = await newCode();
+    const submission = input(code, "revocable");
+    submission.manifest.entrypoints.push({
+      kind: "route",
+      entrypoint: "route:GET:/",
+      cron: null,
+      route: { method: "GET", path: "/", public: true },
+      file: "code.ts",
+      line: 1,
+    });
+    submission.manifest.policyRows.push("public_routes");
+    const version = await submitCodeVersion(submission, author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    await activate(code, version);
+    await sql`INSERT INTO events.app_subscriptions(id,app_id,event_type,version,state,resource_binding)
+      VALUES(${`revoke:${code.id}`},'core','example.changed',1,'active',${JSON.stringify({ consumer: "core.code", key: code.id })}::text::jsonb)`;
+    await sql`INSERT INTO auth.mandates(subject_kind,subject_user_id,owner_app_id,workload_type,workload_id,policy)
+      VALUES('user',${authorId}::uuid,'core','code.version',${version.version.id},'{"version":1}'::jsonb)`;
+    for (const trigger of ["manual", "schedule", "event", "path"]) {
+      for (const state of ["queued", "running"]) {
+        await sql`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,state,payload_bytes,calls_limit,lease_expires_at)
+          VALUES(${code.id},${version.version.id}::uuid,${trigger},'weekly',${state},4,1,clock_timestamp()+interval '1 minute')`;
+      }
+    }
+    const requestId = crypto.randomUUID();
+    const jobId = crypto.randomUUID();
+    const leaseKey = "test-lease";
+    const leaseHash = new Bun.CryptoHasher("sha256").update(leaseKey).digest("hex");
+    await sql`INSERT INTO code.jobs(id,kind,owner_id,state,input,input_bytes,output_bytes,deadline_at,lease_expires_at,lease_key_hash,version_id)
+      VALUES(${jobId}::uuid,'simulate',${authorId}::uuid,'running','{}',2,1024,clock_timestamp()+interval '1 minute',clock_timestamp()+interval '1 minute',${leaseHash},${version.version.id}::uuid)`;
+    const args = { codeId: code.id, versionId: version.version.id };
+    const before = await sql`SELECT action FROM audit.events WHERE target_id=${code.id}`;
+    expect(await reviewCodeVersionRevocation(args, reviewer)).toMatchObject({
+      locale: "de",
+      ask: "changes_access",
+      view: { blocks: [{ kind: "Detail" }] },
+    });
+    expect(await sql`SELECT action FROM audit.events WHERE target_id=${code.id}`).toEqual(before);
+    await expect(revokeCodeVersion(args, context(strangerId))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await revokeCodeVersion(args, { ...reviewer, requestId })).toEqual({ state: "paused", versionId: version.version.id });
+    expect(await findCode(code.id)).toMatchObject({ state: "paused", pauseReason: "revoked", activeVersionId: version.version.id });
+    // Administration › Code takes back an approval through its admin route, which answers like the Action: a repeated
+    // revocation returns the current state, and someone who is no Cloud admin is refused.
+    {
+      const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+      const scope = spyOn(auth, "requireOAuthScope").mockReturnValue(async (_c, next) => next());
+      const authority = spyOn(auth, "getAuthority").mockReturnValue(reviewer.authority);
+      try {
+        const routes = createCodeAdminRoutes();
+        const revoke = () =>
+          routes.request("/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+        const again = await revoke();
+        expect({ status: again.status, data: (await again.json()).data }).toEqual({
+          status: 200,
+          data: { state: "paused", versionId: version.version.id },
+        });
+        authority.mockReturnValue(context(strangerId).authority);
+        expect((await revoke()).status).toBe(403);
+      } finally {
+        authority.mockRestore();
+        scope.mockRestore();
+        role.mockRestore();
+      }
+    }
+    expect(
+      await sql<
+        { state: string; outcome: string; generation: number; lease_expires_at: null }[]
+      >`SELECT state,outcome,generation,lease_expires_at FROM code.runs WHERE code_id=${code.id}`,
+    ).toEqual(
+      Array.from({ length: 8 }, () => ({ state: "cancelled", outcome: "code_approval_revoked", generation: 1, lease_expires_at: null })),
+    );
+    expect(await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE workload_id=${version.version.id}`).toEqual([
+      { state: "revoked" },
+    ]);
+    expect(
+      await sql<
+        { state: string; input: null; lease_key_hash: null }[]
+      >`SELECT state,input,lease_key_hash FROM code.jobs WHERE id=${jobId}::uuid`,
+    ).toEqual([{ state: "cancelled", input: null, lease_key_hash: null }]);
+    await expect(fenceCodeJob({ jobId, generation: 0, leaseKey }, sql)).rejects.toBeInstanceOf(Error);
+    const host = await createRunnerCodeTestingHost(author, args);
+    await expect(
+      host.check({ files: {}, entry: "code.ts", sdk: generateCodeSdk([], { mode: "personal" }), aiOperations: [] }),
+    ).rejects.toMatchObject({ code: "code_approval_revoked" });
+    expect(await sql`SELECT row FROM code.policy_coverage WHERE version_id=${version.version.id}::uuid`).toHaveLength(0);
+    expect(await sql<{ state: string }[]>`SELECT state FROM events.app_subscriptions WHERE id=${`revoke:${code.id}`}`).toEqual([
+      { state: "cancelled" },
+    ]);
+    await expect(setCodePaused(code.id, false, author)).rejects.toMatchObject({ code: "code_approval_revoked" });
+    await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
+    await sql`UPDATE code.codes SET state='active' WHERE id=${code.id}`;
+    await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
+    const renderRoot = mkdtempSync(join(tmpdir(), "code-revoked-page-"));
+    try {
+      registerSsrTestPlugin({ dev: true, rootDir: renderRoot });
+      const { createCodeHostingRoutes } = await import("./hosting");
+      const page = await createCodeHostingRoutes().request(`/code/${code.id}/`);
+      expect(page.status).toBe(404);
+      expect(await page.json()).toEqual({ code: "code_route_not_found" });
+    } finally {
+      rmSync(renderRoot, { recursive: true, force: true });
+    }
+    await sql`UPDATE code.codes SET state='paused' WHERE id=${code.id}`;
+    // Relaxing policy cannot restore a revoked immutable version's authority.
+    await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row IN ('silent_shared','public_routes')`;
+    await expect(sql.begin((tx) => requireCodeVersionApproval(code, version.version.id, tx))).rejects.toMatchObject({
+      code: "code_approval_revoked",
+    });
+    await expect(activate(code, version)).rejects.toMatchObject({ code: "code_approval_revoked" });
+    await revokeCodeVersion(args, reviewer);
+    const revocations = await sql<{ payload: { place: unknown; data: unknown } }[]>`SELECT payload FROM events.outbox
+      WHERE payload->>'type'='core.code.version.revoked' AND payload->'data'->>'versionId'=${version.version.id}`;
+    expect(revocations).toHaveLength(1);
+    expect(revocations[0]!.payload).toMatchObject({
+      place: { type: "core.code", id: code.id },
+      data: { codeId: code.id, versionId: version.version.id, number: version.version.number },
+    });
+    expect(
+      await sql<
+        { actor_user_id: string; request_id: string }[]
+      >`SELECT actor_user_id,request_id FROM audit.events WHERE target_id=${code.id} AND action='core.code.version.revoked'`,
+    ).toEqual([{ actor_user_id: reviewerId, request_id: requestId }]);
+    const next = await submitCodeVersion(input(code, "replacement", version.version.id), author);
+    expect(
+      (await listCodeVersions({ codeId: code.id, limit: 20 }, author)).items.find((v) => v.version.id === version.version.id)?.status,
+    ).toBe("revoked");
+    await activate(code, next);
+    expect(await revokeCodeVersion(args, reviewer)).toEqual({ state: "active", versionId: version.version.id });
+    expect(await findCode(code.id)).toMatchObject({ state: "active", activeVersionId: next.version.id });
+    const cards = await readCodeVersionCards({ versions: [args] }, author);
+    expect(cards.items[0]).toMatchObject({ state: "available", snapshot: { review: { status: "revoked" } } });
+  });
+  for (const state of ["active", "paused"] as const) {
+    test(`revoking an inactive version preserves the current Code's ${state} state and subscriptions`, async () => {
+      const code = await newCode();
+      const old = await submitCodeVersion(input(code, "old"), author);
+      await decideCodeVersion(old.binding, { outcome: "approved" }, reviewer);
+      await activate(code, old);
+      const next = await submitCodeVersion(input(code, "new", old.version.id), author);
+      await decideCodeVersion(next.binding, { outcome: "approved" }, reviewer);
+      await activate(code, next);
+      if (state === "paused")
+        await sql`UPDATE code.codes SET state='paused',pause_reason='policy_changed',pause_rows=ARRAY['silent_shared'],pause_policy_revision=7 WHERE id=${code.id}`;
+      await sql`INSERT INTO events.app_subscriptions(id,app_id,event_type,version,state,resource_binding)
+        VALUES(${`inactive:${code.id}`},'core','example.changed',1,'active',${JSON.stringify({ consumer: "core.code", key: code.id })}::text::jsonb)`;
+      await sql`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,state,payload_bytes,calls_limit)
+        VALUES(${code.id},${old.version.id}::uuid,'manual','weekly','queued',4,1),(${code.id},${next.version.id}::uuid,'manual','weekly','queued',4,1)`;
+      const before = await findCode(code.id);
+      expect(await revokeCodeVersion({ codeId: code.id, versionId: old.version.id }, reviewer)).toEqual({
+        state,
+        versionId: old.version.id,
+      });
+      expect(await findCode(code.id)).toEqual(before);
+      const subscriptions = await sql`SELECT state FROM events.app_subscriptions WHERE id=${`inactive:${code.id}`}`;
+      expect(subscriptions[0]?.state).toBe("active");
+      const runs = await sql<{ version_id: string; state: string }[]>`SELECT version_id,state FROM code.runs WHERE code_id=${code.id}`;
+      expect(runs.find((r) => r.version_id === old.version.id)?.state).toBe("cancelled");
+      expect(runs.find((r) => r.version_id === next.version.id)?.state).toBe("queued");
+      await expect(sql.begin((tx) => requireCodeVersionApproval(before!, old.version.id, tx))).rejects.toMatchObject({
+        code: "code_approval_revoked",
+      });
+      expect(await sql`SELECT row FROM code.policy_coverage WHERE version_id=${old.version.id}::uuid`).toHaveLength(0);
+    });
+  }
+  test("revocation requests cancellation of in-progress activations with a durable reason", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "activation"), author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    const id = crypto.randomUUID();
+    await sql`INSERT INTO code.activations(id,code_id,version_id,activating_person,authority,locale,cloud_admin,state)
+      VALUES(${id}::uuid,${code.id},${version.version.id}::uuid,${authorId}::uuid,'{}','en',false,'waiting')`;
+    await revokeCodeVersion({ codeId: code.id, versionId: version.version.id }, reviewer);
+    const [activation] = await sql`SELECT state,cancel_requested,failure FROM code.activations WHERE id=${id}::uuid`;
+    expect(activation).toMatchObject({
+      state: "rolling_back",
+      cancel_requested: true,
+      failure: { code: "cancelled", reason: "Activation cancelled because this version's approval was revoked." },
+    });
+    await processCodeActivation(id);
+    const [stopped] = await sql`SELECT state,authority,failure FROM code.activations WHERE id=${id}::uuid`;
+    expect(stopped).toMatchObject({ state: "cancelled", authority: null, failure: activation?.failure });
+  });
+  test("revocation preserves the failure of an activation already rolling back", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "already rolling back"), author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    const id = crypto.randomUUID();
+    const failure = { target: null, code: "owner_unavailable", reason: "The owner could not be reached." };
+    await sql`INSERT INTO code.activations(id,code_id,version_id,activating_person,authority,locale,cloud_admin,state,failure)
+      VALUES(${id}::uuid,${code.id},${version.version.id}::uuid,${authorId}::uuid,'{}','en',false,'rolling_back',${JSON.stringify(failure)}::text::jsonb)`;
+    const [before] = await sql`SELECT state,cancel_requested,failure,updated_at FROM code.activations WHERE id=${id}::uuid`;
+    await revokeCodeVersion({ codeId: code.id, versionId: version.version.id }, reviewer);
+    const [after] = await sql`SELECT state,cancel_requested,failure,updated_at FROM code.activations WHERE id=${id}::uuid`;
+    expect(after).toEqual(before);
+    await processCodeActivation(id);
+    const [stopped] = await sql`SELECT state,failure FROM code.activations WHERE id=${id}::uuid`;
+    expect(stopped).toEqual({ state: "failed", failure });
+  });
+  test("versions approved automatically without an administrator decision cannot be revoked", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "automatic", null, ["read"]), author);
+    await expect(revokeCodeVersion({ codeId: code.id, versionId: version.version.id }, reviewer)).rejects.toMatchObject({
+      code: "CONFLICT",
+      message:
+        "Only a version explicitly approved by an administrator can be revoked. Versions approved automatically by policy cannot be revoked.",
+    });
+  });
+  test("a revoked version is shown as revoked by review and card reads", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "review projection"), author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    const args = { codeId: code.id, versionId: version.version.id };
+    await revokeCodeVersion(args, reviewer);
+    expect(await readCodeReview(args, author)).toMatchObject({ status: "revoked" });
+    const cards = await readCodeVersionCards({ versions: [args] }, author);
+    expect(cards.items[0]).toMatchObject({ state: "available", snapshot: { review: { status: "revoked" } } });
+  });
+  test("admin version details identify revoked approval", async () => {
+    const code = await newCode();
+    const version = await submitCodeVersion(input(code, "admin projection"), author);
+    await decideCodeVersion(version.binding, { outcome: "approved" }, reviewer);
+    await revokeCodeVersion({ codeId: code.id, versionId: version.version.id }, reviewer);
+    expect(await readCodeAdminApproval(version.version.id, reviewer)).toMatchObject({ status: "revoked" });
+  });
+  test("revocation targets only approved versions contained in the Code", async () => {
+    const code = await newCode();
+    const pending = await submitCodeVersion(input(code, "pending"), author);
+    await expect(revokeCodeVersion({ codeId: code.id, versionId: pending.version.id }, reviewer)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await decideCodeVersion(pending.binding, { outcome: "approved" }, reviewer);
+    const other = await newCode();
+    await expect(revokeCodeVersion({ codeId: other.id, versionId: pending.version.id }, reviewer)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await sql`SELECT row FROM code.policy_coverage WHERE version_id=${pending.version.id}::uuid`).toHaveLength(1);
+    const caller: CapabilityExecutionContext = {
+      authority: reviewer.authority,
+      actor: reviewer.authority.actor,
+      accessSubject: reviewer.authority.accessSubject,
+      user: person(reviewerId),
+      locale: "en",
+      origin: "http",
+      requestId: "code-revoke-target-seam",
+      signal: new AbortController().signal,
+      target: { type: "core.code", id: code.id },
+    };
+    expect(await aiCapabilities.actions["code.version.revoke"].review({ versionId: pending.version.id }, caller)).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await aiCapabilities.actions["code.version.revoke"].run({ versionId: pending.version.id }, { ...caller, target: undefined }),
+    ).toMatchObject({ ok: false });
+    expect(await aiCapabilities.actions["code.version.revoke"].run({ versionId: pending.version.id }, caller)).toMatchObject({
+      ok: true,
+      data: { data: { state: "draft", versionId: pending.version.id } },
+    });
   });
   test("pending approval leaves the old approved version running and the diff retains unchanged rows/files", async () => {
     const code = await newCode(),
