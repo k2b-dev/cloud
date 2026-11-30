@@ -245,6 +245,12 @@ describe("shared page access and error responses", () => {
     expect(minimal.status).toBe(404);
     expect(body).toContain("minimal-layout-footer");
     expect(body).not.toContain("layout-header");
+    // beside a Core with v2.css the error stands in the Empfang frame, under the house's plate, as the shell's screen
+    const { withCoreStylesheet } = await import("./testing");
+    const framed = await (await withCoreStylesheet(() => server.request("/minimal"))).text();
+    expect(framed).toMatch(/<main class="minimal-layout-main ?" data-reception="share"/);
+    expect(framed).toContain('<header class="minimal-reception-plate"');
+    expect(framed).toContain('data-k2-part="ErrorScreen"');
   });
   test("error responses returned inside SSR retain security headers", async () => {
     const response = await server.request("/status");
@@ -268,11 +274,9 @@ describe("shared page access and error responses", () => {
   test("only the generic not-found and server-failure pages show the waiting game", async () => {
     const offered = async (path: string, init?: RequestInit) => {
       const body = await (await server.request(path, init)).text();
-      // On a v2 page the game is an invitation at the foot of the error screen and opens over it when asked; on the
-      // minimal page (v1 until #4227) the scene's box is part of the first paint, so nothing moves when its code arrives.
-      const invited = body.includes('class="k2-es-foot"');
-      const boxed = body.includes("data-waiting-game>") && body.includes("h-[clamp(20rem,52vh,32rem)]");
-      return invited || boxed;
+      // the game is an invitation at the foot of the error screen, in the shell and in the Empfang frame alike, and
+      // opens over it when asked
+      return body.includes('class="k2-es-foot"');
     };
     expect(await offered("/nested/missing")).toBe(true);
     expect(await offered("/minimal")).toBe(true);
