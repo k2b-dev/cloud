@@ -400,7 +400,6 @@ test("public inbox refreshes the received names again when a batch settles durin
   release();
   await settle(() => nameLoads === 2);
   await flush();
-  const listed = () =>
-    Array.from(dom.root.querySelectorAll('[aria-label="Received file names"] li'), (item) => item.textContent);
+  const listed = () => Array.from(dom.root.querySelectorAll('[aria-label="Received file names"] li'), (item) => item.textContent);
   expect(listed()).toEqual(["file-0.txt", "file-1.txt"]);
 });
