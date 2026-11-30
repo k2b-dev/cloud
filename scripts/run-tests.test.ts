@@ -610,6 +610,42 @@ test("integration --list prints the exact selection without a target, heavy slot
   expect(run.stdout.toString().trim().split("\n")).toEqual(suites.map((suite) => suite.name));
 });
 
+test("a process a suite leaves running is named and stopped, so it cannot hold the job's output open (#4748)", async () => {
+  // A background process inherits the suite's stdout. GitHub ends a step only when its output closes, so a leftover
+  // kept unit (7) running until the 30-minute job timeout although the runner had finished within its budget.
+  const marker = "397.25";
+  const suite: TestSuite = { name: "leaky suite", cwd: workspaceRoot, command: ["bash", "-c", `sleep ${marker} & echo started`] };
+  const leftovers = () =>
+    Bun.spawnSync(["ps", "-eo", "pid=,args="])
+      .stdout.toString()
+      .split("\n")
+      .flatMap((line) => (line.trim().endsWith(`sleep ${marker}`) ? [Number(line.trim().split(/\s+/)[0])] : []));
+  const run = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `import { runTestCommand } from ${JSON.stringify(join(workspaceRoot, "scripts/run-tests.ts"))};
+     process.exitCode = await runTestCommand(${JSON.stringify(suite)}, process.env, 60_000);`,
+    ],
+    { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
+  );
+  try {
+    const closed = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+    const result = await Promise.race([closed, Bun.sleep(10_000).then(() => "still open" as const)]);
+    expect(result).not.toBe("still open");
+    const [stdout, stderr, code] = result as [string, string, number];
+    expect(code).toBe(0);
+    expect(stdout).toContain("started");
+    expect(stderr).toContain("::warning title=Test suite left processes running::leaky suite left 1 process running");
+    expect(stderr).toContain(`sleep ${marker}`);
+    expect(leftovers()).toEqual([]);
+  } finally {
+    for (const pid of leftovers()) process.kill(pid, "SIGKILL");
+    run.kill("SIGKILL");
+  }
+}, 30_000);
+
 test("an active command fails at its budget instead of waiting for the job timeout", async () => {
   const suite: TestSuite = {
     name: "stalled suite",

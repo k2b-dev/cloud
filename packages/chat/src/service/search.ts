@@ -207,6 +207,48 @@ const system = async (context: ChatContext, q: string, bound: string | null) => 
   };
 };
 
+/** A match for Cloud's Universal Search: a chat, or a thread in a chat with that chat's title. */
+export type ConversationMatch = { kind: "chat" | "thread"; conversation: string; thread: string | null; title: string; name: string };
+
+/**
+ * Chats, channels, direct messages and their threads the reader may read whose name contains `q`, best match first,
+ * for Cloud's Universal Search: a direct message's name is the other person's name, a thread's its own. The same
+ * access and order as the sidebar's search, in one statement of at most `limit` rows. Item discussions are not part of
+ * it: whether a reader may see one is the owning app's answer, not a row in Chat.
+ */
+export const searchConversations = async (input: ChatContext & { q: string; limit: number }): Promise<Result<ConversationMatch[]>> => {
+  const bound = boundConversation(input.actor, input.locale);
+  if (!bound.ok) return bound;
+  const q = input.q.trim();
+  if (!q || capPermission("read", input.actor) === "none") return ok([]);
+  const self = subjectPrincipal(input.accessSubject);
+  const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+  const rows = await run(
+    sql<ConversationMatch[]>`WITH member_conversations AS MATERIALIZED (
+      SELECT c.id, c.short_id, ${conversationSearchTitle(input, sql)} AS title, c.last_activity_at,
+        (p.archived_at IS NOT NULL) AS archived
+      FROM chat.conversations c
+      LEFT JOIN chat.participants p ON p.conversation_id = c.id
+        AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
+      WHERE c.kind = 'chat' AND EXISTS (SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+        WHERE ca.conversation_id = c.id AND ${readableMemberCondition(input.accessSubject, bound.data)})
+    ), candidates AS (
+      SELECT 'chat' AS kind, c.short_id AS conversation, NULL::text AS thread, c.title, c.title AS name, c.archived,
+        c.last_activity_at AS activity FROM member_conversations c
+      UNION ALL
+      SELECT 'thread', c.short_id, t.short_id, c.title, t.name, c.archived, t.last_activity_at
+      FROM member_conversations c JOIN chat.threads t ON t.conversation_id = c.id
+      WHERE t.archived_at IS NULL AND t.resource_type IS NULL
+    ) SELECT kind, conversation, thread, title, name FROM candidates WHERE strpos(lower(name), lower(${q})) > 0
+    ORDER BY archived,
+      CASE WHEN lower(name) = lower(${q}) THEN 0 WHEN starts_with(lower(name), lower(${q})) THEN 1
+        WHEN lower(name) ~ ${wordPattern} THEN 2 ELSE 3 END,
+      activity DESC, conversation, thread NULLS FIRST LIMIT ${input.limit}`,
+    input.caller?.signal,
+  );
+  return ok(rows);
+};
+
 export const search = async (input: ChatContext & { query: unknown }): Promise<Result<SearchResult>> => {
   const parsed = SearchQuerySchema.safeParse(input.query);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
