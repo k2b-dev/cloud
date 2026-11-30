@@ -4,6 +4,7 @@ import { aiConversations } from "@k2b/cloud/ai";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { assistantCapabilities } from "./capabilities";
 import { testIdentity } from "./chat-code/test-identity";
 
@@ -45,7 +46,7 @@ suiteFor("database", "valkey")("Assistant chat reader", () => {
     ]) {
       seq += 1;
       await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message)
-        VALUES (${`Rdr${seq}${crypto.randomUUID().slice(0, 6)}`}, ${chat.id}, ${seq}, 'message', ${message.role},
+        VALUES (${testShortId()}, ${chat.id}, ${seq}, 'message', ${message.role},
           ${JSON.stringify(message)}::text::jsonb)`;
     }
 
