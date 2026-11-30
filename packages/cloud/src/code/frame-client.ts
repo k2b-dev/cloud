@@ -7,6 +7,65 @@
 export const CODE_FRAME_CLIENT = String.raw`(() => {
   "use strict";
   const root = document.documentElement;
+  // The frame's policy has no word for peer connections, whose ICE requests would reach any server. They go before
+  // the page's first script runs.
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription", "RTCIceCandidate"])
+    try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch {}
+  // A nested frame is a fresh window with its own peer connections, and no policy can stop a srcdoc frame. So no
+  // frame, object or embed stays in the page: each is removed before the browser loads it, in the document and in
+  // every shadow root, with the originals of the methods taken before the page's scripts can replace them.
+  const FRAMES = "iframe, frame, frameset, object, embed, fencedframe, portal";
+  const removeNode = Element.prototype.remove;
+  const matches = Element.prototype.matches;
+  const queryAll = Element.prototype.querySelectorAll;
+  const observeTree = MutationObserver.prototype.observe;
+  const attachShadow = Element.prototype.attachShadow;
+  const sweep = node => {
+    if (!(node instanceof Element)) return;
+    if (matches.call(node, FRAMES)) return removeNode.call(node);
+    for (const frame of queryAll.call(node, FRAMES)) removeNode.call(frame);
+    for (const host of [node, ...queryAll.call(node, "*")]) if (host.shadowRoot) guard(host.shadowRoot);
+  };
+  const frames = new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) sweep(node);
+  });
+  const guarded = new WeakSet();
+  const guard = root => {
+    if (guarded.has(root)) return;
+    guarded.add(root);
+    observeTree.call(frames, root, { childList: true, subtree: true });
+    for (const node of root.children) sweep(node);
+  };
+  guard(document);
+  // A declarative shadow root attaches without attachShadow, and a closed one hides its frame from every observer.
+  // Every way to parse HTML that can declare one gets its markup without the attribute; Cloud does the same to the
+  // page's own HTML before the frame parses it.
+  const declarative = value => (typeof value === "string" ? value.replace(/shadowrootmode/gi, "data-shadowrootmode") : value);
+  const neutral = (owner, name, isStatic) => {
+    const original = owner?.[name];
+    if (typeof original !== "function") return;
+    Object.defineProperty(owner, name, {
+      value: isStatic
+        ? function (html, ...rest) { return original.call(this, declarative(html), ...rest); }
+        : function (...parts) { return original.apply(this, parts.map(declarative)); },
+      writable: false,
+      configurable: false,
+    });
+  };
+  neutral(Document.prototype, "write");
+  neutral(Document.prototype, "writeln");
+  neutral(Element.prototype, "setHTMLUnsafe");
+  neutral(typeof ShadowRoot === "undefined" ? undefined : ShadowRoot.prototype, "setHTMLUnsafe");
+  neutral(Document, "parseHTMLUnsafe", true);
+  Object.defineProperty(Element.prototype, "attachShadow", {
+    value: function (init) {
+      const root = attachShadow.call(this, init);
+      guard(root);
+      return root;
+    },
+    writable: false,
+    configurable: false,
+  });
   let port = null;
   let sequence = 0;
   const waiting = [];

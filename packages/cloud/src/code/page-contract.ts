@@ -36,6 +36,8 @@ export function codeFramePolicy(origin: string | null): string {
     "connect-src 'none'",
     "form-action 'none'",
     "frame-src 'none'",
+    "child-src 'none'",
+    "fenced-frame-src 'none'",
     "worker-src 'none'",
     "object-src 'none'",
     "manifest-src 'none'",
@@ -81,6 +83,13 @@ export function codePageTitle(body: string): string | null {
   return title ? [...title].slice(0, TITLE_MAX).join("") : null;
 }
 
+/**
+ * A declarative shadow root (`<template shadowrootmode>`) attaches while the page is parsed, before any script, and a
+ * closed one hides what it holds, such as a nested frame, from the bridge. The page keeps its markup; the template
+ * stays a plain template.
+ */
+const withoutDeclarativeShadowRoots = (body: string) => body.replace(/shadowrootmode/gi, "data-shadowrootmode");
+
 /** A kit only with URLs below its origin's kit path: a wrong setting loads nothing rather than something else. */
 const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null => {
   if (!kit || !URL.canParse(kit.origin) || new URL(kit.origin).origin !== kit.origin || !/^https?:$/.test(new URL(kit.origin).protocol))
@@ -102,6 +111,6 @@ export function codeFrameDocument(input: { body: string; locale: string; theme: 
     (kit
       ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">`
       : "") +
-    `<script>${CODE_FRAME_CLIENT}</script></head><body>${input.body}</body></html>`
+    `<script>${CODE_FRAME_CLIENT}</script></head><body>${withoutDeclarativeShadowRoots(input.body)}</body></html>`
   );
 }

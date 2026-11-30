@@ -86,3 +86,15 @@ test("with the kit, the frame may load exactly Cloud's kit path and typeface, no
       codeFrameDocument({ body: "", locale: "en", theme: "light" }),
     );
 });
+
+test("a declarative shadow root in the page's HTML stays a plain template, so nothing hides from the bridge", () => {
+  const document = codeFrameDocument({
+    body: '<template shadowrootmode="closed"><iframe></iframe></template><template ShadowRootMode="open">',
+    locale: "en",
+    theme: "light",
+  });
+  expect(document).not.toMatch(/\sshadowrootmode=/i);
+  expect(document).toContain('<template data-shadowrootmode="closed">');
+  expect(CODE_FRAME_POLICY).toContain("child-src 'none'");
+  expect(CODE_FRAME_POLICY).toContain("fenced-frame-src 'none'");
+});

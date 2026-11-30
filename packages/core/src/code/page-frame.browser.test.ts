@@ -488,3 +488,36 @@ test("another site opens only behind Cloud's question, one at a time, and refuse
     await page.close();
   }
 }, 20_000);
+
+test("no nested frame loads inside a page, however the page makes it: no second window gets peer connections", async () => {
+  // Each way a page can put a frame into its document; a nested frame that loaded would say so to its parent.
+  const nested = "<script>parent.postMessage('nested:' + typeof RTCPeerConnection, '*')<\\/script>";
+  const attr = nested.replaceAll('"', "&quot;");
+  const quoted = nested.replaceAll("'", "\\'");
+  const ways = [
+    `<iframe srcdoc="${attr}"></iframe>`,
+    `<object data="data:text/html,x"></object><embed src="data:text/html,x">`,
+    `<script>const f = document.createElement("iframe"); f.srcdoc = "${nested}"; document.body.append(f);</script>`,
+    `<script>document.write('<iframe srcdoc="${quoted}"></iframe>')</script>`,
+    `<div id="d"></div><script>document.getElementById("d").innerHTML = '<iframe srcdoc="${quoted}"></iframe>';</script>`,
+    `<div id="h"></div><script>document.getElementById("h").attachShadow({ mode: "closed" }).innerHTML = '<iframe srcdoc="${quoted}"></iframe>';</script>`,
+    `<div><template shadowrootmode="closed"><iframe srcdoc="${attr}"></iframe></template></div>`,
+    `<div><template SHADOWROOTMODE="open"><iframe srcdoc="${attr}"></iframe></template></div>`,
+    `<div id="u"></div><script>document.getElementById("u").setHTMLUnsafe('<div><template shadowrootmode="closed"><iframe srcdoc="${quoted.replaceAll('"', "&quot;")}"></iframe></template></div>');</script>`,
+    `<script>const parsed = Document.parseHTMLUnsafe('<div><template shadowrootmode="closed"><iframe srcdoc="${quoted.replaceAll('"', "&quot;")}"></iframe></template></div>'); document.body.append(document.adoptNode(parsed.body.firstChild));</script>`,
+  ];
+  const { page, frame } = await open(
+    `<title>Nested</title><p id="done"></p><script>addEventListener("message", (event) => { if (typeof event.data === "string") window.heard = (window.heard ?? []).concat(event.data); });</script>` +
+      ways.join("") +
+      `<script>setTimeout(() => { document.getElementById("done").textContent = "settled"; }, 400);</script>`,
+  );
+  try {
+    await frame().waitForFunction(() => document.getElementById("done")?.textContent === "settled");
+    expect(await frame().evaluate(() => (window as unknown as { heard?: string[] }).heard ?? [])).toEqual([]);
+    // The Cloud page and the page's own frame, nothing below it.
+    expect(page.frames()).toHaveLength(2);
+    expect(await frame().locator("iframe, object, embed").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
