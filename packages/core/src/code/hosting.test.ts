@@ -278,7 +278,6 @@ test("POST, PUT, PATCH and DELETE require a CSRF token bound to this session and
 const frameAnswer = (body: string, csrf: string | null) => ({
   document: expect.stringContaining(`<body>${body}</body>`),
   title: expect.any(String),
-  takesInput: expect.any(Boolean),
   csrf,
 });
 test("public forms need no CSRF token or binding cookie, even with a browser session", async () => {
@@ -508,8 +507,8 @@ test("the frame's host receives Cloud's document only from hosting, never Code J
   const answer = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
   expect(answer.headers.get("X-Code-Page")).toBe("frame");
   expect(answer.headers.get("Vary")).toContain("X-Code-Page");
-  const frame: { document: string; title: string; takesInput: boolean; csrf: string | null } = await answer.json();
-  expect(frame).toEqual({ ...frameAnswer(body, codeCsrf("fixture-session", codeId)), title: "Workshop & Co", takesInput: true });
+  const frame: { document: string; title: string; csrf: string | null } = await answer.json();
+  expect(frame).toEqual({ ...frameAnswer(body, codeCsrf("fixture-session", codeId)), title: "Workshop & Co" });
   // Cloud's policy stands in front of the page's first byte.
   expect(frame.document.indexOf("Content-Security-Policy")).toBeLessThan(frame.document.indexOf("<body>"));
   expect(frame.document).toContain("connect-src 'none'");

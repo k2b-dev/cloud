@@ -1,16 +1,17 @@
 import {
-  CODE_PAGE_HOST_POLICY,
   CODE_REQUEST_LIMITS,
   CodeRouteRequestSchema,
   codeFrameDocument,
   codeOwnPath,
-  codePageTakesInput,
+  codePageHostPolicy,
   codePageTitle,
   matchCodeRoute,
 } from "@k2b/cloud/code";
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
-import { readThemeFromCookieHeader } from "@k2b/cloud/shared";
+import { coreSettings } from "@k2b/cloud/services";
+import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
+import { getRuntimeContext } from "@k2b/cloud/ssr";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
@@ -104,12 +105,24 @@ const noAccessPage = (c: Context) => {
   return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess });
 };
 
+/** The routes of the apps that may show the side panel on this page; none without a runtime context. */
+const panelAppRoutes = (c: Context): string[] => {
+  try {
+    return getRuntimeContext(c).apps.flatMap((app) => (app.panel ? app.routes : []));
+  } catch {
+    return [];
+  }
+};
+const cloudOrigin = async () => publicCloudOrigin(await coreSettings.get<string>("app.url"));
+
 export function createCodeHostingRoutes(
   deps: {
     version: typeof codeRequestVersion;
     request: typeof requestCodeRoute;
     /** Tests replace the read check (G1); production always uses `checkCodeRouteReads`. */
     checkReads?: typeof checkCodeRouteReads;
+    /** The public Cloud origin (`app.url`); tests name one. */
+    origin?: () => Promise<string>;
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
@@ -218,11 +231,9 @@ export function createCodeHostingRoutes(
           const theme = readThemeFromCookieHeader(c.req.header("Cookie"));
           const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme });
           const title = codePageTitle(response.body) ?? cloudName;
-          const takesInput = codePageTakesInput(response.body);
           // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
           // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
-          if (c.req.header("X-Code-Page") === "frame")
-            return c.json({ document, title, takesInput, csrf }, 200, { "X-Code-Page": "frame" });
+          if (c.req.header("X-Code-Page") === "frame") return c.json({ document, title, csrf }, 200, { "X-Code-Page": "frame" });
           // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
@@ -234,8 +245,11 @@ export function createCodeHostingRoutes(
             cloudName,
           };
           // The page runs only inside the frame: never as a document of the Cloud origin, and never navigating away.
-          c.header("Content-Security-Policy", CODE_PAGE_HOST_POLICY);
-          const page = { document, title, takesInput, codeId, csrf, provenance };
+          // Cloud's own frames on this page are the side panel's apps; their routes are the only places it may load.
+          const origin = await waitCodeRequest((deps.origin ?? cloudOrigin)(), signal);
+          const panelRoutes = panelAppRoutes(c);
+          c.header("Content-Security-Policy", codePageHostPolicy(origin, panelRoutes));
+          const page = { document, title, codeId, csrf, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);

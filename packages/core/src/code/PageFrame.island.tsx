@@ -6,18 +6,20 @@ import {
   type CodeFrameMessage,
   CodeFrameMessageSchema,
   frameDownloadFile,
+  frameDownloadInBounds,
   frameDownloadName,
   frameRate,
   resolveFrameTarget,
 } from "./frame-bridge";
 import { codePageFailure, codePageMessages } from "./page-messages";
+import type { CodePageLabel } from "./page-provenance-contracts";
 import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
+import { pillLabel, provenanceMessages } from "./provenance-messages";
 
 /** What hosting answers the host for the next page of its frame (`X-Code-Page: frame`). */
 const FrameAnswerSchema = z.strictObject({
   document: z.string(),
   title: z.string(),
-  takesInput: z.boolean(),
   csrf: z.string().nullable(),
 });
 
@@ -28,7 +30,14 @@ const variants = { info: "default", ok: "success", warn: "warning", bad: "error"
  * what the contract allows: requests to this Code's own routes as the viewer, its own dialogs and notices drawn
  * outside the frame, downloads it builds itself, and the frame's height. It renders nothing of its own.
  */
-export default function CodePageFrame(props: { codeId: string; csrf: string | null; locale: string; title: string }) {
+export default function CodePageFrame(props: {
+  codeId: string;
+  csrf: string | null;
+  locale: string;
+  title: string;
+  /** Whose page it is, as hosting reduced it to this viewer: every notice and question names it. */
+  owner: CodePageLabel;
+}) {
   let anchor: HTMLSpanElement | undefined;
   onMount(() => {
     const host = anchor?.closest<HTMLElement>("[data-code-page-host]");
@@ -46,11 +55,27 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
     let generation = 0;
     const notices = new Set<ToastHandle>();
     const requestRate = frameRate(CODE_FRAME_LIMITS.requestsPerMinute, 60_000);
-    const toastRate = frameRate(CODE_FRAME_LIMITS.toastsPerMinute, 60_000);
+    // Every notice the page can cause shares one limit, its own toasts and the ones Cloud draws about its requests.
+    const noticeRate = frameRate(CODE_FRAME_LIMITS.toastsPerMinute, 60_000);
     const downloadRate = frameRate(CODE_FRAME_LIMITS.downloadsPerMinute, 60_000);
-    const notify = (handle: ToastHandle) => notices.add(handle);
-    /** The page's name, short enough for a notice's title, so a notice always says which page it comes from. */
-    const source = () => ([...title].length > 32 ? `${[...title].slice(0, 31).join("")}…` : title);
+    const notify = (show: () => ToastHandle) => {
+      if (noticeRate()) notices.add(show());
+    };
+    /**
+     * Where a notice or a question comes from, in Cloud's words the page cannot change: a Code page, its title and
+     * whose it is. A page that names itself "Cloud" still reads as a Code page.
+     */
+    const from = () =>
+      t().from({
+        title: [...title].length > 80 ? `${[...title].slice(0, 79).join("")}…` : title,
+        owner: pillLabel(provenanceMessages.resolve([props.locale]).t, props.owner),
+      });
+    const attributed = (text: string) => (
+      <>
+        <p>{text}</p>
+        <p class="text-secondary">{from()}</p>
+      </>
+    );
     const theme = () => (document.documentElement.classList.contains("dark") ? "dark" : "light");
 
     const send = (port: MessagePort, message: object) => {
@@ -99,7 +124,6 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
       frame.replaceWith(next);
       frame = next;
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
-      host.querySelector("[data-code-provenance-warning]")?.toggleAttribute("data-form", answer.takesInput);
       if (url && url !== location.pathname + location.search) {
         if (mode === "push") history.pushState(null, "", url);
         else history.replaceState(null, "", url);
@@ -143,14 +167,19 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
         return undefined;
       }
     };
-    const failed = (message: string, titleText: string) => notify(toast.error(message, { title: titleText }));
+    const failed = (message: string, titleText: string) => notify(() => toast.error(`${message} ${from()}`, { title: titleText }));
 
+    /** Opens a page in the frame, in one of the requests the frame may have at once. */
     const load = async (url: string, mode: "push" | "replace") => {
+      if (requests >= CODE_FRAME_LIMITS.concurrentRequests) return;
+      requests++;
       try {
         const answer = await request(url, { method: "GET" }, mode);
         if (!("page" in answer)) failed(codePageFailure(t(), failureCode(answer.body), t().refreshFailed), t().refreshFailedTitle);
       } catch {
         if (!disposed) failed(t().refreshFailed, t().refreshFailedTitle);
+      } finally {
+        requests--;
       }
     };
 
@@ -190,24 +219,29 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
           return load(location.pathname + location.search, "replace");
         case "open": {
           const target = resolveFrameTarget(props.codeId, location.pathname, message.href);
-          if (!target) return notify(toast(t().linkRefused, { title: source() }));
+          if (!target) return notify(() => toast(`${t().linkRefused} ${from()}`, { title: t().codePage }));
           if (!requestRate()) return;
           if (target.kind === "own") return load(target.url, "push");
           const external = new URL(target.url);
-          if (await prompts.confirm(t().openExternal({ host: external.host }), { title: t().openExternalTitle, confirmText: t().open }))
+          if (
+            await prompts.confirm(attributed(t().openExternal({ host: external.host })), {
+              title: t().openExternalTitle,
+              confirmText: t().open,
+            })
+          )
             window.open(external.href, "_blank", "noopener,noreferrer");
           return;
         }
         case "toast":
-          if (toastRate()) notify(toast(message.text, { variant: variants[message.tone], title: source() }));
+          notify(() => toast(`${message.text} ${from()}`, { variant: variants[message.tone], title: t().codePage }));
           return;
         case "confirm": {
           // One question at a time; a page that asks again while one is open gets no.
           if (confirming) return send(port, { type: "result", id: message.id, value: false });
           confirming = true;
           try {
-            const agreed = await prompts.confirm(message.text, {
-              title: t().pageAsks({ title: source() }),
+            const agreed = await prompts.confirm(attributed(message.text), {
+              title: t().pageAsks,
               confirmText: message.confirm || t().confirm,
               ...(message.tone === "bad" ? { variant: "danger" as const } : {}),
             });
@@ -220,7 +254,7 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
           if (!downloadRate()) return;
           const file = frameDownloadFile(message.rows, message.format);
           if (new TextEncoder().encode(file.text).byteLength > CODE_FRAME_LIMITS.downloadBytes)
-            return notify(toast.error(t().downloadFailed, { title: t().actionFailedTitle }));
+            return notify(() => toast.error(`${t().downloadFailed} ${from()}`, { title: t().actionFailedTitle }));
           const link = document.createElement("a");
           link.href = URL.createObjectURL(new Blob([file.text], { type: file.mediaType }));
           link.download = frameDownloadName(message.name, message.format);
@@ -243,9 +277,14 @@ export default function CodePageFrame(props: { codeId: string; csrf: string | nu
       const channel = new MessageChannel();
       let invalid = 0;
       channel.port1.onmessage = (event: MessageEvent) => {
-        const parsed = CodeFrameMessageSchema.safeParse(event.data);
-        if (!parsed.success) {
-          if (++invalid > CODE_FRAME_LIMITS.invalidMessages) channel.port1.close();
+        // A download's rows are counted before any parsing, so an oversized one costs no validation.
+        const parsed = frameDownloadInBounds(event.data) ? CodeFrameMessageSchema.safeParse(event.data) : null;
+        if (!parsed?.success) {
+          if (++invalid > CODE_FRAME_LIMITS.invalidMessages) return channel.port1.close();
+          // A refused request still gets its answer, so the page's promise settles instead of waiting forever.
+          const id: unknown = event.data && typeof event.data === "object" ? (event.data as { id?: unknown }).id : undefined;
+          if (channel.port1 === active && typeof id === "number" && Number.isSafeInteger(id) && id > 0)
+            channel.port1.postMessage({ type: "result", id, error: "cloud_message_refused" });
           return;
         }
         if (parsed.data.type === "ready") {

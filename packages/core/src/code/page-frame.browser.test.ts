@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { codeFrameDocument } from "@k2b/cloud/code";
+import { codeFrameDocument, codePageHostPolicy } from "@k2b/cloud/code";
 import type { Browser, Frame, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -22,7 +22,7 @@ type Seen = { method: string; path: string; csrf: string | null; marker: string 
 const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] as string[] };
 const frameAnswer = (body: string) =>
   Response.json(
-    { document: codeFrameDocument({ body, locale: "en", theme: "light" }), title: titleOf(body), takesInput: true, csrf },
+    { document: codeFrameDocument({ body, locale: "en", theme: "light" }), title: titleOf(body), csrf },
     { headers: { "X-Code-Page": "frame" } },
   );
 
@@ -38,14 +38,13 @@ const hostDocument = (body: string) => {
     createComponent(CodePageHost, {
       document: codeFrameDocument({ body, locale: "en", theme: "light" }),
       title,
-      takesInput: true,
       codeId,
       csrf,
       locale: "en",
       provenance: { label: { kind: "anonymous" }, version: "v".repeat(32), path: "/", cloudName: "Probe Cloud" },
     }),
   );
-  const props = JSON.stringify({ codeId, csrf, locale: "en", title }).replaceAll("<", "\\u003c");
+  const props = JSON.stringify({ codeId, csrf, locale: "en", title, owner: { kind: "anonymous" } }).replaceAll("<", "\\u003c");
   return (
     `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><title>${title} · Cloud</title></head>` +
     `<body><main>${html}</main><script type="application/json" id="frame-props">${props}</script>` +
@@ -120,7 +119,9 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       const page = state.pages.get(request.method === "POST" ? "POST" : path);
       if (!page) return Response.json({ code: "code_route_not_found" }, { status: 404 });
       if (request.headers.get("X-Code-Page") === "frame") return frameAnswer(page);
-      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": "frame-src 'self'" } });
+      // The host page's policy as hosting sends it on a Cloud without side-panel apps.
+      const policy = codePageHostPolicy(`http://127.0.0.1:${server.port}`, []);
+      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": policy } });
     },
   });
   browser = await launchBrowser();
@@ -285,8 +286,10 @@ test("notices and questions are Cloud's, outside the frame, named after the page
   try {
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
-    expect(await dialog.textContent()).toContain("“Asks” asks");
+    // Cloud's own words say it is a Code page, which page and whose; the page's words come after.
+    expect(await dialog.textContent()).toContain("A Code page asks");
     expect(await dialog.textContent()).toContain("Delete the order?");
+    expect(await dialog.textContent()).toContain("From the Code page “Asks” · Self-built page");
     await dialog.getByRole("button", { name: "Delete" }).click();
     await frame().waitForFunction(() => document.getElementById("answer")?.textContent === "true");
     // A page that floods notices reaches the limit, not the viewer's screen.
@@ -330,6 +333,61 @@ test("a refused form request is said outside the frame, never silently", async (
     await frame().click("#send");
     await page.locator(".k2b-toast").first().waitFor();
     expect(await page.locator(".k2b-toast").first().textContent()).toContain("This page is out of date.");
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("the frame's own navigation never reaches another Code: a blocked navigation sends no request", async () => {
+  const { page, frame } = await open("<title>Navigate</title><p>Here</p>");
+  try {
+    for (const target of [`/code/c_other/receive?secret=1`, `/code/${codeId}/receive?secret=2`, "/admin"])
+      await frame()
+        .evaluate((url) => {
+          location.href = url;
+        }, target)
+        .catch(() => {});
+    await page.waitForTimeout(300);
+    expect(state.seen.filter((seen) => seen.path.includes("receive") || seen.path.includes("admin"))).toEqual([]);
+    expect(page.url()).toBe(`http://127.0.0.1:${server.port}/code/${codeId}/`);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("data-confirm asks in a Cloud dialog first, and a form sends only after a yes", async () => {
+  state.pages.set("POST", "<title>Deleted</title><p>Deleted</p>");
+  const { page, frame } = await open(
+    '<title>Confirm</title><form method="post" action="/delete" data-confirm="Delete order A1?"><button id="send">Delete</button></form>',
+  );
+  try {
+    await frame().click("#send");
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    expect(await dialog.textContent()).toContain("Delete order A1?");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForTimeout(200);
+    expect(state.seen.filter((seen) => seen.method === "POST")).toEqual([]);
+    await frame().click("#send");
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await page.waitForFunction(() => document.querySelector("iframe")?.title === "Deleted");
+    expect(state.seen.filter((seen) => seen.method === "POST").map((seen) => seen.path)).toEqual(["/delete"]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("refused links count against the notice limit like every other notice", async () => {
+  const { page, frame } = await open(
+    '<title>Refused</title><p id="done"></p><script>for (let i = 0; i < 40; i++) cloud.open("javascript:" + i); document.getElementById("done").textContent = "sent";</script>',
+  );
+  try {
+    await frame().waitForFunction(() => document.getElementById("done")?.textContent === "sent");
+    await page.locator(".k2b-toast").first().waitFor();
+    await page.waitForTimeout(200);
+    expect(await page.locator(".k2b-toast").count()).toBeLessThanOrEqual(10);
+    expect(await page.locator(".k2b-toast").first().textContent()).toContain("From the Code page “Refused”");
   } finally {
     await page.close();
   }

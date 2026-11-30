@@ -78,6 +78,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     .route(
       "/",
       createCodeHostingRoutes({
+        origin: async () => "https://cloud.test",
         version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
         request: async () => ({ kind: "html", status: 200, body, reads: [] }),
       }),
@@ -100,7 +101,8 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     expect(outside).not.toContain('name="barcode"');
     expect(outside.match(/<\/iframe>/g)).toHaveLength(1);
     // The Cloud page keeps the frame on its own document: it may not navigate to another site.
-    expect(response.headers.get("Content-Security-Policy")).toContain("frame-src 'self'");
+    // Without side-panel apps nothing may load in a frame of this page, so the Code frame's own navigations go nowhere.
+    expect(response.headers.get("Content-Security-Policy")).toBe("frame-src 'none'");
     expect(html).not.toContain('name="_csrf"');
     expect(response.headers.get("Set-Cookie")).toBeNull();
     expect(response.headers.get("X-Code-CSRF")).toBeNull();
@@ -117,6 +119,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
       .route(
         "/",
         createCodeHostingRoutes({
+          origin: async () => "https://cloud.test",
           version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
           request: async () => ({
             kind: "html",
@@ -245,6 +248,7 @@ describe("Code pages in the Cloud layout", () => {
       .route(
         "/",
         createCodeHostingRoutes({
+          origin: async () => "https://cloud.test",
           version: async () => {
             if (options.fails) throw new CodeRequestError(options.fails.code, options.fails.status);
             return {
@@ -369,12 +373,12 @@ describe("Code pages in the Cloud layout", () => {
       // The bridge gets what it needs to send requests back as this visitor, nothing else.
       const bridge = islands.filter((island) => island.t.p?.k?.includes("csrf"));
       expect(bridge).toHaveLength(1);
-      expect(bridge[0]!.t.p!.k).toEqual(["codeId", "csrf", "locale", "title"]);
+      expect(bridge[0]!.t.p!.k).toEqual(["codeId", "csrf", "locale", "title", "owner"]);
       // The label's island gets exactly the contract's seed and what the pill needs. For a visitor without an account
       // the seed names nobody: no owner, automation title, version number or account appears in it or in the HTML.
       const label = islands.filter((island) => island.t.p?.k?.includes("provenance"));
       expect(label).toHaveLength(1);
-      expect(label[0]!.t.p!.k).toEqual(["provenance", "codeId", "form", "locale"]);
+      expect(label[0]!.t.p!.k).toEqual(["provenance", "codeId", "locale"]);
       const seed = JSON.stringify(label[0]!.t.p!.v);
       for (const key of ["label", "version", "path", "cloudName"]) expect(seed).toContain(`"${key}"`);
       expect(seed).toContain('"anonymous"');
@@ -459,12 +463,10 @@ describe("the feat/code label in the first HTML", () => {
   const seed = (label: CodePageLabel) => ({ label, version: "v".repeat(32), path: "/", cloudName: "Möbel Beispiel Cloud" });
   const render = async (page: string, label: CodePageLabel, locale = "en") => {
     const { default: CodePageHost } = await import("./PageHost");
-    const { codePageTakesInput } = await import("@k2b/cloud/code");
     return renderToString(() =>
       createComponent(CodePageHost, {
         document: codeFrameDocument({ body: page, locale, theme: "light" }),
         title: "Page",
-        takesInput: codePageTakesInput(page),
         codeId: "c_page",
         csrf: "session-bound",
         locale,
@@ -517,15 +519,15 @@ describe("the feat/code label in the first HTML", () => {
     }
   });
 
-  test("with fields or a script the pill leads with no passwords, without a press; a plain page has no such part", async () => {
-    for (const page of [body, "<p>Hi</p><script>document.body.append(document.createElement('input'))</script>"]) {
+  test("every page's pill leads with no passwords, without a press: no page can tell whether it will draw a field", async () => {
+    // A plain page, a script and an event handler that draws a field later: the label cannot know, so it always warns.
+    for (const page of [noForm, body, "<p>Hi</p><svg onload=\"document.body.append(document.createElement('input'))\"></svg>"]) {
       const html = await render(page, { kind: "person", name: "Lea Muster" });
-      expect(password(html)).toContain("data-form");
+      expect(password(html)).toBeDefined();
       expect(pill(html)).toContain("Do not enter passwords here");
       expect(pill(html).indexOf("Do not enter passwords here")).toBeLessThan(pill(html).indexOf("Page of Lea Muster"));
     }
-    expect(pill(await render(body, { kind: "anonymous" }, "de"))).toContain("Hier keine Passwörter eingeben");
-    expect(pill(await render(body, { kind: "anonymous" }, "de"))).toContain("Keine Passwörter");
-    expect(password(await render(noForm, { kind: "anonymous" }))).not.toContain("data-form");
+    expect(pill(await render(noForm, { kind: "anonymous" }, "de"))).toContain("Hier keine Passwörter eingeben");
+    expect(pill(await render(noForm, { kind: "anonymous" }, "de"))).toContain("Keine Passwörter");
   });
 });

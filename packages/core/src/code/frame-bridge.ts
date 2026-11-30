@@ -65,13 +65,41 @@ export const CodeFrameMessageSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("download"),
-    rows: z.array(z.record(z.string().max(100), cell)).max(CODE_FRAME_LIMITS.downloadRows),
+    rows: z
+      .array(
+        z
+          .record(z.string().max(100), cell)
+          .refine((row) => Object.keys(row).length <= CODE_FRAME_LIMITS.downloadColumns, "Too many columns"),
+      )
+      .max(CODE_FRAME_LIMITS.downloadRows),
     format: z.enum(["csv", "json"]),
     name: z.string().max(200),
   }),
   z.strictObject({ type: z.literal("on"), types: z.array(eventType).max(CODE_FRAME_LIMITS.eventTypes) }),
 ]);
 export type CodeFrameMessage = z.infer<typeof CodeFrameMessageSchema>;
+
+/**
+ * Whether a message is no download, or a download within its bounds: rows, columns per row and its whole size,
+ * counted in one pass over the raw message before the contract parses it. Anything else is not even parsed.
+ */
+export function frameDownloadInBounds(message: unknown): boolean {
+  if (!message || typeof message !== "object" || !("type" in message) || message.type !== "download") return true;
+  const rows = "rows" in message ? message.rows : undefined;
+  if (!Array.isArray(rows) || rows.length > CODE_FRAME_LIMITS.downloadRows) return false;
+  let bytes = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const keys = Object.keys(row);
+    if (keys.length > CODE_FRAME_LIMITS.downloadColumns) return false;
+    for (const key of keys) {
+      const value: unknown = (row as Record<string, unknown>)[key];
+      bytes += key.length + (typeof value === "string" ? value.length : 8);
+      if (bytes > CODE_FRAME_LIMITS.downloadBytes) return false;
+    }
+  }
+  return true;
+}
 
 export type CodeFrameTarget = { kind: "own"; url: string } | { kind: "external"; url: string };
 
