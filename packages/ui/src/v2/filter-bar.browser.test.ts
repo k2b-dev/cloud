@@ -776,11 +776,13 @@ test("“+ Filter” is a quiet word without frame or chevron; it tints under th
         .evaluate((element) => getComputedStyle(element).backgroundColor),
     ).not.toBe("rgba(0, 0, 0, 0)");
     await hoverInPlace(add);
+    await settled(page);
     expect((await look()).background).not.toBe("rgba(0, 0, 0, 0)");
     await page.mouse.move(0, 0);
     await add.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
+    await settled(page);
     expect((await look()).ring).not.toBe("none");
   });
 });
