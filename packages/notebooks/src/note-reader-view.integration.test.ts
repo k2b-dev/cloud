@@ -1,16 +1,38 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { createSync } from "@k2b/sync";
+import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { notebooksCapabilities } from "./capabilities";
 import { notebooksService } from "./service";
 
-// The installation's zone is a cached Core setting.
-const suite = suiteFor("database", "valkey");
+// A note's current text comes through its shared document topic; the installation's zone is a cached Core setting.
+const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);
+const syncNamespace = testSyncNamespace("note-preview");
+let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
+let sync: ReturnType<typeof createSync> | undefined;
+beforeAll(async () => {
+  if (!testInfra.database || !testInfra.nats || !testInfra.valkey) return;
+  connection = await connectTestNats();
+  sync = createSync({ connection, namespace: syncNamespace, application: "notebooks", defaults: { replicas: 1 } });
+  bindProcessSync(sync);
+  await sync.ready();
+});
+afterAll(async () => {
+  if (!connection) return;
+  await sync?.drain({ timeoutMs: 5_000 });
+  unbindProcessSync();
+  const { jetstreamManager } = await import("@nats-io/jetstream");
+  const manager = await jetstreamManager(connection);
+  for await (const stream of manager.streams.list()) {
+    if (stream.config.metadata?.["sync.namespace"] === syncNamespace) await manager.streams.delete(stream.config.name);
+  }
+  await connection.drain();
+});
 
 const context = (id: string): CapabilityExecutionContext => {
   const user: User = {
