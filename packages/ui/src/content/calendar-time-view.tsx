@@ -37,7 +37,7 @@ import {
   wakeMinutes,
 } from "./calendar-days";
 import { useCalendarMessages } from "./calendar-messages";
-import { afterPointerRelease, startCalendarPointerSession } from "./calendar-pointer";
+import { afterPointerRelease, CALENDAR_SNAP_MINUTES, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
   type CalendarStop,
@@ -274,6 +274,15 @@ export const createTimeView = (props: TimeViewProps) => {
   const calendarToday = createMemo(() => keyOf(props.now));
   const clock = (minute: number) => clockAt(minute, props.hours);
   const duration = (minutes: number) => messages().calendarDuration({ minutes: Math.max(1, Math.round(minutes)) });
+  /** A day as a person names it, such as "Tuesday, October 6", with its year when that is not this year. */
+  const dayName = (key: string) =>
+    parseKey(key).toLocaleDateString(dateConfig().locale ?? "en", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      ...(key.slice(0, 4) !== calendarToday().slice(0, 4) ? { year: "numeric" } : {}),
+      timeZone: dateConfig().timeZone,
+    });
   const instant = (key: string, minute: number) => instantInDay(key, minute, props.hours, dateConfig());
   const slot = (key: string, start: number, end: number) => instantsInDay(key, start, end, props.hours, dateConfig());
   const dayStartMinute = (hour: number) => Math.max(0, (hour - props.hours[0]) * 60);
@@ -527,9 +536,22 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
-  /** Drawing on free time: a new event with its live length, on a 15-minute grid, with Shift on 5 minutes. */
+  /** The ghost of a new entry being drawn, with its live length. */
+  const drawGhost = (key: string, start: number, end: number) =>
+    setGhost({
+      key,
+      start,
+      end,
+      title: messages().calendarNewEvent,
+      time: `${clock(start)}–${clock(end)} · ${duration(end - start)}`,
+    });
+
+  /**
+   * Drawing on free time: a new event with its live length, on a 15-minute grid, with Shift on 5 minutes. A mouse draws
+   * at once; a finger or a pen first holds still, so a swipe keeps scrolling the days.
+   */
   const startDraw = (pointerEvent: PointerEvent, key: string, scroller?: HTMLElement) => {
-    if (!canCreate() || pointerEvent.pointerType !== "mouse") return;
+    if (!canCreate() || pointerEvent.button !== 0 || !pointerEvent.isPrimary) return;
     const body = bodies.get(key);
     if (!body) return;
     const minuteAt = (clientY: number) => {
@@ -538,42 +560,108 @@ export const createTimeView = (props: TimeViewProps) => {
       return Math.max(0, Math.min(limitOf(key), dayMinuteAt(geometry, clientY - rect.top)));
     };
     const origin = minuteAt(pointerEvent.clientY);
+    const rangeTo = (minute: number) => {
+      const size = step({ shiftKey: shiftHeld.current });
+      const from = Math.floor(Math.min(origin, minute) / size) * size;
+      let to = Math.ceil(Math.max(origin, minute) / size) * size;
+      if (to - from < size) to = from + size;
+      return { start: from, end: Math.min(to, limitOf(key)) };
+    };
+    const begin = (threshold?: number, onEnd?: (committed: boolean) => void) => {
+      let committed = false;
+      cancelGesture = startCalendarPointerSession({
+        event: pointerEvent,
+        scrollContainer: scroller,
+        threshold,
+        resolve: (_clientX, clientY) => rangeTo(minuteAt(clientY)),
+        onActivate: () => {
+          setDragging("draw");
+          setSelection(null);
+          setTouchDraft(null);
+          endKeyDraw();
+        },
+        onPreview: (next) => drawGhost(key, next.start, next.end),
+        onCommit: (next) => {
+          committed = true;
+          const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect() ?? body.element;
+          swallowNextClick();
+          // The ghost stays until the quick create replaces it, so the slot never blinks.
+          afterPointerRelease(() => {
+            endGesture();
+            openQuickCreate(key, next.start, next.end, anchor);
+          });
+        },
+        onCancel: endGesture,
+        onEnd: () => onEnd?.(committed),
+      });
+    };
     cancelGesture?.();
-    cancelGesture = startCalendarPointerSession({
-      event: pointerEvent,
-      scrollContainer: scroller,
-      resolve: (_clientX, clientY) => {
-        const size = step({ shiftKey: shiftHeld.current });
-        const minute = minuteAt(clientY);
-        const from = Math.floor(Math.min(origin, minute) / size) * size;
-        let to = Math.ceil(Math.max(origin, minute) / size) * size;
-        if (to - from < size) to = from + size;
-        return { start: from, end: Math.min(to, limitOf(key)) };
-      },
-      onActivate: () => {
-        setDragging("draw");
-        setSelection(null);
-        setTouchDraft(null);
-      },
-      onPreview: (next) =>
-        setGhost({
-          key,
-          start: next.start,
-          end: next.end,
-          title: messages().calendarNewEvent,
-          time: `${clock(next.start)}–${clock(next.end)} · ${duration(next.end - next.start)}`,
-        }),
-      onCommit: (next) => {
-        const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect() ?? body.element;
-        swallowNextClick();
-        // The ghost stays until the quick create replaces it, so the slot never blinks.
-        afterPointerRelease(() => {
+    if (pointerEvent.pointerType === "mouse") {
+      begin();
+      return;
+    }
+    // A finger holds still before it draws; one that moves first scrolls, as always.
+    const press = { x: pointerEvent.clientX, y: pointerEvent.clientY };
+    const preventContextMenu = (event: Event) => event.preventDefault();
+    const preventScroll = (event: TouchEvent) => event.preventDefault();
+    const abort = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", watch);
+      window.removeEventListener("pointerup", abort);
+      window.removeEventListener("pointercancel", abort);
+      window.removeEventListener("contextmenu", preventContextMenu, true);
+      if (cancelGesture === abort) cancelGesture = undefined;
+    };
+    const watch = (event: PointerEvent) => {
+      if (event.pointerId === pointerEvent.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) abort();
+    };
+    const timer = window.setTimeout(() => {
+      abort();
+      navigator.vibrate?.(8);
+      // From now on the finger draws instead of scrolling.
+      document.addEventListener("touchmove", preventScroll, { passive: false });
+      window.addEventListener("contextmenu", preventContextMenu, true);
+      setDragging("draw");
+      setSelection(null);
+      setTouchDraft(null);
+      endKeyDraw();
+      const first = rangeTo(origin);
+      drawGhost(key, first.start, first.end);
+      begin(1, (committed) => {
+        document.removeEventListener("touchmove", preventScroll);
+        window.removeEventListener("contextmenu", preventContextMenu, true);
+        // A hold that lets go without drawing creates nothing, and its tap does not count either.
+        if (!committed) {
           endGesture();
-          openQuickCreate(key, next.start, next.end, anchor);
-        });
-      },
-      onCancel: endGesture,
-    });
+          swallowNextClick();
+        }
+      });
+    }, 420);
+    window.addEventListener("pointermove", watch);
+    window.addEventListener("pointerup", abort);
+    window.addEventListener("pointercancel", abort);
+    window.addEventListener("contextmenu", preventContextMenu, true);
+    cancelGesture = abort;
+  };
+
+  /**
+   * The keyboard's draw on free time: Shift+Down and Shift+Up move the end of the time the free time proposes by one
+   * step, the ghost shows it, and a screen reader hears it; activating the free time then creates that range.
+   */
+  const [keyDraw, setKeyDraw] = createSignal<{ key: string; start: number; end: number } | null>(null);
+  const extendDraw = (key: string, proposal: readonly [number, number], direction: -1 | 1) => {
+    const current = untrack(keyDraw);
+    const from = current && current.key === key && current.start === proposal[0] ? current : { key, start: proposal[0], end: proposal[1] };
+    const size = CALENDAR_SNAP_MINUTES;
+    const end = Math.max(from.start + size, Math.min(limitOf(key), from.end + direction * size));
+    setKeyDraw({ key, start: from.start, end });
+    drawGhost(key, from.start, end);
+    announce(`${dayName(key)}, ${clock(from.start)}–${clock(end)}`);
+  };
+  const endKeyDraw = () => {
+    if (!untrack(keyDraw)) return;
+    setKeyDraw(null);
+    setGhost(null);
   };
 
   /** Follows a pointer that pressed an entry outside the calendar into its free time. */
@@ -727,6 +815,7 @@ export const createTimeView = (props: TimeViewProps) => {
     calendarToday,
     clock,
     duration,
+    dayName,
     instant,
     normalized,
     checkedOf,
@@ -758,6 +847,9 @@ export const createTimeView = (props: TimeViewProps) => {
     startMove,
     startResize,
     startDraw,
+    keyDraw,
+    extendDraw,
+    endKeyDraw,
     dragIn,
     dayStartMinute,
   };
@@ -789,14 +881,7 @@ export const shortDay = (view: TimeView, key: string, withMonth = false) =>
   );
 
 /** A long day such as "Friday, October 9", with the year when it is not this year's. */
-export const longDay = (view: TimeView, key: string) =>
-  view.parseKey(key).toLocaleDateString(view.dateConfig().locale ?? "en", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    ...(key.slice(0, 4) !== view.calendarToday().slice(0, 4) ? { year: "numeric" } : {}),
-    timeZone: view.dateConfig().timeZone,
-  });
+export const longDay = (view: TimeView, key: string) => view.dayName(key);
 
 const CHECK_PATH = "M5.4 8.2l1.8 1.8 3.5-3.8";
 
@@ -1182,6 +1267,11 @@ export const TimeGap = (props: {
    */
   const labelled = () => length() >= GAP_LABEL_MINUTES;
   const stop = () => (labelled() && !props.gap.past ? props.stop : undefined);
+  /** The range Shift and the arrows drew from this free time's proposal. */
+  const drawn = () => {
+    const current = view.keyDraw();
+    return current && current.key === props.dayKey && current.start === proposal()[0] ? current : null;
+  };
   return (
     <div
       class="k2b-calendar-gap"
@@ -1209,9 +1299,28 @@ export const TimeGap = (props: {
             end: view.clock(proposal()[1]),
           })}
           title={view.messages().calendarCreateAt({ start: view.clock(proposal()[0]), end: view.clock(proposal()[1]) })}
+          aria-keyshortcuts="Shift+ArrowDown Shift+ArrowUp"
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+              // The arrows with Shift change the length here instead of moving to the next stop.
+              event.preventDefault();
+              event.stopPropagation();
+              view.extendDraw(props.dayKey, proposal(), event.key === "ArrowDown" ? 1 : -1);
+            } else if (event.key === "Escape" && drawn()) {
+              event.preventDefault();
+              event.stopPropagation();
+              view.endKeyDraw();
+            }
+          }}
+          onBlur={() => view.endKeyDraw()}
           onClick={(event) => {
             event.stopPropagation();
-            view.openQuickCreate(props.dayKey, proposal()[0], proposal()[1], event.currentTarget);
+            const range = drawn();
+            const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect();
+            if (range) view.openQuickCreate(props.dayKey, range.start, range.end, anchor ?? event.currentTarget);
+            else view.openQuickCreate(props.dayKey, proposal()[0], proposal()[1], event.currentTarget);
+            view.endKeyDraw();
           }}
         >
           <i class="ti ti-plus" aria-hidden="true" />
@@ -1515,22 +1624,6 @@ export const soonNote = (view: TimeView, key: string) => {
     .bands.filter((band) => band.start > now && band.start - now <= 60 && !view.checkedOf(band.item))
     .sort((left, right) => left.start - right.start)[0];
   return next ? view.messages().calendarSoon({ title: next.item.title, duration: view.duration(next.start - now) }) : "";
-};
-
-/** The busy minutes of a day's waking hours, merged, with the color of the first entry, for the thin load line. */
-export const dayLoad = (view: TimeView, key: string) => {
-  const pieces = view
-    .dayOf(key)
-    .bands.map((band) => ({ start: Math.max(0, band.start), end: Math.min(view.wake(), band.end), color: eventAccent(band.item) }))
-    .filter((piece) => piece.end > piece.start)
-    .sort((left, right) => left.start - right.start);
-  const merged: typeof pieces = [];
-  for (const piece of pieces) {
-    const last = merged[merged.length - 1];
-    if (last && piece.start <= last.end) last.end = Math.max(last.end, piece.end);
-    else merged.push({ ...piece });
-  }
-  return merged;
 };
 
 /** Day keys of the week that holds a day, from its first day. */

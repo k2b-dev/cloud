@@ -2,9 +2,9 @@ import { createUniqueId, type JSX, children as resolveChildren, Show } from "sol
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
-import { Face, Icon } from "./marks";
+import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
-import type { Action, OnNavigate, Person } from "./types";
+import type { Action, OnNavigate } from "./types";
 
 type ButtonBase = {
   /**
@@ -14,8 +14,11 @@ type ButtonBase = {
   variant?: "primary" | "secondary" | "ghost" | "text";
   /** A Tabler icon name before the label. */
   icon?: string;
-  /** A person instead of an icon, such as the one a thread is assigned to. */
-  avatar?: Person;
+  /**
+   * A person instead of an icon, such as the one a thread is assigned to: `avatar={<Avatar {...person} decorative />}`
+   * (the label names the button). A part of its own, so a page whose buttons show no person loads no face.
+   */
+  avatar?: JSX.Element;
   /** A link that looks like a button. */
   href?: string;
   /** With `href`: opens the page in place on a plain click (see `OnNavigate`); a disabled link never calls it. */
@@ -98,6 +101,8 @@ export type ButtonProps = ButtonBase &
 export const Button = (props: ButtonProps) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
+  // made once and read from here: reading `avatar` again would make its JSX again
+  const avatar = resolveChildren(() => props.avatar);
   const iconOnly = () => label() === undefined;
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
@@ -138,8 +143,8 @@ export const Button = (props: ButtonProps) => {
       data-closes={props.closes ? "" : undefined}
     >
       <>
-        <Show when={props.avatar} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
-          {(person) => <Face {...person()} decorative />}
+        <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
+          {avatar()}
         </Show>
         <Show when={!iconOnly()}>
           <span class="k2-btn-label">{label()}</span>
