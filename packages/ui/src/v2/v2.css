@@ -6920,8 +6920,8 @@
 .k2-ui .k2-dialog:is([data-more="below"], [data-more="both"]) > [data-slot="foot"] > .k2-bar {
   box-shadow: 0 -1px 0 var(--k2-line);
 }
-/* a tinted notice in a dialog needs no line: the tint is its edge */
-.k2-ui .k2-dialog .k2-notice {
+/* a tinted band of a notice in a dialog needs no line: the tint is its edge; an inset notice keeps its frame all round */
+.k2-ui .k2-dialog .k2-notice:not([data-inset]) {
   border-bottom: 0;
 }
 .k2-ui .k2-backdrop {
