@@ -9,6 +9,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../../../core/src/migrate/core/workflows";
 import { createWorkflowIntegrationFixture } from "../../../test/workflows/integration-fixture";
 import { sql } from "../../runtime/clients";
+import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
 import type { WorkflowBoundPlan } from "../contracts";
 import { createWorkflow, publishWorkflowVersion } from "./definitions";
 import { emitWorkflowEvent } from "./events";
@@ -29,6 +30,7 @@ let readiness: Promise<boolean> | null = null;
 const ready = (): Promise<boolean> => {
   readiness ??= (async () => {
     await migrate();
+    expect(await settleBackgroundIndexBuilds()).toBe(true);
     const [row] = await sql<{ run: string | null }[]>`SELECT to_regclass('workflows.run')::text AS run`;
     return Boolean(row?.run);
   })();
@@ -253,8 +255,31 @@ suiteFor("database")("workflow observability", () => {
     expect(health?.oldestQueuedMs).toBeGreaterThan(500_000);
   });
 
-  test("the newest top-level runs, of all apps or of one, return in order in two statements", async () => {
+  test("valid recent-run indexes support ordered top-level timelines in two statements", async () => {
     expect(await ready()).toBe(true);
+    // Migration starts these builds in the background. Check the completed schema, not the planner's choice.
+    const indexes = await sql<{ indexname: string; valid: boolean; indexdef: string }[]>`
+      SELECT indexes.indexname, state.indisvalid AND state.indisready AND state.indislive AS valid, indexes.indexdef
+      FROM pg_catalog.pg_indexes indexes
+      JOIN pg_catalog.pg_index state ON state.indexrelid = to_regclass(format('%I.%I', indexes.schemaname, indexes.indexname))
+      WHERE indexes.schemaname = 'workflows' AND indexes.tablename = 'run'
+        AND indexes.indexname IN ('idx_workflows_run_recent', 'idx_workflows_run_app_recent')
+      ORDER BY indexes.indexname
+    `;
+    expect(indexes).toEqual([
+      {
+        indexname: "idx_workflows_run_app_recent",
+        valid: true,
+        indexdef:
+          "CREATE INDEX idx_workflows_run_app_recent ON workflows.run USING btree (app_id, created_at DESC, id DESC) WHERE (parent_run_id IS NULL)",
+      },
+      {
+        indexname: "idx_workflows_run_recent",
+        valid: true,
+        indexdef:
+          "CREATE INDEX idx_workflows_run_recent ON workflows.run USING btree (created_at DESC, id DESC) WHERE (parent_run_id IS NULL)",
+      },
+    ]);
     const appId = `recent-${crypto.randomUUID()}`;
     const otherAppId = `recent-other-${crypto.randomUUID()}`;
     const runIds: string[] = [];
