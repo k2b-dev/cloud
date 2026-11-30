@@ -1,11 +1,13 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Bar, Pane, Tabs, Text } from "@k2b/ui/v2";
+import { Bar, Canvas, Pane, Tabs } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
-import { createCodeReview, ReviewBody, ReviewDialog } from "../packages/core/src/pages/admin/code/review";
+import { createCodeReview, ReviewDialog } from "../packages/core/src/pages/admin/code/review";
 import { codeReviewMessages } from "../packages/core/src/pages/admin/code/review-messages";
+import { ReviewQuestion, ReviewSections } from "../packages/core/src/pages/admin/code/review-page";
 
 // The cross-package browser fixture belongs to the repository, never to the Cloud platform. The review stands as
-// Administration › Code › Freigaben opens it on v2: its views under the head, Cloud's approval card and the overview below.
+// Administration › Code › Freigaben opens it on v2: the question as its head, its views, the sections and the decisions at
+// its foot (mockup cloud-dev/code-admin v13). A review page for administrators, not an inline approval card.
 function Review() {
   const r = codeReviewMessages.resolve(["de"]).t;
   const review = createCodeReview({
@@ -37,6 +39,10 @@ function Review() {
     staleComparison: false,
     newer: null,
     reason: "Sie darf Aufgaben anlegen, die andere sehen.",
+    reasonPolicy: r.policyLine({ policy: r.policyDefault }),
+    why: [{ row: "silent_shared", source: "default", groups: [] }],
+    runsAs: "Lea Muster, persönlich",
+    ai: false,
     readModel: null,
     explanation: "Sie ordnet neue Eingänge.",
     activeVersion: 4,
@@ -55,18 +61,17 @@ function Review() {
       <Pane
         detail
         label={r.headTitle({ title: review.props.title, n: review.props.number })}
+        ownHead
         head={
-          <Bar
-            start={
-              <Text type="body" weight="strong">
-                {review.props.title}
-              </Text>
-            }
-          />
+          <Canvas label={r.headTitle({ title: review.props.title, n: review.props.number })}>
+            <ReviewQuestion review={review} codeHref="/admin/code?sec=code&id=c_review" />
+          </Canvas>
         }
         status={<Bar start={<Tabs label={r.tabsLabel} items={review.tabs()} />} />}
       >
-        <ReviewBody review={review} />
+        <Canvas label={r.headTitle({ title: review.props.title, n: review.props.number })}>
+          <ReviewSections review={review} />
+        </Canvas>
       </Pane>
       <ReviewDialog review={review} />
     </div>

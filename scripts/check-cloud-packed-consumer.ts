@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { packedConsumerCommandError } from "./fixtures/packed-consumer-command";
 import { checkPackedRuntime } from "./fixtures/packed-consumer-infrastructure";
 import { packedSiblings, resolvePackedConsumerPins } from "./fixtures/packed-consumer-pins";
 import { packedTypesMatch } from "./fixtures/packed-consumer-surface";
@@ -88,7 +89,7 @@ const run = async (label: string, cmd: string[], cwd: string, env: Record<string
   const timer = setTimeout(() => child.kill(), 300_000);
   try {
     const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    if (code !== 0) throw new Error(`${label} failed (${code})\n${stdout}\n${stderr}`);
+    if (code !== 0) throw packedConsumerCommandError({ cmd, code, stdout, stderr, label });
     return stdout;
   } finally {
     clearTimeout(timer);
