@@ -130,7 +130,7 @@ test("the chat reader shows the person's own chat with its project, Gustav's lat
       items: [
         { label: "Projekt", value: "Buchhaltung" },
         // 15:40 UTC is 16:40 in the installation's zone.
-        { label: "Zuletzt", value: expect.stringContaining("16:40") },
+        { label: "Zuletzt", value: "27.11.2026, 16:40" },
       ],
     },
     {

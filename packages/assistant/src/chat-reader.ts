@@ -138,7 +138,11 @@ export const chatReaderView = (data: z.infer<typeof ChatReadDataSchema>, options
         items: [
           ...(data.project ? [{ label: t.project, value: data.project.name.slice(0, 500) }] : []),
           ...(data.place ? [{ label: t.place, value: data.place.slice(0, 500) }] : []),
-          { label: t.lastUsed, value: dates.formatDateTime(data.lastUsedAt, { locale: options.locale, timeZone: options.timeZone }) },
+          // Numeric like the search's own dates ("27.11.2026, 16:40").
+          {
+            label: t.lastUsed,
+            value: `${dates.formatDate(data.lastUsedAt, { ...options, style: "numeric" })}, ${dates.formatTime(data.lastUsedAt, options)}`,
+          },
         ],
       },
       ...(data.latestAnswer
