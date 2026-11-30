@@ -71,7 +71,7 @@ for (const host of hosts()) {
       // List rows are validated against the declared sub-schema.
       expect(
         await raw(
-          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":1900,"net":21732}]', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":700,"net":624},{"description":"y","qty":1000,"unit_price":2110800,"vat_rate":1900,"net":21108}]', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("list_lines");
@@ -125,15 +125,15 @@ for (const host of hosts()) {
     test("corrections are reversal records that negate the original and get their own number", async () => {
       const { base, customer } = await fresh();
       const a = await draft(base, customer);
-      expect(await code(base.reverse(anna, "invoice", a, "2026-11-30"))).toBe("reversal"); // drafts are edited, not reversed
+      expect(await code(base.reverse(anna, "invoice", a, { issue_date: "2026-11-30", kind: "reversal" }))).toBe("reversal"); // drafts are edited, not reversed
       await issue(base, a);
-      const r = await base.reverse(anna, "invoice", a, "2026-11-30");
+      const r = await base.reverse(anna, "invoice", a, { issue_date: "2026-11-30", kind: "reversal" });
       const [orig, rev] = [(await base.get("invoice", a))!, (await base.get("invoice", r))!];
       expect([rev.net_total, rev.vat_total, rev.gross_total]).toEqual([-21732, -4055, -25787]);
       expect(rev.gross_total).toBe(-(orig.gross_total as number));
       await issue(base, r);
       expect((await base.get("invoice", r))!.number).toBe("RE-2026-00002");
-      expect(await code(base.reverse(anna, "invoice", a, "2026-12-01"))).toBe("unique"); // one reversal per invoice
+      expect(await code(base.reverse(anna, "invoice", a, { issue_date: "2026-12-01", kind: "reversal" }))).toBe("unique"); // one reversal per invoice
       // A reversal whose totals do not negate the original is refused.
       const tampered = sampleLines.map((l) => ({ ...l, qty: -l.qty + 1 }));
       expect(
@@ -251,11 +251,11 @@ for (const host of hosts()) {
       const expected = [
         "grids_audit_no_delete",
         "grids_audit_no_update",
-        ...invoicesSchema.tables.flatMap((t) => tableTriggers(t).map((x) => x.name)),
+        ...invoicesSchema.tables.flatMap((t) => tableTriggers(t, invoicesSchema).map((x) => x.name)),
       ].sort();
       expect(triggers).toEqual(expected);
       // Someone edits the file outside Grids: drop its guards and break a sum.
-      for (const tr of tableTriggers(invoicesSchema.tables[1]!)) hostile.run(`DROP TRIGGER ${tr.name}`);
+      for (const tr of tableTriggers(invoicesSchema.tables[1]!, invoicesSchema)) hostile.run(`DROP TRIGGER ${tr.name}`);
       hostile.run("UPDATE invoice SET net_total = 1, gross_total = 1 + vat_total WHERE id = " + b);
       expect(await code(importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock()))).toBe("import");
 

@@ -102,9 +102,10 @@ class RsqlBase implements BaseStore {
     const body = await this.host.call(`/v1/${this.name}/query/transaction`, { statements });
     return (body as { results: Result[] }).results;
   }
+  /** Reads use the read-only route and its reader pool, never the writer lock. */
   async query(sql: string, params: Statement["params"] = []) {
-    const [r] = await this.transaction([{ sql, params, mode: "query" }]);
-    return r!.data ?? [];
+    const body = await this.host.call(`/v1/${this.name}/query`, { sql, params });
+    return (body as { data: Record<string, unknown>[] }).data;
   }
   async exportFile() {
     const r = await fetch(`${this.host.url}/v1/namespaces/${this.name}/export`, { headers: this.host.headers });
@@ -119,6 +120,10 @@ class RsqlBase implements BaseStore {
 }
 
 export class RsqlHost implements Host {
+  /** Open an existing namespace (used by the benchmark). */
+  open(name: string): BaseStore {
+    return new RsqlBase(name, this);
+  }
   readonly kind = "rsql";
   readonly headers: Record<string, string>;
   constructor(

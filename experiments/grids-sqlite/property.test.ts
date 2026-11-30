@@ -49,7 +49,7 @@ for (const host of hosts()) {
         // Every tenth invoice is issued and reversed: the reversal negates it exactly.
         if (run % 10 === 0) {
           await base.finalise(ben, "invoice", id);
-          const r = await base.reverse(anna, "invoice", id, "2026-11-30");
+          const r = await base.reverse(anna, "invoice", id, { issue_date: "2026-11-30", kind: "reversal" });
           const rev = (await base.get("invoice", r))!;
           expect([rev.net_total, rev.vat_total, rev.gross_total]).toEqual([
             -(db!.net_total as number),

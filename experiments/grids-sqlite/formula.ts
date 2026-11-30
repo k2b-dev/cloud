@@ -77,3 +77,77 @@ export function compute(field: Field | ListField, row: Record<string, unknown>, 
   const rounding = "rounding" in field ? field.rounding : undefined;
   return roundTo(evaluate(field.formula, row, fields), scaleOf(field), rounding);
 }
+
+// ---------- Compile to SQLite: the same formula as an exact integer expression ----------
+
+/** value = n / d, where n is an integer SQL expression and d a positive constant. */
+type SqlQ = { n: string; d: bigint };
+const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
+
+/**
+ * Compile a formula to integer SQL. refs resolve a field name to its stored
+ * scaled-integer SQL (a column, or json_extract over a list row). Returns null
+ * for parts SQL cannot express exactly (division by a field, min/max/if); those
+ * formulas are then computed and checked only by Grids.
+ */
+export function compileSql(f: Formula, fields: (Field | ListField)[], ref: (name: string) => string): SqlQ | null {
+  if ("ref" in f) {
+    const field = fields.find((x) => x.name === f.ref);
+    return field ? { n: ref(f.ref), d: pow10(scaleOf(field)) } : null;
+  }
+  if ("const" in f) {
+    const v = parseConst(f.const);
+    return { n: String(v.n), d: v.d };
+  }
+  const parts = ("args" in f ? f.args : []).map((x) => compileSql(x, fields, ref));
+  if (parts.some((p) => p === null)) return null;
+  const ps = parts as SqlQ[];
+  switch (f.op) {
+    case "add":
+    case "sub": {
+      const d = ps.reduce((m, p) => (m > p.d ? m : p.d), 1n); // denominators are powers of ten
+      const terms = ps.map((p) => (d === p.d ? `(${p.n})` : `(${p.n}) * ${d / p.d}`));
+      return { n: terms.join(f.op === "add" ? " + " : " - "), d };
+    }
+    case "mul":
+      return { n: ps.map((p) => `(${p.n})`).join(" * "), d: ps.reduce((m, p) => m * p.d, 1n) };
+    case "div": {
+      const [a, b] = ps as [SqlQ, SqlQ];
+      if (!/^-?\d+$/.test(b.n) || BigInt(b.n) === 0n) return null; // only constant divisors
+      const bn = BigInt(b.n);
+      const sign = bn < 0n ? "-" : "";
+      return { n: `${sign}(${a.n}) * ${b.d}`, d: a.d * (bn < 0n ? -bn : bn) };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Round an exact SqlQ into a target scale, in integers only. An int64 overflow
+ * makes SQLite switch to REAL; the typeof guard turns that into NULL, so the
+ * stored value no longer matches and the write is refused instead of corrupted.
+ */
+export function roundSql(c: SqlQ, scale: number, rounding: Rounding = "half-up"): string | null {
+  const g = gcd(pow10(scale), c.d);
+  const mul = pow10(scale) / g;
+  const D = c.d / g;
+  const N = mul === 1n ? `(${c.n})` : `((${c.n}) * ${mul})`;
+  let body: string;
+  if (D === 1n) body = N;
+  else if (rounding === "toward-zero") body = `(${N} / ${D})`;
+  else if (rounding === "half-up")
+    body =
+      D % 2n === 0n
+        ? `(CASE WHEN ${N} >= 0 THEN (${N} + ${D / 2n}) / ${D} ELSE -((-${N} + ${D / 2n}) / ${D}) END)`
+        : `(CASE WHEN ${N} >= 0 THEN (2 * ${N} + ${D}) / ${2n * D} ELSE -((-2 * ${N} + ${D}) / ${2n * D}) END)`;
+  else return null;
+  return `(CASE WHEN typeof(${N}) = 'integer' THEN ${body} END)`;
+}
+
+/** SQL for a formula field, or null when only Grids can evaluate it. */
+export function formulaSql(field: Field | ListField, fields: (Field | ListField)[], ref: (name: string) => string): string | null {
+  if (!("formula" in field) || !field.formula) return null;
+  const c = compileSql(field.formula, fields, ref);
+  return c && roundSql(c, scaleOf(field), "rounding" in field ? field.rounding : undefined);
+}

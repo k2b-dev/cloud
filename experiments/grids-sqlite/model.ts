@@ -37,6 +37,8 @@ export type Field =
   | (Base & { type: "list"; fields: ListField[]; maxItems: number; search?: string[] })
   /** Summe: sum of a list column, optionally grouped (VAT per rate) into a computed list. */
   | (Base & { type: "sum"; list: string; of: string; currency?: string; scale?: number })
+  /** Summe über Verweis: sum of a column of the rows that point here, kept current on every child write. */
+  | (Base & { type: "refsum"; table: string; ref: string; of: string; currency?: string; scale?: number })
   | (Base & {
       type: "grouped";
       list: string;
@@ -49,8 +51,8 @@ export type Field =
 export type TableRules = {
   /** Finalising is an explicit action; new records start unfinalised. Finalised records are locked by trigger; the sequence field is assigned on finalise. */
   finalise?: { sequenceField: string };
-  /** Corrections of finalised records are new records that negate these fields. */
-  reversal?: { negate: string[] };
+  /** Corrections of finalised records are new records that negate these fields; invert names the input that flips sign. */
+  reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (SQL CHECK). */
   checks?: { name: string; sql: string; message: string }[];
   /** Row rule: "own" lets a person with that grant touch only rows they created. */
@@ -68,7 +70,7 @@ export const scaleOf = (f: Field | ListField): number =>
     ? f.scale
     : f.type === "money"
       ? (f.scale ?? currencyDigits(f.currency))
-      : f.type === "sum"
+      : f.type === "sum" || f.type === "refsum"
         ? (f.scale ?? (f.currency ? currencyDigits(f.currency) : 0))
         : 0;
 
@@ -141,12 +143,18 @@ export const invoicesSchema: BaseSchema = {
           currency: "EUR",
           formula: { op: "add", args: [{ ref: "net_total" }, { ref: "vat_total" }] },
         },
+        { name: "paid_total", type: "refsum", table: "payment", ref: "invoice_id", of: "amount", currency: "EUR" },
+        {
+          name: "open_total",
+          type: "money",
+          currency: "EUR",
+          formula: { op: "sub", args: [{ ref: "gross_total" }, { ref: "paid_total" }] },
+        },
       ],
       rules: {
         finalise: { sequenceField: "number" },
-        reversal: { negate: ["net_total", "vat_total", "gross_total"] },
+        reversal: { negate: ["net_total", "vat_total", "gross_total"], invert: { list: "lines", column: "qty" } },
         checks: [
-          { name: "gross", sql: "gross_total = net_total + vat_total", message: "Brutto = Netto + USt" },
           {
             name: "reversal_kind",
             sql: "(kind = 'reversal') = (reverses_id IS NOT NULL)",
@@ -157,5 +165,23 @@ export const invoicesSchema: BaseSchema = {
         search: ["number"],
       },
     },
+    {
+      name: "payment",
+      label: "Zahlungen",
+      fields: [
+        { name: "invoice_id", type: "reference", table: "invoice", required: true },
+        { name: "amount", type: "money", currency: "EUR", required: true },
+        { name: "paid_on", type: "date", required: true },
+      ],
+      rules: { checks: [{ name: "amount", sql: "amount <> 0", message: "Eine Zahlung hat einen Betrag." }] },
+    },
   ],
 };
+
+/** Formula fields that read a Summe über Verweis are computed on read from stored values (O(1) per row). */
+export const readTime = (t: Table, f: Field): boolean =>
+  "formula" in f &&
+  !!f.formula &&
+  JSON.stringify(f.formula).includes('"ref"') &&
+  t.fields.some((x) => x.type === "refsum" && JSON.stringify(f.formula).includes(`"ref":"${x.name}"`));
+export const stored = (t: Table, f: Field): boolean => f.type !== "refsum" && !readTime(t, f);

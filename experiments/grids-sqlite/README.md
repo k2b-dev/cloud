@@ -16,6 +16,8 @@ formulas exactly on write and opens an actor context per transaction.
 | `exec.ts` | One seam, two hosts: `bun:sqlite` in process and rsql over HTTP |
 | `proof.test.ts` | One test per rule |
 | `property.test.ts` | Random invoices against `@k2b/stdlib` `einvoice.calculate` |
+| `sums.test.ts` | Summe über Verweis kept by delta triggers; formulas compiled to integer SQL checks |
+| `bench.ts` | 100k invoices, 1M payments, lists up to 500 lines; latency over rsql (`--help`) |
 
 ## Run
 

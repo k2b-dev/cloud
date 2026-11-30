@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
-import { bootstrap, metaTables, searchDdl, systemColumns, tableDdl, tableTriggers } from "./ddl";
+import { bootstrap, metaTables, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
 import { type BaseStore, GridsDbError, type Host, type Statement } from "./exec";
-import { compute } from "./formula";
-import type { BaseSchema, Field, ListField, Table } from "./model";
+import { compute, formulaSql } from "./formula";
+import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 
 export type Actor = { id: string; scope?: "all" | "own" };
 type Row = Record<string, unknown>;
@@ -61,7 +61,7 @@ export class GridsBase {
           .map(([by, basis]) => computeItem(f.fields, { [f.by]: by, basis: safe(basis) }));
       } else if (f.type === "sum") {
         row[f.name] = safe(((row[f.list] as Row[]) ?? []).reduce((s, item) => s + BigInt(item[f.of] as number), 0n));
-      } else if ("formula" in f && f.formula) {
+      } else if ("formula" in f && f.formula && !readTime(t, f)) {
         row[f.name] = compute(f, row, t.fields as (Field | ListField)[]);
       }
     }
@@ -72,6 +72,7 @@ export class GridsBase {
     const out: Row = {};
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
+      if (!f || !stored(t, f)) continue;
       out[k] = f && (f.type === "list" || f.type === "grouped") ? JSON.stringify(v) : v;
     }
     return out;
@@ -91,8 +92,21 @@ export class GridsBase {
     return r!.data![0]!.id as number;
   }
 
+  /** SELECT with Summe über Verweis from the side table and read-time formulas as integer SQL. */
+  selectSql(table: string): string {
+    const t = this.table(table);
+    const refsums = t.fields.filter((f) => f.type === "refsum");
+    const col = (name: string) => (refsums.some((f) => f.name === name) ? `s.${q(name)}` : `r.${q(name)}`);
+    const extra = [
+      ...refsums.map((f) => `s.${q(f.name)} AS ${q(f.name)}`),
+      ...t.fields.filter((f) => readTime(t, f)).map((f) => `${formulaSql(f, t.fields as (Field | ListField)[], col)} AS ${q(f.name)}`),
+    ];
+    const join = refsums.length ? ` LEFT JOIN ${q(`grids_sums_${table}`)} s ON s.id = r.id` : "";
+    return `SELECT r.*${extra.map((e) => `, ${e}`).join("")} FROM ${q(table)} r${join}`;
+  }
+
   async get(table: string, id: number): Promise<Row | null> {
-    const [row] = await this.store.query(`SELECT * FROM ${q(table)} WHERE id = ?`, [id]);
+    const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
     if (!row) return null;
     const t = this.table(table);
     for (const f of t.fields) if (f.type === "list" || f.type === "grouped") row[f.name] = JSON.parse(row[f.name] as string);
@@ -103,7 +117,7 @@ export class GridsBase {
     const t = this.table(table);
     const current = await this.get(table, id);
     if (!current) throw new GridsDbError("not found", "not_found");
-    const userFields = Object.fromEntries(t.fields.map((f) => [f.name, current[f.name]]));
+    const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const cols = Object.keys(row);
     await this.tx(actor, [
@@ -130,18 +144,19 @@ export class GridsBase {
     ]);
   }
 
-  /** Correction of a finalised record: a new draft that negates the original. */
-  async reverse(actor: Actor, table: string, id: number, issueDate: string): Promise<number> {
+  /** Correction of a finalised record: a new record that copies the inputs, flips the declared input and points back. */
+  async reverse(actor: Actor, table: string, id: number, patch: Row = {}): Promise<number> {
+    const t = this.table(table);
+    const rule = t.rules.reversal!;
     const original = await this.get(table, id);
     if (!original) throw new GridsDbError("not found", "not_found");
-    const lines = (original.lines as Row[]).map((l) => ({ ...l, qty: -(l.qty as number) }));
-    return this.insert(actor, table, {
-      customer_id: original.customer_id,
-      issue_date: issueDate,
-      kind: "reversal",
-      reverses_id: id,
-      lines,
-    });
+    const inputs: Row = {};
+    for (const f of t.fields)
+      if (stored(t, f) && f.type !== "sequence" && f.type !== "sum" && f.type !== "grouped" && !("formula" in f && f.formula))
+        inputs[f.name] = original[f.name];
+    const { list, column } = rule.invert;
+    inputs[list] = (original[list] as Row[]).map((l) => ({ ...l, [column]: -(l[column] as number) }));
+    return this.insert(actor, table, { ...inputs, reverses_id: id, ...patch });
   }
 
   /** Lists apply the row rule on read; the base enforces it on write. */
@@ -157,7 +172,10 @@ export class GridsBase {
       where.push(`id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ?)`);
       params.push(opts.search);
     }
-    return this.store.query(`SELECT * FROM ${q(table)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY id`, params);
+    return this.store.query(
+      `${this.selectSql(table)}${where.length ? ` WHERE ${where.map((w) => w.replace(/^(created_by|id) /, "r.$1 ")).join(" AND ")}` : ""} ORDER BY r.id`,
+      params,
+    );
   }
 
   async audit(table: string, id: number) {
@@ -203,6 +221,9 @@ function textToScaled(col: string, scale: number): { valid: string; value: strin
   return { valid, value };
 }
 
+/** Dry-run reads use a query-mode transaction: rsql's read route rejects SELECTs that call replace() (keyword filter). */
+const read = async (base: GridsBase, sql: string) => (await base.store.transaction([{ sql, mode: "query" }]))[0]!.data ?? [];
+
 export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
   const t = base.table(step.table);
   const from = t.fields.find((f) => f.name === step.field);
@@ -210,17 +231,18 @@ export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun>
   const scale = step.to.type === "decimal" ? step.to.scale : 0;
   const col = q(step.field);
   const { valid, value } = textToScaled(col, scale);
-  const [stats] = await base.store.query(
+  const [stats] = await read(
+    base,
     `SELECT count(*) AS rows, sum(${col} IS NULL OR trim(${col}) = '') AS empty, sum(NOT ${valid}) AS failed FROM ${q(step.table)}`,
   );
-  const failed = (await base.store.query(`SELECT id, ${col} AS value FROM ${q(step.table)} WHERE NOT ${valid} ORDER BY id LIMIT 20`)) as {
+  const failed = (await read(base, `SELECT id, ${col} AS value FROM ${q(step.table)} WHERE NOT ${valid} ORDER BY id LIMIT 20`)) as {
     id: number;
     value: unknown;
   }[];
   // A change never touches finalised data: any finalised row with a value blocks the step.
   let blocked: string | null = null;
   if (t.rules.finalise) {
-    const [f] = await base.store.query(`SELECT count(*) AS n FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL`);
+    const [f] = await read(base, `SELECT count(*) AS n FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL`);
     if ((f!.n as number) > 0) blocked = `${f!.n} finalisierte Datensätze enthalten Werte in ${step.field}`;
   }
   const rows = stats!.rows as number;
@@ -240,16 +262,17 @@ export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun>
 function changeStatements(base: GridsBase, step: ChangeType, value: string): Statement[] {
   const t = base.table(step.table);
   const next: Table = { ...t, fields: t.fields.map((f) => (f.name === step.field ? { ...step.to, name: f.name, label: f.label } : f)) };
+  const nextSchema: BaseSchema = { ...base.schema, tables: base.schema.tables.map((x) => (x.name === t.name ? next : x)) };
   const tmp = q(`${step.field}__v${base.schema.version + 1}`);
   const T = q(step.table);
   return [
     // Triggers reference columns, so they are dropped and regenerated from the new schema.
-    ...tableTriggers(t).map((tr) => ({ sql: `DROP TRIGGER ${q(tr.name)}` })),
+    ...tableTriggers(t, base.schema).map((tr) => ({ sql: `DROP TRIGGER ${q(tr.name)}` })),
     { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER` },
     { sql: `UPDATE ${T} SET ${tmp} = ${value}` },
     { sql: `ALTER TABLE ${T} DROP COLUMN ${q(step.field)}` },
     { sql: `ALTER TABLE ${T} RENAME COLUMN ${tmp} TO ${q(step.field)}` },
-    ...tableTriggers(next).map((tr) => ({ sql: tr.sql })),
+    ...tableTriggers(next, nextSchema).map((tr) => ({ sql: tr.sql })),
   ];
 }
 
@@ -300,7 +323,10 @@ export async function importBase(host: Host, name: string, file: Uint8Array, clo
   const tx = out.transaction(() => {
     // Plain tables first, data second, triggers last: copied rows keep ids, stamps and final state.
     for (const sql of metaTables.filter((s) => !s.startsWith("CREATE TRIGGER") && !s.startsWith("INSERT"))) out.run(sql);
-    for (const t of schema.tables) out.run(tableDdl(t));
+    for (const t of schema.tables) {
+      out.run(tableDdl(t));
+      for (const sql of tableSupport(t)) out.run(sql);
+    }
     const copy = (table: string, cols: string[]) => {
       const sel = src.query(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
       const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
@@ -312,17 +338,20 @@ export async function importBase(host: Host, name: string, file: Uint8Array, clo
     copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
     copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
     copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
-    for (const t of schema.tables)
-      copy(t.name, [
-        ...systemColumns,
-        ...t.fields.map((f) => f.name),
-        ...(t.rules.finalise ? ["state", "finalised_at", "finalised_by"] : []),
-      ]);
+    for (const t of schema.tables) copy(t.name, storedColumns(t));
+    // Derived data is rebuilt, never copied: Summe über Verweis from the child rows.
+    for (const t of schema.tables) {
+      const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
+      if (!refsums.length) continue;
+      out.run(
+        `INSERT INTO ${q(`grids_sums_${t.name}`)} (id, ${refsums.map((f) => q(f.name)).join(", ")}) SELECT p.id, ${refsums.map((f) => `coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`).join(", ")} FROM ${q(t.name)} p`,
+      );
+    }
     for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
     for (const t of schema.tables) {
       const fts = searchDdl(t);
       if (fts) out.run(fts);
-      for (const tr of tableTriggers(t)) out.run(tr.sql);
+      for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
     }
   });
   tx();
@@ -339,17 +368,22 @@ export async function importBase(host: Host, name: string, file: Uint8Array, clo
 async function reindexSearch(base: GridsBase) {
   for (const t of base.schema.tables) {
     if (!searchDdl(t)) continue;
-    const ins = tableTriggers(t).find((x) => x.name.endsWith("_fts_ins"))!;
+    const ins = tableTriggers(t, base.schema).find((x) => x.name.endsWith("_fts_ins"))!;
     const body = /VALUES \(NEW\.id, (.*)\); END$/.exec(ins.sql)![1]!.replaceAll("NEW.", "r.");
     await base.store.transaction([{ sql: `INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r` }]);
   }
 }
 
-/** Integrity check after import: Summe fields still equal their lists. */
+/** Integrity check: Summe fields equal their lists, Summe über Verweis equals a fresh recount. */
 export async function verify(base: GridsBase) {
   for (const t of base.schema.tables)
     for (const f of t.fields)
-      if (f.type === "sum") {
+      if (f.type === "refsum") {
+        const [r] = await base.store.query(
+          `SELECT count(*) AS n FROM ${q(t.name)} p LEFT JOIN ${q(`grids_sums_${t.name}`)} s ON s.id = p.id WHERE s.${q(f.name)} IS NOT coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`,
+        );
+        if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
+      } else if (f.type === "sum") {
         const [r] = await base.store.query(
           `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, '$.${f.of}')) FROM json_each(r.${q(f.list)}) j), 0)`,
         );

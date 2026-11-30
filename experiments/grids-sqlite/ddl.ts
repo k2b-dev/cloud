@@ -1,5 +1,6 @@
 import type { Statement } from "./exec";
-import { type BaseSchema, type Field, type ListField, type Table } from "./model";
+import { formulaSql } from "./formula";
+import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 
 /**
  * Everything Grids needs lives in the base file. rsql reserves "_" names, so
@@ -29,6 +30,7 @@ const finaliseColumns = ["state", "finalised_at", "finalised_by"];
 
 /** Column definition with type CHECKs. STRICT tables make the storage class exact. */
 function column(f: Field, table: Table): string | null {
+  if (!stored(table, f)) return null;
   const nn = f.required ? " NOT NULL" : "";
   const c = q(f.name);
   switch (f.type) {
@@ -48,6 +50,8 @@ function column(f: Field, table: Table): string | null {
       return `${c} INTEGER${nn} REFERENCES ${q(f.table)} (id) DEFERRABLE INITIALLY DEFERRED${f.table === table.name ? " UNIQUE" : ""}`;
     case "sequence":
       return `${c} TEXT UNIQUE`;
+    case "refsum":
+      return null;
     case "list":
     case "grouped":
       return `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array'${f.type === "list" ? ` AND json_array_length(${c}) <= ${f.maxItems}` : ""})`;
@@ -56,18 +60,27 @@ function column(f: Field, table: Table): string | null {
 
 /** One JSON-list element check per declared sub-field, evaluated over json_each. */
 function listElementChecks(list: { name: string; fields: ListField[] }): string[] {
-  return list.fields.map((f) => {
-    const v = `json_extract(j.value, ${lit(`$.${f.name}`)})`;
-    const t = `json_type(j.value, ${lit(`$.${f.name}`)})`;
-    const req = f.required ? `${t} IS NULL OR ` : `${t} IS NOT NULL AND `;
-    const typed =
-      f.type === "text"
-        ? `${t} IS NOT 'text'${f.maxLength ? ` OR length(${v}) > ${f.maxLength}` : ""}${f.required ? ` OR ${v} = ''` : ""}`
-        : f.type === "select"
-          ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
-          : `${t} IS NOT 'integer'`;
-    return `EXISTS (SELECT 1 FROM json_each(NEW.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+  const at = (name: string) => `json_extract(j.value, ${lit(`$.${name}`)})`;
+  // List-row formulas compiled to integer SQL: a wrong or overflowing value is refused.
+  const formulas = list.fields.flatMap((f) => {
+    const expr = formulaSql(f, list.fields, at);
+    return expr ? [`EXISTS (SELECT 1 FROM json_each(NEW.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
   });
+  return [
+    ...formulas,
+    ...list.fields.map((f) => {
+      const v = `json_extract(j.value, ${lit(`$.${f.name}`)})`;
+      const t = `json_type(j.value, ${lit(`$.${f.name}`)})`;
+      const req = f.required ? `${t} IS NULL OR ` : `${t} IS NOT NULL AND `;
+      const typed =
+        f.type === "text"
+          ? `${t} IS NOT 'text'${f.maxLength ? ` OR length(${v}) > ${f.maxLength}` : ""}${f.required ? ` OR ${v} = ''` : ""}`
+          : f.type === "select"
+            ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
+            : `${t} IS NOT 'integer'`;
+      return `EXISTS (SELECT 1 FROM json_each(NEW.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+    }),
+  ];
 }
 
 export function tableDdl(t: Table): string {
@@ -88,12 +101,18 @@ export function tableDdl(t: Table): string {
       `CHECK ((state = 'final') = (${seq} IS NOT NULL AND finalised_by IS NOT NULL))`,
     );
   }
+  // Same-row formulas compiled to integer SQL: the stored value must equal the formula on every write path.
+  for (const f of t.fields) {
+    if (!stored(t, f) || f.type === "list" || f.type === "grouped") continue;
+    const expr = formulaSql(f, t.fields as (Field | ListField)[], q);
+    if (expr) cols.push(`CONSTRAINT ${q(`formula_${f.name}`)} CHECK (${q(f.name)} IS ${expr})`);
+  }
   for (const c of t.rules.checks ?? []) cols.push(`CONSTRAINT ${q(`rule_${c.name}`)} CHECK (${c.sql})`);
   return `CREATE TABLE ${q(t.name)} (\n  ${cols.join(",\n  ")}\n) STRICT`;
 }
 
 /** All triggers for one table, derived from metadata. Regenerated on every schema change. */
-export function tableTriggers(t: Table): { name: string; sql: string }[] {
+export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql: string }[] {
   const T = q(t.name);
   const out: { name: string; sql: string }[] = [];
   const add = (purpose: string, sql: string) =>
@@ -129,6 +148,38 @@ export function tableTriggers(t: Table): { name: string; sql: string }[] {
         `CREATE TRIGGER $N BEFORE UPDATE OF ${q(f.name)} ON ${T} WHEN ${checks} BEGIN SELECT RAISE(ABORT, 'grids:list_${f.name}'); END`,
       );
     }
+
+  // Summe je Gruppe: one row per distinct key, and each basis is the exact sum of its group.
+  for (const g of t.fields)
+    if (g.type === "grouped") {
+      const key = (row: string) => `json_extract(${row}.value, ${lit(`$.${g.by}`)})`;
+      const bad = `(SELECT count(*) FROM json_each(NEW.${q(g.name)})) IS NOT (SELECT count(DISTINCT ${key("l")}) FROM json_each(NEW.${q(g.list)}) l) OR EXISTS (SELECT 1 FROM json_each(NEW.${q(g.name)}) x WHERE json_extract(x.value, '$.basis') IS NOT (SELECT sum(json_extract(l.value, ${lit(`$.${g.sum}`)})) FROM json_each(NEW.${q(g.list)}) l WHERE ${key("l")} = ${key("x")}))`;
+      add(`${g.name}_grp_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:grouped'); END`);
+      add(`${g.name}_grp_upd`, `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:grouped'); END`);
+    }
+
+  // Summe über Verweis: the parent keeps a side row; child writes move it by the delta.
+  const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
+  if (refsums.length) {
+    const side = q(`grids_sums_${t.name}`);
+    add("sums_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN INSERT INTO ${side} (id) VALUES (NEW.id); END`);
+    add("sums_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN DELETE FROM ${side} WHERE id = OLD.id; END`);
+  }
+  for (const parent of schema.tables)
+    for (const s of parent.fields)
+      if (s.type === "refsum" && s.table === t.name) {
+        const side = q(`grids_sums_${parent.name}`);
+        const col = q(s.name);
+        const move = (row: "NEW" | "OLD", sign: string) =>
+          `UPDATE ${side} SET ${col} = ${col} ${sign} coalesce(${row}.${q(s.of)}, 0) WHERE id = ${row}.${q(s.ref)};`;
+        const p = `${parent.name}_${s.name}`;
+        add(`ref_${p}_ins`, `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${move("NEW", "+")} END`);
+        add(`ref_${p}_del`, `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${move("OLD", "-")} END`);
+        add(
+          `ref_${p}_upd`,
+          `CREATE TRIGGER $N AFTER UPDATE OF ${q(s.of)}, ${q(s.ref)} ON ${T} BEGIN ${move("OLD", "-")} ${move("NEW", "+")} END`,
+        );
+      }
 
   // Summe: the stored total always equals the exact integer sum of its list.
   const sums = t.fields.filter((f): f is Extract<Field, { type: "sum" }> => f.type === "sum");
@@ -171,7 +222,7 @@ export function tableTriggers(t: Table): { name: string; sql: string }[] {
     const negated = rev.negate.map((f) => `NEW.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = NEW.reverses_id)`).join(" OR ");
     add(
       "reversal",
-      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = NEW.reverses_id) IS NOT 'final' OR (SELECT kind FROM ${T} WHERE id = NEW.reverses_id) IS NOT 'invoice' OR ${negated}) BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = NEW.reverses_id) IS NOT 'final' OR (SELECT reverses_id FROM ${T} WHERE id = NEW.reverses_id) IS NOT NULL OR ${negated}) BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
     );
     add(
       "reversal_upd",
@@ -180,7 +231,7 @@ export function tableTriggers(t: Table): { name: string; sql: string }[] {
   }
 
   // Append-only audit with full before/after images, in the same transaction.
-  const cols = [...systemColumns, ...t.fields.map((f) => f.name), ...(fin ? finaliseColumns : [])];
+  const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
   const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
     `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) VALUES (${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
@@ -215,6 +266,24 @@ function searchExpr(t: Table): ((row: string) => string) | null {
     ].join(", ")})`;
 }
 
+/** Columns that exist in the table, in order. */
+export function storedColumns(t: Table): string[] {
+  return [...systemColumns, ...t.fields.filter((f) => stored(t, f)).map((f) => f.name), ...(t.rules.finalise ? finaliseColumns : [])];
+}
+
+/** An index for every reference (lookups and sums over references stay fast) and side tables for Summe über Verweis. */
+export function tableSupport(t: Table): string[] {
+  const out = t.fields
+    .filter((f) => f.type === "reference")
+    .map((f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_ref`)} ON ${q(t.name)} (${q(f.name)})`);
+  const refsums = t.fields.filter((f) => f.type === "refsum");
+  if (refsums.length)
+    out.push(
+      `CREATE TABLE ${q(`grids_sums_${t.name}`)} (id INTEGER PRIMARY KEY, ${refsums.map((f) => `${q(f.name)} INTEGER NOT NULL DEFAULT 0`).join(", ")}) STRICT`,
+    );
+  return out;
+}
+
 export function searchDdl(t: Table): string | null {
   return searchExpr(t)
     ? `CREATE VIRTUAL TABLE ${q(`${t.name}_search`)} USING fts5(body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2')`
@@ -224,7 +293,7 @@ export function searchDdl(t: Table): string | null {
 /** Full bootstrap for a new base: metadata tables, user tables, sequences, triggers, FTS. */
 export function bootstrap(schema: BaseSchema): Statement[] {
   const s: Statement[] = metaTables.map((sql) => ({ sql }));
-  for (const t of schema.tables) s.push({ sql: tableDdl(t) });
+  for (const t of schema.tables) s.push({ sql: tableDdl(t) }, ...tableSupport(t).map((sql) => ({ sql })));
   for (const t of schema.tables) {
     const fts = searchDdl(t);
     if (fts) s.push({ sql: fts });
@@ -235,7 +304,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
         params: [`${t.name}.${f.name}`, f.prefix, f.width],
       });
     }
-    for (const tr of tableTriggers(t)) s.push({ sql: tr.sql });
+    for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
   return s;
