@@ -185,10 +185,7 @@ export function codeOperationCommands(locale?: string) {
     }),
     ...(["pause", "resume"] as const).map((name) =>
       command(name, {
-        summary:
-          name === "pause"
-            ? t("Pause new runs", "Neue Läufe pausieren")
-            : t("Resume the active approved version", "Aktive freigegebene Version fortsetzen"),
+        summary: name === "pause" ? t("Pause automations", "Automationen pausieren") : t("Resume automations", "Automationen fortsetzen"),
         args: projectArg,
         flags: { yes: confirmFlag() },
         async run({ ctx, args, flags }) {
@@ -197,7 +194,10 @@ export function codeOperationCommands(locale?: string) {
           if (!flags.yes) throw new Error("--yes is required.");
           const { config } = await loadCodeProject(args.project);
           const data = await request(ctx, name, { codeId: config.codeId });
-          if (!printStructured(ctx, data)) ctx.print(`${config.codeId} · ${data.state}`);
+          if (!printStructured(ctx, data))
+            ctx.print(
+              `${config.codeId} · ${name === "pause" ? t("Automations paused", "Automationen pausiert") : t("Automations resumed", "Automationen fortgesetzt")}`,
+            );
         },
       }),
     ),

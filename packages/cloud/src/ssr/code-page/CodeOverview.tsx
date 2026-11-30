@@ -8,7 +8,7 @@ import { RunNow } from "./CodeLaunch";
 import { type CodeLive, CodeLiveStrip, EffectRows } from "./CodeLiveStrip";
 import { CodeVersionApproval } from "./CodeVersionApproval";
 import type { CodePageAutomation, CodePageData, CodePageReady } from "./data";
-import { opensPage, routeHref, routeTitle, timing } from "./launch";
+import { opensPage, pagesReachable, routeHref, routeTitle, timing } from "./launch";
 import { Island, iconClass, ModelMark, type PageText, personal, Row, runStatus, Status, sentence, splitRow, withQuery } from "./page-kit";
 import type { CodeRunAction } from "./run-action";
 
@@ -437,7 +437,7 @@ function Pages(props: { state: CodePageReady; text: PageText }) {
                 }
                 trail={
                   <>
-                    <Show when={opensPage(automation) && props.state.code.state === "active"}>
+                    <Show when={opensPage(automation) && pagesReachable(props.state)}>
                       <ButtonLink size="sm" variant="ghost" href={automation.pageLink!.href}>
                         <i class="ti ti-browser" aria-hidden="true" />
                         {t().launchOpen}
@@ -465,7 +465,7 @@ function Pages(props: { state: CodePageReady; text: PageText }) {
             )}
           </For>
         </ul>
-        <Show when={props.state.code.state === "paused"}>
+        <Show when={props.state.code.state === "paused" && !pagesReachable(props.state)}>
           <p class="cloud-code__foot">{t().pagesPaused}</p>
         </Show>
       </Island>

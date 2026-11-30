@@ -2,6 +2,7 @@ import { DotStrip, type DotStripTone } from "@k2b/ui";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { CodeActivityReadModel } from "../../contracts/code-read-model";
 import type { CodePageData, CodePageReady, CodePageRun } from "./data";
+import { pagesReachable } from "./launch";
 import { iconClass, type PageText, runStatus, Status, withQuery } from "./page-kit";
 import { recentResultKey } from "./recent-names";
 
@@ -218,7 +219,7 @@ export function CodeLiveStrip(props: {
         showAll
         activeRun={active()}
         caption={
-          paused()
+          paused() && !pagesReachable(props.state)
             ? t().stripPausedCaption({ count: Math.min(props.live.runs().length, CODE_STRIP_RUNS) })
             : stripCaption(props.live, props.text)
         }

@@ -17,7 +17,7 @@ import { CodeSourceTab } from "./CodeSourceTab";
 import { CodeVersions } from "./CodeVersions";
 import { followCodeRuns } from "./code-live";
 import { type CodePageData, type CodePageInvoke, type CodePageReady, coreQuery, RunListSchema } from "./data";
-import { launchPages, runnable } from "./launch";
+import { launchPages, pagesReachable, runnable } from "./launch";
 import type { CodePageMessages } from "./messages";
 import { Island, type PageText, personal, Row, type Tone, usePageText, withQuery } from "./page-kit";
 import { nameRecentResults, recentResultKey } from "./recent-names";
@@ -180,14 +180,15 @@ const bigState = (
 ): { tone: Tone; icon: string; label: string } => {
   if (state.code.pauseReason === "revoked" || state.active?.status === "revoked")
     return { tone: "danger", icon: "ti ti-shield-x", label: t.approvalRevoked };
-  if (state.code.state === "paused") return { tone: "warn", icon: "ti ti-player-pause", label: t.statePaused };
+  if (state.code.state === "paused")
+    return { tone: "warn", icon: "ti ti-player-pause", label: state.code.pauseReason === "manual" ? t.automationsPaused : t.statePaused };
   if (state.code.state === "deleting") return { tone: "muted", icon: "ti ti-trash", label: t.stateDeleting };
   if (state.code.state !== "active" || !state.active) return { tone: "muted", icon: "ti ti-circle-dashed", label: t.stateOff };
   // A failed run, or a chat that personal Code writes to but no longer has: it writes nothing until its owner acts.
   // Someone who cannot choose a chat is not needed for it.
   if (last?.state === "failed" || (missingCodeChat(state) && state.chatBinding?.canChange))
     return { tone: "danger", icon: "ti ti-alert-circle", label: t.stateNeedsYou };
-  return { tone: "ok", icon: "ti ti-circle-check", label: t.stateOn };
+  return { tone: "ok", icon: "ti ti-circle-check", label: t.automationsRunning({ version: state.active.number }) };
 };
 
 /**
@@ -402,6 +403,7 @@ function ReadyPage(props: {
     const active = pageState().active;
     const code = pageState().code;
     if (revoked()) return replacementReady() ? t().revokedReplacementDescription : t().revokedDescription;
+    if (paused() && code.pauseReason === "manual" && code.pausedAt) return t().manualPauseNotice({ date: props.text.date(code.pausedAt) });
     if (paused())
       return code.pausedBy?.name &&
         code.pausedAt &&
@@ -422,7 +424,7 @@ function ReadyPage(props: {
   const needsNewVersion = () => revoked() && !replacementReady();
   const needsYou = () => state().tone === "danger";
   const hasLaunch = () =>
-    pageState().code.state === "active" &&
+    pagesReachable(pageState()) &&
     pageState().automations !== null &&
     !!pageState().active &&
     (launchPages(pageState()).length > 0 || runnable(pageState()).length > 0);
@@ -510,7 +512,7 @@ function ReadyPage(props: {
             </Dropdown.Trigger>
           </Dropdown.Root>
         </div>
-        <Show when={paused() && !editor() && launchPages(pageState()).length}>
+        <Show when={paused() && !pagesReachable(pageState()) && !editor() && launchPages(pageState()).length}>
           <p class="cloud-code__paused-reason">{t().pagesPaused}</p>
         </Show>
       </header>

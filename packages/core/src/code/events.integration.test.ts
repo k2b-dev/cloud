@@ -48,6 +48,7 @@ import * as ownerChecks from "./owner-check";
 import { claimCodeRuns, codeRunnerLease, completeCodeRun, reconcileCodeRuns, startCodeRun } from "./scheduling";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode } from "./store";
+import { setCodePaused } from "./versions";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const owner = id(1),
@@ -386,7 +387,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     await sql.begin(async (db) => {
       await db`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
       await cancelResourceEventSubscriptions(db, CODE_EVENT_CONSUMER, codeId);
-      await db`UPDATE code.codes SET state='paused' WHERE id=${codeId}`;
+      await db`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
     });
     for (const claim of claims) await broker.deliver(claim);
     const pauseTime = time;
@@ -417,6 +418,38 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     expect(
       await admitCodeEvent(binding, envelope, { subscriptionId, eventId: envelope.id, attempt: 1, signal: new AbortController().signal }),
     ).toEqual({ cancelled: true });
+  });
+  test("manual pause cancels event subscriptions and resume subscribes only to future events", async () => {
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    try {
+      const previousBinding = binding;
+      await setCodePaused(codeId, true, editor);
+      expect(await sql`SELECT id FROM events.app_subscriptions WHERE state='active' AND resource_binding->>'key'=${codeId}`).toHaveLength(
+        0,
+      );
+      const duringPause = await publish(91);
+      await broker.work();
+      expect(await runs()).toHaveLength(0);
+      await setCodePaused(codeId, false, editor);
+      const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
+      WHERE state='active' AND resource_binding->>'key'=${codeId}`;
+      expect(subscription!.resource_binding.revision).not.toBe(previousBinding.revision);
+      await broker.accept(duringPause, ++sequence);
+      await broker.work();
+      expect(await runs()).toHaveLength(0);
+      const [clock] = await sql<
+        { cutoff: string }[]
+      >`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff`;
+      time = clock!.cutoff;
+      await publish(92);
+      await broker.work();
+      expect(await runs()).toHaveLength(1);
+    } finally {
+      resource.mockRestore();
+    }
   });
   test("owner deletion cancels an already claimed event before any run is admitted", async () => {
     await publish(26);

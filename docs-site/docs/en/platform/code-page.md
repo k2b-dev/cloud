@@ -29,9 +29,10 @@ their type ("a space you cannot see").
   automation starts directly; several open a menu with their titles and timing.
   Menus become a sheet on phones. **Change with <panel>** is secondary unless
   the Code needs attention or has no launch action. A waiting version keeps the
-  launch action secondary. Paused editors get **Resume**; readers get a
-  focusable disabled Open action with the reason. The **…** menu offers pause
-  or resume, **Copy handle**, **Copy link** and, for editors, **Get the source
+  launch action secondary. Paused editors get **Resume automations**. A manual automation pause
+  keeps **Open** and page links available; a policy pause or revoked version
+  keeps them unavailable. The **…** menu offers **Pause automations**
+  or **Resume automations**, **Copy handle**, **Copy link** and, for editors, **Get the source
   locally**, which shows the `cld code pull` command.
 - **Tabs** in one row: Overview, Runs, Secrets (editors), Versions and Code
   (editors). The tab is in the address (`?tab=`), so reload and back return to
@@ -124,7 +125,8 @@ when reading manifest content (null otherwise). The Code page uses that result
 for its head and overview, without repeating eligibility or home selection in
 the browser. Handoffs may project a submitted version, but only offer Open after
 that version is active and the Code is enabled. Waiting versions do not expose
-Open yet. Paused pages explain why Open is unavailable.
+Open yet. On the Code page, a manual automation pause keeps page links available;
+policy pauses and revoked versions explain why Open is unavailable.
 
 **Run now** stays available in **When it runs** and shares its pending state
 with the head. A pending menu start disables only its own entry, which says

@@ -489,6 +489,30 @@ databaseSuite()("personal Code chat binding", () => {
     expect(await codeChatMissing(item.id)).toBe(true);
   });
 
+  test("a manually paused route keeps its bound chat; automation and policy pauses stay fenced", async () => {
+    const destination = await chat("Paused433");
+    const item = await code("Paused route", destination);
+    const run = await personalRun(item.id);
+    await sql`UPDATE code.runs SET trigger='path' WHERE code_id=${item.id}`;
+    const meter = await meterSql();
+    try {
+      for (const reason of ["manual", "policy_changed", "revoked"] as const) {
+        await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${item.id}`;
+        const statements = await meter.during(async () => {
+          expect((await resolveCodeChatDestination(run, sql)).ok).toBe(reason === "manual");
+        });
+        expect(statements).toHaveLength(reason === "manual" ? 4 : 1);
+      }
+      await sql`UPDATE code.codes SET pause_reason='manual' WHERE id=${item.id}`;
+      for (const trigger of ["schedule", "event", "manual"] as const) {
+        await sql`UPDATE code.runs SET trigger=${trigger} WHERE code_id=${item.id}`;
+        expect(await resolveCodeChatDestination(run, sql)).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
   test("the Send resolver refuses archived bindings and foreign callers", async () => {
     const destination = await chat("Bridge433");
     const item = await code("Send failure", destination);

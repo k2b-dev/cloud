@@ -7,6 +7,12 @@ import { describeCodeTiming } from "./schedule";
 export const opensPage = (automation: CodePageAutomation): boolean => !automation.isNew && !!automation.pageLink;
 export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
+/** Route availability is independent of a manual automation pause. Revocation always closes pages. */
+export const pagesReachable = (state: CodePageReady): boolean =>
+  !!state.active &&
+  state.active.status !== "revoked" &&
+  (state.code.state === "active" || (state.code.state === "paused" && state.code.pauseReason === "manual"));
+
 export const runnable = (state: CodePageReady) =>
   state.permission === "editor" && state.code.state === "active" && !!state.active
     ? (state.automations ?? []).filter((item) => !item.isNew && (item.kind === "schedule" || item.kind === "manual"))

@@ -11,6 +11,7 @@ import {
   isCodePageMember,
   readCodeOwner,
 } from "./access";
+import { codeAllowsTrigger } from "./admission";
 import type { Code } from "./contracts";
 import type { CodePageAdmission } from "./page-admission";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance } from "./page-provenance-contracts";
@@ -74,7 +75,7 @@ export async function readCodePageProvenance(input: {
   if (!admission.member || !authority) return VISITOR;
   const context: CodeContext = { authority, locale: input.locale, signal: input.signal };
   const code = await findCode(input.codeId);
-  if (!code || code.state !== "active" || code.activeVersionId !== admission.version.versionId) throw new CodePageChangedError();
+  if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== admission.version.versionId) throw new CodePageChangedError();
   // One owner read per card: the permission check and the "Gehört zu" row ask the same provider.
   let ownerRead: ReturnType<typeof readCodeOwner> | undefined;
   const readOwner = () => {
