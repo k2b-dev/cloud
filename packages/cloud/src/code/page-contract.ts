@@ -9,28 +9,26 @@ const TITLE_MAX = 200;
 
 /**
  * The frame's sandbox. Scripts run, but in an opaque origin: no Cloud cookie, storage or DOM, and no popup or
- * navigation of the Cloud window. `allow-forms` only lets a form fire its submit event, so the kit can send it
- * through the bridge; the frame's policy (`form-action 'none'`) stops the browser from sending it itself.
+ * navigation of the Cloud window. `allow-forms` only lets a form fire its submit event, so Cloud can send it to the
+ * page's own route; the frame's policy (`form-action 'none'`) stops the browser from sending it itself.
+ * `allow-modals` keeps `alert`, `confirm` and `prompt` working as on any web page; the browser draws them.
  */
-export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms";
+export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms allow-modals";
 
-/**
- * The kit Cloud loads into a page's frame: its stylesheet, the `@k2b/stdlib` modules the page may import, and the
- * chart drawing `cloud.chart` loads on first use, all as absolute URLs below `<origin>/public/code-kit/`.
- */
-export type CodeFrameKit = { origin: string; css: string; stdlib: string; finance: string; chart: string };
+/** The kit Cloud loads into a page's frame, an optional stylesheet, as an absolute URL below `<origin>/public/code-kit/`. */
+export type CodeFrameKit = { origin: string; css: string };
 const KIT_PATH = "/public/code-kit/";
 
 /**
  * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
- * the page itself and, with the kit, Cloud's kit files and typeface, so data enters and leaves only through the
+ * the page itself and, with the kit, Cloud's kit stylesheet and typeface, so data enters and leaves only through the
  * bridge of the Cloud page around it.
  */
 export function codeFramePolicy(origin: string | null): string {
   const kit = origin ? ` ${origin}${KIT_PATH}` : "";
   return [
     "default-src 'none'",
-    `script-src 'unsafe-inline'${kit}`,
+    "script-src 'unsafe-inline'",
     `style-src 'unsafe-inline'${kit}${origin ? ` ${origin}/public/fonts.css` : ""}`,
     "img-src data: blob:",
     `font-src data:${origin ? ` ${origin}/public/fonts/` : ""}`,
@@ -48,21 +46,22 @@ export function codeFramePolicy(origin: string | null): string {
 export const CODE_FRAME_POLICY = codeFramePolicy(null);
 
 /**
- * The policy of the Cloud page that hosts the frame. `frame-src` also governs where the frame may navigate itself,
- * which no policy inside the frame can stop, and a blocked navigation never sends its request. So it names only the
- * route prefixes of Cloud's own frames on that page, the side panel's apps, below the public origin, and never a Code
- * route: the frame can neither reach another site nor carry data to another Code. Without such frames it is `'none'`;
- * the `srcdoc` frame itself loads under any `frame-src`.
+ * The policy of the wrapper the frame sits in. A frame's own navigations are governed by the `frame-src` of the
+ * document that embeds it, and a blocked navigation never sends its request; no policy inside the frame could stop
+ * them. So the frame sits in a wrapper of its own, a `srcdoc` document of the Cloud origin without any script, whose
+ * policy lets no frame load anything: the frame can neither reach another site nor carry data to another page of the
+ * Cloud, and the Cloud page's own frames, such as the side panel, stay outside this boundary. A `srcdoc` frame loads
+ * under any `frame-src`. Only `frame-src` is set, because the frame inherits the wrapper's policy.
  */
-export function codePageHostPolicy(origin: string, framePrefixes: readonly string[]): string {
-  const sources = [
-    ...new Set(
-      framePrefixes
-        .filter((prefix) => /^(?:\/[A-Za-z0-9_.~-]+)+\/?$/.test(prefix) && prefix !== "/code" && !prefix.startsWith("/code/"))
-        .map((prefix) => `${origin}${prefix.replace(/\/+$/, "")}/`),
-    ),
-  ];
-  return `frame-src ${sources.length ? sources.join(" ") : "'none'"}`;
+export const CODE_FRAME_WRAPPER_POLICY = "frame-src 'none'";
+
+/** The wrapper document around the frame: no script, no styles but its own, and the frame filling it. */
+export function codeFrameWrapper(document: string, title: string): string {
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CODE_FRAME_WRAPPER_POLICY}">` +
+    `<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>` +
+    `</head><body><iframe sandbox="${CODE_FRAME_SANDBOX}" referrerpolicy="no-referrer" title="${attribute(title)}" srcdoc="${attribute(document)}"></iframe></body></html>`
+  );
 }
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -73,6 +72,8 @@ const decode = (text: string) =>
     return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;
   });
 
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+
 /** The page's own `<title>`, as the Cloud draws it outside the frame; null when the page names none. */
 export function codePageTitle(body: string): string | null {
   const match = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(body);
@@ -80,13 +81,11 @@ export function codePageTitle(body: string): string | null {
   return title ? [...title].slice(0, TITLE_MAX).join("") : null;
 }
 
-const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 /** A kit only with URLs below its origin's kit path: a wrong setting loads nothing rather than something else. */
 const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null => {
   if (!kit || !URL.canParse(kit.origin) || new URL(kit.origin).origin !== kit.origin || !/^https?:$/.test(new URL(kit.origin).protocol))
     return null;
-  const files = [kit.css, kit.stdlib, kit.finance, kit.chart];
-  return files.every((file) => file.startsWith(`${kit.origin}${KIT_PATH}`) && URL.canParse(file)) ? kit : null;
+  return kit.css.startsWith(`${kit.origin}${KIT_PATH}`) && URL.canParse(kit.css) ? kit : null;
 };
 
 /**
@@ -96,17 +95,12 @@ const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null =
 export function codeFrameDocument(input: { body: string; locale: string; theme: "light" | "dark"; kit?: CodeFrameKit | null }): string {
   const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
   const kit = checkedKit(input.kit);
-  const imports = kit
-    ? JSON.stringify({ imports: { "@k2b/stdlib": kit.stdlib, "@k2b/stdlib/finance": kit.finance } }).replaceAll("<", "\\u003c")
-    : "";
   return (
-    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"` +
-    `${kit ? ` data-kit-chart="${attribute(kit.chart)}"` : ""}><head>` +
+    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null)}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
     (kit
-      ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">` +
-        `<script type="importmap">${imports}</script>`
+      ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">`
       : "") +
     `<script>${CODE_FRAME_CLIENT}</script></head><body>${input.body}</body></html>`
   );

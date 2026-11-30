@@ -56,6 +56,8 @@ export type CodeContext<Variables extends object = {}> = {
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
   redirect(location: string, status?: number): Response;
+  /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
+  file(body: string | Uint8Array | ArrayBuffer, options: { name: string; type?: string }): Response;
 };
 declare const __codeHtml: unique symbol;
 /**

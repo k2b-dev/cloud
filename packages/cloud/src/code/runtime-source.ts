@@ -274,6 +274,16 @@ const __codeSdk = Object.freeze({
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
+        file: (body, options = {}) => {
+          const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
+          const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
+          const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          if (!bytes) throw new CodeError("code_file_body", 500, "c.file takes text, a Uint8Array or an ArrayBuffer.");
+          if (bytes.byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          return output({ kind: "file", status: 200, name, type, body: btoa(binary) });
+        },
       };
       const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));

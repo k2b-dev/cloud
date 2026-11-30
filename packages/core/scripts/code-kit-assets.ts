@@ -1,15 +1,14 @@
 /**
- * The kit of Code pages, served below `/public/code-kit/` to their sandboxed frames: the v2 tokens with the kit's
- * classes (`kit.css`), the pure functions of `@k2b/stdlib` and `@k2b/stdlib/finance` as ES modules, and the chart
- * drawing `cloud.chart` loads on first use. File names carry their content hash, so a frame caches each for good;
- * `manifest.json` names the current files for hosting. Run by build-extras.ts and dev-extras.ts.
+ * The kit of Code pages, served below `/public/code-kit/` to their sandboxed frames: an optional stylesheet of the v2
+ * tokens with the kit's classes (`kit.css`). Its file name carries its content hash, so a frame caches it for good;
+ * `manifest.json` names the current file for hosting. Run by build-extras.ts and dev-extras.ts.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type CodeKitManifest = { css: string; stdlib: string; finance: string; chart: string };
+export type CodeKitManifest = { css: string };
 
 const declarations = (block: string) =>
   [...block.matchAll(/^\s*(--k2-[a-z0-9-]+):\s*([^;]+);/gm)].map((m) => `${m[1]}:${m[2]!.trim()};`).join("");
@@ -47,29 +46,15 @@ const hashed = async (directory: string, name: string, text: string) => {
   await writeFile(resolve(directory, file), text);
   return file;
 };
-const bundle = async (entry: string) => {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "esm", minify: true, conditions: ["browser"] });
-  if (!built.success) throw new AggregateError(built.logs, `Could not build ${entry}`);
-  const output = built.outputs.find((item) => item.kind === "entry-point");
-  if (!output) throw new Error(`No entry point built for ${entry}`);
-  return output.text();
-};
-
 export async function buildCodeKitAssets(publicDir: string): Promise<CodeKitManifest> {
   const directory = resolve(publicDir, "code-kit");
   await rm(directory, { recursive: true, force: true });
   await mkdir(directory, { recursive: true });
   const ui = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/package.json")));
-  const stdlib = dirname(fileURLToPath(import.meta.resolve("@k2b/stdlib/package.json")));
   const css =
     codeKitTokens(await readFile(resolve(ui, "src/v2/v2.css"), "utf8")) +
     (await readFile(resolve(import.meta.dir, "../src/code/kit.port.css"), "utf8"));
-  const manifest: CodeKitManifest = {
-    css: await hashed(directory, "kit.css", css),
-    stdlib: await hashed(directory, "stdlib.js", await bundle(resolve(stdlib, "src/index.ts"))),
-    finance: await hashed(directory, "stdlib-finance.js", await bundle(resolve(stdlib, "src/finance/index.ts"))),
-    chart: await hashed(directory, "chart.js", await bundle(resolve(import.meta.dir, "../src/code/kit-chart.ts"))),
-  };
+  const manifest: CodeKitManifest = { css: await hashed(directory, "kit.css", css) };
   await writeFile(resolve(directory, "manifest.json"), JSON.stringify(manifest));
   return manifest;
 }

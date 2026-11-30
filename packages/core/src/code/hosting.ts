@@ -3,7 +3,6 @@ import {
   CodeRouteRequestSchema,
   codeFrameDocument,
   codeOwnPath,
-  codePageHostPolicy,
   codePageTitle,
   matchCodeRoute,
 } from "@k2b/cloud/code";
@@ -11,7 +10,6 @@ import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
-import { getRuntimeContext } from "@k2b/cloud/ssr";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
@@ -61,6 +59,11 @@ export async function readCodeRequestBody(request: Request, maxBytes: number, si
     reader.releaseLock();
   }
 }
+/** A file's media type as Code named it, or a plain byte stream when it is no media type at all. */
+const codeFileType = (type: string) =>
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*(?:;\s*charset=[a-z0-9_-]+)?$/i.test(type) ? type : "application/octet-stream";
+const escapeText = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 const unavailableMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -106,14 +109,7 @@ const noAccessPage = (c: Context) => {
   return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess });
 };
 
-/** The routes of the apps that may show the side panel on this page; none without a runtime context. */
-const panelAppRoutes = (c: Context): string[] => {
-  try {
-    return getRuntimeContext(c).apps.flatMap((app) => (app.panel ? app.routes : []));
-  } catch {
-    return [];
-  }
-};
+/** The public Cloud origin (`app.url`), which names the kit's files. */
 const cloudOrigin = async () => publicCloudOrigin(await coreSettings.get<string>("app.url"));
 
 export function createCodeHostingRoutes(
@@ -229,6 +225,35 @@ export function createCodeHostingRoutes(
         });
         if (reads === "forbidden")
           return isCodePageNavigation(c) ? await noAccessPage(c) : c.json({ code: "code_page_access_denied" }, 403);
+        const marker = c.req.header("X-Code-Page");
+        // A file is always a download, never a document of the Cloud origin, whoever asks for it.
+        if (response.kind === "file")
+          return c.newResponse(c.req.method === "HEAD" ? null : Buffer.from(response.body, "base64"), 200, {
+            "Content-Type": codeFileType(response.type),
+            "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(response.name)}`,
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+          });
+        // A page's own fetch reads a page's HTML as text, never as a document of the Cloud origin.
+        if (response.kind === "html" && marker === "raw")
+          return c.newResponse(c.req.method === "HEAD" ? null : response.body, 200, {
+            "Content-Type": "text/plain; charset=utf-8",
+            "X-Code-Answer": "html",
+          });
+        // A link or a form answered with data: the frame shows it as text, as a browser would.
+        if ((response.kind === "json" || response.kind === "text") && marker === "frame")
+          return c.json(
+            {
+              document: codeFrameDocument({
+                body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
+                locale: getLocale(c),
+                theme: readThemeFromCookieHeader(c.req.header("Cookie")),
+              }),
+              title: c.get("settings")?.app?.name || "Cloud",
+              csrf,
+            },
+            200,
+            { "X-Code-Page": "frame" },
+          );
         if (response.kind === "html") {
           const cloudName = c.get("settings")?.app?.name || "Cloud";
           const theme = readThemeFromCookieHeader(c.req.header("Cookie"));
@@ -250,10 +275,6 @@ export function createCodeHostingRoutes(
             path,
             cloudName,
           };
-          // The page runs only inside the frame: never as a document of the Cloud origin, and never navigating away.
-          // Cloud's own frames on this page are the side panel's apps; their routes are the only places it may load.
-          const panelRoutes = panelAppRoutes(c);
-          c.header("Content-Security-Policy", codePageHostPolicy(origin, panelRoutes));
           const page = { document, title, codeId, csrf, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);
