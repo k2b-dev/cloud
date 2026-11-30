@@ -1240,15 +1240,15 @@ describe("Assistant on v2", () => {
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
         // Clearing the search is debounced. Wait for its rendered result before changing views.
-        await page.waitForFunction(() => document.querySelectorAll("dialog[open] .gc-r").length === 20);
+        await dialog.locator(".gc-r").nth(19).waitFor();
+        expect(await dialog.locator(".gc-r").count()).toBe(20);
         await settled(page);
         const archive = views.getByRole("button", { name: /^Archiv/ });
         await archive.click();
-        await page.waitForFunction(() =>
-          [...document.querySelectorAll('dialog[open] nav[aria-label="Welche Chats"] button')].some(
-            (button) => button.textContent?.startsWith("Archiv") && button.getAttribute("aria-current") === "page",
-          ),
-        );
+        await views
+          .locator('button[aria-current="page"]')
+          .filter({ hasText: /^Archiv/ })
+          .waitFor();
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
         await settled(page);
         await shoot(page, `${view.name}-all-chats-archived`);
