@@ -337,7 +337,7 @@ dates.zonedDateTimeToInstant(input: string, timeZone: string, options?: { disamb
 dates.instantToZonedInput(input: string | Date, timeZone: string): string       // "YYYY-MM-DDTHH:mm"
 dates.formatDate(input: string | Date, ctx?: DateContext & { style?: "numeric" }): string              // "Mar 5, 2025"
 dates.formatDateTime(input: string | Date, ctx?: DateContext): string          // "Mar 5, 2025, 13:53"
-dates.formatDateTimeRelative(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
+dates.formatDateTimeRelative(input: string | Date, ctx?: DateContext & { base?: string | Date; style?: "long" | "short" }): string
 dates.formatDateRelative(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
 dates.formatTimeSpan(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
 dates.formatDuration(from: string | Date, to: string | Date, ctx?: DateContext): string  // "2 hours, 15 minutes"
@@ -355,6 +355,7 @@ dates.formatDate("2025-03-05T13:53:00Z");          // "Mar 5, 2025"
 dates.formatDateTime("2025-03-05T13:53:00Z");       // "Mar 5, 2025, 13:53"
 dates.formatDateTime("2025-03-05T23:30:00Z", { timeZone: "Europe/Berlin" }); // "Mar 6, 2025, 00:30"
 dates.formatDateTimeRelative(new Date());            // "now" (Intl.RelativeTimeFormat, ctx.locale, default "en")
+dates.formatDateTimeRelative(t, { style: "short", timeZone: "Europe/Berlin" }); // "8 min. ago", "Yesterday, 16:20"
 dates.formatDateRelative(new Date());                // "14:30" (UTC default)
 dates.formatDuration("2025-01-01", "2025-01-02T03:30:00Z"); // "1 day, 3 hours"
 dates.formatDuration(a, b, { locale: "de" });        // "2 Stunden, 30 Minuten" (Intl unit style)
@@ -432,6 +433,14 @@ such as Christmas Eve and New Year's Eve.
 - < 48h: "yesterday" (localized via Intl.RelativeTimeFormat)
 - < 7d: weekday name ("Mon")
 - >= 7d or future: falls back to formatDate
+
+`style: "short"` (for a quiet line under an activity or a feed entry) reads the
+calendar days of `ctx.timeZone` (UTC default) and leads with a capital:
+- today, < 1min: "Now" / "Jetzt"
+- today: the locale's short words, "8 min. ago" / "Vor 8 Min.", "2 hr. ago" / "Vor 2 Std."
+- yesterday (calendar day, even if < 24h ago): "Yesterday, 16:20" / "Gestern, 16:20"
+- 2–6 days: weekday and time, "Thu, 11:05" / "Do, 11:05"
+- older or future: formatDate
 
 ---
 

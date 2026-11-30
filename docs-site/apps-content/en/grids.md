@@ -24,6 +24,10 @@ Open the base name in the sidebar or phone menu to switch bases. Signed-in
 users can choose **New base** to create and open a blank base; **All bases**
 opens the overview. Use the overview to start from a template.
 
+A base can have its own sign: an icon and a colour, chosen in the base's
+settings the same way as a table's. Without one, the base shows the Grids sign
+in the app's colour.
+
 ## Discuss a base or record
 
 Open Chat in the panel beside a base to discuss that base. Opening a record's
