@@ -839,6 +839,12 @@ export type StatusRowProps = {
    */
   lead: string;
   /**
+   * The state of what the statement sums up, such as all sources up to date or two that fail: its sign before the lead
+   * in its colour, a check for ok, a circle with "!" for waiting, a triangle for wrong. The lead says it in words; the
+   * sign repeats it at a glance, so it is not read twice.
+   */
+  status?: Status;
+  /**
    * The results refresh in place, such as after a filter changed: `true` shows a quiet turning mark after the lead
    * while the old entries stay, and assistive technology hears "Wird geladen…". Pass `false` while nothing loads, so
    * the mark's place of 16 px stays and nothing moves when it comes and goes; leave it out where the row never
@@ -849,8 +855,8 @@ export type StatusRowProps = {
    * Key figures after the lead. They share the room before the filters with the lead, each up to its own width:
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
    * width and the lead is cut with "…"; where both are long the lead keeps 40 % (60 % in a row below 600 px) and the
-   * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone they
-   * go. Put what must stay in `lead`.
+   * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone too: they
+   * stay in the row's one line where they fit (the row keeps its 52 px). Put what must stay in `lead`.
    */
   facts?: readonly StatusFact[];
   /**
@@ -885,6 +891,9 @@ export type StatusRowProps = {
  */
 const holdsContent = (resolved: ChildrenReturn) =>
   resolved.toArray().some((child) => child != null && typeof child !== "boolean" && child !== "");
+
+/** The sign of a status row's state; the same as a tile's figure brings. */
+const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
 
@@ -928,6 +937,13 @@ export const StatusRow = (props: StatusRowProps) => {
             <div class="k2-bar-start">
               <Show when={props.select}>
                 {(select) => <MarkCheck label={select().label} checked={select().checked} onChange={select().onChange} />}
+              </Show>
+              <Show when={props.status}>
+                {(status) => (
+                  <span class="k2-status-sign" data-status={status()}>
+                    <Icon name={statusSign[status()]} />
+                  </span>
+                )}
               </Show>
               {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
               <span class="k2-status-lead" title={props.lead}>
