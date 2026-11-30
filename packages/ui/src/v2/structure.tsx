@@ -1,4 +1,4 @@
-import { createSignal, For, type JSX, children as resolveChildren, Show } from "solid-js";
+import { createContext, createSignal, For, type JSX, children as resolveChildren, Show, useContext } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useDisclosure } from "./behavior/files";
 import { Button } from "./button";
@@ -25,6 +25,12 @@ const HeadActions = (props: { actions?: TwoActions }) => (
     )}
   </For>
 );
+
+/**
+ * The level of a `Section`'s heading: 2 on a page, under its one `h1` (a record's name, an error's code); 3 in an
+ * overlay, whose own title is the `h2`. An overlay provides it for what it holds.
+ */
+export const SectionLevel = createContext<2 | 3>(2);
 
 export type SectionProps = {
   /** The symbol of the section. With `color` it stands on a tinted tile, otherwise plain. */
@@ -76,6 +82,7 @@ export type SectionProps = {
  * server and the first render show it as `open` says.
  */
 export const Section = (props: SectionProps) => {
+  const heading = `h${useContext(SectionLevel)}` as const;
   const summary = resolveChildren(() => props.summary);
   // a section folds only where the caller holds its state; the others stay as they were, without a toggle or a body
   const fold = props.onOpenChange
@@ -106,7 +113,7 @@ export const Section = (props: SectionProps) => {
             </Show>
           )}
         </Show>
-        <h3>{props.title}</h3>
+        <Dynamic component={heading}>{props.title}</Dynamic>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>
         </Show>
