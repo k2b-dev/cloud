@@ -1,0 +1,87 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { axeViolations, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, wide } from "../v2.browser-fixture";
+
+// A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1), in a real browser inside the Cloud shell:
+// the records in their groups with the groups' sums, the order and the filters in the address, a box to select,
+// "N weitere" for the next page, the phone's two-line rows, and the v2 rules and axe at 1440 and 390 px.
+
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const ALLE = "/app/grids/v2/werkstatt/rechnungen?group=zustand";
+/** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
+const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[  ]/g, " ");
+const table = (tab: Page) => tab.locator("table.gv-tbl");
+
+describe("Tabelle", () => {
+  test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, ALLE);
+      try {
+        await shoot(tab, `table-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("groups the records by state with the groups' counts and sums, and pages the rest", async () => {
+    const { context, tab, errors } = await openV2(wide, ALLE);
+    try {
+      const text = await words(table(tab));
+      expect(text).toContain("Nicht finalisiert\t");
+      expect(text).toContain("3 · Netto 1.139,17 €");
+      expect(text).toContain("211 · Brutto 48.312,40 € · Offen 1.284,10 €");
+      expect(text).toContain("RE-2026-00214");
+      expect(text).toContain("Storno zu 00209");
+      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(100);
+      await tab.getByRole("button", { name: "114 weitere" }).click();
+      await settled(tab);
+      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(200);
+      await tab.getByRole("button", { name: "14 weitere" }).click();
+      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(214);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a filter view lives in the address; a box selects a row and the count says so", async () => {
+    const { context, tab, errors } = await openV2(wide, ALLE);
+    try {
+      await tab
+        .getByRole("link", { name: /Nicht finalisiert/ })
+        .first()
+        .click();
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("zustand") === "entwurf");
+      await settled(tab);
+      expect(await table(tab).locator("tbody tr").count()).toBe(3);
+      await tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check();
+      expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
+      await shoot(tab, "table-filtered-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a record opens from its row", async () => {
+    const { context, tab, errors } = await openV2(wide, ALLE);
+    try {
+      expect(
+        await tab
+          .getByRole("link", { name: /Paula Brandt/ })
+          .first()
+          .getAttribute("href"),
+      ).toBe("/app/grids/v2/werkstatt/rechnungen/re-00214");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

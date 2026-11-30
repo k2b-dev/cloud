@@ -1,8 +1,12 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { INVOICE_VIEWS } from "./_fixtures/rechnungen";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import FieldsScreen from "./config/FieldsScreen";
 import { GRIDS_V2_BASE } from "./paths";
+import { invoicePage } from "./table/data";
+import { invoiceQuery } from "./table/query";
+import TableScreen from "./table/TableScreen";
 
 /**
  * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
@@ -17,7 +21,12 @@ const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefine
 render(
   () => (
     <LocaleProvider locale="de">
-      {area === "konfiguration" && config ? (
+      {area === undefined && config && tableId === "rechnungen" ? (
+        (() => {
+          const state = invoiceQuery("de").parse(params).state;
+          return <TableScreen base={WERKSTATT} config={config} views={INVOICE_VIEWS} state={state} page={invoicePage(state)} />;
+        })()
+      ) : area === "konfiguration" && config ? (
         <FieldsScreen base={WERKSTATT} config={config} field={params.get("field") ?? undefined} person={{ ...PEOPLE.anna }} />
       ) : (
         <p>unknown harness address</p>
