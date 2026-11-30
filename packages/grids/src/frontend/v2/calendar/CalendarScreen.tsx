@@ -34,11 +34,11 @@ export type CalendarScreenProps = {
 };
 
 /**
- * A table's view as a calendar (mockup `cloud-dev/grids-v2-neu` v19, part 3, "Werkstatt › Termine"): under
- * `ViewBar` in the frame's head, the week of `@k2b/ui` `Calendar` (approved look v7: tinted entries with a 1 px edge in their colour, opaque and
- * above the hour lines; only the blue now line lies above them) with today, the steps, the week number, the legend of
- * the colours and the kind switch in its toolbar. On the phone the week is a day list. The legend, the kind switch and the day list are the mockup's markup and CSS (`styles/grids-calendar.port.css`,
- * `styles/grids-views.port.css`).
+ * A table's view as a calendar (mockup `cloud-dev/grids-v2-neu` v19, part 3, "Werkstatt › Termine"): under `ViewBar`
+ * in the frame's head, the week of `@k2b/ui` `Calendar` (approved look v7: tinted entries opaque above the hour
+ * lines; only the blue now line lies above them) with today, the steps, the week number, the legend of the colours
+ * and the kind switch in its toolbar. On the phone the week is a day list. The legend, the kind switch and the day list
+ * are the mockup's markup and CSS (`styles/grids-calendar.port.css`, `styles/grids-views.port.css`).
  */
 export default function CalendarScreen(props: CalendarScreenProps) {
   const locale = useLocale();
