@@ -267,6 +267,12 @@ describe("Venue public page editor on v2: reordering", () => {
       [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((item) => item.textContent?.includes(label));
     return { text: menu?.textContent ?? "", entry };
   };
+  /** Closes an open menu and lets its focus work end while the page's globals still stand, before the harness goes. */
+  const closeMenus = async (dom: DomTestHarness) => {
+    (dom.document.activeElement ?? dom.document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    await flush();
+  };
   const unavailable = (entry: HTMLElement | undefined) =>
     entry !== undefined && (entry.getAttribute("aria-disabled") === "true" || entry.hasAttribute("data-disabled"));
 
@@ -286,7 +292,7 @@ describe("Venue public page editor on v2: reordering", () => {
       saving.entry("Delete section")?.click();
       await flush();
       expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
-      dom.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await closeMenus(dom);
       await flush();
 
       finish();
@@ -295,6 +301,7 @@ describe("Venue public page editor on v2: reordering", () => {
       expect(unavailable(saved.entry("Duplicate section"))).toBe(false);
       expect(unavailable(saved.entry("Delete section"))).toBe(false);
     } finally {
+      await closeMenus(dom);
       editor.cleanup();
       dom.cleanup();
     }
@@ -309,6 +316,7 @@ describe("Venue public page editor on v2: reordering", () => {
         const menu = await openSectionMenu(dom, editor.list(), title);
         return { disabled: unavailable(menu.entry("Duplicate section")), text: menu.text };
       } finally {
+        await closeMenus(dom);
         editor.cleanup();
         dom.cleanup();
       }
