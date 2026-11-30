@@ -192,7 +192,8 @@ const measure = async (name: Name, width: number, locale: Locale) => {
     );
     await tab.evaluate(() => document.fonts.ready);
     await settled(tab);
-    const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
+    // the page's own task; the frame around it (its plate) is the frame's, measured by its own tests
+    const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
     const shots = process.env.CLOUD_VISITOR_SHOTS;
     if (shots) {
       mkdirSync(shots, { recursive: true });

@@ -147,7 +147,8 @@ const measure = async (view: View, query: string, options: Options = {}) => {
   const tab = await open(view, query, options);
   try {
     await settled(tab);
-    const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
+    // the page's own task; the frame around it (its plate) is the frame's, measured by its own tests
+    const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
     const shots = process.env.CLOUD_VISITOR_SHOTS;
     if (shots && options.shot) {
       mkdirSync(shots, { recursive: true });
@@ -162,6 +163,7 @@ const measure = async (view: View, query: string, options: Options = {}) => {
       const focused = Array.from(document.querySelectorAll("[autofocus]"));
       return {
         column: box(document.querySelector(".minimal-reception-col")),
+        plate: box(document.querySelector(".minimal-reception-plate")),
         footer: box(document.querySelector("footer")),
         heading: document.querySelector("main h1")?.textContent?.trim(),
         autofocus: focused.map((element) => `${element.tagName.toLowerCase()} ${element.getAttribute("type") ?? "text"}`),
@@ -295,6 +297,8 @@ const venuePolicy = {
 describe("sign-in page in a browser", () => {
   test("is one centred Empfang column at 1440 and on a phone, clean in v2, for every form and language", async () => {
     policy = venuePolicy;
+    // where the plate stands, by width: switching the kind of account or the form never moves it
+    const plates = new Map<number, Set<number>>();
     for (const locale of ["en", "de"] as const) {
       const t = authMessages.resolve([locale]).t;
       for (const [name, query] of Object.entries(forms)) {
@@ -308,7 +312,7 @@ describe("sign-in page in a browser", () => {
           expect(page.unbound, context).toEqual([]);
           const column = page.column!;
           if (view === desktop) {
-            // the form's 360 px column, in the middle of the window (cloud-dev/core-besucherseiten-v2)
+            // the form's 360 px column, centred across, at one fixed start (cloud-dev/core-besucherseiten-v2)
             expect(column.width, context).toBe(360);
             expect(Math.abs(column.left - (view.width - column.right)), context).toBeLessThanOrEqual(1);
             expect(column.top, context).toBeGreaterThanOrEqual(48);
@@ -326,9 +330,11 @@ describe("sign-in page in a browser", () => {
             locale === "de" ? ["Impressum", "Datenschutz", "Nutzungsbedingungen"] : ["Imprint", "Privacy", "Terms"],
           );
           expect(page.footer!.top, context).toBeGreaterThanOrEqual(column.bottom);
+          plates.set(view.width, (plates.get(view.width) ?? new Set()).add(page.plate!.top));
         }
       }
     }
+    for (const [width, tops] of plates) expect([...tops], `plate at ${width}`).toHaveLength(1);
     policy = DEFAULT_ACCOUNT_CATEGORY_POLICY;
   }, 120_000);
 

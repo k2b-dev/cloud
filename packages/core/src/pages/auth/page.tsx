@@ -141,7 +141,8 @@ export default ssr(async (c) => {
   };
 
   return () => (
-    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+    // one fixed start for every form of the sign-in: switching the kind of account never moves the plate
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form", align: "top" }}>
       {signedOutIdle && <IdleSignOutFinish />}
       {isAdminLogin ? (
         <AdminLoginForm frame={frame} redirectTo={redirectTo} requiresRecovery={!policy.login.enabled} />
