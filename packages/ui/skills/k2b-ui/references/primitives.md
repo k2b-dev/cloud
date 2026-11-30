@@ -819,7 +819,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   gap of less than one tab may stand before the menu tab.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
-  `loading` (results
+  `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
+  its colour, a check, a circle with "!", a triangle; the lead says it in
+  words), `loading` (results
   refresh in place: `true` turns a quiet mark after the lead; pass `false`
   while idle so its 16 px stay reserved and nothing moves; leave it out where
   the row never refreshes), `facts: { before?, value?, after? }[]` (they
@@ -827,8 +829,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   beside a short lead they take the rest, beside a long lead they keep their
   width and the lead is cut; where both are long the lead keeps 40 % (60 %
   below 600 px, where the controls fold) and the later figures give way
-  whole, so the filters keep their words; they go on the phone; put what must
-  stay in `lead`),
+  whole, so the filters keep their words; on the phone they stand on a line
+  of their own under the lead and wrap, and the row grows by it),
   `marks` (tinted chips of the statement, an exception such as
   `<Chip status="bad">1 ohne Zugriff</Chip>`: after the lead, they keep their
   width while the lead is cut, stay on the phone, and give way whole only
