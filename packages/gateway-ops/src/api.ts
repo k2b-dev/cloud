@@ -12,6 +12,7 @@ import {
   type HealthWebhookInput,
   HealthWebhookInputError,
   listHealthWebhooks,
+  rotateHealthWebhookSecret,
   testHealthWebhook,
   updateHealthWebhook,
 } from "./health-webhooks";
@@ -262,6 +263,19 @@ export const apiRoutes = new Hono<AuthContext>()
     if (!(await getHealthWebhook(id))) return respond(c, fail(err.notFound(t.healthWebhookNotFound)));
     const jobId = await testHealthWebhook(id);
     return respond(c, ok({ message: t.webhookTestSubmitted, jobId }));
+  })
+  // The new signing secret is in this answer only; the previous one keeps signing for the overlap it names.
+  .post("/health/webhooks/:id/secret", v("param", HealthWebhookIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
+    const rotated = await rotateHealthWebhookSecret(id);
+    if (!rotated) return respond(c, fail(err.notFound(gatewayOpsMessages.resolve([getLocale(c)]).t.healthWebhookNotFound)));
+    await audit.record({
+      action: "gateway.webhook.secret_rotate",
+      outcome: "allowed",
+      actor: { userId: expectUserBackedActor(c).id },
+      target: { type: "health_webhook", id },
+    });
+    return respond(c, ok(rotated));
   });
 
 export type ApiType = typeof apiRoutes;

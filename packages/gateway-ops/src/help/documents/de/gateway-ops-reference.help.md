@@ -25,6 +25,7 @@ Für interne Webhook-Ziele muss der Betreiber `GATEWAY_OPS_WEBHOOK_ALLOWED_TARGE
 - **Wiederholungsintervall:** Eine nicht behobene Warnung oder ein nicht behobener Fehler wird erst nach dem eingestellten Intervall erneut gesendet. Das Intervall muss mindestens eine Minute und höchstens dreißig Tage betragen.
 - **Zeitüberschreitung:** Die Zeitüberschreitung für die Zustellung muss mindestens eine und höchstens dreißig Sekunden betragen. Eine fehlgeschlagene Zustellung aktualisiert den letzten Fehler und den Fehlerzähler des Webhooks.
 - **Nutzlast:** Eine GET-Zustellung sendet eine Ping-Anfrage. Eine POST-Zustellung sendet JSON mit dem Modus und dem Zustandsbericht des Gateways für den gewählten Umfang.
+- **Signatur:** Jede Zustellung trägt die Standard-Webhooks-Header `webhook-id`, `webhook-timestamp` und `webhook-signature`, signiert mit dem Geheimnis des Alarms. Cloud zeigt das Geheimnis einmal an, beim Anlegen des Alarms; **Geheimnis erneuern** zeigt ein neues, und das bisherige signiert noch 24 Stunden mit. Wie ein Empfänger sie prüft, zeigt die Betriebsdokumentation auf der Seite **Alert webhooks**.
 :::
 
 :::info Grenzen der Diagnosen kennen

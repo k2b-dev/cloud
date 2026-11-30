@@ -1,10 +1,12 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createAllowedNetworkFetch, logger, trace } from "@k2b/cloud/services";
+import { createAllowedNetworkFetch, logger, secrets, trace } from "@k2b/cloud/services";
 import { NetworkTargetBlockedError } from "@k2b/cloud/services/network-security";
 import { parseNetworkAllowlistEnv } from "@k2b/cloud/shared";
 import type { Worker } from "@k2b/sync";
 import { app } from "./config";
 import { buildGatewayHealth, type GatewayHealth, type GatewayHealthStatus, scopeGatewayHealth } from "./health";
+import { PREVIOUS_SECRET_OVERLAP_HOURS } from "./webhook-secret-overlap";
+import { generateWebhookSecret, webhookSignatureHeaders } from "./webhook-signing";
 
 export const webhookAllowlist = async () =>
   parseNetworkAllowlistEnv("gateway.webhook_allowed_targets", await app.settings.get("gateway.webhook_allowed_targets"));
@@ -32,7 +34,12 @@ export type HealthWebhook = {
   lastError: string | null;
   deliveryCount: number;
   failureCount: number;
+  /** Until when the secret before the last renewal still signs; null outside a renewal. Secrets themselves never leave the server after they were shown. */
+  previousSecretValidUntil: string | null;
 };
+
+/** The answer to creating an alert or renewing its secret: the only time the signing secret is returned. */
+export type HealthWebhookSecret = { secret: string; previousSecretValidUntil: string | null };
 
 type DbWebhook = {
   id: string;
@@ -53,11 +60,20 @@ type DbWebhook = {
   last_error: string | null;
   delivery_count: number;
   failure_count: number;
+  previous_signing_secret_expires_at: Date | string | null;
 };
 
 export type HealthWebhookInput = Omit<
   HealthWebhook,
-  "id" | "lastStatus" | "lastSentAt" | "lastSuccessAt" | "lastErrorAt" | "lastError" | "deliveryCount" | "failureCount"
+  | "id"
+  | "lastStatus"
+  | "lastSentAt"
+  | "lastSuccessAt"
+  | "lastErrorAt"
+  | "lastError"
+  | "deliveryCount"
+  | "failureCount"
+  | "previousSecretValidUntil"
 >;
 
 const asIso = (value: Date | string | null) => (value ? new Date(value).toISOString() : null);
@@ -93,6 +109,10 @@ const mapWebhook = (row: DbWebhook): HealthWebhook => ({
   lastError: row.last_error,
   deliveryCount: row.delivery_count,
   failureCount: row.failure_count,
+  previousSecretValidUntil:
+    row.previous_signing_secret_expires_at && new Date(row.previous_signing_secret_expires_at).getTime() > Date.now()
+      ? asIso(row.previous_signing_secret_expires_at)
+      : null,
 });
 
 export const normalizeHealthWebhookInput = (input: HealthWebhookInput): HealthWebhookInput => {
@@ -142,22 +162,94 @@ export const getHealthWebhook = async (id: string): Promise<HealthWebhook | null
   return row ? mapWebhook(row) : null;
 };
 
-export const createHealthWebhook = async (raw: HealthWebhookInput): Promise<HealthWebhook> => {
+/** A new alert with its own signing secret; the answer carries the secret this once. */
+export const createHealthWebhook = async (raw: HealthWebhookInput): Promise<HealthWebhook & HealthWebhookSecret> => {
   const input = normalizeHealthWebhookInput(raw);
+  const secret = generateWebhookSecret();
   const [row] = await sql<DbWebhook[]>`
     INSERT INTO gateway.health_webhooks (
       name, url, method, enabled, scope_kind, scope_app_ids, send_on,
-      min_status, repeat_interval_ms, timeout_ms
+      min_status, repeat_interval_ms, timeout_ms, signing_secret_encrypted
     )
     VALUES (
       ${input.name}, ${input.url}, ${input.method}, ${input.enabled},
       ${input.scopeKind}, ${JSON.stringify(input.scopeAppIds)}::text::jsonb,
       ${JSON.stringify(input.sendOn)}::text::jsonb, ${input.minStatus},
-      ${input.repeatIntervalMs}, ${input.timeoutMs}
+      ${input.repeatIntervalMs}, ${input.timeoutMs}, ${await secrets.encrypt(secret)}
     )
     RETURNING *
   `;
-  return mapWebhook(row!);
+  return { ...mapWebhook(row!), secret };
+};
+
+/**
+ * Replaces the signing secret and returns the new one this once. The secret it replaces keeps signing beside it for
+ * {@link PREVIOUS_SECRET_OVERLAP_HOURS} hours; a renewal during that time drops the oldest one.
+ */
+export const rotateHealthWebhookSecret = async (id: string): Promise<HealthWebhookSecret | null> => {
+  if (!isHealthWebhookId(id)) return null;
+  const secret = generateWebhookSecret();
+  // Every right-hand side reads the row as it was before this update.
+  const [row] = await sql<{ previous_signing_secret_expires_at: Date | string | null }[]>`
+    UPDATE gateway.health_webhooks
+    SET
+      previous_signing_secret_encrypted = signing_secret_encrypted,
+      previous_signing_secret_expires_at = CASE
+        WHEN signing_secret_encrypted IS NULL THEN NULL
+        ELSE now() + make_interval(hours => ${PREVIOUS_SECRET_OVERLAP_HOURS})
+      END,
+      signing_secret_encrypted = ${await secrets.encrypt(secret)},
+      updated_at = now()
+    WHERE id = ${id}::uuid
+    RETURNING previous_signing_secret_expires_at
+  `;
+  return row ? { secret, previousSecretValidUntil: asIso(row.previous_signing_secret_expires_at) } : null;
+};
+
+/** The signing secret could not be decrypted, typically after an `APP_SECRET` change; a renewal replaces it. */
+export class HealthWebhookSecretUnreadableError extends Error {
+  constructor() {
+    super("The signing secret of this alert cannot be read. Renew the secret to sign deliveries again.");
+    this.name = "HealthWebhookSecretUnreadableError";
+  }
+}
+
+/**
+ * The secrets that sign the next delivery: the current one, then the previous one while it is still valid. An alert
+ * created before signing receives its secret here, at its first delivery; nobody has seen that secret, so receivers that
+ * check signatures start after the operator renews it, and receivers that ignore the headers notice no change.
+ */
+const deliverySecrets = async (id: string): Promise<string[]> => {
+  const [row] = await sql<{ current: string | null; previous: string | null }[]>`
+    SELECT
+      signing_secret_encrypted AS current,
+      CASE WHEN previous_signing_secret_expires_at > now() THEN previous_signing_secret_encrypted END AS previous
+    FROM gateway.health_webhooks
+    WHERE id = ${id}::uuid
+  `;
+  if (!row) return [];
+  // COALESCE keeps a secret a concurrent delivery stored first.
+  const current =
+    row.current ??
+    (
+      await sql<{ current: string }[]>`
+        UPDATE gateway.health_webhooks
+        SET signing_secret_encrypted = COALESCE(signing_secret_encrypted, ${await secrets.encrypt(generateWebhookSecret())})
+        WHERE id = ${id}::uuid
+        RETURNING signing_secret_encrypted AS current
+      `
+    )[0]?.current;
+  if (!current) return [];
+  const secret = await readSecret(current);
+  if (!secret) throw new HealthWebhookSecretUnreadableError();
+  // An unreadable previous secret only ends the overlap early.
+  const previous = row.previous ? await readSecret(row.previous) : null;
+  return previous ? [secret, previous] : [secret];
+};
+
+const readSecret = async (encrypted: string): Promise<string | null> => {
+  const value = await secrets.decrypt<unknown>(encrypted).catch(() => null);
+  return typeof value === "string" ? value : null;
 };
 
 export const updateHealthWebhook = async (id: string, raw: HealthWebhookInput): Promise<HealthWebhook | null> => {
@@ -237,24 +329,40 @@ export class HealthWebhookDeliveryError extends Error {
   }
 }
 
-export const deliverHealthWebhook = async (webhook: HealthWebhook, health: GatewayHealth, mode: "scheduled" | "test"): Promise<void> => {
+/**
+ * Sends one signed attempt. `messageId` is the Standard Webhooks `webhook-id`: one message keeps it on every attempt,
+ * so a receiver can drop a repeat; the timestamp and signatures are those of this attempt. A GET ping signs an empty body.
+ */
+export const deliverHealthWebhook = async (
+  webhook: HealthWebhook,
+  health: GatewayHealth,
+  mode: "scheduled" | "test",
+  messageId: string,
+): Promise<void> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), webhook.timeoutMs);
   try {
+    const body = webhook.method === "POST" ? JSON.stringify({ mode, health }) : "";
+    const signature = webhookSignatureHeaders({
+      id: messageId,
+      timestamp: Math.floor(Date.now() / 1000),
+      body,
+      secrets: await deliverySecrets(webhook.id),
+    });
     const init: RequestInit =
       webhook.method === "POST"
         ? {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode, health }),
+            headers: { ...signature, "Content-Type": "application/json" },
+            body,
             signal: controller.signal,
           }
-        : { method: "GET", signal: controller.signal };
+        : { method: "GET", headers: signature, signal: controller.signal };
     const response = await createAllowedNetworkFetch(await webhookAllowlist())(webhook.url, init);
     await response.body?.cancel();
     if (!response.ok) throw new Error(`Webhook returned HTTP ${response.status}`);
     await markResult(webhook, health, true);
-    log.info("Health webhook delivered", { webhookId: webhook.id, name: webhook.name, mode, status: health.status });
+    log.info("Health webhook delivered", { webhookId: webhook.id, messageId, name: webhook.name, mode, status: health.status });
   } catch (error) {
     const message =
       error instanceof NetworkTargetBlockedError
@@ -263,7 +371,14 @@ export const deliverHealthWebhook = async (webhook: HealthWebhook, health: Gatew
           ? error.message
           : String(error);
     await markResult(webhook, health, false, message);
-    log.error("Health webhook failed", { webhookId: webhook.id, name: webhook.name, mode, status: health.status, error: message });
+    log.error("Health webhook failed", {
+      webhookId: webhook.id,
+      messageId,
+      name: webhook.name,
+      mode,
+      status: health.status,
+      error: message,
+    });
     throw new HealthWebhookDeliveryError(message, { cause: error });
   } finally {
     clearTimeout(timeout);
@@ -279,9 +394,13 @@ export const healthWebhookDeliveryJob = lazySync((sync) => {
   return job;
 });
 
+/** The `webhook-id` of one delivery job: the job keeps its id on every redelivery, so its attempts share it. */
+export const webhookMessageId = (jobId: string): string => `msg_${jobId}`;
+
 let deliveryWorker: Worker | undefined;
 export const startHealthWebhookDelivery = async (): Promise<void> => {
   deliveryWorker ??= await healthWebhookDeliveryJob().process({}, async (context) => {
+    const messageId = webhookMessageId(context.jobId);
     await trace
       .withSpan(
         {
@@ -292,12 +411,13 @@ export const startHealthWebhookDelivery = async (): Promise<void> => {
           attributes: {
             "cloud.gateway.webhook_id": context.input.webhookId,
             "cloud.gateway.webhook_mode": context.input.mode ?? "scheduled",
+            "cloud.gateway.webhook_message_id": messageId,
           },
         },
         async () => {
           const webhook = await getHealthWebhook(context.input.webhookId);
           if (!webhook) return;
-          await deliverHealthWebhook(webhook, await scopedHealth(webhook), context.input.mode ?? "scheduled");
+          await deliverHealthWebhook(webhook, await scopedHealth(webhook), context.input.mode ?? "scheduled", messageId);
         },
       )
       .catch((error: unknown) => {

@@ -48,7 +48,7 @@ dbTest("a rejecting endpoint is recorded on the webhook and surfaces as HealthWe
     timeoutMs: 1_000,
   });
   try {
-    await expect(deliverHealthWebhook(webhook, health, "test")).rejects.toBeInstanceOf(HealthWebhookDeliveryError);
+    await expect(deliverHealthWebhook(webhook, health, "test", "msg_test")).rejects.toBeInstanceOf(HealthWebhookDeliveryError);
     const after = await getHealthWebhook(webhook.id);
     expect(after?.failureCount).toBe(1);
     expect(after?.deliveryCount).toBe(1);
@@ -87,7 +87,7 @@ dbTest("internal health webhook refusal is recorded and an operator allowlist en
       timeoutMs: 1000,
     });
     targets = [];
-    await expect(deliverHealthWebhook(webhook, health, "test")).rejects.toMatchObject({
+    await expect(deliverHealthWebhook(webhook, health, "test", "msg_test")).rejects.toMatchObject({
       name: "HealthWebhookDeliveryError",
       message: expect.stringContaining("gateway.webhook_allowed_targets"),
     });
@@ -98,11 +98,188 @@ dbTest("internal health webhook refusal is recorded and an operator allowlist en
       lastError: expect.stringContaining("gateway.webhook_allowed_targets"),
     });
     targets = ["127.0.0.1"];
-    await deliverHealthWebhook(webhook, health, "test");
+    await deliverHealthWebhook(webhook, health, "test", "msg_test");
     expect(received).toBe(1);
     expect(await getHealthWebhook(webhook.id)).toMatchObject({ failureCount: 0, deliveryCount: 2, lastError: null });
   } finally {
     if (webhook) await deleteHealthWebhook(webhook.id);
+    await server.stop(true);
+  }
+});
+
+type Received = { method: string; id: string | null; timestamp: string | null; signature: string | null; body: string };
+
+/** A receiver on 127.0.0.1 that keeps every request's Standard Webhooks headers and raw body. */
+const receiver = () => {
+  const received: Received[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      received.push({
+        method: request.method,
+        id: request.headers.get("webhook-id"),
+        timestamp: request.headers.get("webhook-timestamp"),
+        signature: request.headers.get("webhook-signature"),
+        body: await request.text(),
+      });
+      return new Response(null, { status: 204 });
+    },
+  });
+  return { received, server, url: `http://127.0.0.1:${server.port}/hook` };
+};
+
+const input = (url: string, method: "GET" | "POST" = "POST") => ({
+  name: `signed-${crypto.randomUUID()}`,
+  url,
+  method,
+  enabled: true,
+  scopeKind: "all" as const,
+  scopeAppIds: [],
+  sendOn: ["error" as const],
+  minStatus: "error" as const,
+  repeatIntervalMs: 60_000,
+  timeoutMs: 1_000,
+});
+
+/** The signatures a receiver with `secret` accepts: the `v1` entries that match the attempt's id, timestamp and body. */
+const accepts = async (secret: string, request: Received) => {
+  const { signWebhook } = await import("./webhook-signing");
+  const expected = signWebhook(secret, request.id ?? "", Number(request.timestamp), request.body);
+  return (request.signature ?? "").split(" ").includes(expected);
+};
+
+dbTest("a delivery is signed per Standard Webhooks and every attempt of one message keeps its webhook-id", async () => {
+  const { createHealthWebhook, deleteHealthWebhook, deliverHealthWebhook } = await import("./health-webhooks");
+  const { received, server, url } = receiver();
+  const webhook = await createHealthWebhook(input(url));
+  try {
+    expect(webhook.secret).toMatch(/^whsec_[A-Za-z0-9+/]+=*$/);
+    await deliverHealthWebhook(webhook, health, "scheduled", "msg_job-1");
+    await deliverHealthWebhook(webhook, health, "scheduled", "msg_job-1");
+    expect(received.map((request) => request.id)).toEqual(["msg_job-1", "msg_job-1"]);
+    for (const request of received) {
+      expect(request.body).toBe(JSON.stringify({ mode: "scheduled", health }));
+      expect(Math.abs(Number(request.timestamp) - Date.now() / 1000)).toBeLessThan(60);
+      expect(request.signature).toMatch(/^v1,[A-Za-z0-9+/]+=*$/);
+      expect(await accepts(webhook.secret, request)).toBe(true);
+    }
+  } finally {
+    await deleteHealthWebhook(webhook.id);
+    await server.stop(true);
+  }
+});
+
+dbTest("a renewal signs with the new and the previous secret until the overlap ends", async () => {
+  const { sql } = await import("@k2b/cloud");
+  const { createHealthWebhook, deleteHealthWebhook, deliverHealthWebhook, getHealthWebhook, rotateHealthWebhookSecret } = await import(
+    "./health-webhooks"
+  );
+  const { received, server, url } = receiver();
+  const webhook = await createHealthWebhook(input(url));
+  try {
+    const renewed = await rotateHealthWebhookSecret(webhook.id);
+    if (!renewed) throw new Error("renewal found no alert");
+    expect(renewed.secret).not.toBe(webhook.secret);
+    const overlap = new Date(renewed.previousSecretValidUntil ?? 0).getTime() - Date.now();
+    expect(overlap).toBeGreaterThan(23 * 3_600_000);
+    expect(overlap).toBeLessThanOrEqual(24 * 3_600_000);
+    expect((await getHealthWebhook(webhook.id))?.previousSecretValidUntil).toBe(renewed.previousSecretValidUntil);
+
+    await deliverHealthWebhook(webhook, health, "test", "msg_overlap");
+    const [during] = received;
+    expect(during?.signature?.split(" ")).toHaveLength(2);
+    expect(await accepts(renewed.secret, during!)).toBe(true);
+    expect(await accepts(webhook.secret, during!)).toBe(true);
+    // the new secret signs first
+    expect(during?.signature?.split(" ")[0]).toBe(
+      (await import("./webhook-signing")).signWebhook(renewed.secret, during!.id!, Number(during!.timestamp), during!.body),
+    );
+
+    await sql`UPDATE gateway.health_webhooks SET previous_signing_secret_expires_at = now() - interval '1 second' WHERE id = ${webhook.id}::uuid`;
+    expect((await getHealthWebhook(webhook.id))?.previousSecretValidUntil).toBeNull();
+    await deliverHealthWebhook(webhook, health, "test", "msg_after");
+    const after = received[1]!;
+    expect(after.signature?.split(" ")).toHaveLength(1);
+    expect(await accepts(renewed.secret, after)).toBe(true);
+    expect(await accepts(webhook.secret, after)).toBe(false);
+    expect(await rotateHealthWebhookSecret("00000000-0000-4000-8000-000000000000")).toBeNull();
+  } finally {
+    await deleteHealthWebhook(webhook.id);
+    await server.stop(true);
+  }
+});
+
+dbTest("an alert from before signing receives its secret at its next delivery and keeps it", async () => {
+  const { sql } = await import("@k2b/cloud");
+  const { secrets } = await import("@k2b/cloud/services");
+  const { createHealthWebhook, deleteHealthWebhook, deliverHealthWebhook } = await import("./health-webhooks");
+  const { received, server, url } = receiver();
+  const webhook = await createHealthWebhook(input(url, "GET"));
+  try {
+    await sql`UPDATE gateway.health_webhooks SET signing_secret_encrypted = NULL WHERE id = ${webhook.id}::uuid`;
+    await deliverHealthWebhook(webhook, health, "scheduled", "msg_first");
+    await deliverHealthWebhook(webhook, health, "scheduled", "msg_second");
+    const [row] = await sql<{ signing_secret_encrypted: string | null }[]>`
+      SELECT signing_secret_encrypted FROM gateway.health_webhooks WHERE id = ${webhook.id}::uuid
+    `;
+    const stored = await secrets.decrypt<string>(row?.signing_secret_encrypted ?? "");
+    expect(stored).not.toBe(webhook.secret);
+    // a GET ping signs its empty body
+    expect(received.map((request) => [request.method, request.body])).toEqual([
+      ["GET", ""],
+      ["GET", ""],
+    ]);
+    for (const request of received) expect(await accepts(stored, request)).toBe(true);
+  } finally {
+    await deleteHealthWebhook(webhook.id);
+    await server.stop(true);
+  }
+});
+
+dbTest("a signing secret leaves the server only in the answer that creates or renews it", async () => {
+  const { sql } = await import("@k2b/cloud");
+  const {
+    createHealthWebhook,
+    deleteHealthWebhook,
+    deliverHealthWebhook,
+    getHealthWebhook,
+    listHealthWebhooks,
+    rotateHealthWebhookSecret,
+  } = await import("./health-webhooks");
+  const { server, url } = receiver();
+  const output: string[] = [];
+  const keep = (...parts: unknown[]) => {
+    output.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
+  };
+  const spies = [spyOn(console, "log"), spyOn(console, "info"), spyOn(console, "warn"), spyOn(console, "error"), spyOn(console, "debug")];
+  for (const spy of spies) spy.mockImplementation(keep);
+  let id: string | undefined;
+  try {
+    const created = await createHealthWebhook(input(url));
+    id = created.id;
+    const renewed = await rotateHealthWebhookSecret(created.id);
+    await deliverHealthWebhook(created, health, "test", "msg_quiet");
+    const [row] = await sql<{ current: string; previous: string }[]>`
+      SELECT signing_secret_encrypted AS current, previous_signing_secret_encrypted AS previous
+      FROM gateway.health_webhooks WHERE id = ${created.id}::uuid
+    `;
+    const hidden = [created.secret, renewed?.secret ?? "", row?.current ?? "", row?.previous ?? ""];
+    expect(hidden.every(Boolean)).toBe(true);
+    const reads = JSON.stringify([
+      await getHealthWebhook(created.id),
+      (await listHealthWebhooks()).find((webhook) => webhook.id === created.id),
+    ]);
+    expect(reads).toContain(created.id);
+    for (const value of hidden) {
+      expect(reads).not.toContain(value);
+      expect(output.join("\n")).not.toContain(value);
+    }
+    // The logger mirrors every entry it stores to the console, so this output is what the log keeps.
+    expect(output.join("\n")).toContain("msg_quiet");
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    if (id) await deleteHealthWebhook(id);
     await server.stop(true);
   }
 });

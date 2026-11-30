@@ -28,9 +28,17 @@ export type HealthWebhook = {
   lastStatus: "ok" | "warn" | "error" | null;
   lastSentAt: string | null;
   lastError: string | null;
+  /** Until when the secret before the last renewal still signs; null outside a renewal. */
+  previousSecretValidUntil: string | null;
 };
 
-export type HealthWebhookInput = Omit<HealthWebhook, "id" | "lastStatus" | "lastSentAt" | "lastError">;
+export type HealthWebhookInput = Omit<HealthWebhook, "id" | "lastStatus" | "lastSentAt" | "lastError" | "previousSecretValidUntil">;
+
+/** A signing secret, returned only when an alert is created and when its secret is renewed. */
+export type HealthWebhookSecret = { secret: string; previousSecretValidUntil: string | null };
+
+const isHealthWebhookSecret = (value: unknown): value is HealthWebhookSecret =>
+  Boolean(value && typeof value === "object" && "secret" in value && typeof value.secret === "string");
 
 export const responseErrorMessage = async (response: Pick<Response, "json">, fallback: string): Promise<string> => {
   const data = (await response.json().catch(() => null)) as { message?: string } | null;
@@ -46,6 +54,26 @@ export const readHealthWebhookResponse = async (
 ): Promise<HealthWebhook> => {
   const body = await response.json();
   if (isHealthWebhook(body)) return body;
+  throw new Error(fallback);
+};
+
+/** The answer to creating an alert: the alert and its signing secret, shown this once. */
+export const readCreatedHealthWebhookResponse = async (
+  response: Pick<Response, "json">,
+  fallback = "Unexpected webhook response.",
+): Promise<HealthWebhook & HealthWebhookSecret> => {
+  const body = await response.json();
+  if (isHealthWebhook(body) && isHealthWebhookSecret(body)) return body;
+  throw new Error(fallback);
+};
+
+/** The answer to renewing a secret. */
+export const readHealthWebhookSecretResponse = async (
+  response: Pick<Response, "json">,
+  fallback = "Unexpected webhook response.",
+): Promise<HealthWebhookSecret> => {
+  const body = await response.json();
+  if (isHealthWebhookSecret(body)) return body;
   throw new Error(fallback);
 };
 

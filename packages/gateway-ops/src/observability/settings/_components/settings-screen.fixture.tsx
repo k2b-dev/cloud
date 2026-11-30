@@ -21,6 +21,7 @@ const webhook = (id: string, extra: Partial<HealthWebhook> = {}): HealthWebhook 
   lastStatus: "ok",
   lastSentAt: "2026-11-25T09:12:00.000Z",
   lastError: null,
+  previousSecretValidUntil: null,
   ...extra,
 });
 

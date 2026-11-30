@@ -40,6 +40,7 @@ const webhook = (name: string): HealthWebhook => ({
   lastStatus: null,
   lastSentAt: null,
   lastError: null,
+  previousSecretValidUntil: null,
 });
 
 describe("Gateway health webhook queries", () => {

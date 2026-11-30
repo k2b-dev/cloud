@@ -78,6 +78,18 @@ export const areaMessages = i18n.define({
       savedBefore: ({ saved }: { saved: string }) => `Saved before the break: ${saved}.`,
       appsSelected: ({ count }: { count: number }) => `${count} selected`,
       appsExcept: ({ count }: { count: number }) => `All but ${count}`,
+      signing: "Signature",
+      signingHint: "Cloud signs every delivery per Standard Webhooks. The secret is shown once, when the alert is created.",
+      signingOverlap: ({ when }: { when: string }) => `The previous secret also signs until ${when}.`,
+      renewSecret: "Renew secret",
+      renewSecretTitle: "Renew the secret?",
+      renewSecretConfirm: ({ hours }: { hours: number }) =>
+        `Cloud shows a new secret once. For ${hours} hours, deliveries carry signatures with the new and the previous secret, so the receiver can switch.`,
+      renewSecretFailed: "The secret could not be renewed.",
+      secretTitle: "Signing secret",
+      secretCopyOnce: "Copy this secret now and store it at the receiver. It is shown once and cannot be recovered later.",
+      secretLabel: "Secret",
+      done: "Done",
     },
     de: {
       area: "Observability",
@@ -152,6 +164,19 @@ export const areaMessages = i18n.define({
       savedBefore: ({ saved }) => `Vor dem Abbruch gespeichert: ${saved}.`,
       appsSelected: ({ count }) => `${count} ausgewählt`,
       appsExcept: ({ count }) => `Alle außer ${count}`,
+      signing: "Signatur",
+      signingHint: "Cloud signiert jede Zustellung nach Standard Webhooks. Das Geheimnis wird einmal angezeigt, beim Anlegen des Alarms.",
+      signingOverlap: ({ when }) => `Das bisherige Geheimnis signiert noch bis ${when} mit.`,
+      renewSecret: "Geheimnis erneuern",
+      renewSecretTitle: "Geheimnis erneuern?",
+      renewSecretConfirm: ({ hours }) =>
+        `Cloud zeigt ein neues Geheimnis einmal an. ${hours} Stunden lang tragen Zustellungen Signaturen mit dem neuen und dem bisherigen Geheimnis, damit der Empfänger umstellen kann.`,
+      renewSecretFailed: "Das Geheimnis konnte nicht erneuert werden.",
+      secretTitle: "Signatur-Geheimnis",
+      secretCopyOnce:
+        "Kopiere dieses Geheimnis jetzt und hinterlege es beim Empfänger. Es wird nur einmal angezeigt und kann später nicht wiederhergestellt werden.",
+      secretLabel: "Geheimnis",
+      done: "Fertig",
     },
   },
 });

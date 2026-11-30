@@ -1,17 +1,20 @@
 import { formatDateTime } from "@k2b/cloud/shared";
 import { createSettingsDraft, oneStepFailure } from "@k2b/cloud/ssr/settings-draft";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Check, Choice, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
+import { Band, Bar, Button, Check, Choice, confirm, Dialog, Facts, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
   type HealthApp,
   type HealthWebhook,
   type HealthWebhookInput,
+  readCreatedHealthWebhookResponse,
   readHealthWebhookResponse,
+  readHealthWebhookSecretResponse,
   responseErrorMessage,
 } from "../../frontend/health-webhook-queries";
 import { gatewayOpsMessages } from "../../messages";
+import { PREVIOUS_SECRET_OVERLAP_HOURS } from "../../webhook-secret-overlap";
 import { areaMessages } from "../_components/area-messages";
 import { SettingsOutcome } from "../_components/SettingsOutcome";
 
@@ -59,6 +62,10 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
   const toast = useToast();
   const [testing, setTesting] = createSignal(false);
+  const [renewing, setRenewing] = createSignal(false);
+  /** A signing secret on screen, shown once; `then` is where a new alert opens once it is put away. */
+  const [shown, setShown] = createSignal<{ secret: string; then?: string } | null>(null);
+  const [overlapUntil, setOverlapUntil] = createSignal(props.webhook?.previousSecretValidUntil ?? null);
   const form = createSettingsDraft<HealthWebhookInput>({
     initial: props.webhook ? toInput(props.webhook) : newWebhook(),
     locale,
@@ -78,10 +85,11 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
           (await response.json().catch(() => null)) as { message?: string } | null,
           g().saveWebhookFailed,
         );
-      const saved = await readHealthWebhookResponse(response, g().unexpectedWebhookResponse);
-      // A created alert opens as itself, so its address names it.
-      if (!props.webhook) location.assign(webhookHref(saved.id));
-      return toInput(saved);
+      if (props.webhook) return toInput(await readHealthWebhookResponse(response, g().unexpectedWebhookResponse));
+      // A created alert shows its signing secret once, then opens as itself, so its address names it.
+      const created = await readCreatedHealthWebhookResponse(response, g().unexpectedWebhookResponse);
+      setShown({ secret: created.secret, then: webhookHref(created.id) });
+      return toInput(created);
     },
   });
   const draft = () => form.draft();
@@ -106,6 +114,40 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
     } finally {
       setTesting(false);
     }
+  };
+  const renew = async () => {
+    if (renewing() || !props.webhook) return;
+    if (
+      !(await confirm({
+        title: t().renewSecretTitle,
+        description: t().renewSecretConfirm({ hours: PREVIOUS_SECRET_OVERLAP_HOURS }),
+        confirm: t().renewSecret,
+      }))
+    )
+      return;
+    setRenewing(true);
+    try {
+      const response = await apiClient.health.webhooks[":id"].secret.$post({ param: { id: props.webhook.id } });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, t().renewSecretFailed));
+      const renewed = await readHealthWebhookSecretResponse(response, g().unexpectedWebhookResponse);
+      setOverlapUntil(renewed.previousSecretValidUntil);
+      setShown({ secret: renewed.secret });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t().renewSecretFailed, { status: "bad" });
+    } finally {
+      setRenewing(false);
+    }
+  };
+  const putAway = () => {
+    const then = shown()?.then;
+    setShown(null);
+    if (then) location.assign(then);
+  };
+  const signingHint = () => {
+    const until = overlapUntil();
+    return until
+      ? `${t().signingHint} ${t().signingOverlap({ when: formatDateTime(until, { locale: locale(), timeZone: props.timeZone }) })}`
+      : t().signingHint;
   };
   const sendLabel = (value: (typeof SEND_ON)[number]) =>
     ({ ok: g().ok, warn: g().warning, error: g().error, recovery: g().recovery, every_check: g().everyCheck })[value];
@@ -221,6 +263,38 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
           </Field>
         </Show>
       </Band>
+      <Show when={props.webhook}>
+        <Band label={t().signing}>
+          <Bar
+            start={<Text weight="strong">{t().signing}</Text>}
+            end={
+              <Button icon="key" busy={renewing()} disabled={form.saving()} onClick={() => void renew()}>
+                {t().renewSecret}
+              </Button>
+            }
+          />
+          <Text type="meta" muted>
+            {signingHint()}
+          </Text>
+        </Band>
+      </Show>
+      <Dialog
+        title={t().secretTitle}
+        open={shown() !== null}
+        // The secret is shown once: a stray touch must not lose it.
+        dismissible={false}
+        onOpenChange={(open) => {
+          if (!open) putAway();
+        }}
+        foot={
+          <Button variant="primary" onClick={putAway}>
+            {t().done}
+          </Button>
+        }
+      >
+        <Notice tone="warn">{t().secretCopyOnce}</Notice>
+        <Facts items={[{ label: t().secretLabel, value: shown()?.secret ?? "", mono: true, copy: shown()?.secret ?? "" }]} />
+      </Dialog>
       <Show when={props.webhook}>
         <Bar
           start={

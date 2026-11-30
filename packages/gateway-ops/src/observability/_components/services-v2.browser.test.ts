@@ -298,6 +298,79 @@ describe("the service pages of Observability on v2", () => {
     }
   }, 60_000);
 
+  test("a new alert shows its signing secret once, then opens as itself", async () => {
+    const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+    const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=new", {
+      api: (route, url) => {
+        if (route.request().method() === "POST" && url.pathname.endsWith("/health/webhooks"))
+          return route.fulfill({
+            json: {
+              ...(route.request().postDataJSON() as object),
+              id: "hw_neu",
+              lastStatus: null,
+              lastSentAt: null,
+              lastError: null,
+              previousSecretValidUntil: null,
+              secret,
+            },
+          });
+        return route.fulfill({ status: 404, json: { message: "Not found" } });
+      },
+    });
+    try {
+      await tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Tag");
+      await tab.getByRole("textbox", { name: /^URL/ }).fill("https://alerts.example.test/hook");
+      await tab.getByRole("button", { name: "Speichern" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Signatur-Geheimnis" });
+      await dialog.waitFor();
+      expect(await dialog.getByText(secret).count()).toBe(1);
+      expect(await dialog.getByText(/nur einmal angezeigt/).count()).toBe(1);
+      // A stray click beside the dialog keeps the secret on screen.
+      await tab.mouse.click(4, 4);
+      expect(await dialog.isVisible()).toBe(true);
+      // The alert opens as itself only once the secret is put away.
+      expect(new URL(tab.url()).searchParams.get("webhook")).toBe("new");
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await tab.waitForURL(/webhook=hw_neu/);
+      await tab.waitForSelector('body[data-ready="true"]');
+      expect(await tab.getByText(secret).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("renewing the secret asks first, shows the new one once and names the overlap", async () => {
+    const secret = "whsec_bmV1ZXMtZ2VoZWltbmlzLWZ1ZXItZGVuLXRlc3Q=";
+    const posts: string[] = [];
+    const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft", {
+      api: (route, url) => {
+        if (route.request().method() === "POST" && url.pathname.endsWith("/health/webhooks/hw_bereitschaft/secret")) {
+          posts.push(url.pathname);
+          return route.fulfill({ json: { secret, previousSecretValidUntil: "2026-11-26T09:12:00.000Z" } });
+        }
+        return route.fulfill({ status: 404, json: { message: "Not found" } });
+      },
+    });
+    try {
+      await tab.getByRole("button", { name: "Geheimnis erneuern" }).click();
+      const ask = tab.getByRole("alertdialog").or(tab.getByRole("dialog", { name: "Geheimnis erneuern?" }));
+      await ask.getByText(/24 Stunden/).waitFor();
+      expect(posts).toEqual([]);
+      await ask.getByRole("button", { name: "Geheimnis erneuern" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Signatur-Geheimnis" });
+      await dialog.getByText(secret).waitFor();
+      expect(posts).toHaveLength(1);
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(await tab.getByText(secret).count()).toBe(0);
+      await tab.getByText(/Das bisherige Geheimnis signiert noch bis/).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("an empty schedule blocks Save; an unreadable value is replaced only after the box", async () => {
     const empty = await open(desktop, "general", "/admin/observability/settings/general");
     try {

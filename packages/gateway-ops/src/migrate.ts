@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS gateway`.simple();
@@ -77,6 +78,13 @@ export const migrate = async (): Promise<void> => {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
+  // Standard Webhooks signing secrets, encrypted with APP_SECRET. An alert from before signing has none yet and
+  // receives one at its next delivery; the previous secret signs alongside the current one until it expires.
+  await addColumns(sql, "gateway.health_webhooks", {
+    signing_secret_encrypted: "TEXT",
+    previous_signing_secret_encrypted: "TEXT",
+    previous_signing_secret_expires_at: "TIMESTAMPTZ",
+  });
   console.log("  ✓ gateway.health_webhooks table");
 
   await sql`

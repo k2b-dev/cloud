@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-11-15
+updated: 2026-11-30
 ---
 
 # Observability
@@ -438,6 +438,9 @@ Useful alerts include:
 - background work is failed or stuck;
 - Postgres or Valkey is unavailable;
 - delivery queues grow without progress.
+
+Cloud's own health alerts reach a receiver as signed
+[alert webhooks](/en/docs/operations/alert-webhooks).
 
 Alert on sustained conditions. A single failed request is not deployment
 health.
