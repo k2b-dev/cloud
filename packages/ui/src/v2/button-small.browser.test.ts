@@ -37,15 +37,18 @@ const open = async (width: number, touch: boolean) => {
 
 const sizes = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-port] .k2-bar .k2-btn")].map((button) => {
-      const box = button.getBoundingClientRect();
-      const hit = getComputedStyle(button, "::after");
-      return {
-        name: button.getAttribute("aria-label") ?? button.textContent?.trim(),
-        box: `${Math.round(box.width)}x${Math.round(box.height)}`,
-        hit: hit.content === "none" ? null : `${hit.top} ${hit.bottom}`,
-      };
-    }),
+    // the buttons in sight: the bar's own "…" waits hidden in the markup until a button folds (#4697)
+    [...document.querySelectorAll<HTMLElement>("[data-port] .k2-bar .k2-btn")]
+      .filter((button) => button.checkVisibility())
+      .map((button) => {
+        const box = button.getBoundingClientRect();
+        const hit = getComputedStyle(button, "::after");
+        return {
+          name: button.getAttribute("aria-label") ?? button.textContent?.trim(),
+          box: `${Math.round(box.width)}x${Math.round(box.height)}`,
+          hit: hit.content === "none" ? null : `${hit.top} ${hit.bottom}`,
+        };
+      }),
   );
 
 for (const width of [1440, 390])
