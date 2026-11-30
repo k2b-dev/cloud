@@ -102,6 +102,22 @@ export async function analyzeCodePage(body: string): Promise<CodePageFinding[]> 
   const window = new Window({
     url: "https://code-page.invalid/",
     settings: {
+      // No resource the page names is ever requested: preloads, images, fonts, styles, scripts, frames. Every
+      // request Happy DOM would send gets an empty refusal instead, before it leaves the process.
+      fetch: {
+        interceptor: {
+          beforeAsyncRequest: async ({ window }) => new window.Response(null, { status: 403 }),
+          beforeSyncRequest: ({ request, window }) => ({
+            status: 403,
+            statusText: "Forbidden",
+            ok: false,
+            url: request.url,
+            redirected: false,
+            headers: new window.Headers(),
+            body: null,
+          }),
+        },
+      },
       disableJavaScriptEvaluation: true,
       disableJavaScriptFileLoading: true,
       disableCSSFileLoading: true,
