@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
+import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -9,6 +9,7 @@ import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
@@ -146,7 +147,7 @@ describe("Grids v2 base directory", () => {
     await expect(store.query("SELECT 1")).rejects.toThrow();
   });
 
-  baseTest("a destructive schema change keeps one backup, which goes with the base", async () => {
+  baseTest("a destructive schema change keeps one backup; a change that fails keeps the one before", async () => {
     const created = await createBase({ name: "Sicherung" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -157,20 +158,97 @@ describe("Grids v2 base directory", () => {
       version: base.schema.version,
       tables: [{ name: "item", label: "Items", fields, rules: {} }],
     });
-    const apply = (next: BaseSchema) => applySchema(base, engineAnna, next, { expectVersion: next.version, backupName: "pre" });
-    await apply(items({ name: "title", type: "text" }, note));
+    const apply = (target: GridsBase, next: BaseSchema) =>
+      applySchema(target, engineAnna, next, { expectVersion: next.version, backupName: `v${next.version + 1}` });
+    const notes = async (name: string) => (await (await host.open(name)).query("SELECT note FROM item")).map((row) => row.note);
+    await apply(base, items({ name: "title", type: "text" }, note));
     await base.insert(engineAnna, "item", { title: "eins", note: "weg" });
-    const first = await apply(items({ name: "title", type: "text" }));
-    expect(first.backup).toBe(`${id}:backup`);
-    const backup = await host.open(`${id}:backup`);
-    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "weg" }]);
-    // The next destructive change replaces the backup instead of adding one.
-    await apply(items({ name: "title", type: "text" }, note));
+    const first = await apply(base, items({ name: "title", type: "text" }));
+    expect(first.backup).toBe(`${id}:backup:v${first.version}`);
+    expect(await notes(first.backup!)).toEqual(["weg"]);
+
+    // A destructive change whose transaction fails: its own copy goes, the backup before it stays.
+    await apply(base, items({ name: "title", type: "text" }, note));
     await base.update(engineAnna, "item", 1, { note: "neu" });
-    expect((await apply(items({ name: "title", type: "text" }))).backup).toBe(`${id}:backup`);
-    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "neu" }]);
+    const real = await host.open(id);
+    const failing = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) => real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        removeCopy: (name) => real.removeCopy!(name),
+        transaction: (statements) =>
+          statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.transaction(statements),
+      },
+      frozenClock(),
+    );
+    const removeNote = items({ name: "title", type: "text" });
+    await expect(apply(failing, removeNote)).rejects.toThrow("probe");
+    expect(await notes(first.backup!)).toEqual(["weg"]);
+    await expect((await host.open(`${id}:backup:v${removeNote.version + 1}`)).query("SELECT 1")).rejects.toThrow();
+
+    // The change that goes through replaces the backup: the new one holds "neu", the one before is gone.
+    const second = await apply(base, removeNote);
+    expect(await notes(second.backup!)).toEqual(["neu"]);
+    await expect((await host.open(first.backup!)).query("SELECT 1")).rejects.toThrow();
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    await expect(backup.query("SELECT 1")).rejects.toThrow();
+    await expect((await host.open(second.backup!)).query("SELECT 1")).rejects.toThrow();
+  });
+
+  baseTest("a key that may only read creates no base; someone whose account expired grants nothing", async () => {
+    const id = testUuid();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${id}::uuid, 'Grids v2 key', 'standalone')`;
+    const account: ServiceAccount = ServiceAccountSchema.parse({
+      id,
+      name: "Grids v2 key",
+      kind: "standalone",
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: new Date().toISOString(),
+    });
+    const key = (scopes: string[]): BaseCaller => ({
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes },
+      accessSubject: { type: "service_account", serviceAccountId: id },
+    });
+    const before = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`;
+    const readOnly = await createBase({ name: "Nur lesen" }, key(["read"]));
+    expect(readOnly.ok ? 200 : readOnly.error.status).toBe(403);
+    expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n).toBe(before[0]!.n);
+    const writing = await createBase({ name: "Schreiben" }, key(["read", "write"]));
+    if (!writing.ok) throw new Error(writing.error.message);
+    created.push(writing.data.id);
+
+    // Ben manages a base; once his account has expired, the grant he tries is refused.
+    const base = await createBase({ name: "Ablauf" }, anna.caller);
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const manager = await grantBaseAccess({
+      baseId: base.data.id,
+      principal: { type: "user", userId: ben.user.id },
+      permission: "admin",
+      caller: anna.caller,
+    });
+    if (!manager.ok) throw new Error(manager.error.message);
+    await sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${ben.user.id}::uuid`;
+    try {
+      const late = await grantBaseAccess({
+        baseId: base.data.id,
+        principal: { type: "authenticated" },
+        permission: "read",
+        caller: ben.caller,
+      });
+      expect(late.ok ? 200 : late.error.status).toBe(403);
+      expect((await listBaseAccess(base.data.id)).some((entry) => entry.principal.type === "authenticated")).toBe(false);
+    } finally {
+      await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${ben.user.id}::uuid`;
+    }
   });
   baseTest("tables and fields: the invoice of the mockups is built, read back, previewed, guarded and removed", async () => {
     const created = await createBase({ name: "Werkstatt" }, anna.caller);

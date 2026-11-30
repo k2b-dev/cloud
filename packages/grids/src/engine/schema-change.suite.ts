@@ -173,6 +173,50 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
     });
 
+    test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {
+      const prices: Table = {
+        name: "price",
+        label: "Preise",
+        fields: [
+          { name: "amount", type: "decimal", scale: 2 },
+          { name: "lines", type: "list", maxItems: 10, fields: [{ name: "qty", type: "decimal", scale: 3 }] },
+        ],
+        rules: {},
+      };
+      const base = await empty();
+      await apply(base, withTables(1, prices));
+      await base.insert(anna, "price", { amount: 1234, lines: [{ qty: 1500 }] });
+      const wider = withFields(prices, [{ name: "amount", type: "decimal", scale: 3 }, prices.fields[1]!]);
+      expect(await code(apply(base, withTables(base.schema.version, wider)))).toBe("schema");
+      const column = withFields(prices, [
+        prices.fields[0]!,
+        { name: "lines", type: "list", maxItems: 10, fields: [{ name: "qty", type: "decimal", scale: 2 }] },
+      ]);
+      expect(await code(apply(base, withTables(base.schema.version, column)))).toBe("schema");
+      // A label is no number: it changes freely.
+      const relabelled = withFields(prices, [{ name: "amount", label: "Betrag", type: "decimal", scale: 2 }, prices.fields[1]!]);
+      expect(await code(apply(base, withTables(base.schema.version, relabelled)))).toBe("ok");
+      expect((await base.get("price", 1))!.amount).toBe(1234);
+    });
+
+    test("an empty table that finalises can be removed; its running number goes with it", async () => {
+      const receipts: Table = {
+        name: "receipt",
+        label: "Belege",
+        fields: [
+          { name: "no", type: "sequence", prefix: "B-", width: 4 },
+          { name: "title", type: "text" },
+        ],
+        rules: { finalise: { sequenceField: "no" } },
+      };
+      const base = await empty();
+      await apply(base, withTables(1, receipts));
+      expect(await code(apply(base, withTables(base.schema.version)))).toBe("ok");
+      expect(base.schema.tables).toEqual([]);
+      // The guard against deleting running numbers is back for every other write.
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_sequences_keep'")).toEqual([{ n: 1 }]);
+    });
+
     test("a change based on an older schema is refused", async () => {
       const { base } = await seeded();
       const stale = base.schema.version;

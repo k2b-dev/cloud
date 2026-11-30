@@ -181,6 +181,10 @@ export const grantBaseAccess = async (params: {
   caller: BaseCaller;
 }): Promise<Result<AccessEntry>> =>
   sql.begin(async (tx): Promise<Result<AccessEntry>> => {
+    // As for changes and revocations: the caller's and the recipient's standing is locked first, so an expiring
+    // account or a group change cannot slip between the check and the new grant.
+    if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, principal: params.principal }, tx)))
+      return fail(err.forbidden("Access denied"));
     const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Base"));
     if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
