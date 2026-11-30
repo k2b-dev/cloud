@@ -125,6 +125,7 @@ describe("Core Code data contracts", () => {
         "code.version.approve",
         "code.version.reject",
         "code.version.request_changes",
+        "code.version.revoke",
         "code.version.submit",
       ].map((id) => ({ id, code: false })),
     );
