@@ -12,12 +12,19 @@ import { mailDraftJournalKey, readMailDraftJournal } from "../mail-draft-journal
 import { readMailDraftSeed, removeMailDraftSeed } from "../mail-draft-seed-store";
 import { waitForMailPageTransition } from "../mail-page-transition";
 
-/** `pageswap`'s outgoing view transition, where the browser has one, skipped. */
+/**
+ * `pageswap`'s outgoing view transition, where the browser has one, skipped. Skipping rejects its promises with an
+ * AbortError, which WebKit reports as unhandled unless someone takes them: they are taken here, as the skip is meant.
+ */
 const skipPageTransition = (event: Event) => {
   if (!("viewTransition" in event)) return;
   const transition = event.viewTransition;
-  if (transition && typeof transition === "object" && "skipTransition" in transition && typeof transition.skipTransition === "function")
-    transition.skipTransition();
+  if (!transition || typeof transition !== "object") return;
+  for (const name of ["ready", "finished", "updateCallbackDone"] as const) {
+    const promise = name in transition ? Reflect.get(transition, name) : undefined;
+    if (promise instanceof Promise) promise.catch(() => undefined);
+  }
+  if ("skipTransition" in transition && typeof transition.skipTransition === "function") transition.skipTransition();
 };
 
 type SeedState = { kind: "reading" } | { kind: "saving" } | { kind: "gone" } | { kind: "failed"; message: string };
