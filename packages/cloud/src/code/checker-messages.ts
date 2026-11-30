@@ -29,7 +29,7 @@ export const codeCheckerMessages = i18n.define({
       removed_api: "This member is not part of the Code SDK.",
       reserved_sdk: "__codeSdk is reserved for the runner.",
       import_forbidden: "Only @sdk and source files in this Code project may be imported.",
-      db_temporary: "db belongs to persistent Code. code_run has no Code-owned database.",
+      db_temporary: "db and kv belong to persistent Code. code_run has no Code-owned database.",
       reserved_sdk2: "Do not re-export the SDK.",
       reserved_sdk3: "Import named SDK exports.",
       detached_sdk_method: "Do not detach SDK methods by destructuring.",
