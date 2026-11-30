@@ -98,6 +98,18 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("on the phone a table with nothing new since Monday shows no count; one with new records shows +N", async () => {
+    const { context, tab, errors } = await openV2(phone, HOME);
+    try {
+      const row = (name: string) => tab.locator(".gp-tbl tr").filter({ has: tab.getByRole("link", { name, exact: true }) });
+      expect(await row("Aufträge").locator(".gp-new").isVisible()).toBe(true);
+      expect(await row("Ersatzteile").locator(".gp-new").isVisible()).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("an empty base says what a table is for and makes the first one at the base's version", async () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
     try {
