@@ -184,7 +184,8 @@ export function ReviewSections(props: { review: CodeReview }) {
             type="button"
             class="ca-btn"
             data-primary=""
-            disabled={!!review.unavailable() || review.busy()}
+            // While the decision dialog is open the approval waits for it, as Cloud's approval card does.
+            disabled={!!review.unavailable() || review.busy() || review.dialog()}
             onClick={() => void review.approve()}
           >
             <i class="ti ti-check" aria-hidden="true" />
