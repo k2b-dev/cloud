@@ -73,7 +73,11 @@ build, mount runtime, or adapters reaches every application: also run the
   failure of a swap ends in one document load, never in a half-swapped page.
   A prefetch (`src/nav-prefetch.ts`) only moves the swap's request earlier:
   the swap checks a prefetched page like a fetched one, and a request that
-  may change server state drops every prefetched page.
+  may change server state drops every prefetched page. A soft refresh
+  (`refreshCurrentPath()` in scope) updates the column in place: islands with
+  unchanged props or dirty `protectUnsavedInput()` input stay untouched, and
+  islands that render again leave without `ssr:island-dispose`, which would
+  close every `@k2b/ui` dialog.
 
 ## Build pipeline
 

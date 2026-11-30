@@ -68,7 +68,7 @@ describe("replacing an agent's legacy, limited API key", () => {
 
   const setup = async (replace?: { serviceAccountId: string }) => {
     const dom = createDomTestHarness();
-    const swapped = spyOn(navigation, "swapPage").mockResolvedValue();
+    const swapped = spyOn(navigation, "refreshCurrentPath").mockResolvedValue();
     const { default: Actions } = await import("../src/frontend/service-accounts/ServiceAccountCredentialActions.island");
     const dispose = render(() => createComponent(Actions, { credentialId: "old", name: "CI import", replace }), dom.root);
     cleanup = () => {

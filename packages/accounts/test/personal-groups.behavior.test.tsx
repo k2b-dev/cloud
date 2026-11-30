@@ -37,6 +37,7 @@ describe("personal Linux groups in Accounts", () => {
   beforeEach(() => {
     dom = createDomTestHarness();
     spyOn(navigation, "swapPage").mockImplementation(async (href) => navigated(href));
+    spyOn(navigation, "refreshCurrentPath").mockResolvedValue();
     cleanup = () => dom.cleanup();
   });
   afterEach(() => {

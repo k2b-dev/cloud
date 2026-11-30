@@ -1,8 +1,9 @@
-import { disposeIslands, islandsPending, mountIslands, onIslandMount, registered } from "./mount";
+import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMount, registered, serverProps } from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
-import { allowsLeave } from "./nav-veto";
+import { allowsLeave, holdsUnsavedInput } from "./nav-veto";
+import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -36,6 +37,8 @@ type SwapState = {
   /** A vetoed traversal on its way back to the entry of `page`, the page shown at the veto. */
   rollback?: { page: string; position: number; key?: string; restored: () => void };
   prefetch?: Prefetcher;
+  /** refreshCurrentPath(): shows the current page again from the server in place, or undefined outside the scope. */
+  refresh: () => Promise<void> | undefined;
 };
 const documentKey = Symbol.for("@k2b/ssr/nav-document");
 const shared: typeof globalThis & {
@@ -427,6 +430,13 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     moves: 0,
     writes: 0,
     decide: (event) => decide(event),
+    refresh: () => {
+      const context = shellContext(document);
+      if (!context || !inScope(new URL(window.location.href), context.scope)) return;
+      // The page changed on the server: what was prefetched before may show the old state.
+      state.prefetch?.invalidate();
+      return runSwap(window.location.href, { replace: true, scroll: "preserve", refresh: true });
+    },
     // The navigation entry keeps the URL the document loaded from, also across a reinstall after a swap.
     headBase: timing?.name || window.location.href,
     uninstall: () => {
@@ -819,6 +829,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
  * showing the current page again after a change; by default a swap opens the page at the top or its hash.
  */
 export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" };
+/** A soft refresh (`refresh`) updates the shown column in place instead of replacing it. */
+type RunOptions = SwapPageOptions & { refresh?: boolean };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -833,14 +845,15 @@ const parseUrl = (href: string): URL | undefined => {
   }
 };
 
-async function runSwap(href: string, options: SwapPageOptions, traversal?: Traversal): Promise<void> {
+async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
-  if (swaps && !traversal) {
+  // A soft refresh stays on the page and keeps unsaved input, so nobody is asked.
+  if (swaps && !traversal && !options.refresh) {
     const restored = allowsLeave(context.root, requested);
     if (restored) {
       restored();
@@ -957,7 +970,13 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
     // but only an active swap inserts its column. Registered components need no import: even a loaded module's
     // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
-    const missing = [...new Set(wrappers(next.root).filter((element) => !registered(element)).map((element) => element.dataset.id))];
+    const missing = [
+      ...new Set(
+        wrappers(next.root)
+          .filter((element) => !registered(element))
+          .map((element) => element.dataset.id),
+      ),
+    ];
     if (missing.length > 0) {
       try {
         await Promise.all(missing.map((id) => import(`${prefix}/${id}.js`)));
@@ -978,6 +997,94 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
   }
 }
 
+const WRAPPER = "solid-island,solid-client";
+const isWrapper = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.matches(WRAPPER);
+/** Attributes the person changes in the browser: the server never knows them. */
+const personal = (element: Element, name: string): boolean =>
+  name === "open" && (element.localName === "details" || element.localName === "dialog");
+const syncAttributes = (shown: Element, next: Element): void => {
+  for (const { name } of [...shown.attributes]) if (!next.hasAttribute(name) && !personal(shown, name)) shown.removeAttribute(name);
+  for (const { name, value } of [...next.attributes])
+    if (shown.getAttribute(name) !== value && !personal(shown, name)) shown.setAttribute(name, value);
+};
+/** Focuses the element at a place of the markup, the way mounting carries focus; -1 or a missing place focuses nothing. */
+const focusAt = (elements: HTMLCollectionOf<Element>, index: number): void => {
+  const element = index >= 0 ? elements[index] : undefined;
+  if (element instanceof HTMLElement || element instanceof SVGElement) element.focus({ preventScroll: true });
+};
+/** Islands in `node` leave without ssr:island-dispose: the page stays, so what other islands opened stays open. */
+const removeNode = (node: Node): void => {
+  if (node instanceof Element) disposeIslands(node, false);
+  node.parentNode?.removeChild(node);
+};
+/**
+ * One island of a soft refresh. Same props: it stays as it is. Unsaved input or an input method composition: it
+ * stays too, the person's work wins over newer data. Otherwise it renders the new props in the same wrapper, and the
+ * focused element and typed text move to the same place, as when an island first renders over its server markup.
+ */
+const refreshIsland = (shown: HTMLElement, next: HTMLElement): void => {
+  const props = serverProps(next);
+  if (props === mountedProps(shown) || holdsUnsavedInput(shown) || composingIn(shown)) return;
+  const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
+  const typed = captureTypedFields(shown);
+  disposeIslands(shown, false);
+  syncAttributes(shown, next);
+  shown.replaceChildren(...next.childNodes);
+  mountIslands(shown);
+  const typedFocus = restoreTypedFields(shown, typed);
+  if (typedFocus) focusTypedField(typedFocus);
+  else focusAt(shown.getElementsByTagName("*"), focused);
+};
+const sameKind = (shown: Node, next: Node): boolean =>
+  shown.nodeType === next.nodeType &&
+  (!(shown instanceof Element) ||
+    (next instanceof Element &&
+      shown.localName === next.localName &&
+      (!isWrapper(shown) || shown.getAttribute("data-id") === next.getAttribute("data-id"))));
+/** Brings the shown nodes to the fetched ones position by position, keeping every node that stays the same kind. */
+const refreshChildren = (shown: Node, next: Node): void => {
+  const kept = [...shown.childNodes];
+  const arriving = [...next.childNodes];
+  for (let index = 0; index < Math.max(kept.length, arriving.length); index++) {
+    const before = kept[index];
+    const after = arriving[index];
+    if (!after) removeNode(before!);
+    else if (!before) shown.appendChild(document.adoptNode(after));
+    else if (!sameKind(before, after)) {
+      if (before instanceof Element) disposeIslands(before, false);
+      shown.replaceChild(document.adoptNode(after), before);
+    } else if (isWrapper(before)) refreshIsland(before, after as HTMLElement);
+    else if (before instanceof Element) {
+      syncAttributes(before, after as Element);
+      refreshChildren(before, after);
+    } else if (before.nodeValue !== after.nodeValue) before.nodeValue = after.nodeValue;
+  }
+};
+/**
+ * A soft refresh's commit: the shown column takes the fetched page's markup in place. Nodes that stay keep their
+ * focus, scroll position, typed text and open state; new islands mount. Title, description and shell attributes follow.
+ */
+const refreshColumn = (
+  context: NonNullable<ReturnType<typeof shellContext>>,
+  next: NonNullable<ReturnType<typeof shellContext>>,
+  fetched: Document,
+): void => {
+  const all = context.root.getElementsByTagName("*");
+  const focused = [...all].indexOf(document.activeElement!);
+  syncAttributes(context.root, next.root);
+  refreshChildren(context.root, next.root);
+  mountIslands(context.root);
+  // A replaced node takes its focus with it: the element now at the same place takes it, as islands do on mounting.
+  if (!context.root.contains(document.activeElement)) focusAt(all, focused);
+  document.title = fetched.title;
+  syncDescription(fetched);
+  for (const name of context.shell.getAttribute("data-nav-attributes")?.split(/\s+/).filter(Boolean) ?? []) {
+    const value = next.shell.getAttribute(name);
+    if (value === null) context.shell.removeAttribute(name);
+    else context.shell.setAttribute(name, value);
+  }
+};
+
 /**
  * Applies a validated page without an await. Disposal runs application cleanups, which may navigate, uninstall, or
  * replace the column, so the transaction re-checks ownership after it. Any later throw loads the document.
@@ -989,7 +1096,7 @@ const commit = (
   fetched: Document,
   finalUrl: URL,
   requested: URL,
-  options: SwapPageOptions,
+  options: RunOptions,
   traversal?: Traversal,
 ): void => {
   // The commit owns the page from here: a navigation that cleanups or new islands start cannot stop it halfway.
@@ -1013,6 +1120,14 @@ const commit = (
   try {
     const target = new URL(finalUrl.href);
     target.hash = requested.hash;
+    // Still the same page (no redirect): update the shown column in place, without history, scroll or focus moves.
+    if (options.refresh && target.href === window.location.href) {
+      committed = true;
+      refreshColumn(context, next, fetched);
+      swappedRoot = context.root;
+      window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root: swappedRoot } }));
+      return;
+    }
     let hashId = requested.hash.slice(1);
     try {
       hashId = decodeURIComponent(hashId);

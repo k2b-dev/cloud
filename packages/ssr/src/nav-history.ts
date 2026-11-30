@@ -14,6 +14,7 @@ type SharedSwap = typeof globalThis & {
     deferScrollRestore?: (event: PopStateEvent) => () => void;
     /** The departing scroll a history helper captured before the island changed the page, for the next push. */
     departure?: ScrollSnapshot;
+    refresh?: () => Promise<void> | undefined;
   };
 };
 
@@ -54,11 +55,18 @@ export const currentPathWithQuery = (): string => {
 };
 
 /**
- * Navigates to the current path + query with a full document navigation.
+ * Shows the current page again from the server. With an installed page swap and the page in its scope, this is a soft
+ * refresh: the column updates in place and keeps scroll, focus, open dialogs and unsaved input. Otherwise it is a full
+ * document navigation to the current path + query. The promise settles once the page shows the server's state, or the
+ * document load started.
  */
-export const refreshCurrentPath = (): void => {
+export const refreshCurrentPath = (): Promise<void> => {
+  const shared: SharedSwap = globalThis;
+  const soft = shared[swapKey]?.refresh?.();
+  if (soft) return soft;
   cancelPageSwap();
   window.location.assign(currentPathWithQuery());
+  return Promise.resolve();
 };
 
 /**

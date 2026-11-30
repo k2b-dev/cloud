@@ -1,4 +1,4 @@
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { onCleanup } from "solid-js";
 
 /**
@@ -11,11 +11,11 @@ export const usePageSwap = () => {
     disposed = true;
   });
   return {
-    /** Shows this page again after a change, where it was: the content column swaps, the document stays. */
-    showChanges: (): Promise<void> =>
-      disposed
-        ? Promise.resolve()
-        : swapPage(`${window.location.pathname}${window.location.search}`, { replace: true, scroll: "preserve" }),
+    /**
+     * Shows this page again after a change, where it was: the column updates in place and keeps scroll, focus, open
+     * dialogs and unsaved input.
+     */
+    showChanges: (): Promise<void> => (disposed ? Promise.resolve() : refreshCurrentPath()),
     /**
      * Opens another Accounts page, such as a filtered list or the list after a deletion, in the content column. With
      * `replace`, the new address takes the current entry's place, so Back skips a state that is gone (a closed dialog).

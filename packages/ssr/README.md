@@ -395,6 +395,13 @@ with `onNavigate`, and data saver or 2G connections. A non-GET `fetch()` or
 `XMLHttpRequest` and a form submission drop every prefetched page when they
 start and end. Prefetches send `Purpose: prefetch`.
 
+`refreshCurrentPath()` with an installed swap and the page in scope is a soft
+refresh: it updates the shown column in place, without a history entry, and
+keeps scroll, focus, typed text, open dialogs and every island whose props did
+not change. An island whose props changed renders again, with its focus and
+typed text carried over; one with dirty `protectUnsavedInput()` input keeps its
+older data. It drops prefetched pages; a failure loads the document once.
+
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
@@ -576,7 +583,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.

@@ -249,6 +249,26 @@ replace })` starts a swap from code. To show the current page again after a
 change, pass `{ replace: true, scroll: "preserve" }`: the window and keyed
 regions keep their scroll position instead of starting at the top.
 
+`refreshCurrentPath()` shows the current page again in place. With an
+installed swap and the page in its scope, it is a soft refresh: nav fetches
+the page and updates the shown column node by node, without a history entry.
+It keeps the following:
+
+- the window and region scroll, and the focus;
+- text typed into fields, also in an island that renders again;
+- an open dialog, unless its own island renders again;
+- the state of every island whose props did not change: that island stays as
+  it is.
+
+An island whose props changed renders the new props in its wrapper. Focus and
+typed text move to the same place, as when an island first renders over its
+server markup. An island with input that `protectUnsavedInput()` reports as
+dirty keeps its older data until the input is saved or discarded; the soft
+refresh asks nobody. A soft refresh drops every prefetched page. Its promise
+settles once the column shows the server's state. When the page redirects
+elsewhere, it swaps to that page; a failure loads the document once. Without a
+swap, or outside its scope, `refreshCurrentPath()` loads the document as before.
+
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the
 column, sets the title, mounts the new islands, focuses the first visible heading of
@@ -364,7 +384,9 @@ swap between each other.
 
 Cloud prefetches the links that swap, as described for
 [`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages). An unused
-prefetch costs the server one page render.
+prefetch costs the server one page render. In these apps `refreshCurrentPath()`
+is the [soft refresh](#swap-server-rendered-pages): show a change with it
+instead of a page swap of the current URL.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of
@@ -529,7 +551,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.
