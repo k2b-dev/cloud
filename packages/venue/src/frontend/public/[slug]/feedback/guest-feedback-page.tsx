@@ -20,7 +20,7 @@ export const GuestFeedbackPage = (props: { status: PublicStatus | null; backUrl:
       {(status) => {
         const name = () => status().venue.name;
         return (
-          <Workspace accent={pageAccent(status().venue.accentColor)} head={<Head status={status()} t={t()} />}>
+          <Workspace static accent={pageAccent(status().venue.accentColor)} head={<Head status={status()} t={t()} />}>
             <Pane label={t().feedback}>
               {/* the slim banner says where the guest is; without one nothing stands here */}
               <Cover src={status().venue.bannerBase64 ?? undefined} alt="" slim />

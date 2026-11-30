@@ -167,6 +167,7 @@ export const GuestPage = (props: GuestPageProps): JSX.Element => {
   const status = () => props.status;
   return (
     <Workspace
+      static
       accent={pageAccent(status().venue.accentColor)}
       head={<Head status={status()} feedbackUrl={status().venue.feedbackEnabled ? props.feedbackUrl : undefined} t={t()} />}
     >
@@ -193,7 +194,7 @@ export const GuestUnavailable = (): JSX.Element => {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
   return (
-    <Workspace>
+    <Workspace static>
       <Pane label={t().publicUnavailable} center>
         <Empty icon="building-store" text={t().guestPageUnavailable} action={{ label: t().guestOpenVenues, href: "/app/venue" }} />
       </Pane>

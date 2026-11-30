@@ -115,6 +115,11 @@ const slackOf = (element: Element) => {
 // ── Workspace ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type WorkspaceProps = {
+  /**
+   * The page reads without a script of its own and never comes alive, such as a venue's public guest page: the
+   * Workspace sends no script, so its heads stand as they are drawn (the fold of a head needs a page that comes alive).
+   */
+  static?: boolean;
   /** The sidebar column, such as `Nav`. */
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
@@ -438,7 +443,9 @@ export const Workspace = (props: WorkspaceProps) => {
           the server's script once, where it stands, after every rule of the workspace (a rule after it would change
           the room it measures); made again in the browser, it is empty and runs nowhere. Without scripts the heads
           take more lines instead (v2.css, `scripting: none`), so every tab and every button stays whole. */}
-      <script innerHTML={isServer ? prepaintScript() : ""} />
+      <Show when={!props.static}>
+        <script innerHTML={isServer ? prepaintScript() : ""} />
+      </Show>
     </div>
   );
 };
