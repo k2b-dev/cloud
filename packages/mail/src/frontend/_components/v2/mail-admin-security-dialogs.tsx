@@ -193,7 +193,7 @@ export function MailProtectedIdentityDialog(props: DialogProps) {
         hint={`${t().allowedSendingDomainsDescription} ${t().commaSeparated}`}
         error={domainError()}
       >
-        {/* TagsInput is on main, not yet on this base; until then the domains are one comma separated field */}
+        {/* the domains are one comma separated field, as v1 asked for them; v2 TagsInput is a follow-up of its own */}
         <Input value={domains()} onInput={setDomains} spellcheck={false} autocapitalize="off" />
       </Field>
       <Field label={t().reason}>
