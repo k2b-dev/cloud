@@ -1,0 +1,429 @@
+import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { navigate as commitHistory } from "@k2b/ssr/nav";
+import { query } from "@k2b/stdlib/solid";
+import { Avatar, Bar, Button, Canvas, HeadSearch, Icon, Loading, Menu, type MenuEntry, type NavProps, Pane, Text, useLocale } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { type ActivityBasesPage, ActivityBasesPageSchema, type ActivityEntry, type ActivityPage, type HistoryAction } from "../../activity-contracts";
+import { apiClient } from "../../api/client";
+import {
+  type AdminActivityBase,
+  type AdminActivityFilters,
+  type AdminBasesLoader,
+  adminActivityHref,
+  adminBaseLabel,
+  adminBaseOptions,
+  adminChannel,
+  adminItem,
+  adminPlaceDescriber,
+  adminTime,
+  adminWho,
+  adminWhat,
+  entryBase,
+  loadAdminBaseLabels,
+} from "../admin-history";
+import { useAdminHistoryMessages } from "../admin-history-messages";
+import { openAdminBasePicker, openExportHistoryDialog } from "../ExportHistoryDialog";
+import { isHistoryUnavailable } from "../HistoryUnavailable";
+import { actorOf, dayGroups, type HistoryEnvironment, historyRows } from "../history-actions";
+import { loadActivity } from "../history-api";
+import { useHistoryMessages } from "../history-messages";
+import { type ActivityWhen, activityRequest } from "../history-requests";
+import { read } from "./actions";
+import { filesAdminMessages } from "./messages";
+
+export type ActivityData = {
+  filters: AdminActivityFilters;
+  now: string;
+  timeZone: string;
+  retentionDays: number;
+  bases: ActivityBasesPage | null;
+  baseLabels?: AdminActivityBase[];
+  initial?: { filters: AdminActivityFilters; page: ActivityPage } | null;
+};
+
+const WHAT: readonly HistoryAction[] = [
+  "folder.create",
+  "file.upload",
+  "file.overwrite",
+  "file.edit",
+  "item.rename",
+  "item.move",
+  "item.copy",
+  "item.trash",
+  "item.restore",
+  "item.purge",
+  "version.restore",
+  "share.create",
+  "share.revoke",
+  "item.differs",
+  "item.missing",
+];
+const filterKey = (filters: AdminActivityFilters) =>
+  JSON.stringify([filters.baseId ?? null, filters.actor ?? null, filters.action ?? null, filters.when ?? null, filters.q ?? null]);
+
+/**
+ * Aktivität: who changed which file in which storage and how, across all storages, grouped by day; for the question
+ * "who deleted this?" and for the export to an audit. The filters (storage, who, what, when) live in the address and
+ * show as a row of chips only while one is active. Ported from cloud-dev/files-admin-v2 v2 (screens 17–20).
+ */
+export default function Activity(props: ActivityData & { nav: NavProps }) {
+  const locale = useLocale();
+  const t = () => filesAdminMessages.resolve([locale()]).t;
+  const h = useHistoryMessages();
+  const a = useAdminHistoryMessages();
+  // the filters live in the address: a change pushes it and the list loads its own pages
+  const [filters, setFilters] = createSignal(props.filters);
+  const change = (patch: Partial<AdminActivityFilters>) => {
+    const next: AdminActivityFilters = { ...filters(), ...patch };
+    for (const key of Object.keys(next) as (keyof AdminActivityFilters)[]) if (!next[key]) delete next[key];
+    setFilters(next);
+    commitHistory(adminActivityHref(next), { scroll: "manual", viewTransition: false });
+  };
+  const resetFilters = () => change({ baseId: undefined, actor: undefined, action: undefined, when: undefined });
+  const loadBases: AdminBasesLoader = async (input, signal) =>
+    ActivityBasesPageSchema.parse(await read(await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } }), t().failed));
+
+  const [labels, setLabels] = createSignal<AdminActivityBase[]>([...(props.bases?.items ?? []), ...(props.baseLabels ?? [])]);
+  const byBinding = createMemo(() => new Map(labels().map((base) => [base.bindingId, base])));
+  const env = createMemo<HistoryEnvironment>(() => ({
+    now: props.now,
+    timeZone: props.timeZone,
+    describePlace: adminPlaceDescriber(byBinding(), a(), locale()),
+  }));
+  const source = () => filterKey(filters());
+  const pages = query.createInfinite({
+    source,
+    initial:
+      props.initial && filterKey(props.initial.filters) === source()
+        ? { source: source(), pages: [{ source: source(), page: props.initial.page }] }
+        : undefined,
+    loadPage: async (key, { cursor, abortSignal }) => ({
+      source: key,
+      page: await loadActivity({ ...activityRequest(filters(), { now: props.now, timeZone: props.timeZone }), ...(cursor ? { cursor } : {}) }, abortSignal, h().errorTitle),
+    }),
+    getNextCursor: (result: { source: string; page: ActivityPage }) => result.page.next,
+  });
+  const visiblePages = createMemo(() =>
+    pages
+      .pages()
+      .filter((result) => result.source === source())
+      .map((result) => result.page),
+  );
+  const entries = createMemo(() => visiblePages().flatMap((page) => page.items));
+  const rows = createMemo(() => historyRows(entries(), { batches: true }));
+  const groups = createMemo(() => dayGroups(rows(), locale(), h(), env()));
+  const unavailable = () => filters().baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error());
+
+  // the storages of entries not yet named: one bounded lookup per loaded page
+  let metadata: AbortController | undefined;
+  createEffect(
+    on(
+      () => JSON.stringify(entries().map((entry) => entry.id)),
+      () => {
+        metadata?.abort();
+        if (filters().baseId?.startsWith("freeipa:")) return;
+        const controller = new AbortController();
+        metadata = controller;
+        void loadAdminBaseLabels(entries(), labels(), filters().baseId, loadBases, controller.signal)
+          .then((loaded) => {
+            if (!controller.signal.aborted) setLabels((known) => [...new Map([...known, ...loaded].map((base) => [base.bindingId, base])).values()]);
+          })
+          .catch(() => undefined);
+      },
+    ),
+  );
+  onCleanup(() => metadata?.abort());
+
+  // people to filter by are the actors seen so far; the reader has no directory of them
+  const people = createMemo(() => {
+    const known: Record<string, string> = {};
+    for (const entry of entries()) if (entry.actor.userId && entry.actor.name) known[entry.actor.userId] = entry.actor.name;
+    return known;
+  });
+  const baseOptions = createMemo(() => adminBaseOptions(labels(), a(), locale()));
+  const chooseBase = async () => {
+    const picked = await openAdminBasePicker({
+      bases: props.bases,
+      selected: filters().baseId,
+      labels: labels(),
+      title: a().base,
+      load: async (input, signal) => {
+        const page = await loadBases(input, signal);
+        setLabels((known) => [...new Map([...known, ...page.items].map((base) => [base.bindingId, base])).values()]);
+        return page;
+      },
+    });
+    if (typeof picked === "string") change({ baseId: picked || undefined });
+  };
+  const whatLabel = (action: HistoryAction) => a()[`what.${action}`];
+  const whenLabel = (when: ActivityWhen) => ({ today: h().whenToday, "7": h().when7, "30": h().when30, "365": h().when365 })[when];
+  const placeLabel = () => baseOptions().find((base) => base.value === filters().baseId)?.label ?? h().filterBase;
+  const filterMenu = (): MenuEntry[] => [
+    {
+      title: h().filterBase,
+      choice: filters().baseId ?? "",
+      onChoose: (value) => (value === "search-bases" ? void chooseBase() : change({ baseId: value || undefined })),
+      items: [{ label: a().allBases, value: "" }, ...baseOptions().map((base) => ({ label: base.label, value: base.value })), { label: a().baseSearchMore, value: "search-bases" }],
+    },
+    {
+      title: h().filterWho,
+      choice: filters().actor ?? "",
+      onChoose: (value) => change({ actor: value || undefined }),
+      items: [{ label: t().allPeople, value: "" }, ...Object.entries(people()).map(([value, label]) => ({ label, value }))],
+    },
+    {
+      title: h().filterWhat,
+      choice: filters().action ?? "",
+      onChoose: (value) => change({ action: (value || undefined) as HistoryAction | undefined }),
+      items: [{ label: t().allChanges, value: "" }, ...WHAT.map((action) => ({ label: whatLabel(action), value: action }))],
+    },
+    {
+      title: h().filterWhen,
+      choice: filters().when ?? "",
+      onChoose: (value) => change({ when: (value || undefined) as ActivityWhen | undefined }),
+      items: [
+        { label: t().anyTime, value: "" },
+        ...(["today", "7", "30", "365"] as const).map((when) => ({ label: whenLabel(when), value: when })),
+      ],
+    },
+  ];
+  const chips = () =>
+    [
+      filters().baseId ? { key: h().filterBase, value: placeLabel(), clear: () => change({ baseId: undefined }) } : null,
+      filters().actor ? { key: h().filterWho, value: people()[filters().actor!] ?? h().selectedPerson, clear: () => change({ actor: undefined }) } : null,
+      filters().action ? { key: h().filterWhat, value: whatLabel(filters().action!), clear: () => change({ action: undefined }) } : null,
+      filters().when ? { key: h().filterWhen, value: whenLabel(filters().when!), clear: () => change({ when: undefined }) } : null,
+    ].filter((chip) => chip !== null);
+  const exportHistory = () =>
+    void openExportHistoryDialog({
+      title: a().exportTitle,
+      filters: filters(),
+      bases: props.bases,
+      baseLabels: labels(),
+      loadBases,
+      people: people(),
+      whatLabel,
+      now: props.now,
+    });
+  const sign = (entry: ActivityEntry) => {
+    const actor = actorOf(entry, h(), env());
+    if (actor.kind === "person" || actor.kind === "delegate") return <Avatar name={actor.person?.name ?? actor.label} decorative />;
+    return (
+      <span class="fa-sign" data-kind={actor.kind === "observed" ? "warn" : undefined} aria-hidden="true">
+        <Icon name={(actor.icon ?? "ti ti-user").replace(/^ti ti-/, "")} />
+      </span>
+    );
+  };
+  const what = (row: ReturnType<typeof rows>[number]) => {
+    const word = adminWhat(row, a());
+    if (row.lead.action === "item.purge")
+      return (
+        <span class="fa-state" data-tone="bad">
+          {word}
+        </span>
+      );
+    if (row.lead.action === "item.differs" || row.lead.action === "item.missing")
+      return (
+        <span class="fa-state" data-tone="warn">
+          {word}
+        </span>
+      );
+    return word;
+  };
+  const baseOf = (row: ReturnType<typeof rows>[number]) => {
+    const base = entryBase(row.lead, byBinding());
+    return base ? adminBaseLabel(base, a(), locale()) : a().unknownBase;
+  };
+
+  return (
+    <AdminWorkspace
+      nav={props.nav}
+      head={
+        <Bar
+          start={
+            <Text muted>
+              {filters().baseId ? placeLabel() : a().allBases} · {t().retained({ days: props.retentionDays })}
+            </Text>
+          }
+          end={
+            <>
+              <HeadSearch
+                name="q"
+                label={h().searchLabel}
+                value={filters().q ?? ""}
+                send={{
+                  action: "/admin/filesv2",
+                  params: [...new URLSearchParams(adminActivityHref({ ...filters(), q: undefined }).split("?")[1] ?? "")],
+                  onSearch: (text) => change({ q: text.trim() || undefined }),
+                }}
+              />
+              <Show when={chips().length === 0}>
+                <Menu variant="ghost" icon="filter" items={filterMenu()}>
+                  {t().filter}
+                </Menu>
+              </Show>
+              <Button icon="download" disabled={unavailable()} onClick={exportHistory}>
+                {a().exportButton}
+              </Button>
+            </>
+          }
+        />
+      }
+    >
+      <Pane label={t().activity} scrollKey="files-admin-activity">
+        <Canvas label={t().activity} height="fill">
+          <div class="fa">
+            <Show when={chips().length > 0}>
+              <div class="fa-fbar">
+                <For each={chips()}>
+                  {(chip) => (
+                    <span class="fa-fchip">
+                      <span class="fa-k">{chip.key}:</span> {chip.value}
+                      <Button variant="ghost" icon="x" label={`${t().clearFilter}: ${chip.key}`} onClick={chip.clear} />
+                    </span>
+                  )}
+                </For>
+                <Menu variant="ghost" icon="plus" items={filterMenu()}>
+                  {t().filter}
+                </Menu>
+                <Button variant="text" onClick={resetFilters}>
+                  {t().reset}
+                </Button>
+              </div>
+            </Show>
+            <Switch>
+              <Match when={unavailable()}>
+                <div class="fa-empty">
+                  <span class="fa-ic">
+                    <Icon name="history-off" />
+                  </span>
+                  <div class="fa-t1">{h().errorTitle}</div>
+                  <div class="fa-t2">{h().errorText}</div>
+                </div>
+              </Match>
+              <Match when={visiblePages().length === 0 && pages.error()}>
+                <div class="fa-empty">
+                  <span class="fa-ic" data-tone="bad">
+                    <Icon name="alert-triangle" />
+                  </span>
+                  <div class="fa-t1">{h().errorTitle}</div>
+                  <div class="fa-t2">{h().errorText}</div>
+                  <div class="fa-acts">
+                    <Button icon="refresh" onClick={() => void pages.refresh()}>
+                      {h().retry}
+                    </Button>
+                  </div>
+                </div>
+              </Match>
+              <Match when={visiblePages().length === 0}>
+                <Loading rows={9} />
+              </Match>
+              <Match when={rows().length === 0}>
+                <div class="fa-empty">
+                  <span class="fa-ic">
+                    <Icon name="history" />
+                  </span>
+                  <div class="fa-t1">{chips().length || filters().q ? t().nothingFound : h().noActivityTitle}</div>
+                  <div class="fa-t2">{chips().length || filters().q ? h().emptyTitle : h().noActivityText}</div>
+                  <Show when={chips().length > 0}>
+                    <div class="fa-acts">
+                      <Button icon="filter-off" onClick={resetFilters}>
+                        {h().resetFilters}
+                      </Button>
+                    </div>
+                  </Show>
+                </div>
+              </Match>
+              <Match when={rows().length > 0}>
+                <table class="fa-t" data-rows="">
+                  <thead>
+                    <tr>
+                      <th>{a().columnTime}</th>
+                      <th>{a().columnWho}</th>
+                      <th>{a().columnWhat}</th>
+                      <th>{a().columnItem}</th>
+                      <th>{a().columnBase}</th>
+                      <th>{a().columnChannel}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={groups()}>
+                      {(group) => (
+                        <>
+                          <tr data-day="">
+                            <td colSpan={6}>
+                              {group.label}
+                              <Show when={group.detail}>
+                                <span>{group.detail}</span>
+                              </Show>
+                            </td>
+                          </tr>
+                          <For each={group.rows}>
+                            {(row) => (
+                              <tr>
+                                <td class="fa-muted fa-tab">
+                                  <time datetime={row.lead.time}>{adminTime(row.lead, locale(), env())}</time>
+                                </td>
+                                <td data-fit="">
+                                  <div class="fa-cell">
+                                    {sign(row.lead)}
+                                    <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
+                                  </div>
+                                </td>
+                                <td>{what(row)}</td>
+                                <td data-fit="">
+                                  <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
+                                </td>
+                                <td data-fit="">
+                                  <span class="fa-trunc">{baseOf(row)}</span>
+                                </td>
+                                <td class="fa-muted">{adminChannel(row.lead, h(), a(), env()) ?? "–"}</td>
+                              </tr>
+                            )}
+                          </For>
+                        </>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+                <For each={groups()}>
+                  {(group) => (
+                    <>
+                      <div class="fa-pday">
+                        {group.label}
+                        <Show when={group.detail}>
+                          <span>{group.detail}</span>
+                        </Show>
+                      </div>
+                      <For each={group.rows}>
+                        {(row) => (
+                          <div class="fa-prow">
+                            {sign(row.lead)}
+                            <div class="fa-pb">
+                              <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
+                              <div class="fa-l2">
+                                {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
+                              </div>
+                            </div>
+                            <span class="fa-muted fa-small fa-tab">{adminTime(row.lead, locale(), env())}</span>
+                          </div>
+                        )}
+                      </For>
+                    </>
+                  )}
+                </For>
+                <Show when={pages.hasMore() || pages.error()}>
+                  <div class="fa-lfoot">
+                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}>
+                      {pages.error() ? h().retry : t().more}
+                    </Button>
+                  </div>
+                </Show>
+              </Match>
+            </Switch>
+          </div>
+        </Canvas>
+      </Pane>
+    </AdminWorkspace>
+  );
+}

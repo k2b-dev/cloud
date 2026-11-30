@@ -1,5 +1,6 @@
 import type { NavProps } from "@k2b/ui/v2";
 import { Match, Switch } from "solid-js";
+import Activity, { type ActivityData } from "./Activity";
 import type { AdminClock } from "./format";
 import SettingsView, { type SettingsData } from "./SettingsView";
 import Shares, { type SharesData } from "./Shares";
@@ -11,7 +12,8 @@ export type FilesAdminData =
   | ({ view: "storages" } & StoragesData)
   | ({ view: "shares" } & SharesData)
   | ({ view: "templates" } & TemplatesData)
-  | ({ view: "settings" } & SettingsData);
+  | ({ view: "settings" } & SettingsData)
+  | ({ view: "activity" } & ActivityData);
 
 export type FilesAdminProps = { nav: NavProps; clock: AdminClock; data: FilesAdminData };
 
@@ -24,6 +26,7 @@ export default function FilesAdmin(props: FilesAdminProps) {
   const shares = () => (props.data.view === "shares" ? props.data : undefined);
   const templates = () => (props.data.view === "templates" ? props.data : undefined);
   const settings = () => (props.data.view === "settings" ? props.data : undefined);
+  const activity = () => (props.data.view === "activity" ? props.data : undefined);
   return (
     <Switch>
       <Match when={storages()}>
@@ -37,6 +40,9 @@ export default function FilesAdmin(props: FilesAdminProps) {
       </Match>
       <Match when={settings()}>
         {(data) => <SettingsView nav={props.nav} {...data()} />}
+      </Match>
+      <Match when={activity()}>
+        {(data) => <Activity nav={props.nav} {...data()} />}
       </Match>
     </Switch>
   );

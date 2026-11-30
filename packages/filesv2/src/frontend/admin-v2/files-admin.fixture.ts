@@ -1,3 +1,4 @@
+import type { ActivityBase, ActivityEntry, ActivitySide, HistoryAction } from "../../activity-contracts";
 import type { AdminBrowseResult, AdminResult, ArchiveEntry, InventoryEntry, InventoryState, PublicConfiguration, ShareView } from "../../contracts";
 import { type AdminLocation, AdminLocationSchema } from "../admin-location";
 import type { FilesAdminData } from "./FilesAdmin.island";
@@ -309,5 +310,102 @@ export const settingsStates: Record<string, () => FilesAdminData> = {
     availability: { localLinuxEnabled: true, freeipaEnabled: true },
     root: null,
     issue: null,
+  }),
+};
+
+const bases: ActivityBase[] = [
+  ["werkstatt", "Werkstatt", "groups"],
+  ["buchhaltung", "Buchhaltung", "groups"],
+  ["einkauf", "Einkauf", "groups"],
+  ["messe-2027", "Messe 2027", "groups"],
+  ["felix.thal", "Felix Thal", "users"],
+].map(([name, displayName, kind]) => ({
+  id: `cloud:${kind}:${crypto.randomUUID()}`,
+  bindingId: crypto.randomUUID(),
+  area: "cloud" as const,
+  kind: kind as "users" | "groups",
+  name: name!,
+  displayName: displayName!,
+  root: "cloud",
+  path: `${kind === "users" ? "homes" : "groups"}/${name}`,
+}));
+const full = (base: ActivityBase, name: string): ActivitySide => ({
+  visibility: "full",
+  source: "current",
+  name,
+  path: `${base.path}/${name}`,
+  root: "cloud",
+  baseId: base.bindingId,
+  publicBaseId: base.id,
+  relativePath: name,
+  itemId: crypto.randomUUID(),
+  directory: false,
+  size: 120_000,
+  revision: null,
+});
+const event = (time: string, who: string | null, kind: ActivityEntry["actor"]["kind"], action: HistoryAction, base: ActivityBase, name: string): ActivityEntry => ({
+  id: crypto.randomUUID(),
+  action,
+  state: "done",
+  time,
+  startedAt: time,
+  finishedAt: time,
+  actor: { kind, userId: who ? crypto.randomUUID() : null, name: who },
+  via: "browser",
+  batchId: null,
+  before: action === "file.upload" || action === "folder.create" ? { visibility: "hidden" } : full(base, name),
+  after: action === "item.purge" || action === "item.trash" ? { visibility: "hidden" } : full(base, name),
+});
+export const activityEntries: ActivityEntry[] = [
+  event("2026-11-30T11:42:00.000Z", "Mira Sommer", "user", "file.upload", bases[0]!, "Ansicht Front Eiche.jpg"),
+  event("2026-11-30T10:40:00.000Z", "Felix Thal", "user", "share.create", bases[4]!, "Angebot 2026-118.pdf"),
+  event("2026-11-30T10:31:00.000Z", "Mira Sommer", "user", "file.edit", bases[0]!, "Angebot 2026-118.pdf"),
+  event("2026-11-30T09:40:00.000Z", "Ben Schulz", "user", "item.move", bases[0]!, "Aufmaß Küche Lindqvist.dxf"),
+  event("2026-11-30T09:12:00.000Z", null, "visitor", "file.upload", bases[1]!, "Kontoauszug Okt.pdf"),
+  event("2026-11-30T08:50:00.000Z", "Mira Sommer", "user", "item.rename", bases[0]!, "Materialliste.xlsx"),
+  event("2026-11-30T07:31:00.000Z", "Ada Renz", "user", "item.purge", bases[1]!, "Entwurf alt.docx"),
+  event("2026-11-29T17:04:00.000Z", null, "observed", "item.differs", bases[2]!, "Preisliste 2027.xlsx"),
+  event("2026-11-29T15:20:00.000Z", "Jonas Kern", "user", "folder.create", bases[3]!, "Stand"),
+  event("2026-11-29T11:09:00.000Z", "Mira Sommer", "user", "file.edit", bases[0]!, "Notizen Kundentermin.md"),
+];
+const activityPage = (items: ActivityEntry[]) => ({
+  items,
+  next: null,
+  visibleCount: items.length,
+  batches: [],
+  exhausted: true,
+  scanLimitReached: false,
+  searchLimitReached: false,
+});
+export const activityStates: Record<string, () => FilesAdminData> = {
+  aktivitaet: () => ({
+    view: "activity",
+    filters: {},
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: { items: bases, next: null },
+    baseLabels: bases,
+    initial: { filters: {}, page: activityPage(activityEntries) },
+  }),
+  "aktivitaet-filter": () => ({
+    view: "activity",
+    filters: { action: "item.purge", when: "7" },
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: { items: bases, next: null },
+    baseLabels: bases,
+    initial: { filters: { action: "item.purge", when: "7" }, page: activityPage(activityEntries.filter((entry) => entry.action === "item.purge")) },
+  }),
+  "aktivitaet-leer": () => ({
+    view: "activity",
+    filters: { baseId: bases[3]!.id, when: "today" },
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: { items: bases, next: null },
+    baseLabels: bases,
+    initial: { filters: { baseId: bases[3]!.id, when: "today" }, page: activityPage([]) },
   }),
 };

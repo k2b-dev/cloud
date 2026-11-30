@@ -57,7 +57,7 @@ const admin = {
   managesGroupIds: [],
   ipa: null,
 };
-const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates };
+const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates, ...fixtures.activityStates };
 type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof admin } };
 const server = new Hono<Env>()
   .use(async (c, next) => {
@@ -76,7 +76,7 @@ const server = new Hono<Env>()
           get children() {
             const data = states[(c.req.query("state") ?? "ablagen") as keyof typeof states]!();
             return createComponent(FilesAdmin, {
-              nav: filesAdminNav(c, "location" in data ? data.location.view : "settings"),
+              nav: filesAdminNav(c, "location" in data ? data.location.view : data.view === "activity" ? "activity" : "settings"),
               clock: { now: fixtures.fixtureNow, dateConfig: { locale: "de", timeZone: "Europe/Berlin" } },
               data,
             });
@@ -136,6 +136,12 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   },
   "einstellungen-unlesbar": async (page) => {
     await page.getByRole("alert").getByText("Die gespeicherte Konfiguration ist nicht lesbar").waitFor({ state: "visible" });
+  },
+  aktivitaet: async (page) => {
+    await page.getByText("Entwurf alt.docx").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "aktivitaet-leer": async (page) => {
+    await page.getByText("Nichts gefunden").waitFor({ state: "visible" });
   },
   fehler: async (page) => {
     await page.getByText("Filegate ist nicht erreichbar").waitFor({ state: "visible" });
