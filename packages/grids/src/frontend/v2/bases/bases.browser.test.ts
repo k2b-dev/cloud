@@ -84,6 +84,12 @@ describe("Grids v2 › bases", () => {
         "Termine",
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
+      // "Neu" in the head offers a new table
+      await tab.getByRole("button", { name: "Neu", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Tabelle" }).click();
+      await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor({ state: "detached" });
       await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
       expect(await tab.getByRole("menuitem", { name: "Einstellungen" }).getAttribute("href")).toBe(SETTINGS);
       expect(errors).toEqual([]);
