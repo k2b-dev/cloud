@@ -347,6 +347,31 @@ suite("public attachment links", () => {
       body: new URLSearchParams({ password: " secret with spaces " }),
     });
     expect(unlocked.status).toBe(303);
+    // the unlocked attachment comes as a page first (a reload of it never posts the password again): it names the
+    // file now, starts the download by itself and offers it as its one action; without `ready` the address downloads
+    const publicPath = `/share/mail/attachments/${protectedToken}`;
+    expect(unlocked.headers.get("location")).toBe(`${publicPath}?ready`);
+    const grantCookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const ready = await publicAttachmentRoutes.request(`${protectedPath}?ready`, {
+      headers: { Cookie: grantCookie, "X-Forwarded-For": uniqueCallerAddress() },
+    });
+    expect(ready.status).toBe(200);
+    expect(ready.headers.get("refresh")).toBe(`1; url=${publicPath}`);
+    expect(ready.headers.get("cache-control")).toBe("private, no-store");
+    const readyHtml = await ready.text();
+    expect(readyHtml).toContain("private-name.txt");
+    expect(readyHtml).toContain(`href="${publicPath}"`);
+    const downloaded = await publicAttachmentRoutes.request(protectedPath, {
+      headers: { Cookie: grantCookie, "X-Forwarded-For": uniqueCallerAddress() },
+    });
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.headers.get("content-disposition")).toContain("private-name.txt");
+    // `ready` without a grant is the password page, never the file's name
+    const stranger = await publicAttachmentRoutes.request(`${protectedPath}?ready`, {
+      headers: { "X-Forwarded-For": uniqueCallerAddress() },
+    });
+    expect(stranger.status).toBe(200);
+    expect(await stranger.text()).not.toContain("private-name.txt");
   });
 
   test("the live claim path refuses expired, revoked, and source-less links", async () => {

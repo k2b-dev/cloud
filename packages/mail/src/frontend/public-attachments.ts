@@ -1,12 +1,13 @@
 import { env } from "@k2b/cloud/config";
 import { type AuthContext, auth, getLocale, rateLimit, ratelimit } from "@k2b/cloud/server";
+import type { MinimalLayoutProps } from "@k2b/cloud/ssr";
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createComponent } from "solid-js";
 import { ssr } from "../config";
 import { attachmentLinks, messages } from "../service";
 import { resolveByteRange } from "../service/byte-range";
-import PublicAttachmentUnlockPage from "./PublicAttachmentUnlockPage";
+import PublicAttachmentPage, { type PublicAttachmentState } from "./PublicAttachmentPage";
 import { publicAttachmentMessages } from "./public-attachment-messages";
 
 const GRANT_COOKIE = "mail_attachment_grant";
@@ -103,17 +104,43 @@ const readUnlockPassword = async (request: Request): Promise<string | null> => {
   return password && new TextEncoder().encode(password).byteLength <= 256 ? password : null;
 };
 
+/** A visitor state as a page: its title, private and uncached, never bare text. */
+const visitorPage = (c: MinimalLayoutProps["c"] & Pick<Context<AuthContext>, "header">, locale: string, state: PublicAttachmentState) => {
+  const t = publicAttachmentMessages.resolve([locale]).t;
+  c.header("Cache-Control", "private, no-store");
+  c.get("page").title = state.kind === "gone" ? t.goneTitle : state.kind === "limited" ? t.limitedTitle : t.title;
+  return () => createComponent(PublicAttachmentPage, { c, locale, state });
+};
+
 const attachmentDownloadPage = ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
-  const t = publicAttachmentMessages.resolve([locale]).t;
   const token = c.req.param("token") ?? "";
   const grant = getCookie(c, GRANT_COOKIE) ?? null;
   if (grant) {
-    const response = await download(c, token, grant);
-    if (response) return response;
+    // Right after the password: the unlocked attachment as a page that starts its download by itself (the browser
+    // follows `Refresh` to the download and stays on the page), with the download as its one action.
+    if (c.req.query("ready") !== undefined) {
+      const inspected = await attachmentLinks.inspectPublicAttachmentDownload({ publicToken: token, grantToken: grant });
+      if (inspected.ok) {
+        const path = attachmentLinks.publicAttachmentLinkPath(token);
+        c.header("Refresh", `1; url=${path}`);
+        return visitorPage(c, locale, {
+          kind: "ready",
+          filename: inspected.data.filename,
+          byteLength: inspected.data.total,
+          downloadHref: path,
+        });
+      }
+    } else {
+      const response = await download(c, token, grant);
+      if (response) return response;
+    }
   }
   const presentation = await attachmentLinks.getPublicAttachmentLinkPresentation(token);
-  if (!presentation.ok) return c.text(t.notFound, 404);
+  if (!presentation.ok) {
+    c.status(404);
+    return visitorPage(c, locale, { kind: "gone" });
+  }
   if (!presentation.data.passwordProtected) {
     const range = resolveByteRange(c.req.header("range"), presentation.data.byteLength);
     if (range === "unsatisfiable") {
@@ -124,7 +151,10 @@ const attachmentDownloadPage = ssr<AuthContext>(async (c) => {
       });
     }
     const unlocked = await attachmentLinks.unlockPublicAttachmentLink(token);
-    if (!unlocked.ok) return c.text(t.notFound, 404);
+    if (!unlocked.ok) {
+      c.status(404);
+      return visitorPage(c, locale, { kind: "gone" });
+    }
     const path = attachmentLinks.publicAttachmentLinkPath(token);
     setCookie(c, GRANT_COOKIE, unlocked.data.grantToken, {
       path,
@@ -134,12 +164,12 @@ const attachmentDownloadPage = ssr<AuthContext>(async (c) => {
       maxAge: Math.max(1, Math.floor((Date.parse(unlocked.data.expiresAt) - Date.now()) / 1000)),
     });
     const response = await download(c, token, unlocked.data.grantToken);
-    return response ? c.newResponse(response.body, response) : c.text(t.notFound, 404);
+    if (response) return c.newResponse(response.body, response);
+    c.status(404);
+    return visitorPage(c, locale, { kind: "gone" });
   }
 
-  c.header("Cache-Control", "private, no-store");
-  c.get("page").title = t.title;
-  return () => createComponent(PublicAttachmentUnlockPage, { c, ...presentation.data, locale });
+  return visitorPage(c, locale, { kind: "unlock" });
 });
 
 const attachmentUnlockPage = ssr<AuthContext>(async (c) => {
@@ -152,17 +182,19 @@ const attachmentUnlockPage = ssr<AuthContext>(async (c) => {
   );
   if (attempt.limited) {
     c.header("Retry-After", String(Math.max(1, Math.ceil(attempt.resetIn / 1000))));
-    return c.text(t.tooManyAttempts, 429, { "Cache-Control": "private, no-store" });
+    c.status(429);
+    return visitorPage(c, locale, { kind: "limited" });
   }
   const presentation = await attachmentLinks.getPublicAttachmentLinkPresentation(token);
-  if (!presentation.ok || !presentation.data.passwordProtected) return c.text(t.notFound, 404);
+  if (!presentation.ok || !presentation.data.passwordProtected) {
+    c.status(404);
+    return visitorPage(c, locale, { kind: "gone" });
+  }
   const password = await readUnlockPassword(c.req.raw);
   const unlocked = password ? await attachmentLinks.unlockPublicAttachmentLink(token, password) : null;
   if (!unlocked?.ok) {
     c.status(404);
-    c.header("Cache-Control", "private, no-store");
-    c.get("page").title = t.title;
-    return () => createComponent(PublicAttachmentUnlockPage, { c, ...presentation.data, locale, error: t.invalidPassword });
+    return visitorPage(c, locale, { kind: "unlock", error: t.invalidPassword });
   }
   const path = attachmentLinks.publicAttachmentLinkPath(token);
   setCookie(c, GRANT_COOKIE, unlocked.data.grantToken, {
@@ -172,7 +204,8 @@ const attachmentUnlockPage = ssr<AuthContext>(async (c) => {
     sameSite: "Strict",
     maxAge: Math.max(1, Math.floor((Date.parse(unlocked.data.expiresAt) - Date.now()) / 1000)),
   });
-  return c.redirect(path, 303);
+  // the unlocked attachment as a page first; a reload of it never sends the password again
+  return c.redirect(`${path}?ready`, 303);
 });
 
 export const publicAttachmentRoutes = new Hono<AuthContext>()

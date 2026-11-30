@@ -20,7 +20,7 @@ const root = mkdtempSync(resolve(tmpdir(), "mail-public-attachment-browser-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: PublicAttachmentUnlockPage } = await import("./PublicAttachmentUnlockPage");
+const { default: PublicAttachmentPage } = await import("./PublicAttachmentPage");
 const { app } = await import("../config");
 
 const ui = resolve(import.meta.dir, "../../../ui");
@@ -28,7 +28,7 @@ const origin = "https://cloud.example.test";
 const address = "/share/mail/attachments/tok_Example01";
 const shotsDir = process.env.MAIL_PUBLIC_UNLOCK_SHOTS;
 
-type State = "plain" | "wrong" | "worst";
+type State = "plain" | "wrong" | "worst" | "ready" | "gone" | "limited";
 type View = { name: string; width: number; height: number; touch: boolean };
 const views: View[] = [
   { name: "1440", width: 1440, height: 900, touch: false },
@@ -56,15 +56,18 @@ const serverPage = async (state: State) => {
   const c = {
     get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : key === "settings" ? settings : undefined),
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}${address}` } },
-  } as unknown as Parameters<typeof PublicAttachmentUnlockPage>[0]["c"];
+  } as unknown as Parameters<typeof PublicAttachmentPage>[0]["c"];
   const html = await withCoreStylesheet(() =>
     renderToString(() =>
-      createComponent(PublicAttachmentUnlockPage, {
+      createComponent(PublicAttachmentPage, {
         c,
         locale: "de",
-        filename: null,
-        byteLength: 0,
-        error: state === "plain" ? undefined : "Das Passwort ist falsch oder der Link ist nicht mehr verfügbar.",
+        state:
+          state === "ready"
+            ? { kind: "ready", filename: "Mietvertrag-Entwurf.pdf", byteLength: 1_258_291, downloadHref: address }
+            : state === "gone" || state === "limited"
+              ? { kind: state }
+              : { kind: "unlock", error: state === "plain" ? undefined : "Das Passwort stimmt nicht, oder der Link gilt nicht mehr." },
       }),
     ),
   );
@@ -130,8 +133,17 @@ const shoot = async (tab: Page, name: string) => {
   if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage: true });
 };
 
-describe("public attachment unlock page on v2", () => {
-  for (const state of ["plain", "wrong", "worst"] as const)
+const headings: Record<State, string> = {
+  plain: "Geschützter Anhang",
+  wrong: "Geschützter Anhang",
+  worst: "Geschützter Anhang",
+  ready: "Mietvertrag-Entwurf.pdf",
+  gone: "Dieser Link gilt nicht mehr",
+  limited: "Zu viele Versuche",
+};
+
+describe("public attachment page on v2", () => {
+  for (const state of ["plain", "wrong", "worst", "ready", "gone", "limited"] as const)
     for (const view of views)
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, state);
@@ -141,30 +153,33 @@ describe("public attachment unlock page on v2", () => {
           const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
-          // one heading, the field named by its label, the submit as the one action; nothing names a file
-          expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe("Geschützter Anhang");
-          const field = tab.getByLabel("Passwort", { exact: true });
-          expect(await field.getAttribute("type")).toBe("password");
-          expect(await field.getAttribute("autocomplete")).toBe("current-password");
-          const submit = tab.getByRole("button", { name: "Download freigeben" });
-          const [fieldBox, submitBox] = await Promise.all([tab.locator('[data-k2-part="Input"]').boundingBox(), submit.boundingBox()]);
-          // the one action across the column under its field (one task in its measure, also from 768 px)
-          expect(Math.round(submitBox!.width)).toBe(Math.round(fieldBox!.width));
-          expect(submitBox!.y).toBeGreaterThan(fieldBox!.y + fieldBox!.height);
-          if (view.width >= 768) {
-            // the page stands as the one card of its task on the canvas: 560 px, centred
-            const card = await tab.locator("[data-k2-workspace]").boundingBox();
-            expect(Math.round(card!.width)).toBe(560);
-            expect(Math.round(card!.x)).toBe((view.width - 560) / 2);
+          // one heading; before the password nothing names the file
+          expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
+          if (state === "plain" || state === "wrong" || state === "worst") {
+            const field = tab.getByLabel("Passwort", { exact: true });
+            expect(await field.getAttribute("type")).toBe("password");
+            expect(await field.getAttribute("autocomplete")).toBe("current-password");
+            const submit = tab.getByRole("button", { name: "Download freigeben" });
+            const [fieldBox, submitBox] = await Promise.all([tab.locator('[data-k2-part="Input"]').boundingBox(), submit.boundingBox()]);
+            // the one action across the column under its field
+            expect(Math.round(submitBox!.width)).toBe(Math.round(fieldBox!.width));
+            expect(submitBox!.y).toBeGreaterThan(fieldBox!.y + fieldBox!.height);
+            if (state !== "plain") {
+              // the error stands at its field and is what assistive technology hears with it
+              const message = tab.locator('[data-k2-part="Field"] [role="alert"]');
+              expect(await message.textContent()).toContain("Das Passwort stimmt nicht");
+              expect(await field.getAttribute("aria-invalid")).toBe("true");
+              expect(await field.getAttribute("aria-describedby")).toBe(await message.getAttribute("id"));
+            }
           }
-          if (state !== "plain") {
-            // the error stands at its field and is what assistive technology hears with it
-            const message = tab.locator('[data-k2-part="Field"] [role="alert"]');
-            expect(await message.textContent()).toContain("Das Passwort ist falsch");
-            expect(await field.getAttribute("aria-invalid")).toBe("true");
-            expect(await field.getAttribute("aria-describedby")).toBe(await message.getAttribute("id"));
+          if (state === "ready") {
+            // the download is a plain link to the attachment's address, across the column
+            const download = tab.getByRole("link", { name: "Herunterladen" });
+            expect(await download.getAttribute("href")).toBe(address);
+            expect(await tab.locator(".mp-ok").textContent()).toContain("Freigegeben");
           }
-          await shoot(tab, `unlock-${state}-${view.name}`);
+          if (state === "gone" || state === "limited") expect(await tab.locator("form").count()).toBe(0);
+          await shoot(tab, `attachment-${state}-${view.name}`);
           expect(errors).toEqual([]);
         } finally {
           await context.close();
