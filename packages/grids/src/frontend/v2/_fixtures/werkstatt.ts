@@ -77,7 +77,14 @@ const invoiceFields: Field[] = [
   { id: "ust", name: "USt", type: "money", currency: "EUR" },
   { id: "brutto", name: "Brutto", type: "money", currency: "EUR" },
   { id: "bezahlt", name: "Bezahlt", type: "sum", from: "Zahlungen", of: "Betrag" },
-  { id: "offen", name: "Offen", type: "formula", expression: "Brutto − Bezahlt" },
+  {
+    id: "offen",
+    name: "Offen",
+    type: "formula",
+    expression: "Brutto − Bezahlt",
+    result: { type: "money", currency: "EUR", scale: 2 },
+    rounding: "half-up",
+  },
   { id: "pdf", name: "PDF", type: "file" },
   { id: "e-rechnung", name: "E-Rechnung", type: "file" },
 ];
