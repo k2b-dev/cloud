@@ -504,7 +504,7 @@ describe("Cloud layouts SSR", () => {
     const chrome = withoutIslands(html);
     // The saved names setting is on by default; the installation's name beside the logo is part of Home's name.
     expect(chrome).toMatch(
-      /<aside class="layout-rail[^"]*" data-rail-names=""><div class="layout-rail-logo[^"]*"><a href="\/" aria-label="Cloud, Home">/,
+      /<aside aria-label="Navigation" class="layout-rail[^"]*" data-rail-names=""><div class="layout-rail-logo[^"]*"><a href="\/" aria-label="Cloud, Home">/,
     );
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
     expect(withoutIslands(header)).not.toContain('href="/"');
