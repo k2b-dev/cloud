@@ -44,7 +44,7 @@ import {
 import { useAdminHistoryMessages } from "../admin-history-messages";
 import { openAdminBasePicker, openExportHistoryDialog } from "../ExportHistoryDialog";
 import { isHistoryUnavailable } from "../HistoryUnavailable";
-import { actorOf, dayGroups, type HistoryEnvironment, historyRows } from "../history-actions";
+import { actorOf, dayGroups, type HistoryEnvironment, historyRows, statusOf } from "../history-actions";
 import { loadActivity } from "../history-api";
 import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
@@ -78,6 +78,8 @@ const WHAT: readonly HistoryAction[] = [
   "item.differs",
   "item.missing",
 ];
+/** The tone of a running, unclear, failed or skipped change, as the state pills draw it. */
+const STATUS_TONE = { running: "run", warning: "warn", error: "bad", neutral: "quiet" } as const;
 const filterKey = (filters: AdminActivityFilters) =>
   JSON.stringify([filters.baseId ?? null, filters.actor ?? null, filters.action ?? null, filters.when ?? null, filters.q ?? null]);
 
@@ -93,6 +95,14 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const a = useAdminHistoryMessages();
   // the filters live in the address: a change pushes it and the list loads its own pages
   const [filters, setFilters] = createSignal(props.filters);
+  // back and forward change the address and so the page's filters: the list follows them
+  createEffect(
+    on(
+      () => filterKey(props.filters),
+      () => setFilters(props.filters),
+      { defer: true },
+    ),
+  );
   const change = (patch: Partial<AdminActivityFilters>) => {
     const next: AdminActivityFilters = { ...filters(), ...patch };
     for (const key of Object.keys(next) as (keyof AdminActivityFilters)[]) if (!next[key]) delete next[key];
@@ -138,24 +148,39 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const entries = createMemo(() => visiblePages().flatMap((page) => page.items));
   const rows = createMemo(() => historyRows(entries(), { batches: true }));
   const groups = createMemo(() => dayGroups(rows(), locale(), h(), env()));
+  const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const unavailable = () => filters().baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error());
 
-  // the storages of entries not yet named: one bounded lookup per loaded page
+  // the storages of entries not yet named: one bounded lookup per loaded page; a failure says so and can be retried
+  const [labelsLoading, setLabelsLoading] = createSignal(false);
+  const [labelsFailed, setLabelsFailed] = createSignal(false);
+  const [retryLabels, setRetryLabels] = createSignal(0);
   let metadata: AbortController | undefined;
   createEffect(
     on(
-      () => JSON.stringify(entries().map((entry) => entry.id)),
+      () => [JSON.stringify(entries().map((entry) => entry.id)), filters().baseId, retryLabels()],
       () => {
         metadata?.abort();
-        if (filters().baseId?.startsWith("freeipa:")) return;
+        if (filters().baseId?.startsWith("freeipa:")) {
+          setLabelsLoading(false);
+          setLabelsFailed(false);
+          return;
+        }
         const controller = new AbortController();
         metadata = controller;
+        setLabelsLoading(true);
+        setLabelsFailed(false);
         void loadAdminBaseLabels(entries(), labels(), filters().baseId, loadBases, controller.signal)
           .then((loaded) => {
             if (!controller.signal.aborted)
               setLabels((known) => [...new Map([...known, ...loaded].map((base) => [base.bindingId, base])).values()]);
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (!controller.signal.aborted) setLabelsFailed(true);
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLabelsLoading(false);
+          });
       },
     ),
   );
@@ -185,6 +210,16 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const whatLabel = (action: HistoryAction) => a()[`what.${action}`];
   const whenLabel = (when: ActivityWhen) => ({ today: h().whenToday, "7": h().when7, "30": h().when30, "365": h().when365 })[when];
   const placeLabel = () => baseOptions().find((base) => base.value === filters().baseId)?.label ?? h().filterBase;
+  const filtered = () => !!(filters().baseId || filters().actor || filters().action || filters().when);
+  /** Why the list is empty, in the words of the filters: the place and the period. */
+  const emptyText = () => {
+    const when = filters().when;
+    const range = when ? h()[({ today: "rangeToday", "7": "range7", "30": "range30", "365": "range365" } as const)[when]] : null;
+    const place = filters().baseId ? baseOptions().find((base) => base.value === filters().baseId)?.label : undefined;
+    if (place && range) return h().emptyIn.replace("{place}", place).replace("{range}", range);
+    if (place) return h().emptyPlace.replace("{place}", place);
+    return range ? a().emptyAllRange.replace("{range}", range) : a().emptyAll;
+  };
   const filterMenu = (): MenuEntry[] => [
     {
       title: h().filterBase,
@@ -256,7 +291,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
         : undefined;
   const baseOf = (row: ReturnType<typeof rows>[number]) => {
     const base = entryBase(row.lead, byBinding());
-    return base ? adminBaseLabel(base, a(), locale()) : a().unknownBase;
+    return base ? adminBaseLabel(base, a(), locale()) : labelsLoading() ? a().basesLoading : a().unknownBase;
   };
 
   return (
@@ -296,7 +331,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     >
       <Pane label={t().activity} scrollKey="files-admin-activity">
         <Canvas label={t().activity} height="fill">
-          <div class="fa">
+          <div class="fa" aria-busy={pages.loading() || pages.refreshing()}>
             <Show when={chips().length > 0}>
               <div class="fa-fbar">
                 <For each={chips()}>
@@ -315,14 +350,26 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                 </Button>
               </div>
             </Show>
+            <Show when={labelsFailed()}>
+              <div class="fa-notice" role="alert">
+                <span class="fa-ic">
+                  <Icon name="alert-triangle" />
+                </span>
+                <div>
+                  {a().basesFailed}{" "}
+                  <Button variant="text" onClick={() => setRetryLabels((value) => value + 1)}>
+                    {a().retry}
+                  </Button>
+                </div>
+              </div>
+            </Show>
             <Switch>
               <Match when={unavailable()}>
-                <div class="fa-empty">
+                <div class="fa-empty" role="status">
                   <span class="fa-ic">
                     <Icon name="history-off" />
                   </span>
-                  <div class="fa-t1">{h().errorTitle}</div>
-                  <div class="fa-t2">{h().errorText}</div>
+                  <div class="fa-t2">{h().historyUnavailable}</div>
                 </div>
               </Match>
               <Match when={visiblePages().length === 0 && pages.error()}>
@@ -342,14 +389,24 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
               <Match when={visiblePages().length === 0}>
                 <Loading rows={9} />
               </Match>
+              <Match when={rows().length === 0 && (pages.hasMore() || pages.error())}>
+                <div class="fa-empty">
+                  <div class="fa-t2">{h().nothingVisibleYet}</div>
+                  <div class="fa-acts">
+                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}>
+                      {pages.error() ? h().retry : h().loadOlder}
+                    </Button>
+                  </div>
+                </div>
+              </Match>
               <Match when={rows().length === 0}>
                 <div class="fa-empty">
                   <span class="fa-ic">
                     <Icon name="history" />
                   </span>
-                  <div class="fa-t1">{chips().length || filters().q ? t().nothingFound : h().noActivityTitle}</div>
-                  <div class="fa-t2">{chips().length || filters().q ? h().emptyTitle : h().noActivityText}</div>
-                  <Show when={chips().length > 0}>
+                  <div class="fa-t1">{filtered() || filters().q ? t().nothingFound : h().noActivityTitle}</div>
+                  <div class="fa-t2">{filtered() || filters().q ? emptyText() : h().noActivityText}</div>
+                  <Show when={filtered()}>
                     <div class="fa-acts">
                       <Button icon="filter-off" onClick={resetFilters}>
                         {h().resetFilters}
@@ -404,13 +461,22 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                                   </div>
                                 </td>
                                 <td>
-                                  <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
-                                    {(tone) => (
-                                      <span class="fa-state" data-tone={tone()}>
-                                        {adminWhat(row, a())}
-                                      </span>
-                                    )}
-                                  </Show>
+                                  <span class="fa-what">
+                                    <Show when={statusOf(row.lead, h())}>
+                                      {(status) => (
+                                        <span class="fa-state" data-tone={STATUS_TONE[status().tone]}>
+                                          {status().label}
+                                        </span>
+                                      )}
+                                    </Show>
+                                    <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
+                                      {(tone) => (
+                                        <span class="fa-state" data-tone={tone()}>
+                                          {adminWhat(row, a())}
+                                        </span>
+                                      )}
+                                    </Show>
+                                  </span>
                                 </td>
                                 <td data-fit="">
                                   <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
@@ -452,6 +518,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                             <div class="fa-pb">
                               <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
                               <div class="fa-l2">
+                                <Show when={statusOf(row.lead, h())}>{(status) => <>{status().label} · </>}</Show>
                                 {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
                               </div>
                             </div>
@@ -462,12 +529,23 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     </>
                   )}
                 </For>
+                <Show when={pages.error()}>
+                  <div class="fa-notice" role="alert">
+                    <span class="fa-ic">
+                      <Icon name="alert-triangle" />
+                    </span>
+                    <div>{h().olderFailed}</div>
+                  </div>
+                </Show>
                 <Show when={pages.hasMore() || pages.error()}>
                   <div class="fa-lfoot">
                     <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}>
-                      {pages.error() ? h().retry : t().more}
+                      {pages.error() ? h().retry : h().loadOlder}
                     </Button>
                   </div>
+                </Show>
+                <Show when={limited()}>
+                  <p class="fa-hint fa-small fa-lnote">{h().searchLimit}</p>
                 </Show>
               </Match>
             </Switch>

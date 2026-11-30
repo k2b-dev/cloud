@@ -25,6 +25,7 @@ import { createSignal, For, Match, Show, Switch } from "solid-js";
 import type { AdminBrowseResult, AdminResult, ArchiveEntry, ArchivePage, FileEntry, InventoryEntry, InventoryState } from "../../contracts";
 import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
+import { useAdminMessages } from "../admin-messages";
 import { downloadEntry, fullPath, storageActions } from "./actions";
 import { State } from "./drawing";
 import { type AdminClock, initials, useAdminFormat } from "./format";
@@ -72,6 +73,7 @@ const fileKind = (entry: FileEntry) => {
 export default function Storages(props: StoragesData & { nav: NavProps; clock: AdminClock }) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
+  const am = useAdminMessages();
   const f = useAdminFormat(() => props.clock);
   const toast = useToast();
   const actions = storageActions("");
@@ -217,7 +219,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
               label: t().people,
               href: adminHref(
                 { ...location(), view: "directories", kind: "users" },
-                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+                // a typed search stays between people and groups: both are lists of directories
+                { status: undefined, after: undefined, open: undefined, pane: undefined },
               ),
               current: view() === "directories" && location().kind === "users",
             },
@@ -225,7 +228,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
               label: t().groups,
               href: adminHref(
                 { ...location(), view: "directories", kind: "groups" },
-                { status: undefined, q: undefined, after: undefined, open: undefined, pane: undefined },
+                // a typed search stays between people and groups: both are lists of directories
+                { status: undefined, after: undefined, open: undefined, pane: undefined },
               ),
               current: view() === "directories" && location().kind === "groups",
             },
@@ -356,6 +360,17 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const MachineDialogs = machines.Dialogs;
 
   const issue = () => result().issue;
+  /** The area is switched off in the settings: nothing is broken, it only has to be turned on. */
+  const areaOff = () => ["area_disabled", "local_linux_disabled", "freeipa_disabled"].includes(issue() ?? "");
+  /** How far the figures of the root can be trusted: no scan, an incomplete one, one the index did not confirm. */
+  const observationNote = (root: NonNullable<AdminResult["root"]>) =>
+    !root.observation
+      ? am().statisticsUnavailable
+      : !root.observation.complete
+        ? am().statisticsPartial
+        : root.observation.freshness !== "observed"
+          ? am().statisticsUnverified
+          : null;
   const detailOpen = () => view() === "directories" && (!!open() || location().pane === "homes");
   // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
   const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
@@ -528,12 +543,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
               </Match>
               <Match when={issue()}>
                 <div class="fa-empty">
-                  <span class="fa-ic" data-tone="bad">
-                    <Icon name="plug-connected-x" />
+                  <span class="fa-ic" data-tone={areaOff() ? undefined : "bad"}>
+                    <Icon name={areaOff() ? "plug-off" : "plug-connected-x"} />
                   </span>
-                  <div class="fa-t1">{t().unreachable}</div>
+                  <div class="fa-t1">{areaOff() ? t().areaOff : t().unreachable}</div>
                   <div class="fa-t2">
-                    <AdminIssue code={issue()} /> {t().unreachableText}
+                    <AdminIssue code={issue()} /> {areaOff() ? "" : t().unreachableText}
                   </div>
                   <div class="fa-acts">
                     <Button
@@ -542,9 +557,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     >
                       {t().openSettings}
                     </Button>
-                    <Button icon="refresh" href={href({})}>
-                      {t().tryAgain}
-                    </Button>
+                    <Show when={!areaOff()}>
+                      <Button icon="refresh" href={href({})}>
+                        {t().tryAgain}
+                      </Button>
+                    </Show>
                   </div>
                 </div>
               </Match>
@@ -633,7 +650,13 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                             {flag(t().stableIds, root().stableIds)}
                             <span>·</span>
                             {flag(t().unixExecution, root().executionEnabled)}
-                            <Show when={root().observation?.completed}>
+                            <Show
+                              when={
+                                root().observation?.complete &&
+                                root().observation?.freshness === "observed" &&
+                                root().observation?.completed
+                              }
+                            >
                               {(completed) => (
                                 <>
                                   <span>·</span>
@@ -642,6 +665,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                               )}
                             </Show>
                           </div>
+                          <Show when={observationNote(root())}>{(note) => <p class="fa-hobs">{note()}</p>}</Show>
                         </div>
                       );
                     }}

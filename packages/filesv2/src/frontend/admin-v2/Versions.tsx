@@ -84,7 +84,23 @@ export default function Versions(props: {
           <Show when={!versions.loading() || versions.data()} fallback={<Loading rows={3} />}>
             <Show
               when={(versions.data()?.length ?? 0) > 0}
-              fallback={<p class="fa-hint">{versions.error() ? versions.error()!.message : t().noVersions}</p>}
+              fallback={
+                <Show when={versions.error()} fallback={<p class="fa-hint">{t().noVersions}</p>}>
+                  {(error) => (
+                    <div class="fa-notice" role="alert">
+                      <span class="fa-ic">
+                        <Icon name="alert-triangle" />
+                      </span>
+                      <div>
+                        {error().message}{" "}
+                        <Button variant="text" onClick={() => void versions.refresh()}>
+                          {t().tryAgain}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </Show>
+              }
             >
               <table class="fa-t">
                 <thead>
@@ -146,6 +162,9 @@ export default function Versions(props: {
               <Icon name="trash" /> {t().deleteVersion({ when: f.when(version().created) })}
             </Text>
             <Input label={t().typePath} value={typed()} onInput={setTyped} spellcheck={false} autocomplete="off" />
+            <Show when={typed() && typed() !== path()}>
+              <Text tone="bad">{t().pathMismatch}</Text>
+            </Show>
           </>
         )}
       </Show>

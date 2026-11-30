@@ -164,6 +164,7 @@ export const filesAdminMessages = i18n.define({
       unreachable: "Filegate cannot be reached",
       unreachableText:
         "No root answers for this area. Check the address and token of the connection and whether the area is on. You can still manage shares.",
+      areaOff: "This area is switched off",
       openSettings: "Open settings",
       tryAgain: "Try again",
       // shares
@@ -297,7 +298,8 @@ export const filesAdminMessages = i18n.define({
       tokenUnreadable: "The stored token cannot be read. Enter it again.",
       tokenPlaceholder: "Enter token",
       cloudStorages: "Cloud storages",
-      cloudStoragesLead: "Personal storages and group folders for Cloud accounts. New files belong to the Filegate system user.",
+      cloudStoragesLead:
+        "Personal storages and group folders for Cloud accounts. Personal directories and local POSIX group folders need local Linux identities; machine storages use explicit path grants and need none. New files belong to the Filegate system user.",
       freeipaStorages: "FreeIPA storages",
       freeipaStoragesLead:
         "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
@@ -498,6 +500,7 @@ export const filesAdminMessages = i18n.define({
       unreachable: "Filegate ist nicht erreichbar",
       unreachableText:
         "Für diesen Bereich antwortet kein Root. Prüfe Adresse und Token der Verbindung und ob der Bereich aktiviert ist. Freigaben kannst du trotzdem verwalten.",
+      areaOff: "Dieser Bereich ist ausgeschaltet",
       openSettings: "Einstellungen öffnen",
       tryAgain: "Erneut versuchen",
       publicLinks: "Öffentliche Links",
@@ -628,7 +631,8 @@ export const filesAdminMessages = i18n.define({
       tokenUnreadable: "Der gespeicherte Token ist nicht lesbar. Gib ihn neu ein.",
       tokenPlaceholder: "Token eingeben",
       cloudStorages: "Cloud-Ablagen",
-      cloudStoragesLead: "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Neue Dateien gehören dem Systembenutzer von Filegate.",
+      cloudStoragesLead:
+        "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Persönliche Verzeichnisse und lokale POSIX-Gruppenordner brauchen lokale Linux-Identitäten; Maschinenablagen arbeiten mit Pfadberechtigungen und brauchen keine. Neue Dateien gehören dem Systembenutzer von Filegate.",
       freeipaStorages: "FreeIPA-Ablagen",
       freeipaStoragesLead:
         "Ablagen für Konten aus FreeIPA, etwa auf NFS. Zugriff folgt den Unix-Identitäten. Gruppenordner und Archivieren bleiben hier Handarbeit.",

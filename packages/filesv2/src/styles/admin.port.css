@@ -108,6 +108,17 @@
   color: var(--k2-n500);
 }
 
+/* a change that still runs or ended unclear: its state before the word of what happened */
+.fa-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+/* a note under a list, such as the limit of a search */
+.fa-lnote {
+  padding: 0 var(--k2-edge) 12px;
+}
+
 /* signs that are no face: a group, an account, an unknown one, a file type */
 .fa-sign {
   width: 22px;
@@ -258,6 +269,13 @@
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
+}
+/* how far the figures can be trusted, when the last scan does not confirm them; also on the phone */
+.fa-hobs {
+  grid-column: 1 / -1;
+  color: var(--k2-n600);
+  font-size: 12px;
+  line-height: 18px;
 }
 .fa-exc {
   display: flex;
