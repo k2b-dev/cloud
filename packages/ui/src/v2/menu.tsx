@@ -53,6 +53,11 @@ export type MenuItem = {
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
   /**
+   * One quiet sentence under the words that says what the entry means, such as what a level of access allows
+   * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
+   */
+  description?: string;
+  /**
    * The value set now through this entry's submenu or panel, such as the time a reminder is due: it stands at the end
    * in the app's colour, as a filter shows a bound that is set, and is part of the entry's name. It takes the place
    * of `meta`, which does not show beside it.
@@ -343,7 +348,14 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </Show>
         </span>
       </Show>
-      <span class="k2-mi-label">{props.item.label}</span>
+      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+        {(description) => (
+          <span class="k2-mi-text">
+            <span class="k2-mi-label">{props.item.label}</span>
+            <span class="k2-mi-desc">{description()}</span>
+          </span>
+        )}
+      </Show>
       <Show when={props.item.current ?? props.item.meta}>
         {(meta) => (
           <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>

@@ -8,7 +8,12 @@ import { PWA_COOKIES, PWA_LIMITS, PWA_SCOPE } from "../contracts/pwa";
 import type { RailSnapshot } from "../contracts/rail-preferences";
 import type { SettingsFlat, Unflatten } from "../contracts/settings-types";
 import type { User } from "../contracts/shared";
+import { sessionGeneration } from "../services/session/generation";
 import type { CORE_SETTINGS } from "../services/settings/core-settings";
+
+/** The response header `@k2b/ssr/nav` compares with its generation cookie before it shows an early-fetched page. */
+const NAV_GENERATION_HEADER = "Nav-Generation";
+
 import type { CodeAdminCounts } from "../ssr/code-admin-counts";
 import { preloadDisplayApps } from "../ssr/runtime";
 import { measureServerPhase } from "./server-timing";
@@ -83,6 +88,9 @@ export const createStatusPreservingSsrHandler = <T extends object>(
       // explicit policy, a browser may show it again on Back from its HTTP
       // cache, even after sign-out. Handlers that set their own policy keep it.
       if (!document.headers.has("Cache-Control")) document.headers.set("Cache-Control", "private, no-store");
+      // The session generation this page was rendered under: an early request commits only while it is still current.
+      const generation = sessionGeneration(context);
+      if (generation) document.headers.set(NAV_GENERATION_HEADER, generation);
       return document;
     });
   };

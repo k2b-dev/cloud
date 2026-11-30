@@ -13,6 +13,7 @@ import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
 import { registerHelp } from "../services/help";
+import { nextGeneration, sessionGeneration } from "../services/session/generation";
 import { preloadLayoutHelp } from "../ssr/help";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
 import { preloadPanelConsent } from "../ssr/panel-consent";
@@ -718,6 +719,8 @@ export const defineApp = <
       c.get("page").lang = getLocale(c);
       c.get("page").themePreference = readThemePreferenceFromCookieHeader(c.req.header("Cookie"));
       const user = c.get("user");
+      // A session from before the generation cookie existed gets one now, so its page swaps can compare it.
+      if (user && !sessionGeneration(c)) nextGeneration(c);
       c.get("page").performanceRoute =
         user && c.get("settings")?.observability?.web_vitals?.enabled === true ? (matchedRouteTemplate(c) ?? undefined) : undefined;
       // Pages of the mobile app render in PwaLayout, which shows no announcements, Help, or rail; reading them would

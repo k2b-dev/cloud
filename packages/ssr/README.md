@@ -337,7 +337,7 @@ Navigation behavior:
 
 Available exports:
 
-- `Link`, `installPageSwap()`, `swapPage()`, `onBeforeLeave()`, `protectUnsavedInput()`
+- `Link`, `installPageSwap()`, `swapPage()`, `NAV_GENERATION_HEADER`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
 - `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
@@ -388,11 +388,28 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
+With `installPageSwap({ generationCookie })`, every swap commits only while the
+page's `Nav-Generation` header equals that cookie (both missing counts as
+equal); otherwise it loads the document once with the reason `session`.
+
+`installPageSwap({ generationCookie, prefetch: true })` starts a swappable link's
+request when it is pressed, so the click does not wait the press duration for
+the server. Only the activation of the pressed link uses the answer, within 2
+seconds and with every check. Hover, focus and presses with a modifier key or
+another button fetch nothing. The server names the session generation each page
+was rendered under in the `Nav-Generation` header (`NAV_GENERATION_HEADER`) and
+changes the cookie `generationCookie` with every session change; an early answer
+commits only while both match. A non-GET `fetch()` or `XMLHttpRequest`, a form
+submission or a bfcache return drops it too; the swap then fetches again. It
+skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s with
+`onNavigate`, and data saver or 2G connections. Early requests send
+`Purpose: prefetch`.
+
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
-`module`, `commit`, `history`, `history-limit`, `error`) for counting fallbacks. Strip `url`
+`module`, `commit`, `history`, `history-limit`, `session`, `error`) for counting fallbacks. Strip `url`
 before reporting it. `installPageSwap({ timeout })` bounds fetch and module
 loading in milliseconds; past it the document loads instead. The head stays:
 title and `<meta name="description">` follow the fetched page. Nav compares
