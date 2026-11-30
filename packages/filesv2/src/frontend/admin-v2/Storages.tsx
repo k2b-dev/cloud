@@ -1,5 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { personColor } from "@k2b/ui";
 import {
   Avatar,
   Bar,
@@ -25,7 +26,7 @@ import type { AdminBrowseResult, AdminResult, ArchiveEntry, ArchivePage, FileEnt
 import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { downloadEntry, fullPath, storageActions } from "./actions";
-import { type AdminClock, useAdminFormat } from "./format";
+import { type AdminClock, initials, useAdminFormat } from "./format";
 import Machines, { type MachinesData } from "./Machines";
 import { filesAdminMessages } from "./messages";
 import Versions from "./Versions";
@@ -211,6 +212,18 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       </span>
     ) : (
       <Avatar name={row.displayName} decorative />
+    );
+
+  /** The mark of a record head: a person as their face in their colour, a group, an archive or an unknown account as a sign. */
+  const mark = (row: InventoryEntry | undefined, icon: string) =>
+    row?.kind === "users" && row.displayName !== null ? (
+      <span class="fa-mk" data-kind="person" style={{ "--fa-c": personColor(row.displayName) }} aria-hidden="true">
+        {initials(row.displayName)}
+      </span>
+    ) : (
+      <span class="fa-mk" aria-hidden="true">
+        <Icon name={icon} />
+      </span>
     );
 
   // ── head: the tabs of the storages, the area, the search, the filter ──
@@ -443,9 +456,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
         <div class="fa-rhead">
           {back()}
           <div class="fa-nm">
-            <span class="fa-mk" aria-hidden="true">
-              <Icon name={row().kind === "groups" ? "users" : row().displayName === null ? "question-mark" : "user"} />
-            </span>
+            {mark(row(), row().kind === "groups" ? "users" : "question-mark")}
             <div class="fa-trunc">
               <h1>{displayName(row())}</h1>
               <div class="fa-meta">
@@ -844,9 +855,10 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       <>
         <div class="fa-ohead">
           <div class="fa-nm">
-            <span class="fa-mk" aria-hidden="true">
-              <Icon name={browse().archiveId ? "archive" : browse().kind === "groups" ? "users" : "user"} />
-            </span>
+            {mark(
+              browse().archiveId ? undefined : ownerRow(),
+              browse().archiveId ? "archive" : browse().kind === "groups" ? "users" : "user",
+            )}
             <div class="fa-trunc">
               <h1>{title()}</h1>
               <div class="fa-meta">

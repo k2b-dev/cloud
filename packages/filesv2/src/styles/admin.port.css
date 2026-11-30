@@ -483,6 +483,17 @@ button.fa-open.fa-ttl {
   color: var(--fa-ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fa-app) 22%, var(--k2-surface));
 }
+/* a person: their face, the initials on their colour (set by the screen from the name), as their avatar in the list */
+.fa-mk[data-kind="person"] {
+  --fa-c: var(--k2-n500);
+  border-radius: 999px;
+  background: var(--fa-c);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: none;
+}
 .fa-mk[data-kind="bot"] {
   background: #ede9fe;
   color: #6d28d9;

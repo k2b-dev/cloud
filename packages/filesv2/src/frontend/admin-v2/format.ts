@@ -51,3 +51,10 @@ export const useAdminFormat = (clock: () => AdminClock) => {
     day,
   };
 };
+
+/** The initials of a name as a face shows them: the first letters of its first and last word. */
+export const initials = (name: string) => {
+  const words = name.split(/\s+/).filter(Boolean);
+  const lead = (word: string | undefined) => Array.from(word ?? "")[0] ?? "";
+  return (lead(words[0]) + (words.length > 1 ? lead(words.at(-1)) : "")).toUpperCase();
+};
