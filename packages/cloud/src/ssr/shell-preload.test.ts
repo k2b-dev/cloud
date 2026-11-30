@@ -66,6 +66,8 @@ const { ssr } = defineApp({
   baseUrl: "http://test:3000",
   routes: ["/app/test"],
 });
+/** How often each page's render function ran: a shell page renders twice (the first stops at `Layout`), a visitor once. */
+const renders = { visitor: 0, shell: 0 };
 const server = new Hono()
   .use("*", async (c, next) => {
     c.set("runtime" as never, { apps: [] } as never);
@@ -74,28 +76,28 @@ const server = new Hono()
   })
   .get(
     "/visitor",
-    ...ssr(
-      async (c) => () =>
-        createComponent(MinimalLayout, {
-          c,
-          ui: "v2",
-          get children() {
-            return "Ein Besuch";
-          },
-        }),
-    ),
+    ...ssr(async (c) => () => {
+      renders.visitor += 1;
+      return createComponent(MinimalLayout, {
+        c,
+        ui: "v2",
+        get children() {
+          return "Ein Besuch";
+        },
+      });
+    }),
   )
   .get(
     "/app/test/page",
-    ...ssr(
-      async (c) => () =>
-        createComponent(Layout, {
-          c,
-          get children() {
-            return "Eine Seite";
-          },
-        }),
-    ),
+    ...ssr(async (c) => () => {
+      renders.shell += 1;
+      return createComponent(Layout, {
+        c,
+        get children() {
+          return "Eine Seite";
+        },
+      });
+    }),
   );
 
 test("a signed-in visit to a page without the shell reads none of the shell's data", async () => {
@@ -112,4 +114,34 @@ test("a page in the shell reads each part of its data once and shows the page", 
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("Eine Seite");
   expect(calls()).toEqual({ rail: 1, screen: 1, announcements: 1, help: 1, panel: 1, approvals: 1 });
+});
+
+test("the stopped first render leaves no trace: one timing per phase, no cookie twice, no log line, the page once", async () => {
+  const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) => spyOn(console, level));
+  try {
+    for (const [path, words, name] of [
+      ["/app/test/page", "Eine Seite", "shell"],
+      ["/visitor", "Ein Besuch", "visitor"],
+    ] as const) {
+      renders.visitor = 0;
+      renders.shell = 0;
+      const response = await server.request(path);
+      const body = await response.text();
+      const timings = (response.headers.get("Server-Timing") ?? "").split(",").map((entry) => entry.trim().split(";")[0]);
+      expect(
+        timings.filter((phase) => phase === "ssr_render"),
+        path,
+      ).toEqual(["ssr_render"]);
+      expect(new Set(timings).size, path).toBe(timings.length);
+      // a cookie the request sets (such as the session generation) is set once, never again by a second render
+      const cookies = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
+      expect(new Set(cookies).size, path).toBe(cookies.length);
+      expect(body.split(words).length - 1, path).toBe(1);
+      // the only repeated work is the page's render function, which is pure by the contract of `ssr`
+      expect(renders[name], path).toBe(name === "shell" ? 2 : 1);
+    }
+    for (const log of logs) expect(log.mock.calls).toEqual([]);
+  } finally {
+    for (const log of logs) log.mockRestore();
+  }
 });
