@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
 // The Help reader on v2: a person opens an article in place, goes back, searches, copies, and opens a link to another
 // article; reload and Back show the same article. The test stands in for Core's Help API with invented articles.
@@ -85,8 +85,9 @@ const open = async (view: View, address = "/help/apps/spaces", options: { search
     hasTouch: view.touch,
     reducedMotion: "reduce",
     colorScheme: "light",
-    permissions: ["clipboard-read", "clipboard-write"],
   });
+  // WebKit knows no clipboard permissions; the copy test watches its write instead
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
@@ -229,6 +230,19 @@ describe("the Help reader on v2", () => {
   test("the menu copies the open article as Markdown", async () => {
     const { context, tab } = await open(wide, "/help/apps/spaces/share");
     try {
+      if (browserName === "webkit")
+        // the WebKit clipboard seam of LayoutHelpPanel.server.browser.test.ts: observe the write itself
+        await tab.evaluate(() =>
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+              writeText: async (text: string) => {
+                document.documentElement.dataset.copied = text;
+              },
+              readText: async () => document.documentElement.dataset.copied ?? "",
+            },
+          }),
+        );
       await tab.getByRole("button", { name: "More Help actions" }).click();
       await tab.getByRole("menuitem", { name: "Copy as Markdown" }).click();
       await tab.getByText("Article copied as Markdown").waitFor();
