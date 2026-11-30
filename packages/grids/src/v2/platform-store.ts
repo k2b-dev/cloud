@@ -1,5 +1,6 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
+import { holdForRestore, releaseRestore } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -83,13 +84,18 @@ export class PlatformHost implements Host {
   /**
    * Puts the base's backup in its place. The current state is copied aside first and becomes the new backup, so a
    * restore can itself be undone; the base is replaced only once that copy exists, and gets it back when the
-   * backup cannot be copied in. Writes made while the restore runs (seconds) are not kept.
+   * backup cannot be copied in. Base and backup are held first: a write meanwhile is refused ("restoring"), never
+   * lost; the restored base stays held until the restore is recorded as a version.
    */
   async restore(id: string): Promise<void> {
     const slot = backupOf(id);
     const aside = `${id}:restore`;
     // A missing backup refuses here, before anything changes.
-    await (await this.open(slot)).query("SELECT 1");
+    const backup = await this.open(slot);
+    await backup.query("SELECT 1");
+    const base = await this.open(id);
+    await holdForRestore(base);
+    await holdForRestore(backup);
     await this.remove(aside, { backup: false });
     const copy = async (from: string, to: string) => {
       const source = await this.database(from);
@@ -101,6 +107,7 @@ export class PlatformHost implements Host {
       await copy(slot, id);
     } catch (error) {
       await copy(aside, id);
+      await releaseRestore(await this.open(id));
       throw error;
     }
     await this.remove(slot, { backup: false });

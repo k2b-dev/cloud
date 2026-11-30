@@ -62,6 +62,8 @@ const refused = (error: unknown): Result<never> => {
     case "unique":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
+    case "restoring":
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The change is too large for one step.", status: 413 });
     default:

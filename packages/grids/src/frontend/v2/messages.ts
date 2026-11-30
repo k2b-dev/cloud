@@ -159,6 +159,7 @@ export const v2Messages = i18n.define({
       percent: ({ value }: { value: string }) => `${value} %`,
       // refusals of a schema change, worded from the API's codes
       changeFailed: "The fields could not be changed. Try again.",
+      baseRestoring: "The base is being restored right now. Try again in a moment.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
       rowsBreak: ({ count }: { count: string }) => `${count} records do not fit the new rules.`,
@@ -283,6 +284,7 @@ export const v2Messages = i18n.define({
       restoredWords: ({ version }: { version: number }) => `Sicherung von vor Version ${version} zurückgeholt`,
       percent: ({ value }: { value: string }) => `${value} %`,
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
+      baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
       rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,

@@ -8,7 +8,8 @@ import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
-import { applySchema } from "../engine/schema-change";
+import { applySchema, holdForRestore, releaseRestore } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
@@ -331,6 +332,58 @@ describe("Grids v2 base directory", () => {
     const undone = must(await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller));
     expect(undone.schemaVersion).toBe(version + 2);
     expect(must(await tableConfig(id, "kunden", anna.caller)).fields.map((f) => f.id)).toEqual(["name"]);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+  baseTest("writes while a restore holds the base are refused, never lost, and go through afterwards", async () => {
+    const created = await createBase({ name: "Halten" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const name = { id: "name", name: "Name", type: "text" as const };
+    const note = { id: "notiz", name: "Notiz", type: "text" as const };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    const host = new PlatformHost(async () => 1_048_576);
+    const writer = await GridsBase.open(await host.open(id), frozenClock());
+    const actor = { id: `account:${anna.user.id}` };
+    await writer.insert(actor, "kunden", { name: "vorher" });
+    version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+    const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
+
+    // Held: a record write and a field change are refused with a reason; nothing changed.
+    await holdForRestore(writer.store);
+    expect(await writer.insert(actor, "kunden", { name: "gehalten" }).then(() => "ok", codeOf)).toBe("restoring");
+    const held = await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller);
+    expect(held.ok ? "ok" : held.error.code).toBe("BASE_RESTORING");
+    await releaseRestore(writer.store);
+
+    // A writer runs while the restore does: every write it was told about survives, in the base or in the new backup.
+    const acknowledged: string[] = [];
+    const refused = new Set<string>();
+    let done = false;
+    const restoring = restoreBackup(id, { version, before: version }, anna.caller).finally(() => {
+      done = true;
+    });
+    for (let n = 0; !done && n < 2000; n++) {
+      const value = `w${n}`;
+      await writer.insert(actor, "kunden", { name: value }).then(
+        () => acknowledged.push(value),
+        (error: unknown) => refused.add(codeOf(error)),
+      );
+    }
+    must(await restoring);
+    const kept = async (store: Awaited<ReturnType<PlatformHost["open"]>>) =>
+      (await store.query("SELECT name FROM kunden")).map((row) => String(row.name));
+    const survived = new Set([...(await kept(await host.open(id))), ...(await kept(await host.open(`${id}:backup`)))]);
+    expect(acknowledged.filter((value) => !survived.has(value))).toEqual([]);
+    expect([...refused].filter((code) => code !== "restoring" && code !== "unavailable")).toEqual([]);
+
+    // Afterwards the base takes writes again.
+    await writer.insert(actor, "kunden", { name: "danach" });
+    expect(await kept(await host.open(id))).toContain("danach");
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });

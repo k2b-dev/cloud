@@ -1,9 +1,9 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import { columnDef, rowRules, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
+import { columnDef, restoreGuard, rowRules, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
-import { GridsDbError, type Statement } from "./store";
+import { type BaseStore, GridsDbError, type Statement } from "./store";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -419,6 +419,19 @@ export async function applySchema(
   return { version: plan.next.version, preview, backup };
 }
 
+/** Holds a base for a restore: every write is refused with "restoring" until `recordRestore` or `releaseRestore`. */
+export const holdForRestore = (store: BaseStore) =>
+  store.transaction([
+    // A base made before the guard existed gets it here.
+    { sql: restoreGuard("IF NOT EXISTS ") },
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('restoring', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    },
+  ]);
+
+/** Lets writes in again after a restore that did not finish. */
+export const releaseRestore = (store: BaseStore) => store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = 'restoring'" }]);
+
 /**
  * After the base's backup came back in its place, the restore is a version of its own: `version` follows the one the
  * base had before, so a stale screen cannot write over it; the history the backup does not know stays in the
@@ -429,6 +442,8 @@ export async function recordRestore(base: GridsBase, actor: Actor, opts: { versi
   const next = { ...parseSchema(JSON.parse(String(stored!.value))), version: opts.version };
   const steps: SchemaStep[] = [{ kind: "restore", before: opts.before }];
   await base.store.transaction([
+    // The restored base carries the hold its backup got; recording the restore lets writes in again.
+    { sql: "DELETE FROM grids_meta WHERE key = 'restoring'" },
     { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
     {
       sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, ?)`,

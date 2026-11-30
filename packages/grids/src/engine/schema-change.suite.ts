@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, previewSchema, schemaVersions } from "./schema-change";
+import { applySchema, holdForRestore, previewSchema, releaseRestore, schemaVersions } from "./schema-change";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -183,6 +183,24 @@ export function schemaChangeSuite(host: Host) {
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
       expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
+    });
+
+    test("while a restore holds the base, every write is refused, not lost; a crashed hold expires", async () => {
+      const { base, mia } = await seeded();
+      await holdForRestore(base.store);
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      expect(await code(base.update(anna, "customer", mia, { tier: "b" }))).toBe("restoring");
+      expect(
+        await code(
+          apply(base, withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "x", type: "text" }]), orders)),
+        ),
+      ).toBe("restoring");
+      expect((await base.get("customer", mia))!.tier).toBe("a");
+      await releaseRestore(base.store);
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("ok");
+      // A hold older than ten minutes is a restore that crashed; it holds nothing.
+      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('restoring', '2020-01-01T00:00:00.000Z')" }]);
+      expect(await code(base.insert(anna, "customer", { name: "Ole" }))).toBe("ok");
     });
 
     test("a change based on an older schema is refused", async () => {

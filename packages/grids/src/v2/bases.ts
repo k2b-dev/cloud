@@ -5,7 +5,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
-import { recordRestore, schemaVersions } from "../engine/schema-change";
+import { recordRestore, releaseRestore, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
 import { actorIdOf, people, type V2Person } from "./people";
@@ -316,6 +316,11 @@ export const restoreBackup = async (
       return ok({ schemaVersion: version });
     });
   } catch (error) {
+    // Whatever step failed, the base takes writes again; a hold it cannot release expires on its own.
+    await host
+      .open(id)
+      .then(releaseRestore)
+      .catch(() => undefined);
     if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
     throw error;
   }

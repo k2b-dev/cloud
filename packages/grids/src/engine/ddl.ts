@@ -3,6 +3,15 @@ import { type BaseSchema, type Field, type ListField, stored, type Table } from 
 import type { Statement } from "./store";
 
 /**
+ * Every write sets the actor context first (the stamp triggers refuse a row write without it). While a restore
+ * holds the base, that first step is refused, so a write fails visibly instead of landing in a copy that is
+ * about to be replaced. A marker older than 10 minutes is a crashed restore and holds nothing.
+ */
+export function restoreGuard(ifNotExists: "" | "IF NOT EXISTS "): string {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_restoring BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'restoring' AND value > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 minutes')) BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
+}
+
+/**
  * Everything Grids needs lives in the base file. rsql reserves "_" names, so
  * Grids reserves "grids_" and never lets a table or field start with it.
  */
@@ -27,6 +36,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  restoreGuard(""),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;

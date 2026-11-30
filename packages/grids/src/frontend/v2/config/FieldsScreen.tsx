@@ -119,7 +119,8 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   };
   const restoreTo = async (made: number) => {
     const restored = await store.restore(version(), made);
-    if (!restored.ok) return void toast(restored.reason, { status: "bad" });
+    if (!restored.ok)
+      return void toast(restored.reason, { status: "bad", ...(restored.retry ? { retry: () => void restoreTo(made) } : {}) });
     draft.saved(draftOf(restored.config.fields), draft.value());
     show(restored.config);
   };
@@ -147,6 +148,8 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     const saved = await store.save(version(), fieldsOf(draft.value()), state.changes, { clearFailing });
     saving = false;
     if (!saved.ok) {
+      // A busy base keeps the dialog and offers the same change again; any other refusal ends it, the draft stays.
+      if (saved.retry) return void toast(saved.reason, { status: "bad", retry: () => void change() });
       toast(saved.reason, { status: "bad" });
       settle(false);
       return;

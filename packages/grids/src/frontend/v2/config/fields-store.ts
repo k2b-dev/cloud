@@ -9,7 +9,8 @@ import type { FieldChange } from "./schema-change";
 /** What the fields screen asks before it changes anything: the dry run of the change, or why it cannot be made. */
 export type FieldsCheck = { ok: true; dryRun: DryRun } | { ok: false; reason: string };
 /** The table after a change, or why the change was refused. */
-export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string };
+/** `retry`: the base was busy (a restore holds it, or it is being swapped); the same request may go through soon. */
+export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string; retry?: boolean };
 
 /** Where the fields screen reads and writes: the base's API, or fixtures in the browser harness. */
 export type FieldsStore = {
@@ -87,6 +88,14 @@ const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
 /** The fields screen against the base's API; every refusal is worded from its code. */
 export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {
+  const codeOf = (body: unknown) => (typeof body === "object" && body !== null && "code" in body ? String(body.code) : "");
+  /** A refused write: a base a restore holds, or one that is briefly unavailable, may take it in a moment. */
+  const refusedWrite = async (response: { status: number; json(): Promise<unknown> }): Promise<FieldsSaved> => {
+    if (response.status === 503) return { ok: false, reason: t().changeFailed, retry: true };
+    if (response.status !== 409) return { ok: false, reason: refusal(response) };
+    const code = codeOf(await response.json().catch(() => undefined));
+    return code === "BASE_RESTORING" ? { ok: false, reason: t().baseRestoring, retry: true } : { ok: false, reason: refusal(response) };
+  };
   const refusal = (response: { status: number }) => {
     if (response.status === 403) return t().fieldsNeedManage;
     if (response.status === 409) return t().changedMeanwhile;
@@ -126,7 +135,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           param: { id: base, table },
           json: { version, fields, ...(opts.clearFailing ? { clearFailing: true } : {}) },
         });
-        if (!response.ok) return { ok: false, reason: refusal(response) };
+        if (!response.ok) return refusedWrite(response);
         return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
       } catch {
         return { ok: false, reason: t().changeFailed };
@@ -135,7 +144,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     async restore(version, made) {
       try {
         const restored = await client[":id"].restore.$post({ param: { id: base }, json: { version, before: made } });
-        if (!restored.ok) return { ok: false, reason: refusal(restored) };
+        if (!restored.ok) return refusedWrite(restored);
         // The table as the backup has it; a table the backup does not know is gone again.
         const read = await client[":id"].tables[":table"].$get({ param: { id: base, table } });
         if (!read.ok) return { ok: false, reason: t().changeFailed };
