@@ -11,6 +11,15 @@ test("base pages open Sources, and the tab URLs restore their state", () => {
     sourceId: "",
     alertId: "Alt001",
   });
+  // the list's page stands in the address, for the list and an open source beside it; a malformed one is the first page
+  expect(readWorkspacePathState("/app/pulse/Base01?offset=30", "Base01")).toEqual({ view: "sources", sourceId: "", offset: 30 });
+  expect(readWorkspacePathState("/app/pulse/Base01/sources/Src001?offset=60", "Base01")).toEqual({
+    view: "sources",
+    sourceId: "Src001",
+    offset: 60,
+  });
+  for (const offset of ["-30", "1.5", "x", "0"])
+    expect(readWorkspacePathState(`/app/pulse/Base01?offset=${offset}`, "Base01")).toEqual({ view: "sources", sourceId: "" });
   // An open source wins over an alert, and a malformed reference opens no detail.
   expect(readWorkspacePathState("/app/pulse/Base01/sources/Src001?alert=Alt001", "Base01")).toEqual({
     view: "sources",
