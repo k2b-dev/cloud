@@ -577,14 +577,22 @@ test("without a script grant only Cloud's script runs: the page's scripts and ha
   const { page, frame } = await open(
     `<title>Plain</title><main class="page"><h1>Plain</h1>
       <p id="script">untouched</p>
-      <button id="handler" onclick="document.getElementById('script').textContent = 'handler ran'">Press</button>
-      <script>document.getElementById("script").textContent = "script ran";</script>
+      <button id="handler" onclick="window.ran = (window.ran ?? []).concat('handler')">Press</button>
+      <script>window.ran = (window.ran ?? []).concat("script");</script>
+      <script type="module">window.ran = (window.ran ?? []).concat("module");</script>
+      <svg onload="window.ran = (window.ran ?? []).concat('svg')" width="1" height="1"></svg>
+      <img alt="" src="data:,x" onerror="window.ran = (window.ran ?? []).concat('image')">
+      <iframe srcdoc="&lt;script&gt;window.ran = ['nested'];&lt;/script&gt;"></iframe>
+      <a id="javascript" href="javascript:window.ran = ['link']">Run</a>
       <a id="link" href="./next">Next</a></main>`,
   );
   try {
     // Cloud's hashed script runs: the frame got its height.
     expect(await settledHeight(page)).toBeGreaterThan(0);
     await frame().click("#handler");
+    await frame().click("#javascript");
+    await page.waitForTimeout(300);
+    for (const each of page.frames()) expect(await each.evaluate(() => (window as unknown as { ran?: string[] }).ran ?? [])).toEqual([]);
     expect(await frame().textContent("#script")).toBe("untouched");
     expect(await page.locator("[data-code-page-host][data-scripts]").count()).toBe(0);
     await frame().click("#link");

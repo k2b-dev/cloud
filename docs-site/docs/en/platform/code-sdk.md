@@ -436,7 +436,9 @@ Cloud's root, outside this Code. The Code's root without its slash moves to
   repeats the click or submit that asked, and then it returns `true`. So ask
   inside a click or submit handler, as in
   `<form onsubmit="return confirm('Delete order A1?')">`. `prompt()` returns
-  `null`; ask with a form instead. The browser's own dialogs never open.
+  `null`; ask with a form instead. The browser's own dialogs never open. Like
+  every handler, the question runs only on a route with `{ scripts: true }`;
+  without it the form sends without asking, so ask on a page of its own instead.
 - A link to another `https:` site opens in a new tab after the viewer agrees in
   a Cloud dialog that names the page.
 
