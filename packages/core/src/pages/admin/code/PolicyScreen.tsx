@@ -275,6 +275,12 @@ export default function PolicyScreen(props: PolicyScreenProps) {
             <StatusRow
               lead={effective.person.name}
               facts={[{ value: effective.groups.length, after: t().groupsWord({ n: effective.groups.length }) }]}
+              // another person, at the end of the status row of the one shown; without one the empty state offers it
+              filters={
+                <Button variant="text" icon="search" onClick={() => setPicking(true)}>
+                  {t().choosePersonTitle}
+                </Button>
+              }
             />
           ) : undefined
         }
@@ -412,35 +418,32 @@ export default function PolicyScreen(props: PolicyScreenProps) {
       nav={props.nav}
       detail={props.section === "groups" && props.query.id ? 520 : undefined}
       detailEmpty={{ icon: "users-group", text: t().chooseGroup }}
-      primary={
-        pick
-          ? {
-              label: pick === "group" ? t().addGroup : t().choosePersonTitle,
-              icon: pick === "group" ? "plus" : "search",
-              onClick: () => setPicking(true),
-            }
-          : undefined
-      }
+      // effective rights offer another person at the end of their status row (one place per width, no floating twin)
+      primary={pick === "group" ? { label: t().addGroup, icon: "plus", onClick: () => setPicking(true) } : undefined}
+      // head rule: effective rights and the history have no head that would only name the place; the policy keeps its
+      // way to the history, and the groups keep theirs while an open group turns the admin bar into a drawer at 1024 px
       head={
-        <CodeHead
-          section={props.section}
-          end={
-            <>
-              <Show when={props.section === "policy"}>
-                <Button variant="text" icon="history" href={codeAreaHref({ sec: "history" })}>
-                  {t().history}
-                </Button>
-              </Show>
-              <Show when={pick}>
-                {(kind) => (
-                  <Button variant="primary" icon={kind() === "group" ? "plus" : "search"} onClick={() => setPicking(true)}>
-                    {kind() === "group" ? t().addGroup : t().choosePersonTitle}
+        props.section === "effective" || props.section === "history" ? undefined : (
+          <CodeHead
+            section={props.section}
+            end={
+              <>
+                <Show when={props.section === "policy"}>
+                  <Button variant="text" icon="history" href={codeAreaHref({ sec: "history" })}>
+                    {t().history}
                   </Button>
-                )}
-              </Show>
-            </>
-          }
-        />
+                </Show>
+                <Show when={pick}>
+                  {(kind) => (
+                    <Button variant="primary" icon={kind() === "group" ? "plus" : "search"} onClick={() => setPicking(true)}>
+                      {kind() === "group" ? t().addGroup : t().choosePersonTitle}
+                    </Button>
+                  )}
+                </Show>
+              </>
+            }
+          />
+        )
       }
     >
       {props.section === "policy"
