@@ -1,0 +1,110 @@
+/* cloud-dev/grids-v2-neu v19, part 7 (p-io): exporting a base and a new base from a file, the dialogs' bodies ported
+   nearly 1:1 (neu.css `.file`, `.checks`, `.dlg .db`). Values map to @k2b/ui v2 tokens where one exists; the rest keep
+   the mockup's number. The dialog's head, foot, the choice and the failure notice come from @k2b/ui (`Dialog` with
+   `mark`/`meta`, `Check`, `Notice`). Only tokens are read; no v2 class is named.
+   Scope: `.gt-*`, inside the Canvas of `frontend/v2/transfer/{Export,Import}Dialog.tsx`. */
+
+.gt-body,
+.gt-checks {
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gt-body :where(p, b),
+.gt-checks,
+.gt-checks li,
+.gt-tiny {
+  margin: 0;
+  padding: 0;
+}
+.gt-checks {
+  list-style: none;
+}
+/* the dialog gives its own parts their edge; the drawing takes the same one (`.dlg .db` 22 px in the mockup, the v2
+   dialog's text edge here) */
+.gt-body {
+  padding-inline: var(--k2-edge);
+}
+
+/* the file the export writes: its sign, name and size, parted from the sentence by the dialog's one line */
+.gt-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 12px;
+  margin-bottom: 12px;
+  border-bottom: var(--k2-hairline);
+}
+.gt-file-name {
+  min-width: 0;
+}
+.gt-file-name b {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.gt-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gt-mark {
+  --c: var(--k2-n500);
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 18px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+}
+.gt-lead {
+  line-height: 1.5;
+}
+
+/* every check of the import job as it runs: a sign in its state's colour and the sentence */
+.gt-checks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 0;
+}
+.gt-checks li + li {
+  border-top: var(--k2-hairline-subtle);
+}
+.gt-check {
+  width: 20px;
+  flex: none;
+  text-align: center;
+  font-size: 17px;
+  line-height: 1;
+}
+.gt-check[data-state="done"] {
+  color: var(--k2-ok);
+}
+.gt-check[data-state="failed"] {
+  color: var(--k2-bad);
+}
+.gt-check[data-state="running"] {
+  color: var(--k2-n400);
+}
+.gt-check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gt-tiny {
+  margin-top: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+/* the state of a check in words, for a screen reader: the colour of its sign says it to the eye */
+.gt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

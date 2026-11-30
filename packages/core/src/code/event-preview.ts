@@ -21,7 +21,13 @@ export async function simulateCodeEvent(input: CodeAuthoringInput<"simulateEvent
   const entry = codeEventEntry(manifest, input.event);
   if (!entry?.event) throw new CodeDataError("BAD_INPUT", "Preview event does not belong to this Code handler.");
   const request = await createCodeCheckRequest(code.id, CodeSourceFilesSchema.parse(version?.source_files), manifest.entry, context);
-  return previewCodeEvent(request, entry.entrypoint, input, await createRunnerCodeTestingHost(context), context.signal);
+  return previewCodeEvent(
+    request,
+    entry.entrypoint,
+    input,
+    await createRunnerCodeTestingHost(context, { codeId: code.id, versionId: input.versionId }),
+    context.signal,
+  );
 }
 /** Exported seam for verifying that a real-message fixture can only enter the fake executor. */
 export function previewCodeEvent(

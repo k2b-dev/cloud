@@ -3,7 +3,7 @@ import { stableJsonValue } from "../_internal/capability-schemas";
 import { type CapabilityManifest, CLOUD_RESOURCE_ID_MAX_LENGTH, CloudResourceRefSchema } from "../contracts/capabilities";
 import * as authoringTypes from "./authoring-types.ts" with { type: "text" };
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
-import { CODE_DATABASE_MESSAGES } from "./database-contract";
+import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
 import { hasFileInput } from "./file-ref";
 import * as pageTypes from "./page-authoring-types.ts" with { type: "text" };
 import { CODE_PAGE_LIMITS, CodeChartDescriptionSchema, CodePageTreeSchema } from "./page-contract";
@@ -317,7 +317,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     pageTypes.default.replace(/^import[^\n]*\n/gm, ""),
   );
   declarations.push("export declare const secrets: Readonly<Record<string, CodeSecret>>;", "export declare const http: CodeHttp;");
-  if (options.mode !== "code_run") declarations.push("export declare const db: CodeDatabase;");
+  if (options.mode !== "code_run") declarations.push("export declare const db: CodeDatabase;", "export declare const kv: CodeKv;");
   declarations.push("export declare const logger: CodeLogger;");
   const runtimeExports = [
     "export const logger = __codeSdk.logger;",
@@ -328,7 +328,9 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     ...manifest.apps.map((app) => `export const ${app.exportName} = __codeSdk.namespaces[${quote(app.exportName)}];`),
     ...(chatSend ? ["export const chat = __codeSdk.chat;"] : []),
     ...(options.owner ? ["export const owner = __codeSdk.owner;"] : []),
-    ...(options.mode === "code_run" ? [] : ["export const app = __codeSdk.app;", "export const db = __codeSdk.db;"]),
+    ...(options.mode === "code_run"
+      ? []
+      : ["export const app = __codeSdk.app;", "export const db = __codeSdk.db;", "export const kv = __codeSdk.kv;"]),
   ];
   // Aliases retain the exact generated Query signature, so the checker and policy
   // attribute every helper to its ordinary versioned capability and stream.
@@ -373,6 +375,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
     events: manifest.events.map(({ type, version, place }) => ({ type, version, place })),
     pageLimits: CODE_PAGE_LIMITS,
     databaseMessages: CODE_DATABASE_MESSAGES,
+    kvLimits: CODE_KV_LIMITS,
   };
   return {
     declarations: `${declarations.join("\n")}\n`,

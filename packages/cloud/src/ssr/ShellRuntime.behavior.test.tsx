@@ -37,15 +37,15 @@ const mount = () => {
 
 if (isServer) test.skip("requires browser conditions", () => {});
 else {
-  test("installs swaps during render before shell mount work, only for a declared canvas", async () => {
+  test("installs swaps with prefetch during render before shell mount work, only for a declared canvas", async () => {
     const nav = await import("@k2b/ssr/nav");
     const ui = await import("@k2b/ui");
     for (const enabled of [false, true]) {
       const dom = createDomTestHarness();
       dom.root.innerHTML = `<div class="cloud-app-canvas" ${enabled ? 'data-nav-shell="fixture"' : ""}></div>`;
       const order: string[] = [];
-      const stop = spyOn(nav, "installPageSwap").mockImplementation(() => {
-        order.push("install");
+      const stop = spyOn(nav, "installPageSwap").mockImplementation((options) => {
+        order.push(options?.prefetch ? "install" : "install without prefetch");
         return () => order.push("cleanup");
       });
       const input = spyOn(ui, "installInputModeController").mockImplementation(() => {
