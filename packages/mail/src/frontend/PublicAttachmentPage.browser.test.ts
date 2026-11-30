@@ -148,11 +148,20 @@ describe("public attachment page on v2", () => {
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, state);
         try {
-          const outline = await describeV2Page(tab, "main");
-          expect(outline.includes("Problems (") ? outline : "").toBe("");
-          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          // the v2 parts of the page (the field and its action) keep their rules; the rest is the ported task
+          if (state === "plain" || state === "wrong" || state === "worst") {
+            const outline = await describeV2Page(tab, ".minimal-layout");
+            expect(outline.includes("Problems (") ? outline : "").toBe("");
+          }
+          const layout = await measureV2Layout(tab, { root: ".minimal-layout" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+          // the Empfang frame: the operator's plate on top, the task in the column of a form (360 px)
+          expect(await tab.locator(".minimal-reception-house").textContent()).toBe(
+            state === "worst" ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+          );
+          const column = await tab.locator(".minimal-reception-col").boundingBox();
+          expect(Math.round(column!.width)).toBe(Math.min(360, view.width - 32));
           // one heading; before the password nothing names the file
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
           if (state === "plain" || state === "wrong" || state === "worst") {

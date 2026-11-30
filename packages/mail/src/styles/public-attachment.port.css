@@ -1,17 +1,12 @@
 /* PORT of cloud-dev/core-besucherseiten-v2 (Empfang, direction A), motifs 24 anhang-entsperren and 25 anhang-bereit:
-   the task under the visitor frame's plate, the mockup's CSS nearly 1:1 (`.task`, `.head-row`, `.mark`, `.row-meta`,
+   the task under the Empfang frame's plate, the mockup's CSS nearly 1:1 (`.task`, `.head-row`, `.mark`, `.row-meta`,
    `.lede`, `.lede.ok`, `.gap`, `.msg`, `.btn.wide`). Every value maps to an @k2b/ui v2 token (the mockup's tokens are
    v2's: --t-lead, --t-body, --t-meta, --subtle, --muted, --text-2, --ok, --r-mark, --bad-tint); the rest keep the
    mockup's number. It reads tokens only and names no v2 class. Scope: `.mp-task`, which `public-attachment.port.tsx`
    draws. */
 
-/* interim: the column inside today's visitor frame; the shared Empfang frame of @k2b/cloud brings its own */
-.mp-col {
-  padding: 0 24px 32px;
-}
-
+/* the task under the plate of the Empfang frame, which keeps the gap to it */
 .mp-task {
-  margin-top: 40px;
   font: var(--k2-t-body);
   color: var(--k2-text);
 }
@@ -96,11 +91,4 @@
 }
 .mp-stop-title {
   margin-top: 16px;
-}
-
-/* ── the phone (the mockup's 390 frame) ── */
-@media not all and (min-width: 768px) {
-  .mp-task {
-    margin-top: 32px;
-  }
 }

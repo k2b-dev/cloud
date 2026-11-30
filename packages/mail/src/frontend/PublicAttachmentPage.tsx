@@ -1,5 +1,5 @@
 import { MinimalLayout, type MinimalLayoutProps } from "@k2b/cloud/ssr";
-import { Bar, Button, Canvas, Field, Input, Mark, Pane, Text, Workspace } from "@k2b/ui/v2";
+import { Button, Field, Input } from "@k2b/ui/v2";
 import { type AttachmentFile, AttachmentReady, AttachmentStop, AttachmentUnlock } from "./public-attachment.port";
 import { publicAttachmentMessages } from "./public-attachment-messages";
 
@@ -31,34 +31,17 @@ const signOf = (filename: string): { icon: string; color: string } => {
   return { icon: "file", color: "#71717a" };
 };
 
-/** The installation that shares the link: its configured name from the request's settings snapshot, "Cloud" without one. */
-const installationName = (settings: unknown): string => {
-  const app = settings && typeof settings === "object" && "app" in settings ? settings.app : undefined;
-  const name = app && typeof app === "object" && "name" in app && typeof app.name === "string" ? app.name.trim() : "";
-  return name || "Cloud";
-};
-
 /**
  * The visitor page of a mail attachment link (Empfang, cloud-dev/core-besucherseiten-v2 motifs 24 and 25): before a
  * protected attachment downloads, the password as a plain form that works without JavaScript (a wrong one comes back at
  * the field; a protected link never names its file before it is unlocked); once unlocked, the file with its download,
  * which starts by itself; and a page of its own when the link no longer works or was tried too often.
  *
- * The frame around the task is today's visitor frame; it gives way to the shared Empfang frame of `@k2b/cloud` once
- * that lands, and the task (`public-attachment.port.tsx`) stays as it is.
+ * It stands in the shared Empfang frame (`MinimalLayout reception`, the width of a form) under the operator's plate.
  */
 export default function PublicAttachmentPage(props: PublicAttachmentPageProps) {
   const t = publicAttachmentMessages.resolve([props.locale]).t;
-  const org = installationName(props.c.get("settings"));
   const state = props.state;
-  const title =
-    state.kind === "ready"
-      ? (state.filename ?? t.attachment)
-      : state.kind === "gone"
-        ? t.goneTitle
-        : state.kind === "limited"
-          ? t.limitedTitle
-          : t.attachment;
   const locked: AttachmentFile = { icon: "lock", name: t.attachment, meta: t.fromMail };
   const task = () => {
     if (state.kind === "gone") return <AttachmentStop icon="link-off" title={t.goneTitle} text={t.goneText} />;
@@ -89,7 +72,7 @@ export default function PublicAttachmentPage(props: PublicAttachmentPageProps) {
         lede={t.instructions}
         field={
           <Field label={t.password} name="password" error={state.error} required>
-            {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
+            {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the plate. */}
             <Input type="password" icon="lock" autocomplete="current-password" maxLength={256} spellcheck={false} autocapitalize="off" />
           </Field>
         }
@@ -103,25 +86,8 @@ export default function PublicAttachmentPage(props: PublicAttachmentPageProps) {
   };
 
   return (
-    <MinimalLayout c={props.c} ui="v2" measure="task">
-      <Workspace
-        head={
-          <Bar
-            start={
-              <>
-                <Mark icon="cloud" image="/branding/logo" />
-                <Text weight="medium">{org}</Text>
-              </>
-            }
-          />
-        }
-      >
-        <Pane label={title}>
-          <Canvas label={title}>
-            <div class="mp-col">{task()}</div>
-          </Canvas>
-        </Pane>
-      </Workspace>
+    <MinimalLayout c={props.c} ui="v2" reception={{ width: "form" }}>
+      {task()}
     </MinimalLayout>
   );
 }
