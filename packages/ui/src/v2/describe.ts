@@ -30,6 +30,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Board",
+    "Board.Tile",
     "Section",
     "Group",
     "List",
@@ -65,6 +67,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
     "k2-band": "Band",
+    "k2-board-body": "Board.Tile",
   };
   // An island of @k2b/ssr (`<solid-island>`, `<solid-client>`) is a wrapper of `display: contents` with no meaning of
   // its own, and v2.css looks through it: so does the outline. Parents, children and siblings skip it.
@@ -371,6 +374,17 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const tiles = [...element.querySelectorAll(".k2-tile-title")].map((tile) => clip(tile.textContent ?? "", 30));
         const variant = element.getAttribute("data-variant");
         return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
+      }
+      case "Board": {
+        const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
+        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
+      }
+      case "Board.Tile": {
+        const title = element.querySelector(".k2-board-title")?.textContent;
+        const source = element.querySelector(".k2-board-source")?.textContent;
+        const link = element.querySelector(".k2-board-go")?.getAttribute("href");
+        return `Board.Tile ${quote(title)} ${element.getAttribute("data-size")}${source ? ` · ${clip(source, 30)}` : ""}${link ? ` → ${link}` : ""}`;
       }
       case "Section":
       case "Group": {
