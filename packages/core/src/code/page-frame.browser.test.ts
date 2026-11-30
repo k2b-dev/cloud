@@ -396,6 +396,51 @@ test("confirm() and alert() are Cloud's dialogs naming the page; the browser's o
   }
 }, 20_000);
 
+test("a yes approves only the request that was asked about: a form changed before or after the answer sends nothing", async () => {
+  state.pages.set("POST", "<title>Deleted</title><p>Deleted</p>");
+  const form = (extra = "") =>
+    `<title>Bound</title>
+    <form id="form" method="post" action="./delete" onsubmit="if (!confirm('Delete order A1?')) return false;${extra}">
+      <input name="id" value="A1"><button id="send">Delete</button></form>`;
+  const cases: { name: string; extra?: string; change?: string }[] = [
+    // The page changes the form while Cloud asks.
+    {
+      name: "changed while asking",
+      change: "document.getElementById('form').action = './delete-other'; document.querySelector('[name=id]').value = 'B2';",
+    },
+    // The page changes the form after confirm() returned true, in the same handler.
+    { name: "changed after the answer", extra: " this.action = './delete-other'; this.elements.id.value = 'B2';" },
+    // The page sends another request of its own while the yes is being replayed.
+    {
+      name: "another submit during the replay",
+      extra: " if (!window.again) { window.again = 1; document.getElementById('other').requestSubmit(); }",
+    },
+  ];
+  for (const each of cases) {
+    state.seen.length = 0;
+    const { page, frame } = await open(
+      form(each.extra) +
+        `<form id="other" method="post" action="./delete-other" onsubmit="return confirm('Delete order A1?')"><input name="id" value="B2"></form>`,
+    );
+    try {
+      const dialog = page.getByRole("dialog");
+      await frame().click("#send");
+      await dialog.waitFor();
+      if (each.change) await frame().evaluate((code) => new Function(code)(), each.change);
+      await dialog.getByRole("button", { name: "OK" }).click();
+      await page.waitForTimeout(400);
+      const posts = state.seen.filter((seen) => seen.method === "POST");
+      expect({ name: each.name, posts: posts.map((seen) => `${seen.path} ${seen.body}`) }).toEqual({
+        name: each.name,
+        posts: each.extra?.includes("requestSubmit") ? ["/delete id=A1"] : [],
+      });
+      if (!each.extra?.includes("requestSubmit")) await page.locator(".k2b-toast", { hasText: "changed" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+}, 40_000);
+
 test("alert() is a Cloud notice naming the page, and prompt() answers nothing", async () => {
   const { page, frame } = await open(
     `<title>Tell</title><button id="tell" onclick="alert('Saved for later'); document.getElementById('asked').textContent = String(prompt('Name?'))">Tell</button><p id="asked"></p>`,
