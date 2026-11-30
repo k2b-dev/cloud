@@ -1,6 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Failed, FilterBar, Icon, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, Figures, FilterBar, Icon, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type RoutesState, routesHref, routesQuery } from "../query";
@@ -128,21 +128,9 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                     </div>
                   </div>
                 </Show>
-                <dl class="gw-ro-kfig">
-                  <For each={props.figures}>
-                    {(figure) => (
-                      <div class={figure.wide ? "gw-ro-hide-m" : undefined}>
-                        <dt>{figure.label}</dt>
-                        <dd>
-                          {figure.value}
-                          <Show when={figure.note}>
-                            <small>{figure.note}</small>
-                          </Show>
-                        </dd>
-                      </div>
-                    )}
-                  </For>
-                </dl>
+                <div class="gw-ro-kfig">
+                  <Figures.List figures={props.figures.map((figure) => ({ label: figure.label, value: figure.value, unit: figure.note, wide: figure.wide }))} />
+                </div>
               </div>
               {/* the exceptions: the router's notices and the failing prefixes, one line, each with whom it concerns */}
               <Show when={props.warnings.length > 0 || failing().length > 0}>

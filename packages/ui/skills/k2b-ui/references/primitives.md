@@ -230,9 +230,12 @@ The head of a page whose question is a number ("311 Serverfehler",
 "192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
 `trend` (56 px bars beside it, `label` between `from` and `to` under
 them, `status`), `figures`
-(up to three `{ label, value, unit?, status?, link? }` at the end, a line
-between; three across on the phone without units). Only where the figure
-answers the page's question, once per screen, at the top; never decoration.
+(up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
+24 px each side of a line; `wide` leaves in a pane under 1180 px and on the
+phone, where the rest share equal columns). Only where the figure answers
+the page's question, once per screen, at the top; never decoration.
+`Figures.List` (`figures`, `label`) is the figures alone, for a statement
+a ported screen draws in its `Canvas`: put it at the end of that row.
 
 ### Tiles
 

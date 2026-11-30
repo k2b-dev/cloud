@@ -10,13 +10,53 @@ export type Figure = {
   label: string;
   /** The figure, such as "10" or "3 warten". */
   value: string | number;
-  /** Quiet words after the value, such as "von 12" or "p95 4,2 s"; they leave on the phone. */
+  /** Quiet words after the value, such as "von 12" or "p95 4,2 s". */
   unit?: string;
   /** The value in the colour of its state with its dot, such as "3 warten" in `warn`; the words carry the meaning. */
   status?: Status;
   /** A quiet way to the things it counts after the value, such as "prüfen". */
   link?: { label: string; href: string; onNavigate?: OnNavigate };
+  /** A figure for wide panes only, such as "Logeinträge 9.120": it leaves in a pane narrower than 1180 px and on the phone. */
+  wide?: boolean;
 };
+
+export type FigureListProps = {
+  /** Up to three figures, each with its label. */
+  figures: readonly Figure[];
+  /** What the figures are about, for assistive technology, such as "Kennzahlen". */
+  label?: string;
+};
+
+/**
+ * The figures at the end of a statement, each with its label above its value and a line between them: on their own
+ * for a statement that a screen ported from its mockup draws itself (its own main figure and words), at the end of its
+ * row; `Figures` puts the same list beside its main figure.
+ */
+const FigureList = (props: FigureListProps) => (
+  <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label}>
+    <For each={props.figures}>
+      {(figure) => (
+        <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
+          <dt>{figure.label}</dt>
+          <dd data-status={figure.status}>
+            <b>{figure.value}</b>
+            <Show when={figure.unit}>
+              <span class="k2-figure-unit">{figure.unit}</span>
+            </Show>
+            <Show when={figure.link}>
+              {(link) => (
+                <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
+                  {link().label}
+                  <span aria-hidden="true"> ›</span>
+                </Dynamic>
+              )}
+            </Show>
+          </dd>
+        </div>
+      )}
+    </For>
+  </dl>
+);
 
 export type FiguresProps = {
   /** The main figure, such as 311. */
@@ -33,7 +73,7 @@ export type FiguresProps = {
    * times. `status` colours the bars by the state they count.
    */
   trend?: SparkProps & { from: string; to: string; status?: Status };
-  /** Up to three figures beside it, each with its label; side by side also on the phone. */
+  /** Up to three figures beside it, each with its label; side by side also on the phone, without the `wide` ones. */
   figures?: readonly Figure[];
 };
 
@@ -42,7 +82,7 @@ export type FiguresProps = {
  * with its label and a quiet line under it, optionally its short history beside it and up to three figures at the end,
  * in a band from edge to edge. Only where the figure answers the question the page is for; never as decoration.
  */
-export const Figures = (props: FiguresProps) => (
+const FiguresBand = (props: FiguresProps) => (
   <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
     <div class="k2-figures-main">
       <span class="k2-figures-words">
@@ -68,34 +108,10 @@ export const Figures = (props: FiguresProps) => (
       </Show>
     </div>
     <Show when={props.figures?.length}>
-      <dl class="k2-figures-list">
-        <For each={props.figures}>
-          {(figure) => (
-            <div class="k2-figure">
-              <dt>{figure.label}</dt>
-              <dd data-status={figure.status}>
-                <b>{figure.value}</b>
-                <Show when={figure.unit}>
-                  <span class="k2-figure-unit">{figure.unit}</span>
-                </Show>
-                <Show when={figure.link}>
-                  {(link) => (
-                    <Dynamic
-                      component={linkOr(link().href, "span")}
-                      class="k2-figure-link"
-                      href={link().href}
-                      onNavigate={link().onNavigate}
-                    >
-                      {link().label}
-                      <span aria-hidden="true"> ›</span>
-                    </Dynamic>
-                  )}
-                </Show>
-              </dd>
-            </div>
-          )}
-        </For>
-      </dl>
+      <FigureList figures={props.figures ?? []} />
     </Show>
   </section>
 );
+
+/** The figures head, and with `Figures.List` its figures alone for a statement a ported screen draws itself. */
+export const Figures = Object.assign(FiguresBand, { List: FigureList });
