@@ -69,9 +69,9 @@ describe("Photo editor on v2", () => {
     expect(html).toMatch(/data-k2-part="Tabs" aria-label="Editor mode"/);
     expect(html).toMatch(/aria-current="page"[^>]*>(?:(?!<\/button>).)*Adjust</);
     for (const title of ["Presets", "Light and colour", "Effects", "Align", "Photo", "Edits"])
-      expect(controls).toContain(`<h3>${title}</h3>`);
+      expect(controls).toContain(`<h2>${title}</h2>`);
     // cropping is a tool of the stage, not a group of the inspector
-    expect(controls).not.toContain("<h3>Crop</h3>");
+    expect(controls).not.toContain("<h2>Crop</h2>");
     // the flips are pressed while they hold, named in full
     expect(controls).toContain('aria-label="Flip horizontally"');
     expect(controls).toContain('aria-label="Flip vertically"');
@@ -98,13 +98,13 @@ describe("Photo editor on v2", () => {
     // undo and redo stand in the head, delete and clear in the inspector
     const html = renderView({ initialImages: [image], initialEditorMode: "markup" });
 
-    expect(html).toContain("<h3>Tool</h3>");
-    expect(html).toContain("<h3>Style</h3>");
+    expect(html).toContain("<h2>Tool</h2>");
+    expect(html).toContain("<h2>Style</h2>");
     expect(html).toContain('aria-label="Pen"');
     expect(html).toMatch(/aria-label="Pen"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Pen"/);
     for (const deed of ["Undo markup", "Redo markup", "Delete selected markup", "Clear markup"])
       expect(html).toMatch(new RegExp(`<button[^>]*aria-label="${deed}"[^>]*disabled|<button[^>]*disabled[^>]*aria-label="${deed}"`));
-    expect(html).not.toContain("<h3>Crop</h3>");
+    expect(html).not.toContain("<h2>Crop</h2>");
   });
 
   test("while cropping, adding, removing and export wait, and the crop can be applied or cancelled", () => {

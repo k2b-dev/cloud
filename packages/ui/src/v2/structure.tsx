@@ -27,8 +27,8 @@ const HeadActions = (props: { actions?: TwoActions }) => (
 );
 
 /**
- * The level of a `Section`'s heading: 2 on a page, under its one `h1` (a record's name, an error's code); 3 in an
- * overlay, whose own title is the `h2`. An overlay provides it for what it holds.
+ * The level of a `Section`'s heading where it sets none itself: 2 on a page, under its one `h1` (a record's name, an
+ * error's code); 3 in a `Dialog`, whose own title is the `h2` and which provides it for what it holds.
  */
 export const SectionLevel = createContext<2 | 3>(2);
 
@@ -39,6 +39,11 @@ export type SectionProps = {
   color?: string;
   /** The title of the section. */
   title: string;
+  /**
+   * The level of its heading: 2 on a page by default, under the page's one `h1`, and 3 inside a `Dialog`, whose title
+   * is the `h2`. Pass 3 where a pane's own head names its thing with an `h2`, such as a details panel.
+   */
+  level?: 2 | 3;
   /** A quiet count after the title. */
   count?: number | string;
   /**
@@ -82,7 +87,8 @@ export type SectionProps = {
  * server and the first render show it as `open` says.
  */
 export const Section = (props: SectionProps) => {
-  const heading = `h${useContext(SectionLevel)}` as const;
+  const context = useContext(SectionLevel);
+  const heading = () => `h${props.level ?? context}` as const;
   const summary = resolveChildren(() => props.summary);
   // a section folds only where the caller holds its state; the others stay as they were, without a toggle or a body
   const fold = props.onOpenChange
@@ -113,7 +119,7 @@ export const Section = (props: SectionProps) => {
             </Show>
           )}
         </Show>
-        <Dynamic component={heading}>{props.title}</Dynamic>
+        <Dynamic component={heading()}>{props.title}</Dynamic>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>
         </Show>
