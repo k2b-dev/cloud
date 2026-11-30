@@ -19,7 +19,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
   let busy: User,
     busyVenueIds: string[] = [],
     busyAccessId: string;
-  // This suite owns a private test database; a counter makes every fixture ID distinct.
+  // A counter makes every fixture ID distinct, without relying on random hash prefixes.
   let shortIdCounter = 0;
   const fixtureShortId = () => (++shortIdCounter).toString(36).padStart(6, "0");
   const venue = fixtureShortId();
