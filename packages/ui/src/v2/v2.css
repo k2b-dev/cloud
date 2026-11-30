@@ -4701,7 +4701,7 @@
   box-shadow: 0 0 0 1px var(--k2-line-control);
 }
 /* a value with an address of its own is a link: no underline, the words as a button's */
-.k2-ui a.k2-seg-item {
+.k2-ui .k2-seg-item[href] {
   text-decoration: none;
 }
 /* `wide`: the values share the whole width in equal parts, each centred */
