@@ -19,6 +19,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Hono } = await import("hono");
 const { ssr } = await import("../config");
 const { AuthorizationPage } = await import("./_components/AuthorizationPage");
+const { MinimalLayout } = await import("@k2b/cloud/ssr");
 const { ConsentDecision } = await import("./_components/ConsentDecision");
 const { DeviceApproval } = await import("./_components/DeviceApproval");
 const { KIND_MARKS } = await import("./_components/kind-marks");
@@ -154,18 +155,17 @@ const confirmPage = (reauthenticate: boolean) =>
   );
 
 const consentPage = (client: "dynamic" | "cli", reauthenticate: boolean) =>
-  ssr<AuthContext>(
-    async (c) => () =>
-      // as consent.tsx builds it
-      createComponent(AuthorizationPage, {
+  ssr<AuthContext>(async (c) => {
+    c.get("page").title = oauthMessages.resolve([getLocale(c)]).t.authorizeApplication;
+    return () =>
+      // as consent.tsx builds it: the decision in the Empfang frame
+      createComponent(MinimalLayout, {
         c,
-        title: oauthMessages.resolve([getLocale(c)]).t.authorizeApplication,
-        heading: sample[client].name,
-        mark: KIND_MARKS[client === "cli" ? "first_party" : "dynamic"],
-        kinds: client === "cli" ? undefined : [oauthMessages.resolve([getLocale(c)]).t.unverified],
+        ui: "v2",
+        reception: { width: "share" },
         get children() {
           return createComponent(ConsentDecision, {
-            person: "Ada Renz",
+            person: { name: "Ada Renz", uid: "ada" },
             view: {
               request: sample.request,
               firstParty: client === "cli",
@@ -177,8 +177,8 @@ const consentPage = (client: "dynamic" | "cli", reauthenticate: boolean) =>
             },
           });
         },
-      }),
-  );
+      });
+  });
 
 const pages = new Hono<AuthContext>()
   .use("*", signedIn)

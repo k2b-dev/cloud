@@ -1,0 +1,296 @@
+/* PORT of cloud-dev/core-besucherseiten-v2 v3, motifs 17 to 19: an OAuth decision in the Empfang frame (see
+   frontend/_components/authorize.port.tsx). Scoped to `.oauth-visit`, on the v2 tokens. */
+.oauth-visit .ov-title {
+  margin: 16px 0 0;
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+
+.oauth-visit .ov-title:first-child {
+  margin-top: 0;
+}
+
+.oauth-visit .ov-lede {
+  margin: 4px 0 0;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+
+.oauth-visit .ov-mono {
+  font-family: var(--k2-font-mono);
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+
+.oauth-visit .ov-gap {
+  margin-top: 20px;
+}
+
+/* who asks whom */
+.oauth-visit .ov-pair {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.oauth-visit .ov-app-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
+  outline: 1px solid var(--k2-line);
+  outline-offset: -1px;
+  font-size: 24px;
+}
+
+.oauth-visit .ov-app-mark[data-unknown] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+  outline: 0;
+}
+
+.oauth-visit .ov-dots {
+  display: flex;
+  gap: 4px;
+  color: var(--k2-n400);
+}
+
+.oauth-visit .ov-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.oauth-visit .ov-arrow {
+  font-size: 16px;
+  color: var(--k2-subtle);
+}
+
+.oauth-visit .ov-house {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.oauth-visit .ov-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  vertical-align: 2px;
+  background: var(--k2-warn-tint);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-warn-ink);
+}
+
+/* a warning on its tint, without an edge */
+.oauth-visit .ov-note {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--k2-warn-tint);
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.oauth-visit .ov-note > .ti {
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--k2-warn-ink);
+}
+
+.oauth-visit .ov-note b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+
+/* what the application may do */
+.oauth-visit .ov-sec-head {
+  margin: 24px 0 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+
+.oauth-visit .ov-scopes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oauth-visit .ov-scope {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 7px 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.oauth-visit .ov-scope > .ti {
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--k2-subtle);
+}
+
+.oauth-visit .ov-scope[data-strong] > .ti {
+  color: var(--k2-warn-ink);
+}
+
+.oauth-visit .ov-limit {
+  margin: 6px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* the account the decision is for */
+.oauth-visit .ov-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--k2-n50);
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.oauth-visit .ov-account b {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+
+.oauth-visit .ov-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--k2-primary);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-primary-ink);
+}
+
+/* the deed, and the quiet other answer under it */
+.oauth-visit .ov-action {
+  display: grid;
+  margin-top: 20px;
+}
+
+.oauth-visit .ov-quiet {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.oauth-visit .ov-quiet > :is(a, button) {
+  padding: 8px;
+  border: 0;
+  background: none;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-subtle);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.oauth-visit .ov-quiet > :is(a, button):hover {
+  color: var(--k2-text-2);
+  text-decoration: underline;
+}
+
+.oauth-visit .ov-quiet > :is(a, button):focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 0;
+}
+
+/* the technical facts, folded */
+.oauth-visit .ov-tech {
+  margin-top: 20px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+.oauth-visit .ov-tech > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.oauth-visit .ov-tech > summary::-webkit-details-marker {
+  display: none;
+}
+
+.oauth-visit .ov-tech > summary > .ti {
+  font-size: 14px;
+}
+
+.oauth-visit .ov-tech[open] > summary > .ti {
+  transform: rotate(90deg);
+}
+
+.oauth-visit .ov-tech dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+
+.oauth-visit .ov-tech dd {
+  margin: 0;
+  font-family: var(--k2-font-mono);
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* facts side by side, such as an error's code */
+.oauth-visit .ov-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 20px 0 0;
+}
+
+.oauth-visit .ov-fact {
+  padding: 0 20px;
+  border-left: 1px solid var(--k2-line);
+}
+
+.oauth-visit .ov-fact:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.oauth-visit .ov-fact dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+.oauth-visit .ov-fact dd {
+  margin: 2px 0 0;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+}
+
+.oauth-visit .ov-fact dd[data-mono] {
+  font-family: var(--k2-font-mono);
+  font-weight: 400;
+}

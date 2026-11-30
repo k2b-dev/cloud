@@ -3,13 +3,12 @@
 import { type AuthContext, auth, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { createLoginRedirectUrl, publicCloudOrigin } from "@k2b/cloud/shared";
+import { MinimalLayout } from "@k2b/cloud/ssr";
 import type { Context, Env } from "hono";
 import { ssr } from "../config";
 import { oauth } from "../service/oauth";
 import { isConfirmedBrowserSignIn } from "../service/sign-in";
-import { AuthorizationPage, signedInName } from "./_components/AuthorizationPage";
 import { ConsentDecision } from "./_components/ConsentDecision";
-import { KIND_MARKS } from "./_components/kind-marks";
 import { type ErrorReason, errorPageHref } from "./error-reasons";
 import { oauthMessages } from "./messages";
 
@@ -36,17 +35,14 @@ export default ssr<AuthContext>(async (c) => {
       ? createLoginRedirectUrl(`${issuer}/oauth/consent?request=${encodeURIComponent(requestId)}&reauthenticate=1`)
       : null;
 
+  c.get("page").title = t.authorizeApplication;
+  const actor = c.get("actor");
+  const person = actor?.kind === "user" ? { name: actor.user.displayName || actor.user.uid, uid: actor.user.uid } : undefined;
   return () => (
-    // the head names the asking application with the mark of its kind; the decision names the account itself
-    <AuthorizationPage
-      c={c}
-      title={t.authorizeApplication}
-      heading={client.name}
-      mark={KIND_MARKS[client.registrationKind]}
-      kinds={client.registrationKind === "dynamic" ? [t.unverified] : undefined}
-    >
+    // a page of the Empfang frame (cloud-dev/core-besucherseiten-v2, 17 and 18): one decision, a share's width
+    <MinimalLayout c={c} ui="v2" reception={{ width: "share" }}>
       <ConsentDecision
-        person={signedInName(c.get("actor"))}
+        person={person}
         view={{
           request: requestId,
           client: { name: client.name, clientId: client.clientId },
@@ -57,6 +53,6 @@ export default ssr<AuthContext>(async (c) => {
           scopes: request.scopes,
         }}
       />
-    </AuthorizationPage>
+    </MinimalLayout>
   );
 });
