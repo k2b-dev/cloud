@@ -177,6 +177,10 @@ export const mountIslands = (root: ParentNode): void => {
   }
 };
 
+/** Internal navigation API: whether a loaded entry registered the component of this wrapper. */
+export const registered = (element: HTMLElement): boolean =>
+  registry().components.has(`${element.localName}[data-id="${element.dataset.id}"]`);
+
 /** Internal navigation API: call listener after each wrapper mounts, until the returned function stops it. */
 export const onIslandMount = (listener: () => void): (() => void) => {
   const shared = registry();

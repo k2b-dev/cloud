@@ -133,6 +133,39 @@ test(`${browserName}: resting on a link prefetches it once, and the click swaps 
   }
 });
 
+test(`${browserName}: a prefetched page with loaded islands commits before the next frame`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const answered = prefetched(page, "/app/b");
+    await page.hover("#b");
+    await answered;
+    await page.evaluate(() => {
+      const record = { frames: 0, framesAtSwap: -1 };
+      Object.assign(window, { record });
+      window.addEventListener(
+        "click",
+        () => {
+          const count = () => {
+            record.frames++;
+            if (record.framesAtSwap < 0) requestAnimationFrame(count);
+          };
+          requestAnimationFrame(count);
+        },
+        { capture: true, once: true },
+      );
+      window.addEventListener("ssr:nav-swapped", () => (record.framesAtSwap = record.frames), { once: true });
+    });
+    await page.click("#b");
+    await shows(page, "b r0");
+    // An import() of a loaded island module settles a task later, in Chromium after a frame: the swap must not wait.
+    expect(await page.evaluate(() => (window as unknown as { record: { framesAtSwap: number } }).record.framesAtSwap)).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: a touch prefetches at once, before the tap ends`, async () => {
   const context = await browser.newContext({ hasTouch: true });
   try {

@@ -1,4 +1,4 @@
-import { disposeIslands, islandsPending, mountIslands, onIslandMount } from "./mount";
+import { disposeIslands, islandsPending, mountIslands, onIslandMount, registered } from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
@@ -955,14 +955,18 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
     next = parsed;
     preloadModules(fetched, next.root, false);
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
-    // but only an active swap inserts its column.
-    try {
-      await Promise.all([...new Set(wrappers(next.root).map((element) => element.dataset.id))].map((id) => import(`${prefix}/${id}.js`)));
-    } catch (error) {
-      fail("module", error);
-      return;
+    // but only an active swap inserts its column. Registered components need no import: even a loaded module's
+    // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
+    const missing = [...new Set(wrappers(next.root).filter((element) => !registered(element)).map((element) => element.dataset.id))];
+    if (missing.length > 0) {
+      try {
+        await Promise.all(missing.map((id) => import(`${prefix}/${id}.js`)));
+      } catch (error) {
+        fail("module", error);
+        return;
+      }
+      if (!active()) return;
     }
-    if (!active()) return;
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {
