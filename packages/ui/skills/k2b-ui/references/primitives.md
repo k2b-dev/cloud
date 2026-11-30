@@ -163,7 +163,10 @@ pane; `Workspace primary` never confirms a dialog.
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
-from the place: 56 as a head, 52 as a status row, 40 inside a pane. Put
+from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
+controls take their size from it too: 28 px inside a pane (also a bar in
+markup ported from a mockup, such as a head's edge row with "‹ ›"), with
+a hit area of 44 px on a touch screen; there is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -229,6 +232,14 @@ Never nested. With `color` the symbol becomes the thing's `Mark`. A plain
 tile carries its own deeds at its end: `copy: { label, value }` (a copy
 button, such as for an endpoint's address) and `menu` (its further deeds
 behind a "…" named for the tile); the name gives way before them.
+
+`variant="media"`: photos, pages and videos in a grid of at least 160 px.
+A tile adds `image` (its picture, 4:3), `kind` (`PDF`, a video's length),
+`people` (the first is the owner, 16 px), `sign` (`{ icon, label }` at the
+end of its quiet line, such as the sharing state) and `key`. `select: {
+selected, onChange(key, on) }` puts a box on each picture; it shows under
+the pointer, with the focus, on touch, and on all tiles while one is
+selected; a selected tile is blue with a line inside its edge.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -252,6 +263,9 @@ nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
 and `choices` as round chips (templates). Cards hold no box and no line.
+Among media, `create` is the last tile too: a dashed picture with a plus,
+then its `title` and `meta` ("Neuer Ordner", "oder Dateien hierher
+ziehen").
 
 ### Board
 
@@ -309,7 +323,9 @@ loads and when it fails. No `src`: no cover, never an empty band.
 ### Section
 
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
-`actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+`meta` (a quiet note after the count, such as the day of a day list:
+"Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
+room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
@@ -353,7 +369,9 @@ content, a list and its detail, one section and the next. A `Row`:
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
-  table; 24 px on one line, 32 px on two or three), or `avatar`, or
+  table; 24 px, 32 in a list that shows pictures of its things (a mark
+  with `image` or `kind`, and the folders beside them); a row with a mark
+  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or
   `state: { status, label }` (a run or a job: the dot of its state, `app`
   for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
@@ -369,6 +387,10 @@ content, a list and its detail, one section and the next. A `Row`:
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
+- `states` (chips that must be read whole, such as the checks of a domain:
+  colour, symbol, word): under the lines on the title's text edge; they
+  wrap to more lines instead of being cut, on the phone too, and the row
+  grows only when they are there.
 - `action` (one framed button at the end; under the text on the phone; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
@@ -381,6 +403,19 @@ content, a list and its detail, one section and the next. A `Row`:
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
+- `tick: { done, onChange(done) }`: a task. A round tick of 18 px is the
+  row's lead (its symbol, mark or person give way), a checkbox named by the
+  title: a click or Space ticks it off without opening the row. A `done`
+  row shows the tick filled in the colour of done and its title struck
+  through and quiet; nothing moves. The row shows what the app holds: a
+  tick the app does not take (yet) springs back. On a touch screen the
+  tick takes 44 px. It is never the square box of a selection: a row with
+  a tick takes no `select`. Dates beside tasks keep their symbol; every
+  lead of such a list is as wide as the tick, so the titles start in one
+  line. `disabled` (a reader, a blocked task: the state shows, dimmed, no
+  change) and `saving` (the change is on its way: a ring turns around the
+  face, still for less motion; a second press waits); nothing moves between
+  the states.
 - `NowLine time="10:40"` (with `datetime` for machines) between two rows
   of a list in time order: a line of 1.5 px in the app's colour with the
   time at its start. It takes no height, so no row moves when it comes,
@@ -450,7 +485,12 @@ width at the end); then every other column keeps its width, the rest
 column's own `width` is its least, and a place narrower than all widths
 together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
-onOpen }` makes each row open its entry.
+onOpen }` makes each row open its entry. A column's `mark(row)` leads its
+cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
+or type 32, and every mark of that table with it; the table's rows are
+then 44 px, as the mockup's lists), its
+`avatar(row)` with a person (the name in the cell names it); `phone(row)`
+takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row }` (a box
@@ -573,12 +613,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   symbol; while it loads and when it fails the symbol shows), `kind` (the
   type on its corner: `PDF`), `label` (without one it is decoration beside
   its name). The place sets the size: 20 in the sidebar and in a sentence,
-  24 leading a row of one line, 32 leading a row of two or three, 36 on a
-  card. In a sentence write `<Mark {...table} /><Text weight="strong">Aufträge</Text>`.
-- `Avatar.Stack`: `people`, `max` (3, at most 5), `label`. People over each
-  other with a ring and "+n"; one picture with every name. In a narrow
-  place (a 90 px column) it shows the faces it holds whole and counts the
-  rest; the count is always right and never cut, from the first render.
+  24 leading a row or a cell, 32 there in a list or table that shows
+  pictures of its things (`image` or `kind`), 36 on a card. In a sentence write `<Mark {...table} /><Text weight="strong">Aufträge</Text>`.
+- `Avatar.Stack`: `people`, `max` (3, at most 5), `total`, `label`. People
+  over each other with a ring and "+n"; one picture with every name. With
+  `total` "+n" counts the rest of everyone when `people` holds only the
+  first (give a `label` with the total). In a narrow place (a 90 px column)
+  it shows the faces it holds whole and counts the rest; the count is as
+  wide as its digits ("+1" to "+999"), always right and never cut, from the
+  first render.
 - `Spark`: `values` (oldest first), `label`: what the bars say as one
   sentence ("Werkstatt: in 7 Tagen von 12 auf 41 Änderungen gestiegen"),
   never only the title of the data. A few bars of a short history, the
@@ -586,10 +629,13 @@ name wraps in a small table and ends with "…" in one with column widths.
   side that compare should share `max`: the same value then has the same
   height, and a value above it stands at the top.
 - Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`,
-  `Section`, `Cells.Cell`, `Digest`) are validated: a hex colour, an
+  `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
+- `Preview`: `label`, `icon`, `color`, `image`, `kind`. The large picture of
+  the open thing at the top of its detail, 4:3 from text edge to text edge;
+  the symbol stands while it loads, fails or is missing.
 - `Ticks`: `slots` (`"ok" | "bad" | "none"` per time slot, oldest first, in
   the writing direction; at most 60 in a table cell, more are cut at its
   end), `label` (always "what, period: what happened", such as
@@ -617,6 +663,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### PaneName
+
+`PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
+what the place shows meanwhile as children ("4 von 12", or nothing): once
+the first part of the pane's content (the object's own head) scrolled away,
+the name of the object stands in that place, cut with "…", so a long
+detail keeps saying what is open. Both share one place: the head keeps its
+height and line. Only the shown words are there for assistive technology.
+
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
@@ -638,6 +693,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
+- `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
+  change says "geändert · vorher 12 Std." under its control), `action`
+  (one quiet deed at the end of the name's line, such as "Auf Standard
+  zurücksetzen" while the value differs from its default, as `Field
+  action`), one control as child. One setting of a settings page: the name
+  (13, 500) and its hint on the left, the control in a column of 300 px
+  beside them, no line between settings; one column when its pane is
+  narrower than 600 px (by the pane, not the window). Never stack `Field`s
+  as a settings page.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
@@ -659,6 +723,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
+  Changes that are not fields of one form (a list of grants saved as a
+  whole) pass `changes={{ count, discard, save }}` instead of `draft` and
+  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
+  card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
@@ -702,7 +771,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
-  only the row of swatches, named by its field, one Tab stop, the arrows
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
+  tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
@@ -771,6 +841,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
+  `spokenLabel` (its whole name for a screen reader where its words alone
+  do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
+  end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
   `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
@@ -784,7 +857,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   `navTree` does, so a `Nav` that takes nothing loads none of it),
   `face: navFace(person)` (a person's place, such as their mailbox, leads
   with their face, 20 px, instead of its symbol; its own module too).
-  An item with `items` instead of `icon` and a link folds
+  `quota={<NavQuota label value of text />}` shows what the open place uses
+  above the foot ("Werkstatt · 38,2 von 100 GB" over a bar; amber from
+  75 %, red from 90 %); a part of its own, so a sidebar without one loads
+  none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
   place, its entries one level further in, open while one of them is the
   open one. It remembers nothing; keep what is folded the same on each page.
@@ -841,9 +917,10 @@ name wraps in a small table and ends with "…" in one with column widths.
   they keep only their symbols, the words stay their names; on the phone
   they stay in the row, and what has no room folds into one "+n" menu),
   `selection: { count, actions, clear }` (while rows are selected the row
-  becomes the bar of what can be done with them; the count is never cut, and
-  actions without room go whole into a "…" menu from the end, right after the
-  last one in sight; the way out stays at the end of the bar).
+  becomes the bar of what can be done with them; the count stands in 14 px
+  600 and is never cut, and actions without room go whole into a "…" menu
+  from the end, right after the last one in sight; the way out stays at the
+  end of the bar).
 - `Path`: `label`, `items: { label, href? }[]`; where a page stands, in the
   head `Bar start` instead of `Tabs`. The last item is the page itself;
   without room the places before it shorten to their own width or 12
@@ -851,6 +928,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   into a "…" menu ("Weitere Orte"): the middle ones first, then all. On
   the phone the path gives way and the shell's phone bar names the page; the
   head itself is hidden unless it holds a search, which stays as its symbol.
+  In an `Inline` with a chip (a folder's sharing) the path behaves the same,
+  and on the phone it gives way there too while the chip stays.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
@@ -880,7 +959,20 @@ name wraps in a small table and ends with "…" in one with column widths.
   `timeZone` (of points in time, "UTC" by default), `views` (`{ stores,
   current?: { key, label, query, scope? }, onSaved?, onRemoved? }`), `results` ("9 Artikel"
   for the phone sheet). It writes the address itself. See
-  [list queries](list-queries.md).
+  [list queries](list-queries.md). `end` (the `ListOrder` and a choice of
+  display such as list or grid) makes the bar the one status row of its
+  list (52 px) with `results` in quiet words before it: the page head then
+  has two rows, path and deeds, then this bar. Where the statements would
+  get less than 240 px beside it, the end takes a line of its own; its
+  width follows `results`, so right at that width a longer count can move
+  it there. `display` (`MenuSection`s,
+  such as "Darstellung" with list and grid, or a colour choice) puts each
+  section as a menu of its own in the end on the desktop; on the phone,
+  where the end has no room, sort, grouping and these sections fold into
+  one menu "Ansicht" at the end of the bar. Give every choice that changes
+  how the list shows to `display`, never to `end` alone, so the phone keeps
+  it. While entries are selected a
+  `StatusRow selection` takes its place at the same height.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
@@ -926,12 +1018,18 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
-  middle; below 768 px a sheet from the bottom that a swipe down closes.
+  middle; `wide` makes it 720 px for a list, a table or settings in
+  sections (all chats of a project). Below 768 px a sheet from the bottom
+  that a swipe down closes, `wide` or not.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
   not close it; Escape, the close button and the foot still do.
+  A dialog about one thing (a base to export, a field to change) carries
+  its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
+  and one quiet line of facts under the title with `meta`
+  ("werkstatt.sqlite · 24 MB"); the head grows with them.
 - `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
@@ -945,7 +1043,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,
-  `disabled`, `meta` (a quiet hint at the end, such as a key), `checked`
+  `disabled`, `color` (the data colour of what it stands for, such as an
+  area of a notebook: a dot in the symbol's place, or the symbol in that
+  colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
+  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  (one quiet sentence under the words, such as what a level of access allows or
+  why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
@@ -1000,11 +1103,18 @@ For a button whose only deed is its menu, use `Menu` with words or an
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
-  (the one way out), `tone` (`bad` or `warn` for a place empty because
-  something went wrong or waits and cannot be retried there, such as an error
-  page; data to load again is `Failed`).
+  (the way out), `secondary` (a second, quieter way out after it, as a
+  text button, such as "Filter zurücksetzen" and "Ganzes Notizbuch
+  zeigen"; the first stays the one a focus that comes to the state reaches),
+  `tone` (`bad` or `warn` for a place empty because something went wrong or
+  waits and cannot be retried there, such as an error page; data to load
+  again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3, as the rows that will come). It stands where the
   `List` will stand; a `Table` takes `loading` itself.

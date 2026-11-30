@@ -2,7 +2,7 @@ import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type Navigatio
 import type { MenuEntry, NavGroup, NavItem, NavTree, NavTreeNode, OnNavigate } from "@k2b/ui/v2";
 import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
-import { holdsCurrent } from "./workspace-navigation";
+import { holdsCurrent, type PageMenu } from "./workspace-navigation";
 
 type V2Navigation = {
   items: NavigationItem[];
@@ -23,11 +23,11 @@ type V2Navigation = {
  * - symbols, counts, the open one and "something new" carry over.
  * Deeds are found by id (`click`), links by their address as written (`navigate`).
  */
-const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navigation => {
-  const navigate = new Map<string, OnNavigate>();
-  const click = new Map<string, () => void>();
-  // a menu's entries as deeds of a row or a section: links stay links, the rest run their onClick (a choice its
-  // onChoose); a submenu is left out, the sidebar keeps it
+/**
+ * A menu's entries as deeds of a row, a section or the page's menu: links stay links, the rest run their onClick (a
+ * choice its onChoose), found by id in `click`; a submenu is left out, the sidebar keeps it.
+ */
+const menuDeeds = (click: Map<string, () => void>) => {
   const deeds = (entries: readonly MenuEntry[], prefix: string): NavigationItem[] =>
     entries.flatMap((entry, index): NavigationItem[] => {
       if (entry === "separator") return [];
@@ -54,6 +54,13 @@ const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navig
       if (run) click.set(id, () => void run());
       return [{ ...common, action: id }];
     });
+  return deeds;
+};
+
+const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navigation => {
+  const navigate = new Map<string, OnNavigate>();
+  const click = new Map<string, () => void>();
+  const deeds = menuDeeds(click);
   const entry = (item: NavItem, id: string): NavigationItem => {
     const common = {
       id,
@@ -139,6 +146,12 @@ export type V2WorkspaceNavigationProps = {
    * it above the entries, as the sidebar of the page shows its switcher.
    */
   switcher?: Accessor<AppWorkspaceSidebarSwitcherProps>;
+  /**
+   * The page's menu "…" of its head (`Menu hosted`, with the same label and entries). On the phone the shell's bar
+   * shows it beside its search and the head lets it go, so the head's start keeps the room for its views; on a wide
+   * screen it stays in the head.
+   */
+  menu?: { label: string; items: readonly MenuEntry[] };
 };
 
 /**
@@ -170,5 +183,13 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     },
     onAction: (action) => tree().click.get(action)?.(),
   });
-  return <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} />;
+  // the page's menu is a few entries: made with the page, apart from the navigation's tree, which waits for its menu
+  const menu = createMemo((): PageMenu | undefined => {
+    const own = props.menu;
+    if (!own) return;
+    const click = new Map<string, () => void>();
+    const items = menuDeeds(click)(own.items, "page");
+    return { label: own.label, items, run: (action) => click.get(action)?.() };
+  });
+  return <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
 }
