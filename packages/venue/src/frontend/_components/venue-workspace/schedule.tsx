@@ -1,5 +1,5 @@
 import { type CalendarEventColor, type IntentTone, useLocale } from "@k2b/ui";
-import { Check, Choice, DateInput, Field, Input, Select, TimeInput } from "@k2b/ui/v2";
+import { Check, Choice, DateInput, Field, Input, SegmentedControl, Select, TimeInput } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type {
   DateOverride,
@@ -196,11 +196,11 @@ export function ExceptionDialog(
       error={dialog.error()}
     >
       <Field name="kind" label={t().exceptionKind} hint={kind() === "open" ? t().specialOpeningHint : t().closedDayHint}>
-        <Choice
+        <SegmentedControl
           name="kind"
           options={[
-            { value: "closed", label: t().closed },
-            { value: "open", label: t().specialOpeningKind },
+            { value: "closed", label: t().closed, icon: "calendar-off" },
+            { value: "open", label: t().specialOpeningKind, icon: "calendar-plus" },
           ]}
           value={kind()}
           onChange={(value) => setKind(value === "open" ? "open" : "closed")}
@@ -361,11 +361,11 @@ export function ShiftTemplateDialog(
       </Field>
       <Show when={!props.initial}>
         <Field name="repeat" label={t().shiftRepeat}>
-          <Choice
+          <SegmentedControl
             name="repeat"
             options={[
-              { value: "weekly", label: t().shiftWeekly },
-              { value: "once", label: t().shiftOnce },
+              { value: "weekly", label: t().shiftWeekly, icon: "repeat" },
+              { value: "once", label: t().shiftOnce, icon: "calendar-event" },
             ]}
             value={repeat()}
             onChange={(value) => setRepeat(value === "once" ? "once" : "weekly")}
