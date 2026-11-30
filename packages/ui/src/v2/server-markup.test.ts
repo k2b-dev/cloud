@@ -260,6 +260,23 @@ test("a Workspace brings the page's live region in its server markup: a status a
   expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
 });
 
+// What spans every column comes with the first markup, between the head and the columns, so nothing moves later.
+test("a Workspace sends its top across the columns in the server's markup, between its head and its panes", () => {
+  const markup = renderToString(() =>
+    createComponent(Workspace, {
+      get top() {
+        return createComponent(Text, { children: "41 Hosts aus FreeIPA" });
+      },
+      get children() {
+        return createComponent(Pane, { label: "Liste", children: "" });
+      },
+    }),
+  );
+  expect(markup).toMatch(/<div class="k2-slot" data-slot="top">.*41 Hosts aus FreeIPA.*<\/div>.*data-k2-part="Pane"/s);
+  const without = renderToString(() => createComponent(Workspace, { children: createComponent(Pane, { label: "Liste", children: "" }) }));
+  expect(without).not.toContain('data-slot="top"');
+});
+
 // The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
 // that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
 test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {

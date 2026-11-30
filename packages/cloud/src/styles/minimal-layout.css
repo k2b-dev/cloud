@@ -163,11 +163,14 @@
   gap: 14px;
 }
 
+/* the logo keeps a square box whether it loads, fails or is wide: a wide logo fits inside it, nothing moves */
 .minimal-reception-logo {
   flex: none;
-  width: auto;
+  width: 44px;
   height: 44px;
   margin-top: -5px;
+  object-fit: contain;
+  object-position: left center;
 }
 
 /* a place's sign: a strong tile in its colour with its symbol in the primary's ink, or its picture, as large as the house's logo */
@@ -301,8 +304,10 @@
 }
 
 .minimal-reception-operator > img {
-  width: auto;
+  flex: none;
+  width: 14px;
   height: 14px;
+  object-fit: contain;
 }
 
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and

@@ -61,7 +61,8 @@ describe("MinimalLayout reception", () => {
   test("the server's markup holds the operator's plate and the column; a place's plate puts the operator in the footer", () => {
     const own = render({});
     expect(own).toContain('data-reception="form"');
-    expect(own).toMatch(/<img class="minimal-reception-logo" src="\/branding\/logo" alt[ =>]/);
+    // the logo comes with its size, so its load moves nothing
+    expect(own).toMatch(/<img class="minimal-reception-logo" src="\/branding\/logo"[^>]* width="44" height="44"/);
     // without a place's colour the column writes no style of its own
     expect(own).toMatch(/<main class="minimal-layout-main ?" data-reception="form" ?>/);
     expect(own).toContain('<p class="minimal-reception-house">Kulturhaus Cloud</p>');
@@ -86,7 +87,9 @@ describe("MinimalLayout reception", () => {
       /<a[^>]*href="\/v\/theater\/feedback"[^>]*data-variant="primary"|<a[^>]*data-variant="primary"[^>]*href="\/v\/theater\/feedback"/,
     );
     expect(place).not.toContain("minimal-reception-logo");
-    expect(place).toMatch(/<span class="minimal-reception-operator"><img src="\/branding\/logo" alt[^>]*>Kulturhaus Cloud<\/span>/);
+    expect(place).toMatch(
+      /<span class="minimal-reception-operator"><img src="\/branding\/logo" [^>]* width="14" height="14"[^>]*>Kulturhaus Cloud<\/span>/,
+    );
   });
 
   test("beside an older Core, whose sheet lacks the frame, a place still names itself and keeps its action", () => {
@@ -129,6 +132,7 @@ describe("MinimalLayout reception", () => {
               col: { top: col.top, bottom: col.bottom, left: col.left, right: col.right, width: col.width },
               footer: box("footer").top,
               house: getComputedStyle(document.querySelector(".minimal-reception-house")!).fontSize,
+              logo: [box(".minimal-reception-logo").width, box(".minimal-reception-logo").height],
               wash: getComputedStyle(document.querySelector("main")!).backgroundImage,
               scroll: document.documentElement.scrollWidth,
             };
@@ -143,6 +147,8 @@ describe("MinimalLayout reception", () => {
           expect(found.col.bottom).toBeLessThan(found.main.bottom);
           expect(found.footer).toBeGreaterThanOrEqual(found.main.bottom - 0.5);
           expect(found.house).toBe(view < 768 ? "26px" : "30px");
+          // the logo's box stands before it loads (here it never does): its load moves nothing
+          expect(found.logo).toEqual([44, 44]);
           expect(found.wash).toContain("linear-gradient");
           expect(found.scroll).toBeLessThanOrEqual(view);
           if (shots) await tab.screenshot({ path: join(shots, `reception-${width}-${view}.png`) });

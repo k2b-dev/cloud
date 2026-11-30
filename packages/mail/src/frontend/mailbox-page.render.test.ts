@@ -128,7 +128,7 @@ test("missing or deleted active mailbox renders shared HTML 404 before loading w
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("location")).toBeNull();
   const html = await response.text();
-  expect(html).toContain("Page not found");
+  expect(html).toContain("This page does not exist");
   expect(html).toContain("Go to home page");
   expect(html).not.toContain("MailWorkspace");
 });
@@ -227,7 +227,7 @@ test("an active mailbox the caller may not read answers the shared no-store 404 
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("location")).toBeNull();
   const html = await response.text();
-  expect(html).toContain("Page not found");
+  expect(html).toContain("This page does not exist");
   expect(html).toContain("Go to home page");
   expect(html).not.toContain("Internal mailbox permission details");
   expect(html).not.toContain(mailboxId);
