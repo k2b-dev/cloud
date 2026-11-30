@@ -2,7 +2,7 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Field, Inline, Input, Notice, Text } from "@k2b/ui/v2";
+import { Band, Button, Field, Input, Notice, Text } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { FREEIPA_APP_SIGN_IN_COOKIE } from "../app-approval/availability";
 import { FormActions } from "./FormActions";
@@ -103,13 +103,17 @@ export default function LoginForm(props: {
             autofocus={!!props.defaultUsername}
           />
         </Field>
-        <Inline>
-          <Text href={resetPasswordHref()}>{t().resetPassword}</Text>
-          <Show when={props.alternative}>{(link) => <Text href={link().href}>{link().label}</Text>}</Show>
-        </Inline>
+        <Text href={resetPasswordHref()}>{t().resetPassword}</Text>
       </Band>
       <Show when={mutation.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       <FormActions
+        start={
+          props.alternative && (
+            <Button variant="ghost" icon="device-mobile" href={props.alternative.href}>
+              {props.alternative.label}
+            </Button>
+          )
+        }
         end={
           <Button variant="primary" type="submit" form={formId} icon="login-2" busy={mutation.loading()}>
             {mutation.loading() ? t().signingIn : t().signInWithFreeIpa}

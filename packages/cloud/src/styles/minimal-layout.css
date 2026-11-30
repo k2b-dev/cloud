@@ -88,6 +88,13 @@
   border-bottom: 0;
 }
 
+/* Inside the task its parts (the words, the fields, the action line) part by space alone: one card, one head line,
+   no line between its bands, also when an island holds them. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > .k2-band,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island > .k2-band {
+  border-bottom: 0;
+}
+
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and
    lines. On touch screens every control is at least 44 px tall. */
 .minimal-layout-footer[data-ui="v2"] {

@@ -154,10 +154,16 @@ export default function GuestLoginForm(props: {
           <Text type="meta" muted>
             {props.allowSelfRegistration ? t().selfRegistrationHint : t().existingAccountHint}
           </Text>
-          <Show when={props.alternative}>{(link) => <Text href={link().href}>{link().label}</Text>}</Show>
         </Band>
         <Show when={emailMutation.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
         <FormActions
+          start={
+            props.alternative && (
+              <Button variant="ghost" icon="device-mobile" href={props.alternative.href}>
+                {props.alternative.label}
+              </Button>
+            )
+          }
           end={
             <Button variant="primary" type="submit" form={emailFormId} icon="send" busy={loading()}>
               {loading() ? t().sendingLoginLink : t().sendLoginLink}

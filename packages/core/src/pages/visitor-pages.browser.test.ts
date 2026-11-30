@@ -11,6 +11,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { authMessages } from "./auth/messages";
 import { corePageMessages } from "./messages";
@@ -175,14 +176,18 @@ const measure = async (name: Name, width: number, locale: Locale) => {
     hasTouch: view.touch,
   });
   try {
-    await tab.route(`${origin}/public/**`, (route) => route.fulfill({ path: join(root, new URL(route.request().url()).pathname) }));
+    // the faces as the page head preloads them, so the first frame shows Plex (fonts.css answers once they are served)
+    const plex = plexPreloads(`${origin}/public/fonts/`);
+    await tab.route(`${origin}/public/**`, (route) => plex.fulfill(route, join(root, new URL(route.request().url()).pathname)));
     await tab.route(`${origin}/branding/logo`, (route) =>
       route.fulfill({ path: resolve(import.meta.dir, "../../../cloud/public/logo.svg") }),
     );
     const page = await render(pages[name], locale);
-    await tab.setContent(
+    await plex.show(
+      tab,
+      `${origin}/`,
       `<!doctype html><html lang="${locale}" class="light"><head><meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;"><base href="${origin}/"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style><style>solid-client,solid-island{display:contents}</style></head>` +
+        `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style><style>solid-client,solid-island{display:contents}</style></head>` +
         `<body${page.attributes}>${page.content}</body></html>`,
     );
     await tab.evaluate(() => document.fonts.ready);
