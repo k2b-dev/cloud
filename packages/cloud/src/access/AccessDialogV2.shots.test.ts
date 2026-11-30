@@ -73,7 +73,9 @@ const open = async (width: number, query: string) => {
   // the real Cloud shell around the space settings the dialog opens from (`?page` of the harness)
   const shell = (await html("/app/mail/einstellungen?name=Spaces", { language: "de" }))
     .replace("</head>", `<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"></head>`)
-    .replace("</body>", `<script src="/harness.js"></script></body>`);
+    .replace("</body>", `<script src="/harness.js"></script></body>`)
+    // the harness serves one app, Mail, renamed to Spaces above; its rail symbol follows, so the shell reads as Spaces
+    .replaceAll("ti ti-mail", "ti ti-layout-kanban");
   await page.route(`${origin}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/share") return route.fulfill({ contentType: "text/html; charset=utf-8", body: shell });
@@ -113,6 +115,9 @@ const stage = async (page: Page, dialog: ReturnType<Page["getByRole"]>) => {
   await dialog.getByRole("button", { name: /Noah Becker/ }).click();
   await row(dialog, "Noah Becker").getByText("Neu").waitFor();
   await levelButton(page, "Lea Schmitt").click();
+  // on the phone the menu is a sheet that slides in; pick once it rests
+  await page.getByRole("menu").waitFor();
+  await settled(page);
   await page.getByRole("menuitemradio", { name: /Bearbeiten/ }).click();
   await levelButton(page, "Jonas Weber").click();
   await page.getByRole("menuitem", { name: /Entfernen/ }).click();
