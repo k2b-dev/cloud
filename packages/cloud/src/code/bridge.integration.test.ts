@@ -21,6 +21,7 @@ import { codeDatabaseNamespace, deleteCodeDatabase, dispatchCodeDatabase, readCo
 import type { CodeDatabaseClient } from "../../../core/src/code/database-client";
 import { codeDatabaseSettings } from "../../../core/src/code/database-settings";
 import { createCodeRunnerRoutes } from "../../../core/src/code/runner-routes";
+import { completeCodeRun } from "../../../core/src/code/scheduling";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { codeBundleHash, codeSourceHash } from "../../../core/src/code/store";
 import { migrate as migrateAppApproval } from "../../../core/src/migrate/core/app-approval";
@@ -981,7 +982,7 @@ suiteFor(
     });
     dbResult = [];
     expect(await kv.get("cursor")).toBeUndefined();
-    expect(dbCalls.map((call) => CodeDatabaseRequestSchema.parse(call.request).operation)).toEqual(["db.exec", "db.query"]);
+    expect(dbCalls.map((call) => CodeDatabaseRequestSchema.parse(call.request).operation)).toEqual(["db.query"]);
     expect(new Set(dbCalls.map((call) => call.namespace)).size).toBe(1);
     dbFailure = "code_db_full";
     await expect(kv.set("cursor", { position: 2 })).rejects.toMatchObject({ name: "CodeError", code: "code_db_full" });
@@ -990,6 +991,33 @@ suiteFor(
     const count = dbCalls.length;
     await expect(kv.get("cursor")).rejects.toMatchObject({ name: "CodeError", code: "code_not_active" });
     expect(dbCalls).toHaveLength(count);
+  });
+
+  test("a schedule that only reads kv retains automatic retry eligibility", async () => {
+    await resetFixture({ entry: true, entrypointKind: "schedule", database: true, permissions: [], policyRows: [] });
+    const { kv } = await kvRuntime({
+      call: async (operation, input) => {
+        const result = await (await send({ operation, input: z.json().parse(input) })).json();
+        if (!result.ok) throw Object.assign(new Error(result.error.code), result.error);
+        return result.data;
+      },
+    });
+    dbResult = [];
+    expect(await kv.get("cursor")).toBeUndefined();
+    expect(await kv.list()).toEqual([]);
+    expect(await sql<{ kind: string }[]>`SELECT kind FROM code.calls WHERE run_id=${claims.runId}::uuid ORDER BY ordinal`).toEqual([
+      { kind: "query" },
+      { kind: "query" },
+    ]);
+    await sql`UPDATE code.runs SET deadline_at=clock_timestamp()+interval '5 minutes' WHERE id=${claims.runId}::uuid`;
+    const token = await signCodeRunToken(claims, { issuer, signer, now, deadlineAt: now.getTime() + 300_000 });
+    const verified = await verifyCodeRunToken(token, { issuer, key, now });
+    if (!verified) throw new Error("Fixture token did not verify");
+    await completeCodeRun(verified, "failed");
+    const [run] = await sql<
+      { state: string; effect_started: boolean }[]
+    >`SELECT state,effect_started FROM code.runs WHERE id=${claims.runId}::uuid`;
+    expect(run).toEqual({ state: "queued", effect_started: false });
   });
 
   test("database quota, result bytes and every DB call share the bridge budget", async () => {

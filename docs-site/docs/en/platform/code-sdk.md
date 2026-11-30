@@ -1521,24 +1521,33 @@ export default app;
 | `kv.get<T>(key)` | The JSON value, or `undefined` for a missing key; `T` describes the expected value without validating it |
 | `kv.set(key, value)` | Stores or replaces a JSON value; returns `Promise<void>` |
 | `kv.delete(key)` | Removes a key, including when already absent; returns `Promise<void>` |
-| `kv.list(prefix?, { limit? })` | Sorted keys with a literal, case-sensitive prefix; omitted prefix matches all keys |
+| `kv.list(prefix?, { limit?, after? })` | Keys in UTF-8 byte order with a literal, case-sensitive prefix; omitted prefix matches all keys |
 
 Keys are nonempty strings of at most 512 UTF-16 code units, the same string
 budget as a Cloud resource ID. A list prefix may be empty. Serialized JSON
 values use at most 8,192 UTF-8 bytes, one quarter of Code's 32 KiB maximum
 call input budget, leaving space for JSON escaping, SQL and the key. Cycles,
-`undefined` and non-finite numbers are rejected. Lists default to at most 85
+`undefined`, non-finite numbers and non-plain objects (Map, Set, Date and class
+instances) are rejected, including when nested. Use JSON scalars, arrays and
+objects whose prototype is `Object.prototype` or `null`. Lists default to at most 85
 keys and accept integer limits from 1 to 85. This cap fits the database's
-256 KiB result budget even with maximum-length, JSON-escaped keys. A full list
-may be incomplete; use narrower prefixes or SQL for larger reads.
+256 KiB result budget even with maximum-length, JSON-escaped keys. To continue,
+pass the last returned key as `after` with the same prefix; stop when a page
+is empty. `after` has the same bounds as a key. Ordering is SQLite's binary
+UTF-8 byte order, which can differ from JavaScript's default string sort.
+Bound the total pages or items per run, just as for application Queries.
 Invalid keys, values and limits raise `CodeError` with `code_kv_key`,
 `code_kv_value` and `code_kv_limit` respectively.
 
-`kv` lazily creates the reserved table `__code_kv` in this Code's existing
+The first `kv.set` lazily creates the reserved table `__code_kv` in this Code's existing
 database. Do not change its schema or contents through SQL. It shares `db`'s
 storage quota, version lifetime, pause behavior, deletion and SQLite exports.
-Each operation spends one ordinary database bridge call, plus one schema call
-on the first operation in each run. Lower administrator call-input limits
+`get`, `list` and `delete` first check whether the table exists: they use one
+database bridge call when absent and two when present. Missing values and
+tables return `undefined` or an empty list; deleting an absent table does nothing.
+Reads only issue queries, so a run that only reads `kv` keeps its ordinary
+automatic retry eligibility. The first `set` per run uses two bridge calls,
+then one for each later `set`. Lower administrator call-input limits
 still apply. Reads are separate from writes: `get` followed by `set` is not
 atomic. Use `db.batch` with your own table for atomic SQL changes. Temporary
 `code_run` projects have neither `kv` nor `db`.

@@ -355,8 +355,8 @@ export type CodeKv = {
   get<T = unknown>(key: string): Promise<T | undefined>;
   set(key: string, value: CodeJsonValue): Promise<void>;
   delete(key: string): Promise<void>;
-  /** Sorted keys with a literal, case-sensitive prefix; default and maximum limit: 85. */
-  list(prefix?: string, options?: { limit?: number }): Promise<string[]>;
+  /** Keys in UTF-8 byte order. Continue after the last returned key; default and maximum limit: 85. */
+  list(prefix?: string, options?: { limit?: number; after?: string }): Promise<string[]>;
 };
 export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
 

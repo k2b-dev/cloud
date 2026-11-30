@@ -104,6 +104,9 @@ suiteFor("rsql")("Code database adapter against released RSQL", () => {
     } finally {
       exported.close();
     }
+    await kv.set("sync/second", { after: "message-2" });
+    expect(await kv.list("sync/", { limit: 1 })).toEqual(["sync/position"]);
+    expect(await kv.list("sync/", { limit: 1, after: "sync/position" })).toEqual(["sync/second"]);
     await kv.delete("sync/position");
     expect(await kv.get("sync/position")).toBeUndefined();
   });

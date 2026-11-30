@@ -13,20 +13,28 @@ app and is changed through that app's capabilities.
 
 `kv.get<T>(key)` returns the JSON value or `undefined`; the generic does not
 validate it. `kv.set(key, value)` replaces it and `kv.delete(key)` removes it.
-Both return `Promise<void>`. `kv.list(prefix?, { limit? })` returns sorted keys
+Both return `Promise<void>`. `kv.list(prefix?, { limit?, after? })` returns keys in UTF-8 byte order
 with a literal, case-sensitive prefix. The default and maximum limit is 85;
-limits must be integers from 1 to 85. A full list may be incomplete.
+limits must be integers from 1 to 85. Continue with the last returned key as
+`after` and the same prefix until a page is empty. `after` has the same bounds
+as a key. SQLite's binary UTF-8 byte order can differ from JavaScript's default
+string sort. Bound the total pages or items per run.
 
 Keys use 1–512 UTF-16 code units (a list prefix may be empty). Serialized JSON
-values use at most 8,192 UTF-8 bytes. Cycles, `undefined` and non-finite numbers
-are rejected. Invalid keys, values and limits raise `code_kv_key`,
+values use at most 8,192 UTF-8 bytes. Cycles, `undefined`, non-finite numbers and
+non-plain objects (Map, Set, Date and class instances), including nested ones,
+are rejected. Use JSON scalars, arrays and plain objects; a `null` object
+prototype is allowed. Invalid keys, values and limits raise `code_kv_key`,
 `code_kv_value` and `code_kv_limit`. Lower administrator input limits still apply.
 See the [remembered-state template](../references/template-database.md).
 
 The reserved `__code_kv` table lives in the same database as `db`. Leave it to
-the helper. Each operation spends one ordinary database bridge call, plus one
-schema call on its first use per run. Fixtures mock those `db.exec` and
-`db.query` calls. Exports, quotas, pause and deletion include the table.
+the helper. The first `set` creates it. `get`, `list` and `delete` first check
+table existence and spend one bridge call when absent, two when present.
+Reads issue only queries and preserve automatic retry eligibility. The first
+`set` per run spends two bridge calls, then later writes spend one.
+Fixtures can mock `db.exec` and `db.query` replies without matching the
+helper's internal SQL text. Exports, quotas, pause and deletion include the table.
 `get` followed by `set` is not atomic; use your own SQL table and `db.batch`
 when concurrent changes must commit together.
 

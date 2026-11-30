@@ -5,7 +5,7 @@ import { CLOUD_RESOURCE_ID_MAX_LENGTH } from "../contracts/resource-reference";
 /** Same bounded JSON bridge as application calls; a statement also has Studio's 15-second ceiling. */
 export const CODE_DATABASE_LIMITS = Object.freeze({ resultBytes: CAPABILITY_MAX_RESULT_BYTES, statementMs: 15_000 });
 /** Keys reuse the resource-ID string budget. A quarter of core.code.payload_bytes' 32 KiB ceiling
- * ceiling leaves room for JSON-in-SQL-parameter escaping, the key and SQL.
+ * leaves room for JSON-in-SQL-parameter escaping, the key and SQL.
  * Lists fit even when each key code unit needs a six-byte JSON escape. */
 export const CODE_KV_LIMITS = Object.freeze({
   keyLength: CLOUD_RESOURCE_ID_MAX_LENGTH,

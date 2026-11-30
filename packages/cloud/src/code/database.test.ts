@@ -127,7 +127,7 @@ test.each(["personal", "resource"] as const)(
       app.schedule({ name: "remember", cron: "0 8 * * *" }, async () => {
         const previous = await state.get<{ position: number }>("cursor");
         await state.set("cursor", { position: (previous?.position ?? 0) + 1 });
-        const keys: string[] = await state.list("sync/", { limit: 2 });
+        const keys: string[] = await state.list("sync/", { limit: 2, after: "sync/processed" });
         for (const key of keys) await state.delete(key);
       }); export default app;`,
         },

@@ -2,7 +2,7 @@
 
 Personal Code that remembers when it last ran. Copy to `code.ts`, check, test
 and submit. It keeps only its own state in `kv`; data people should see or
-edit belongs in Grids. The first `kv` call creates a table in the same
+edit belongs in Grids. The first `kv.set` creates a table in the same
 Code-owned SQLite database as `db`. State survives later versions.
 
 <!-- check: personal -->
@@ -17,9 +17,10 @@ app.schedule({ cron: "0 8 * * *", timeZone: "UTC", name: "remember-run", title: 
 export default app;
 ```
 
-Save this as `test/remember-run.json`. The fixtures mock ordinary SQL calls;
-they never create or change the real database. The first call creates the
-helper table, the second reads the JSON text, and the third writes it.
+Save this as `test/remember-run.json`. These fixtures mock database replies
+without matching SQL text. They stand in for existing state and successful
+writes and never change the real database. The helper's SQL is an implementation
+detail, not an authoring contract.
 
 <!-- fixture -->
 ```json
@@ -30,31 +31,15 @@ helper table, the second reads the JSON text, and the third writes it.
   "seed": 7,
   "mocks": [
     {
-      "operation": "db.exec",
+      "operation": "db.query",
       "target": null,
-      "input": {
-        "sql": "CREATE TABLE IF NOT EXISTS __code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-        "params": []
-      },
       "replies": [
         {
           "ok": true,
-          "data": {
-            "changes": 0
-          }
-        }
-      ]
-    },
-    {
-      "operation": "db.query",
-      "target": null,
-      "input": {
-        "sql": "SELECT value FROM __code_kv WHERE key = ?",
-        "params": [
-          "last-run"
-        ]
-      },
-      "replies": [
+          "data": [
+            {}
+          ]
+        },
         {
           "ok": true,
           "data": [
@@ -68,14 +53,13 @@ helper table, the second reads the JSON text, and the third writes it.
     {
       "operation": "db.exec",
       "target": null,
-      "input": {
-        "sql": "INSERT INTO __code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        "params": [
-          "last-run",
-          "\"2026-11-09T08:00:00.000Z\""
-        ]
-      },
       "replies": [
+        {
+          "ok": true,
+          "data": {
+            "changes": 0
+          }
+        },
         {
           "ok": true,
           "data": {
@@ -92,10 +76,13 @@ helper table, the second reads the JSON text, and the third writes it.
         "ok": true,
         "calls": [
           {
-            "operation": "db.exec"
+            "operation": "db.query"
           },
           {
             "operation": "db.query"
+          },
+          {
+            "operation": "db.exec"
           },
           {
             "operation": "db.exec"
