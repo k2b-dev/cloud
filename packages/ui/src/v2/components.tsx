@@ -15,12 +15,14 @@ import {
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { watchFold } from "./bar-fold";
+import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -32,6 +34,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -40,6 +43,12 @@ import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /**
+   * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
+   * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
+   * what is seen) and takes the place of the words and the count as the entry's name.
+   */
+  spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
   /** The open one. */
@@ -149,6 +158,11 @@ export type NavProps = {
    * to both.
    */
   primary?: Action;
+  /**
+   * Further actions as symbols before the main one, such as the app's search (which opens Cloud's search with the app
+   * as its scope, never a field). They stay in the sidebar; the phone has the platform's own search.
+   */
+  actions?: readonly Action[];
   /** The app's places in groups, each with an optional heading and deed. */
   groups: readonly NavGroup[];
   /**
@@ -165,6 +179,43 @@ export type NavProps = {
   phone?: "page";
   /** Entries at the foot, such as "Hidden (2)". */
   foot?: readonly NavItem[];
+  /**
+   * What the open place uses of what it may, above the foot: a `NavQuota`, such as
+   * `<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />`. A part of its own, so a sidebar
+   * without one loads none of it.
+   */
+  quota?: JSX.Element;
+};
+
+export type NavQuotaProps = { label: string; value: number; of: number; text: string };
+
+/**
+ * What the open place uses of what it may, in the `quota` of a `Nav`: a storage of 100 GB, seats of a plan. Its name
+ * and the words ("38,2 von 100 GB") on one line, a bar under them in the app colour, amber from 75 % and red from 90 %.
+ */
+export const NavQuota = (props: NavQuotaProps) => {
+  const share = () => (props.of > 0 ? Math.max(0, Math.min(1, props.value / props.of)) : 0);
+  return (
+    <div
+      class="k2-nav-quota"
+      data-k2-part="Nav.Quota"
+      data-status={share() >= 0.9 ? "bad" : share() >= 0.75 ? "warn" : undefined}
+      role="meter"
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={props.of}
+      aria-valuenow={props.value}
+      aria-valuetext={props.text}
+    >
+      <span class="k2-nav-quota-line">
+        <span>{props.label}</span>
+        <span>{props.text}</span>
+      </span>
+      <span class="k2-nav-quota-track" style={custom({ "--k2-p": `${Math.round(share() * 1000) / 10}%` })}>
+        <i />
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -236,6 +287,7 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
+    aria-label={props.item.spokenLabel}
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
@@ -270,6 +322,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         class="k2-ni"
         data-k2-part="Nav.Item"
         data-fold=""
+        aria-label={props.item.spokenLabel}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
@@ -297,17 +350,36 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
+  const away = useContext(SidebarAwayContext);
+  const release = away?.claim();
+  if (release) onCleanup(release);
+  const awayHere = () => release !== undefined && away?.collapsible() === true;
+  const words = useWorkspaceMessages();
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
-        <Show when={props.primary}>
-          {(primary) => (
-            <span class="k2-nav-primary">
-              <ActionButton action={primary()} variant="ghost" iconOnly />
-            </span>
-          )}
+        <Show when={props.primary || props.actions?.length}>
+          <span class="k2-nav-primary">
+            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+          </span>
+        </Show>
+        <Show when={awayHere()}>
+          <button
+            type="button"
+            class="k2-btn k2-nav-away"
+            data-variant="ghost"
+            data-icon-only=""
+            aria-controls={away?.controls}
+            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+            aria-label={words().hideSidebar}
+            title={words().hideSidebar}
+          >
+            <Icon name="layout-sidebar-left-collapse" />
+          </button>
         </Show>
       </div>
       <Show when={props.search}>
@@ -349,6 +421,7 @@ export const Nav = (props: NavProps) => {
           {list()}
         </div>
       </Show>
+      {props.quota}
       <Show when={props.foot?.length}>
         <div class="k2-nav-foot">
           <Index each={props.foot}>{(item) => <NavEntry item={item()} />}</Index>
@@ -811,6 +884,7 @@ const holdsContent = (resolved: ChildrenReturn) =>
   resolved.toArray().some((child) => child != null && typeof child !== "boolean" && child !== "");
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
+
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
@@ -1216,9 +1290,37 @@ export type RecordId = {
   copy?: boolean;
 };
 
+/** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
+export type RecordFact = {
+  label: string;
+  /** The value, 13/500, such as a date, a count, a state's word or faces. */
+  value: JSX.Element;
+  /** The value is a state: its dot in the state's colour stands before it. */
+  status?: Status;
+  /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
+  hint?: string;
+};
+
 export type RecordHeadProps = {
   /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
+  /**
+   * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
+   * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
+   */
+  actions?: JSX.Element;
+  /**
+   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
+   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   */
+  facts?: readonly RecordFact[];
+  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  problem?: JSX.Element;
+  /**
+   * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
+   * `Bar` with `Tabs` in its start and the views' own controls at its end.
+   */
+  tabs?: JSX.Element;
   /**
    * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
    * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
@@ -1258,8 +1360,63 @@ export type RecordHeadProps = {
     }
 );
 
-/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
-export const RecordHead = (props: RecordHeadProps) => (
+/**
+ * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
+ * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
+ * end, up to four facts (label over value), its one problem, and its tabs as the last line on the head's bottom edge.
+ * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
+ */
+export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+
+/** A record's own head: the tinted block of a pane's head. */
+const RecordBlock = (props: RecordHeadProps) => (
+  <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <div class="k2-ohead-top">
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      <div class="k2-ohead-name">
+        <h1 class="k2-record-title">{props.name}</h1>
+        <Show when={props.meta}>
+          <span class="k2-ohead-meta">{props.meta}</span>
+        </Show>
+      </div>
+      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+      <Show when={props.actions}>
+        <div class="k2-ohead-end">{props.actions}</div>
+      </Show>
+    </div>
+    <Show when={props.facts?.length}>
+      <dl class="k2-ohead-facts">
+        <For each={props.facts?.slice(0, 4)}>
+          {(fact) => (
+            <div class="k2-ohead-fact">
+              <dt>{fact.label}</dt>
+              <dd>
+                <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                {fact.value}
+                <Show when={fact.hint}>
+                  <span class="k2-ohead-hint">{fact.hint}</span>
+                </Show>
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Show>
+    <Show when={props.problem}>
+      <p class="k2-ohead-problem">
+        <Icon name="alert-triangle" />
+        <span>{props.problem}</span>
+      </p>
+    </Show>
+    <Show when={props.tabs}>
+      <div class="k2-ohead-tabs">{props.tabs}</div>
+    </Show>
+  </header>
+);
+
+/** A record's identity in the start of a head `Bar`. */
+const RecordLine = (props: RecordHeadProps) => (
   <>
     {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
     <Show when={props.wrap}>

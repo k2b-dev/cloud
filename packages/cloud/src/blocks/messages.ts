@@ -45,6 +45,7 @@ export const blockMessages = i18n.define({
       kindFigures: "Key figures",
       unitsFilled: ({ filled, total }: { filled: number; total: number }) => `${filled} of ${total} filled`,
       noItems: "Nothing to show.",
+      unavailable: "Not available",
     },
     de: {
       yes: "Ja",
@@ -85,6 +86,7 @@ export const blockMessages = i18n.define({
       kindFigures: "Kennzahlen",
       unitsFilled: ({ filled, total }) => `${filled} von ${total} besetzt`,
       noItems: "Nichts zu zeigen.",
+      unavailable: "Nicht verfügbar",
     },
   },
 });

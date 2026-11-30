@@ -2703,7 +2703,7 @@ test("Code-started turns show their localized origin beside the prompt", () => {
         },
       }),
     );
-    expect(html).toContain(`From automation “${title}”`);
+    expect(html).toContain(`From Code “${title}”`);
     expect(html).toContain('data-kind="automation"');
     expect(html).not.toContain("<a ");
     expect(html).toContain("Review my open work.");

@@ -107,6 +107,8 @@ function Order() {
       </Pane>
       <Dialog
         title="Auftrag verwerfen?"
+        // `<html data-wide>`: the wide dialog of a list or a table (720 px)
+        wide={document.documentElement.dataset.wide !== undefined}
         open={open()}
         onOpenChange={setOpen}
         foot={
