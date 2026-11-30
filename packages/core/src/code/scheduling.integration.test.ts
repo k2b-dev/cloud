@@ -10,6 +10,8 @@ import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, CodeCheckedVersionManifest, User } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -33,7 +35,9 @@ import { settleCodeAiBudget } from "./ai-budget";
 import { codeAuthoringServices } from "./authoring";
 import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
-import { createCodeBridgeHost, requireCodeRunFence } from "./bridge";
+import { authorizeCodeCall, createCodeBridgeHost, requireCodeRunFence } from "./bridge";
+import { dispatchCodeDatabase } from "./database";
+import type { CodeDatabaseClient } from "./database-client";
 import { claimCodeWork } from "./dispatch";
 import { receiveCodeOutput, replayCodeOutput } from "./output";
 import * as ownerTransport from "./owner-transport";
@@ -70,6 +74,7 @@ import {
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
 import { simulateCode, testCode } from "./testing";
+import { setCodePaused } from "./versions";
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -136,6 +141,7 @@ suiteFor(
     route = false,
     reply: "json" | "page" | "invalid" = "json",
     once?: { at: string; timeZone?: string } | { cron: string; timeZone?: string },
+    data = false,
   ) {
     const codeId = `c_c13${String(++ordinal).padStart(5, "0")}`;
     const files = { "code.ts": "fixture" },
@@ -158,7 +164,8 @@ suiteFor(
             },
           ]
         : [{ kind: "schedule", entrypoint: "weekly", cron: once && "at" in once ? null : distantCron, ...once, file: "code.ts", line: 1 }],
-      permissions: [],
+      permissions: data ? [{ operation: "example.read", target: null, file: "code.ts", line: 1 }] : [],
+      ...(data ? { database: true } : {}),
       ai: false,
       policyRows: ["read"],
     };
@@ -187,7 +194,7 @@ suiteFor(
       comparisonSourceHash: null,
       comparisonBundleHash: null,
     };
-    await sql`INSERT INTO code.version_submissions(version_id,code_id,binding) VALUES(${version.id}::uuid,${codeId},${JSON.stringify(binding)}::text::jsonb)`;
+    await sql`INSERT INTO code.version_submissions(version_id,code_id,binding,evidence) VALUES(${version.id}::uuid,${codeId},${JSON.stringify(binding)}::text::jsonb,${JSON.stringify({ database: data })}::text::jsonb)`;
     await sql`INSERT INTO auth.mandates(subject_kind,subject_user_id,subject_service_account_id,owner_app_id,workload_type,workload_id,policy)
       VALUES(${resource ? "service_account" : "user"},${resource ? null : userId}::uuid,${principal}::uuid,'core','code.version',${version.id},'{"version":1}'::jsonb)`;
     return { codeId, versionId: version.id, entrypoint: route ? "route:GET:/" : "weekly" };
@@ -318,14 +325,17 @@ suiteFor(
   });
 
   // Personal Code serves routes with its owner's mandate, exactly as resource Code does with its Code account.
-  for (const [reply, resource] of [
-    ["json", true],
-    ["page", true],
-    ["invalid", true],
-    ["page", false],
+  for (const [reply, resource, paused] of [
+    ["json", true, false],
+    ["page", true, false],
+    ["invalid", true, false],
+    ["page", false, false],
+    ["page", true, true],
+    ["page", false, true],
   ] as const)
-    test(`HTTP ${reply} response of ${resource ? "resource" : "personal"} Code reaches the runner and Core validates it before returning`, async () => {
+    test(`HTTP ${reply} response of ${paused ? "manually paused" : "active"} ${resource ? "resource" : "personal"} Code reaches the runner and Core validates it before returning`, async () => {
       const code = await fixture(owner, resource, true, reply);
+      if (paused) await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
       expect(await codeRequestVersion(code.codeId)).toMatchObject({
         versionId: code.versionId,
         manifest: { entrypoints: [{ kind: "route", entrypoint: "route:GET:/", route: { method: "GET", path: "/", public: false } }] },
@@ -414,7 +424,7 @@ suiteFor(
         await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${code.codeId},${grant!.id}::uuid)`;
         await expect(
           startCodeRun({ codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "not-a-manual-start" }, context()),
-        ).rejects.toThrow("Unknown Code entrypoint");
+        ).rejects.toThrow(paused ? "Code is not active" : "Unknown Code entrypoint");
       } finally {
         runner.stop();
         await running;
@@ -424,6 +434,166 @@ suiteFor(
         setSystemTime(slot);
       }
     }, 15_000);
+  test("a manually paused route keeps capability and database access; other triggers stay fenced", async () => {
+    const code = await fixture(owner, false, true, "json", undefined, true);
+    const runId = await insertCodeRun({ ...code, trigger: "path", input: null });
+    const lease = await take();
+    const proof = await claims(lease);
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    const call = { claims: proof, kind: "query" as const, call: { capability: "example.read", target: null, refs: {}, input: {} } };
+    const config = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture("http://rsql.test"));
+    const operations: string[] = [];
+    const client: CodeDatabaseClient = {
+      create: async () => {
+        operations.push("create");
+      },
+      configure: async () => {},
+      execute: async (_namespace, request) => {
+        operations.push(request.operation);
+        return request.operation === "db.query" ? [{ value: 1 }] : { changes: 1 };
+      },
+      size: async () => 0,
+      remove: async () => {},
+      export: async () => new Response(),
+    };
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(async () => {
+          expect(await sql.begin((tx) => authorizeCodeCall(call, tx))).toBe("core");
+        }),
+      ).toHaveLength(5);
+      for (const operation of ["db.exec", "db.query"] as const) {
+        const statements = await meter.during(async () => {
+          const response = await dispatchCodeDatabase(
+            { claims: proof, request: { operation, sql: "SELECT 1", params: [] }, signal: AbortSignal.timeout(5000) },
+            () => client,
+          );
+          expect(await response.json()).toMatchObject({ ok: true });
+        });
+        expect(statements).toHaveLength(operation === "db.exec" ? 26 : 14);
+        // The injected adapter stands in for platform provisioning, which persists namespace placement.
+        if (operation === "db.exec")
+          await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+            SELECT 'core',namespace,namespace,server_url FROM code.databases WHERE code_id=${code.codeId}`;
+      }
+      expect(operations).toEqual(["create", "db.exec", "db.query"]);
+      for (const trigger of ["schedule", "event", "manual"] as const) {
+        await sql`UPDATE code.runs SET trigger=${trigger} WHERE id=${runId}::uuid`;
+        await expect(sql.begin((tx) => authorizeCodeCall(call, tx))).rejects.toMatchObject({ code: "code_not_active" });
+      }
+    } finally {
+      config.mockRestore();
+      await meter.close();
+    }
+  });
+  test.each(["policy_changed", "policy_rows_unavailable", "revoked", null])(
+    "a %s pause refuses page discovery and admission",
+    async (reason) => {
+      const code = await fixture(owner, false, true);
+      await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${code.codeId}`;
+      await expect(codeRequestVersion(code.codeId)).rejects.toMatchObject({ code: "code_route_not_found" });
+      await expect(
+        requestCodeRoute({
+          ...code,
+          signal: AbortSignal.timeout(1000),
+          request: {
+            codeId: code.codeId,
+            method: "GET",
+            path: "/",
+            query: "",
+            contentType: "text/plain",
+            body: "",
+            params: {},
+            user: null,
+          },
+        }),
+      ).rejects.toMatchObject({ code: "code_route_changed" });
+    },
+  );
+  test("manual pause admits only queued route runs and reconciliation preserves them", async () => {
+    const code = await fixture(owner, false, true);
+    const routes = await insertCodeRun({ ...code, trigger: "path", input: null });
+    const automations = [];
+    for (const trigger of ["schedule", "event", "manual"] as const)
+      automations.push(await insertCodeRun({ ...code, trigger, input: null }));
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    await reconcileCodeRuns();
+    expect((await state(routes)).state).toBe("queued");
+    for (const id of automations) expect(await state(id)).toMatchObject({ state: "failed", outcome: "code_not_active" });
+    const claimed = await claimCodeRuns(4, await readCodeRunLimits());
+    expect(claimed.map((run) => run.id)).toEqual([routes]);
+    expect(await codeRunnerLease(claimed[0]!, sign)).not.toBeNull();
+  });
+  test.each(["manual", "policy_changed"])("%s pause wakes only eligible queued runs when owner capacity frees", async (reason) => {
+    await migrateScheduling();
+    await migrateScheduling();
+    const code = await fixture(owner, false, true);
+    const running = await insertCodeRun({ ...code, trigger: "path", input: null });
+    await sql`UPDATE code.runs SET state='running' WHERE id=${running}::uuid`;
+    const schedule = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+    const waiting = await insertCodeRun({ ...code, trigger: "path", input: null });
+    await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${code.codeId}`;
+    await sql`DELETE FROM code.run_outbox`;
+    await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp() WHERE id=${running}::uuid`;
+    const tickets = await sql<{ run_id: string }[]>`SELECT run_id FROM code.run_outbox`;
+    expect(tickets).toEqual(reason === "manual" ? [{ run_id: waiting }] : []);
+    expect(tickets.some((ticket) => ticket.run_id === schedule)).toBeFalse();
+  });
+  test("manual pause refuses schedule ticks and resume picks them up again", async () => {
+    const code = await fixture();
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-pause-resume"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const reconcile = createCodeScheduleReconciler(scheduler);
+    const scheduleId = codeScheduleId(code.codeId, code.entrypoint);
+    await reconcile();
+    expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
+    await setCodePaused(code.codeId, true, context());
+    await reconcile();
+    expect(await scheduler.list()).toEqual([]);
+    expect(await processCodeScheduleTick({ ...code, slot })).toBeNull();
+    expect(
+      await processCurrentCodeScheduleTick({ codeId: code.codeId, entrypoint: code.entrypoint, slot, cron: distantCron, timeZone: "UTC" }),
+    ).toBeNull();
+    expect(await sql`SELECT id FROM code.runs WHERE code_id=${code.codeId}`).toHaveLength(0);
+    await setCodePaused(code.codeId, false, context());
+    await reconcile();
+    expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
+    expect(await processCodeScheduleTick({ ...code, slot })).toMatchObject({ duplicate: false });
+  });
+  test("a cached paused route owner check never authorizes automation and stays within its SQL budget", async () => {
+    const code = await fixture(owner, false, true);
+    const routeId = await insertCodeRun({ ...code, trigger: "path", input: null });
+    const automationId = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+    const claimed = await claimCodeRuns(2, { ...(await readCodeRunLimits()), perCode: 2 });
+    const route = claimed.find((run) => run.id === routeId);
+    const automation = claimed.find((run) => run.id === automationId);
+    if (!route || !automation) throw new Error("Expected both claims before the pause");
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    const ownerChecks = new Map<string, Promise<boolean>>();
+    const meter = await meterSql();
+    try {
+      for (const budget of [6, 2]) {
+        const statements = await meter.during(async () => {
+          expect(await codeRunnerLease(route, sign, { ownerChecks })).not.toBeNull();
+        });
+        expect(statements).toHaveLength(budget);
+      }
+      const refused = await meter.during(async () => {
+        expect(await codeRunnerLease(automation, sign, { ownerChecks })).toBeNull();
+      });
+      expect(refused).toHaveLength(10);
+      expect(ownerChecks.size).toBe(2);
+    } finally {
+      await meter.close();
+    }
+  });
   test("harden visitor cancellation with a frozen, retained output window", async () => {
     const code = await fixture(owner, false, true);
     const cancel = new AbortController();
