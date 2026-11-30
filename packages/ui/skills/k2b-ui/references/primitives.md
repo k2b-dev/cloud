@@ -38,6 +38,10 @@ The working surface of an app: one per screen.
   end, so the head lets it go on the phone (one primary per page).
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
+- `plain`: no card around the content (no surface, edge or corners, no line
+  under the head); for a page of tiles that are cards of their own, such as a
+  start page's `Board`, on the page background (`Layout surface={false}` in
+  Cloud).
 - `accent={pageAccent(color)}`: the page's own colour from data (`#rrggbb`
   or `#rgb`), such as the colour a place chose for its visitor page;
   `pageAccent` is a part of its own, so a page without an accent loads none
@@ -279,7 +283,8 @@ Tiles of an overview that the person arranges, such as the widgets of a
 start page: `tiles: { id, size, title, source?, icon, color?, href?,
 sizes?, onSettings? }[]`, `label`, and the content of a tile as the
 children function `(tile) => …` (a `List`, `Facts`, `Text` or a state).
-`small` is one column, `medium` two, `large` two by two; a row is 172 px;
+`small` is one column, `medium` two, `large` two by two; a row is 172 px
+(a tile's list rows are 38 px, three to a row height);
 four columns from about 960 px, two below; on the phone medium and large
 take the whole width, two small stand side by side, each as high as its
 content. `arrange={{ onOrder, onSize, onRemove, disabled? }}` arranges it:
@@ -592,6 +597,12 @@ the marks beside it (a symbol, an `Avatar`, a `Chip` keep their size): the
 name wraps in a small table and ends with "…" in one with column widths.
 
 ### Icon, Avatar, Chip, Progress, Ticks, RangeBar, Heat
+
+`Ticks` states: `ok`, `warn` (slow or waiting, amber), `bad` (failed, red,
+taller), `none` (no data, a low stub) and `open` (a place not filled, such as
+a shift short of a person: an amber outline). `DayBar` draws a day over its
+hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
+`label`, `color`) with one `label`.
 
 - `Icon`: `name`, `label` (without one it is decoration), `tone`.
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture

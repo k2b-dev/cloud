@@ -23,6 +23,10 @@ const widgetMessages = i18n.define({
       groups: "Groups",
       queue: "Queue",
       adminQueue: "Admin queue",
+      review: "Review",
+      wantsAccount: ({ when }: { when: string }) => `wants an account · ${when}`,
+      pendingHeadline: ({ count }: { count: number }) =>
+        i18n.plural(count, "en", { one: "1 account request waits", other: `${count} account requests wait` }),
     },
     de: {
       allClear: "Alles erledigt",
@@ -41,6 +45,9 @@ const widgetMessages = i18n.define({
       groups: "Gruppen",
       queue: "Aufgaben",
       adminQueue: "Administrationsaufgaben",
+      review: "Prüfen",
+      wantsAccount: ({ when }) => `möchte ein Konto · ${when}`,
+      pendingHeadline: ({ count }) => i18n.plural(count, "de", { one: "1 Kontoanfrage wartet", other: `${count} Kontoanfragen warten` }),
     },
   },
 });
@@ -51,7 +58,15 @@ type AdminQueueSummary = Awaited<ReturnType<typeof accountsAppService.dashboard.
  * The admin queue in one widget size. Small shows what needs action first: the pending requests, else the accounts
  * that expire soon, else the all-clear. Medium adds the totals; large shows both findings with their details.
  */
-export const adminQueueWidgetBody = (summary: AdminQueueSummary, size: DashboardWidgetSize, locale: string): WidgetResponse => {
+/** A pending request as the widget shows it: who asks, and when. */
+export type AdminQueueRequest = { name: string; createdAt: string };
+
+export const adminQueueWidgetBody = (
+  summary: AdminQueueSummary,
+  size: DashboardWidgetSize,
+  locale: string,
+  requests: readonly AdminQueueRequest[] = [],
+): WidgetResponse => {
   const { t } = widgetMessages.resolve([locale]);
   const expiring = summary.ipaExpiring30d + summary.localUserExpiring30d + summary.localGuestExpiring30d;
   const large = size === "large";
@@ -66,7 +81,19 @@ export const adminQueueWidgetBody = (summary: AdminQueueSummary, size: Dashboard
       subtitle: large ? t.allClearDescription : undefined,
     });
   }
-  if (summary.openRequests > 0) {
+  // who asks, each with "Prüfen", where the widget has the room; the count alone where it has not
+  if (summary.openRequests > 0 && requests.length > 0 && size !== "small") {
+    const when = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+    blocks.push({
+      kind: "list",
+      items: requests.map((request) => ({
+        label: request.name,
+        meta: t.wantsAccount({ when: when.format(new Date(request.createdAt)) }),
+        person: { name: request.name },
+        action: { label: t.review, href: "/app/accounts/requests" },
+      })),
+    });
+  } else if (summary.openRequests > 0) {
     blocks.push({
       kind: "stat",
       grow: true,
@@ -100,14 +127,36 @@ export const adminQueueWidgetBody = (summary: AdminQueueSummary, size: Dashboard
     });
   }
 
-  return { title: t.adminQueue, icon: "ti ti-users-group", href: "/app/accounts", blocks };
+  return {
+    title: t.adminQueue,
+    icon: "ti ti-users-group",
+    href: "/app/accounts",
+    ...(summary.openRequests > 0 ? { headline: t.pendingHeadline({ count: summary.openRequests }) } : {}),
+    blocks,
+  };
 };
 
 /** Admin queue widget — pending account requests and accounts expiring soon; `403` for everyone but admins. */
 export const adminQueueWidgetHandler = async (c: Context<AuthContext>) => {
   const user = getUserBackedActor(c);
   if (!user || !hasRole(user, "admin")) return c.body(null, 403);
-  return c.json(adminQueueWidgetBody(await accountsAppService.dashboard.get(), getWidgetRequest(c).size, getLocale(c)));
+  const { size } = getWidgetRequest(c);
+  const summary = await accountsAppService.dashboard.get();
+  // the first few pending requests, only where they are shown: one bounded read
+  const requests =
+    summary.openRequests > 0 && size !== "small"
+      ? (
+          await accountsAppService.accountRequest.list({
+            access: { userId: user.id, isAdmin: true },
+            pagination: { page: 1, perPage: size === "large" ? 6 : 3 },
+            filter: { status: "pending" },
+          })
+        ).items.map((request) => ({
+          name: request.displayName || `${request.firstName} ${request.lastName}`.trim() || request.email,
+          createdAt: request.createdAt,
+        }))
+      : [];
+  return c.json(adminQueueWidgetBody(summary, size, getLocale(c), requests));
 };
 
 const app = new Hono<AuthContext>().use(auth.requireRole("*")).get("/admin-queue", adminQueueWidgetHandler);

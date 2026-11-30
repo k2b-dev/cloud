@@ -111,6 +111,7 @@ export {
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
+export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
 export { type DescribeV2Options, describeV2 } from "./describe";
 // A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
 export { createDraft, type Draft, sameValue } from "./draft";

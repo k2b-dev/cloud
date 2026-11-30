@@ -230,6 +230,9 @@ const catalog = i18n.define({
       widgetOverdue: "overdue",
       widgetToday: "today",
       widgetTodayCount: ({ count }: { count: number }) => `${count} today`,
+      widgetTodayHeadline: ({ count }: { count: number }) => (count === 1 ? "1 appointment today" : `${count} appointments today`),
+      widgetDayLabel: ({ count, from, to }: { count: number; from: number; to: number }) =>
+        `Today from ${String(from).padStart(2, "0")} to ${String(to).padStart(2, "0")}: ${count === 1 ? "1 appointment" : `${count} appointments`}`,
       widgetOpenCount: ({ count }: { count: number }) => `${count} open`,
       widgetUrgentCount: ({ count }: { count: number }) => `${count} urgent`,
       starterToDo: "To Do",
@@ -463,6 +466,9 @@ const catalog = i18n.define({
       widgetOverdue: "überfällig",
       widgetToday: "heute",
       widgetTodayCount: ({ count }) => `${count} heute`,
+      widgetTodayHeadline: ({ count }) => (count === 1 ? "1 Termin heute" : `${count} Termine heute`),
+      widgetDayLabel: ({ count, from, to }) =>
+        `Heute von ${String(from).padStart(2, "0")} bis ${String(to).padStart(2, "0")} Uhr: ${count === 1 ? "1 Termin" : `${count} Termine`}`,
       widgetOpenCount: ({ count }) => `${count} offen`,
       widgetUrgentCount: ({ count }) => `${count} dringend`,
       starterToDo: "Offen",
