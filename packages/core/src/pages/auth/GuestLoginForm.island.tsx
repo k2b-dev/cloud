@@ -1,4 +1,3 @@
-import { watchSessionRequests } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { accountCategory } from "@k2b/cloud/contracts";
 import { cookies } from "@k2b/stdlib/browser";
@@ -18,8 +17,6 @@ export default function GuestLoginForm(props: {
   /** A shared workstation: the page remembers neither the address nor the method. */
   forget?: boolean;
 }) {
-  // A sign-in here tells every other tab at once, before this page navigates.
-  onMount(() => watchSessionRequests());
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [email, setEmail] = createSignal("");

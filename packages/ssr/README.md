@@ -335,7 +335,7 @@ Navigation behavior:
 
 Available exports:
 
-- `Link`, `installPageSwap()`, `swapPage()`, `announceSessionChange()`, `onBeforeLeave()`, `protectUnsavedInput()`
+- `Link`, `installPageSwap()`, `swapPage()`, `NAV_GENERATION_HEADER`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
 - `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
@@ -386,18 +386,17 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
-`installPageSwap({ prefetch: true })` starts a swappable link's request when it
-is pressed, so the click does not wait the press duration for the server. Only
-the click of that press uses the answer, within 2 seconds and with every check.
-Hover and focus fetch nothing. It skips the shown page, links inside
-`data-nav-prefetch="off"`, `Link`s with `onNavigate`, and data saver or 2G
-connections. A non-GET `fetch()` or `XMLHttpRequest`, a form submission, a
-bfcache return, or `announceSessionChange()` in any tab drops it, also after the
-click took it; the swap then fetches again. Presses with a modifier key or
-another button start nothing, only the pressed link's activation takes the
-request, and an unused one ends after 2 seconds. Put the session into the
-shell signature and call `announceSessionChange()` around every session
-change. Early requests send
+`installPageSwap({ prefetch: { generationCookie } })` starts a swappable link's
+request when it is pressed, so the click does not wait the press duration for
+the server. Only the activation of the pressed link uses the answer, within 2
+seconds and with every check. Hover, focus and presses with a modifier key or
+another button fetch nothing. The server names the session generation each page
+was rendered under in the `Nav-Generation` header (`NAV_GENERATION_HEADER`) and
+changes the cookie `generationCookie` with every session change; an early answer
+commits only while both match. A non-GET `fetch()` or `XMLHttpRequest`, a form
+submission or a bfcache return drops it too; the swap then fetches again. It
+skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s with
+`onNavigate`, and data saver or 2G connections. Early requests send
 `Purpose: prefetch`.
 
 Any failure loads the requested URL once as a document and leaves the old
