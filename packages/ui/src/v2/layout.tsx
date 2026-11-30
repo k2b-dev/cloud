@@ -1267,7 +1267,8 @@ export type TilesProps = {
    * At most this many tiles share a row and grow with its width, such as the four ways to start a notebook across
    * the page. A tile never gets narrower than 240 px for it: where n do not fit, they stand in rows of half of them
    * (four as 2 × 2, never 3 + 1), and below that one under the other. On the phone a row always holds half of them,
-   * even below 240 px a tile.
+   * even below 240 px a tile. Fewer tiles than n keep the width a tile has in a full row; in a `Pane center` they
+   * stand in the middle under its centred line, as a full row does.
    */
   perRow?: number;
   /** One deed after the tiles, such as "Alle herunterladen". */
@@ -1431,6 +1432,8 @@ const perRowStyle = (perRow: number) => {
 
 export const Tiles = (props: TilesProps) => {
   const t = useOverlayMessages();
+  // with the tile that makes a new one: fewer than a row stand together (`data-short`)
+  const tiles = () => props.items.length + (props.create ? 1 : 0);
   return (
     <div
       class="k2-tiles"
@@ -1438,6 +1441,7 @@ export const Tiles = (props: TilesProps) => {
       data-variant={props.variant}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
+      data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
       style={props.perRow ? perRowStyle(props.perRow) : undefined}
       role="list"
       aria-label={props.label}

@@ -898,6 +898,19 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > :last-child {
   margin-bottom: auto;
 }
+/* Fewer cards than a row (`perRow`) keep the width a card has in a full row and stand in the middle under the
+   centred line, as a full row does; never wider than the pane. On the phone they start at the edge, as the line. */
+@media (min-width: 768px) {
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] {
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+  }
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] > * {
+    flex: 0 1 max(240px, calc((100% - (var(--k2-per-row) - 1) * var(--k2-tiles-gap)) / var(--k2-per-row)));
+    min-width: 0;
+  }
+}
 /* its lines of text stand centred over what follows, as a title over the cards; on the phone at the start */
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
   text-align: center;
