@@ -139,6 +139,8 @@ document.documentElement.dataset.mailV2Ready='true';
         });
       }
       if (url.pathname.endsWith("/received-per-day")) return Response.json(mailV2ReceivedPerDay(url, now()));
+      // the composer's preview of what it would send (an empty message, as the seed page's composer starts)
+      if (url.pathname.endsWith("/compose-preview")) return Response.json({ html: "", text: "", formattingWarnings: [] });
       // The open conversation's part of the page, as Mail's detail route answers it.
       const detail = /\/workspace-detail\/([^/]+)$/.exec(url.pathname);
       if (detail) {

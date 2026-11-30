@@ -20,6 +20,8 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+// The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
+export { type GripOptions, useGrip } from "./behavior/resize";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
@@ -154,6 +156,8 @@ export {
   type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
+// groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
+export { ListGroup, type ListGroupProps } from "./list-group";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
 export {
   Avatar,

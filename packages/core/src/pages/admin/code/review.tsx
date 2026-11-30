@@ -1,14 +1,13 @@
-import { ApprovalFrame, type ApprovalFrameProps } from "@k2b/cloud/approvals/ui";
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
 import { formatRelative } from "@k2b/cloud/shared";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import type { CodeDiffLocation } from "@k2b/ui/code-diff";
 import {
-  Band,
   Button,
   Canvas,
   Choice,
+  confirm,
   Dialog,
   Field,
   Input,
@@ -23,6 +22,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
+import type { CodeAdminWhyRow } from "../../../code/admin";
 import {
   CODE_REVIEW_COMMENT_LENGTH,
   type CodeReviewComment,
@@ -67,6 +67,14 @@ export type CodeReviewProps = {
   newer: { number: number; author: string; href: string } | null;
   /** The reason in words, from the policy rows that need an admin. */
   reason: string;
+  /** Which rule asks for an admin: the default or named groups, in one sentence. */
+  reasonPolicy: string;
+  /** The policy rows of this version that need an admin, each with where the rule comes from. */
+  why: CodeAdminWhyRow[];
+  /** The account the version runs as, as the list names its owner. */
+  runsAs: string;
+  /** The version asks Gustav. */
+  ai: boolean;
   readModel: CodeVersionReadModel | null;
   /** The stored explanation; null asks once by itself while the approval is open. */
   explanation: string | null;
@@ -108,9 +116,6 @@ const writeArrival = (arrival: Arrival) => {
     // Without storage the reloaded page still shows the server's state; only its one-time note is lost.
   }
 };
-
-/** The worded sentences mark the version and the automation with [[…]]; the approval card reads them as plain text. */
-const plain = (sentence: string) => sentence.replace(/\[\[|\]\]/g, "");
 
 /** Comments as threads at their lines: entries of one line in time order, a reply under its line even without its root. */
 const threadsOf = (comments: readonly CodeReviewComment[]): ReviewThread[] => {
@@ -258,6 +263,29 @@ export function createCodeReview(props: CodeReviewProps) {
       }
       setBusy(false);
       throw Object.assign(new Error(refused.text), { code: refused.code });
+    }
+  };
+
+  /**
+   * Takes back the approval of this approved version (Core's revocation, #4847): it loses its approval for good, a
+   * running version stops and pauses its Code. Asks first; the reloaded page shows the revoked state.
+   */
+  const mayRevoke = () => props.status === "approved" && !unknown();
+  const revoke = async () => {
+    if (busy() || !mayRevoke()) return;
+    const sure = await confirm({
+      title: t().revokeTitle({ n: props.number }),
+      description: t().revokeText({ title: props.title, n: props.number }),
+      confirm: t().revokeConfirm,
+    });
+    if (!sure) return;
+    setBusy(true);
+    try {
+      await postCodeAdmin("revoke", { codeId: props.codeId, versionId: props.versionId }, codeVersionContracts.revoke.data);
+      reloadCodeArea();
+    } catch {
+      setBusy(false);
+      toast(t().revokeFailed, { status: "bad", retry: () => revoke() });
     }
   };
 
@@ -451,6 +479,8 @@ export function createCodeReview(props: CodeReviewProps) {
     signInHref,
     signInAdmin,
     approve,
+    mayRevoke,
+    revoke,
     ask,
     send,
     dialog,
@@ -495,118 +525,8 @@ export const reviewMenu = (
       ]
     : [];
 
-/**
- * The approval of the review: Cloud's one approval card, the same as in chat, the side panel and Freigaben, so a person
- * always recognises it. Open, it asks with its two decisions; closed, it says what happened and offers the way on.
- */
-function ReviewApproval(props: { review: CodeReview }) {
-  const review = props.review;
-  const t = review.t;
-  const p = review.props;
-  const decision = p.decision;
-  const mine = decision?.byId === p.viewerId;
-  const sentence = (): string => {
-    const lost = review.unknown();
-    if (lost) return t().unknownSentence({ n: p.number });
-    if (p.status === "revoked") return t().revokedSentence({ n: p.number });
-    if (decision) {
-      const who = decision.by;
-      if (decision.outcome === "approved") return mine ? t().youApproved({ n: p.number }) : t().otherApproved({ who, n: p.number });
-      if (decision.outcome === "changes_requested") return mine ? t().youChanges({ n: p.number }) : t().otherChanges({ who, n: p.number });
-      return mine ? t().youRejected({ n: p.number }) : t().otherRejected({ who, n: p.number });
-    }
-    if (p.status === "withdrawn") return t().withdrawnSentence({ who: p.recipient, n: p.number });
-    return t().closedSentence({ n: p.number });
-  };
-  const why = (): string => {
-    if (review.unknown()) return t().unknownWhy;
-    if (p.status === "revoked") return t().afterRevoked;
-    // The author reading their own decided version is addressed directly, not told about a notification to themselves.
-    if (decision?.outcome === "approved") return p.own ? t().afterApprovedSelf : t().afterApproved({ who: p.recipient });
-    if (decision?.outcome === "changes_requested")
-      return p.own ? t().afterChangesSelf({ keep: review.keep() }) : t().afterChanges({ who: p.recipient, keep: review.keep() });
-    if (decision?.outcome === "rejected")
-      return p.own
-        ? t().afterRejectedSelf({ n: p.number, keep: review.keep() })
-        : t().afterRejected({ who: p.recipient, n: p.number, keep: review.keep() });
-    return p.status === "withdrawn" ? review.keep() : t().closedWhy;
-  };
-  /** For assistive technology only: the visible sentence already says the state once. */
-  const status = (): NonNullable<ApprovalFrameProps["status"]> => {
-    if (review.unknown()) return { tone: "warning", label: t().statusUnknown };
-    if (p.status === "revoked") return { tone: "error", label: t().statusRevoked };
-    if (decision?.outcome === "approved") return { tone: "done", label: t().statusApproved };
-    if (decision?.outcome === "changes_requested") return { tone: "warning", label: t().statusChanges };
-    if (decision?.outcome === "rejected") return { tone: "error", label: t().statusRejected };
-    if (p.status === "withdrawn") return { tone: "off", label: t().statusWithdrawn };
-    if (p.status === "superseded" || p.status === "cancelled") return { tone: "off", label: t().statusSuperseded };
-    return { tone: "expired", label: t().statusExpired };
-  };
-  const message = () => {
-    const lost = review.unknown();
-    if (lost?.text) return { label: t().unconfirmedMessage, text: lost.text, who: t().youCap, at: null as string | null };
-    if (!decision?.comment) return null;
-    const label = mine ? (decision.outcome === "rejected" ? t().yourReason : t().yourMessage) : t().theirMessage({ who: decision.by });
-    return { label, text: decision.comment, who: mine ? t().youCap : decision.by, at: decision.at };
-  };
-  const source = () => ({ name: t().source, icon: "ti ti-code" });
-  return (
-    <>
-      <Band label={t().source}>
-        {/* k2b-ui gap: Cloud's one approval card (ApprovalFrame of @k2b/cloud) is v1; it stands in a Canvas with the look
-            it has in chat, the side panel and Freigaben */}
-        <Canvas label={t().source}>
-          <Show
-            when={!review.closed()}
-            fallback={
-              <ApprovalFrame
-                locale={review.locale()}
-                state="decided"
-                source={source()}
-                status={status()}
-                reason={{ text: why() }}
-                resultAnchor
-                sentence={plain(sentence())}
-                confirm={
-                  review.unknown()
-                    ? { label: t().checkState, filled: false, onSelect: () => reloadCodeArea() }
-                    : { label: p.nextHref ? t().nextApproval : t().backToList, href: p.nextHref ?? p.listHref, filled: false }
-                }
-              />
-            }
-          >
-            <ApprovalFrame
-              locale={review.locale()}
-              state="open"
-              source={source()}
-              sentence={plain(t().question({ n: p.number, title: p.title }))}
-              reason={{ text: p.reason, icon: "ti ti-eye" }}
-              secondary={{ label: t().rejectOrChange, shortLabel: t().rejectOrChangeShort, onSelect: review.ask }}
-              confirm={{ label: t().approve({ n: p.number }), icon: "ti ti-check", onSelect: review.approve }}
-              unavailable={review.unavailable() ? { text: review.unavailable(), icon: "ti ti-lock" } : undefined}
-            />
-          </Show>
-        </Canvas>
-        <Text type="meta" muted>
-          {p.byline}
-        </Text>
-      </Band>
-      <Show when={review.closed() && message()}>
-        {(note) => (
-          <Section icon="message-2" title={note().label}>
-            <Row
-              avatar={{ name: note().who }}
-              lines={[note().text, note().at ? `${note().who} · ${formatRelative(note().at!, p.dateConfig)}` : note().who]}
-            />
-          </Section>
-        )}
-      </Show>
-    </>
-  );
-}
-
 /** What the page tells about the review: an arrival after a reload, a newer version, why deciding is locked, a refusal. */
-function ReviewNotices(props: { review: CodeReview }) {
+export function ReviewNotices(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const ta = review.ta;
@@ -718,7 +638,7 @@ function ReviewNotices(props: { review: CodeReview }) {
 }
 
 /** What changes against the compared version; unchanged lines fold into one row. */
-function ReviewChanges(props: { review: CodeReview }) {
+export function ReviewChanges(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const p = review.props;
@@ -758,61 +678,18 @@ function ReviewChanges(props: { review: CodeReview }) {
   );
 }
 
-/** The overview: what changes, what it does (AI), what it may do, its examples, and the comments on its code. */
-function ReviewOverview(props: { review: CodeReview }) {
+/** Below the overview's sections: the version's examples and the comments on its code. */
+export function ReviewExtras(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const p = review.props;
-  const model = () => p.readModel;
-  const dedupe = (items: readonly { text: string; note?: string }[]) =>
-    items.filter((row, index) => items.findIndex((other) => other.text === row.text && other.note === row.note) === index);
   const examples = () => {
-    const value = model()?.examples;
+    const value = p.readModel?.examples;
     return value && value.state !== "unavailable" && value.state !== "none" ? value : null;
   };
   const when = (iso: string) => formatRelative(iso, p.dateConfig);
   return (
     <>
-      <ReviewChanges review={review} />
-      <Show
-        when={review.explanation()}
-        fallback={
-          <Notice
-            tone="ai"
-            title={t().whatItDoes}
-            meta={(model()?.description.modelLabel ?? t().aiMark).replace(/^\s*✦\s*/, "")}
-            primary={{
-              label: review.explaining() ? t().explaining : review.explainFailed() ? t().explainRetry : t().explain,
-              icon: review.explainFailed() ? "refresh" : "sparkles",
-              onClick: () => void review.explain(),
-              disabled: review.explaining(),
-            }}
-          >
-            {review.explainFailed() ? t().explainFailed : t().noDescription}
-          </Notice>
-        }
-      >
-        {(text) => (
-          <Notice tone="ai" title={t().whatItDoes} meta={(model()?.description.modelLabel ?? t().aiMark).replace(/^\s*✦\s*/, "")}>
-            {text()}
-          </Notice>
-        )}
-      </Show>
-      <Show when={model()}>
-        {(readModel) => (
-          <Section icon="list-check" title={t().mayDo({ n: p.number })}>
-            <For each={dedupe(readModel().timing.items)}>
-              {(row) => <Row icon="clock" lines={row.note ? [row.text, row.note] : [row.text]} />}
-            </For>
-            <Show when={readModel().mayDo.items.length} fallback={<Row icon="circle-off" lines={[t().mayNothing]} />}>
-              <For each={dedupe(readModel().mayDo.items)}>
-                {(row) => <Row icon="apps" lines={row.note ? [row.text, row.note] : [row.text]} />}
-              </For>
-            </Show>
-            <Show when={readModel().mayDo.moreText}>{(more) => <Row icon="dots" lines={[more()]} />}</Show>
-          </Section>
-        )}
-      </Show>
       <Show when={examples()}>
         {(value) => (
           <Section icon="test-pipe" title={t().examples} count={value().summary} summary={value().explanation}>
@@ -855,12 +732,12 @@ function ReviewOverview(props: { review: CodeReview }) {
   );
 }
 
-/** The content of the review pane for the open tab. */
-export function ReviewBody(props: { review: CodeReview }) {
+/** The Code and Changes views: one code field whose rows change with the view, so it stays in place. */
+export function ReviewCodeSection(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const p = review.props;
-  const code = () => (
+  return (
     <Section icon="file-code" title={t().codeLabel} summary={review.closed() ? t().footDecided : t().footOpen}>
       {/* k2b-ui gap: no v2 code view with line threads yet; the @k2b/ui code field stands inside a Canvas */}
       <Canvas label={t().codeLabel}>
@@ -882,17 +759,6 @@ export function ReviewBody(props: { review: CodeReview }) {
         />
       </Canvas>
     </Section>
-  );
-  return (
-    <>
-      <ReviewApproval review={review} />
-      <ReviewNotices review={review} />
-      <Show when={review.tab() === "overview"}>
-        <ReviewOverview review={review} />
-      </Show>
-      {/* one code field for Code and Changes: switching between them changes its rows and keeps the field in place */}
-      <Show when={review.tab() !== "overview"}>{code()}</Show>
-    </>
   );
 }
 

@@ -100,3 +100,45 @@ for (const state of [undefined, "grids"])
         await page.close();
       }
     });
+
+// One way to start (state `single`, mockup empty-start-tiles v4): the primary button stands centred under the line like
+// the line itself, on the phone at the start; the section under it keeps the start block's 920 px of content, centred;
+// and as the pane's last section it draws no line under it.
+for (const width of [1440, 390])
+  test(`start.tsx single at ${width} px: the button follows the line, the section keeps the start block, no last line`, async () => {
+    const { page, errors } = await open(width, "single");
+    try {
+      const found = await page.evaluate(() => {
+        const box = (selector: string) => {
+          const rect = document.querySelector(selector)?.getBoundingClientRect();
+          return rect ? { left: rect.left, right: rect.right, center: rect.left + rect.width / 2 } : null;
+        };
+        const section = document.querySelector('.k2-pane[data-center] > .k2-scroll > [data-k2-part="Section"]');
+        const style = section ? getComputedStyle(section) : null;
+        return {
+          scroll: box(".k2-pane[data-center] > .k2-scroll"),
+          line: box(".k2-pane[data-center] > .k2-scroll > .k2-text"),
+          button: box('.k2-pane[data-center] > .k2-scroll > .k2-inline [data-k2-part="Button"]'),
+          section: box('.k2-pane[data-center] > .k2-scroll > [data-k2-part="Section"]'),
+          edge: style ? Number.parseFloat(style.getPropertyValue("--k2-edge")) : null,
+          lastLine: style?.borderBottomWidth ?? null,
+        };
+      });
+      if (!found.scroll || !found.line || !found.button || !found.section || found.edge === null) throw new Error("start not found");
+      const middle = found.scroll.center;
+      if (width >= 768) {
+        // the button stands centred like the line, the section's content is the start block: 920 px, centred
+        expect(Math.abs(found.button.center - middle)).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.section.center - middle)).toBeLessThanOrEqual(1);
+        expect(Math.round(found.section.right - found.section.left - 2 * found.edge)).toBe(920);
+      } else {
+        // on the phone the button starts at the text edge, as the line does, and the section takes the whole column
+        expect(Math.abs(found.button.left - (found.scroll.left + found.edge))).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.section.left - found.scroll.left)).toBeLessThanOrEqual(1);
+      }
+      expect(found.lastLine).toBe("0px");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
