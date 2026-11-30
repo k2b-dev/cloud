@@ -482,6 +482,7 @@ const BacklinkSchema = z.object({
   notebookId: ResourceShortIdSchema,
   notebookName: z.string(),
   updatedAt: z.string(),
+  notebookTotal: z.number().int().nonnegative().optional().describe("In a page of backlinks: the backlinks from this notebook"),
 });
 
 const GraphNodeSchema = z.object({
@@ -714,6 +715,15 @@ const ListNotesQuerySchema = z.object({
   ...PaginationQuerySchema.shape,
   q: z.string().optional(),
   parentId: ResourceShortIdSchema.optional(),
+});
+
+const BacklinksQuerySchema = z.object({
+  ...PaginationQuerySchema.shape,
+  q: z.string().max(200).optional().describe("Part of a title: only the linking notes whose title contains it, in any case"),
+});
+
+const VersionBeforeQuerySchema = z.object({
+  before: z.string().datetime({ offset: true }).describe("The newest version saved before this time"),
 });
 
 const NoteSearchQuerySchema = z.object({
@@ -3344,7 +3354,7 @@ const app = new Hono<AuthContext>()
       tags: ["Notebooks"],
       summary: "List backlinks",
       description:
-        "List one page of the notes that link to this note, newest change first, with the total. Filtered by access on the source notebook.",
+        "List one page of the notes that link to this note, grouped by notebook (this note's own first, then by name) and newest change first in each, with the total and each notebook's count. `q` keeps the notes whose title contains it. Filtered by access on the source notebook.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(z.object({ data: z.array(BacklinkSchema), pagination: PaginationResponseSchema }), "Backlinks"),
@@ -3352,11 +3362,12 @@ const app = new Hono<AuthContext>()
         404: jsonResponse(ErrorResponseSchema, "Note or notebook not found"),
       },
     }),
-    v("query", PaginationQuerySchema),
+    v("query", BacklinksQuerySchema),
     async (c) => {
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
-      const pagination = parsePagination(c.req.valid("query"));
+      const { q, ...paging } = c.req.valid("query");
+      const pagination = parsePagination(paging);
 
       const { notebook, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
@@ -3374,11 +3385,47 @@ const app = new Hono<AuthContext>()
         serviceAccountId: subject.serviceAccountId,
         boundNotebookId: binding.data,
         bypassAccess: Boolean(subject.user && hasRole(subject.user, "admin")),
+        query: q,
         limit: pagination.perPage,
         offset: pagination.offset,
       });
 
       return respond(c, ok({ data: page.items, pagination: createPagination(pagination, page.total) }));
+    },
+  )
+
+  // The text of a note before a time, for "changed since yesterday" in its details
+  .get(
+    "/:id/notes/:noteId/version-before",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Get the text before a time",
+      description:
+        "The newest saved version of the note from before `before`, with its Markdown, or `version: null` when the note has none that old. The details compare it with the current text, heading by heading.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(
+          z.object({ version: z.object({ createdAt: z.string(), contentMd: z.string() }).nullable() }),
+          "The version before the time",
+        ),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note or notebook not found"),
+      },
+    }),
+    v("query", VersionBeforeQuerySchema),
+    async (c) => {
+      let notebookId = c.req.param("id")!;
+      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      if (error) return error;
+      notebookId = notebook!.id;
+      const noteCheck = await requireNoteInNotebook(notebookId, c.req.param("noteId")!, getLocale(c));
+      if (!noteCheck.ok) return respond(c, noteCheck);
+
+      const version = await notebooksService.note.versions.latestBefore({
+        noteId: noteCheck.data.id,
+        before: new Date(c.req.valid("query").before),
+      });
+      return respond(c, ok({ version }));
     },
   )
 
