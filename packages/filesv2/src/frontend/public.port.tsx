@@ -4,9 +4,18 @@ import type { PublicFact } from "./public-facts";
 /**
  * PORT of the approved mockup cloud-dev/w4-grids-home v3, sections p-pubdoc and p-pubform (MOCKUP-PORT STANDARD,
  * 29.11.): the content of a share's visitor page as the mockup's own markup, styled by `styles/public.port.css` under
- * `.fp-pub`. `PublicFrame` places it in a `Canvas`; the islands hand in the @k2b/ui parts it lays out (buttons, the
+ * `.fp-pub`. `PublicShareView` places it in a `Canvas`; the islands hand in the @k2b/ui parts it lays out (buttons, the
  * field, lists, notices), so behaviour stays @k2b/ui and this file holds only layout.
  */
+
+/** The page's reading column, the one child of its Canvas: the mockup's 680 px, the full width on the phone. */
+export function PublicColumn(props: { children: JSX.Element }) {
+  return (
+    <div class="fp-pub">
+      <div class="fp-pub-col">{props.children}</div>
+    </div>
+  );
+}
 
 /** The head of a share: its sign in the app's colour, its title and one sentence, and the page's one action. */
 export function PublicHead(props: { icon: string; title: string; sentence: string; action?: JSX.Element }) {

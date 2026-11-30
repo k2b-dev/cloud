@@ -4,7 +4,7 @@ import { PublicFrame } from "./PublicFrame";
 import PublicInbox from "./PublicInbox.port.island";
 import PublicShareList from "./PublicShare.port.island";
 import PublicShareUnlock from "./PublicShareUnlock.port.island";
-import { PublicGone, PublicHead } from "./public.port";
+import { PublicColumn, PublicGone, PublicHead } from "./public.port";
 import type { PublicFact } from "./public-facts";
 import { publicMessages } from "./public-messages";
 import { sharePasswordMessages } from "./share-password-messages";
@@ -30,24 +30,22 @@ export function PublicShareView(props: {
     <PublicFrame org={props.org} via={t.sharedThrough}>
       <Pane label={publicShareTitle(share, props.locale)}>
         <Canvas label={publicShareTitle(share, props.locale)}>
-          <div class="fp-pub">
-            <div class="fp-pub-col">
-              {share === "locked" ? (
-                <>
-                  <PublicHead icon="lock" title={password.unlockTitle} sentence={password.unlockHint} />
-                  <PublicShareUnlock token={props.token} kind={props.kind} />
-                </>
-              ) : share ? (
-                props.kind === "inbox" ? (
-                  <PublicInbox token={props.token} share={share} facts={props.facts} />
-                ) : (
-                  <PublicShareList token={props.token} share={share} facts={props.facts} />
-                )
+          <PublicColumn>
+            {share === "locked" ? (
+              <>
+                <PublicHead icon="lock" title={password.unlockTitle} sentence={password.unlockHint} />
+                <PublicShareUnlock token={props.token} kind={props.kind} />
+              </>
+            ) : share ? (
+              props.kind === "inbox" ? (
+                <PublicInbox token={props.token} share={share} facts={props.facts} />
               ) : (
-                <PublicGone title={t.goneTitle} text={t.goneText} />
-              )}
-            </div>
-          </div>
+                <PublicShareList token={props.token} share={share} facts={props.facts} />
+              )
+            ) : (
+              <PublicGone title={t.goneTitle} text={t.goneText} />
+            )}
+          </PublicColumn>
         </Canvas>
       </Pane>
     </PublicFrame>

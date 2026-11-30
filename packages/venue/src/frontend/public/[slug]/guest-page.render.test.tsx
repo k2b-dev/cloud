@@ -311,7 +311,7 @@ describe("Venue feedback page", () => {
   test("the form is the page's one island, and it carries only the venue's id, name and way back", () => {
     const html = feedback(guestStates.open());
     expect(html.match(/<solid-island/g)?.length).toBe(1);
-    const props = html.match(/data-file="GuestFeedback\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
+    const props = html.match(/data-file="GuestFeedback\.port\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
     expect(props.length).toBeGreaterThan(0);
     expect(props.length).toBeLessThan(600);
     const words = text(html);
