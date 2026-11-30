@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formPatternError } from "./form-pattern";
+import { compileFormPattern, formPatternError } from "./form-pattern";
 import {
   BLOCK_LIMITS,
   type BoundBlockView,
@@ -7,6 +7,7 @@ import {
   blocksSummary,
   blocksText,
   checkFormValues,
+  FORM_ERROR_KEY,
   type FormFieldError,
   formInput,
   type ViewForm,
@@ -81,7 +82,7 @@ describe("view form schema", () => {
     { ...fields[0], name: "__proto__" },
     { ...fields[0], hint: "" },
   ])("rejects invalid $kind definitions and initial values", (field) => {
-    expect(ViewFormFieldSchema.safeParse(field).success).toBe(false);
+    expect(() => validateBlocks([{ ...form, fields: [field] }], "result", ctx)).toThrow();
   });
 
   test("enforces form and collection bounds and disjoint fixed input", () => {
@@ -188,7 +189,7 @@ describe("form patterns", () => {
     "(a{100}){100}",
   ])("rejects %s", (pattern) => {
     expect(formPatternError(pattern)).toBeDefined();
-    expect(ViewFormFieldSchema.safeParse({ ...name, kind: "text", pattern }).success).toBe(false);
+    expect(() => validateBlocks([{ ...form, fields: [{ ...name, kind: "text", pattern }] }], "result", ctx)).toThrow();
   });
   test("requires a whole-value match including any final newline", () => {
     const field: ViewFormField = { ...name, kind: "text", pattern: "[A-Z]{2}\\d{4}" };
@@ -200,15 +201,114 @@ describe("form patterns", () => {
     const value = "a".repeat(200);
     const start = performance.now();
     expect(check(field, value)).toEqual({ ok: false, errors: { name: "pattern" } });
-    expect(ViewFormFieldSchema.safeParse({ ...field, value }).success).toBe(false);
+    expect(() => validateBlocks([{ ...form, fields: [{ ...field, value }] }], "result", ctx)).toThrow("blocks_form_value");
     expect(performance.now() - start).toBeLessThan(50);
-    const result = ViewFormFieldSchema.safeParse({ ...field, pattern: "^a$" });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.issues[0]?.message).toContain("always matches the whole value");
+    expect(() => validateBlocks([{ ...form, fields: [{ ...field, pattern: "^a$" }] }], "result", ctx)).toThrow(
+      "always matches the whole value",
+    );
   });
 });
 
 describe("submission values", () => {
+  test.each([
+    [1000, 0.01, 1000.01],
+    [-5, 0.05, -4.95],
+    [1e20, 1e-7, 1e20],
+    [-1e15, 0.01, -999999999999999.9],
+    [0, 1e-7, 3e-7],
+    [1e-7, 1e-8, 1.2e-7],
+    [0, 1e-300, 3e-300],
+    [0, 5e-324, 1e-323],
+    [-1e308, 1e308, 1e308],
+  ])("checks decimal steps exactly from %s by %s", (min, step, value) => {
+    expect(check({ ...name, kind: "number", min, step }, value)).toEqual({ ok: true, values: { name: value } });
+  });
+  test.each([
+    [1000, 0.01, 1000.015],
+    [-5, 0.05, -4.94],
+    [0, 0.1, 0.30000000000000004],
+    [0, 3, 1e308],
+  ])("rejects decimal values off their exact step", (min, step, value) => {
+    expect(check({ ...name, kind: "number", min, step }, value)).toEqual({ ok: false, errors: { name: "step" } });
+  });
+  test("string length bounds count UTF-16 code units", () => {
+    expect(check({ ...name, kind: "text", minLength: 2, maxLength: 2, pattern: "." }, "😀")).toEqual({ ok: true, values: { name: "😀" } });
+    expect(check({ ...name, kind: "text", maxLength: 1 }, "😀")).toEqual({ ok: false, errors: { name: "too_long" } });
+  });
+  test.each(["text", "multiline", "markdown", "choice"] as const)("normalizes empty optional %s to null", (kind) => {
+    const field: ViewFormField =
+      kind === "choice"
+        ? { ...name, kind, mode: "one", options }
+        : kind === "text"
+          ? { ...name, kind, minLength: 5, pattern: "[A-Z]+" }
+          : { ...name, kind };
+    for (const value of ["", " \t\n "]) {
+      expect(check(field, value)).toEqual({ ok: true, values: { name: null } });
+      expect(check({ ...field, required: true }, value)).toEqual({ ok: false, errors: { name: "required" } });
+    }
+  });
+  test("uses a reserved key for whole-payload errors, even when the form id is a field name", () => {
+    expect(FORM_ERROR_KEY).toBe("$form");
+    expect(checkFormValues({ ...form, id: "name" }, [])).toEqual({ ok: false, errors: { $form: "type" } });
+  });
+  test("terminal form choices show initial option labels", () => {
+    expect(blocksText([{ ...form, fields: [{ ...name, kind: "choice", mode: "many", options, value: ["b", "a"] }] }])).toContain(
+      "Name (choice): B, A",
+    );
+  });
+  test("caps the per-view pattern work before testing initial values", () => {
+    const pattern = "(?:.?){98}.*()";
+    const bad: ViewForm = {
+      ...form,
+      fields: [
+        { ...name, kind: "text", pattern },
+        { ...name, name: "second", kind: "text", pattern },
+        { ...name, name: "third", kind: "text", pattern: "a{99}" },
+        { ...name, name: "last", kind: "text", pattern: "" },
+      ],
+    };
+    expect(
+      bad.fields.reduce(
+        (sum, field) => sum + (field.kind === "text" && field.pattern !== undefined ? compileFormPattern(field.pattern).stateCount : 0),
+        0,
+      ),
+    ).toBe(1001);
+    expect(() => validateBlocks([bad], "result", ctx)).toThrow("blocks_limit");
+  });
+  test("budgets a worst-case full view and rejects repeated forms before semantic checks", () => {
+    const patterns = ["(?:.?){98}.*()", "(?:.?){98}.*()", "(?:.?){11}.*()", ...Array.from({ length: 37 }, () => ".*")];
+    const counts = patterns.map((source) => compileFormPattern(source).stateCount);
+    expect(counts).toEqual([400, 400, 52, ...Array.from({ length: 37 }, () => 4)]);
+    expect(counts.reduce((sum, n) => sum + n, 0)).toBe(1000);
+    const worst: ViewForm = {
+      ...form,
+      fields: patterns.map((pattern, i) => ({ ...name, name: `f${i}`, kind: "text", pattern, value: "a".repeat(200) })),
+    };
+    const values = Object.fromEntries(worst.fields.map((field) => [field.name, field.value]));
+    const start = performance.now();
+    expect(validateBlocks([worst], "result", ctx)).toHaveLength(1);
+    expect(checkFormValues(worst, values).ok).toBe(true);
+    expect(performance.now() - start).toBeLessThan(250);
+    const startBad = performance.now();
+    expect(() =>
+      validateBlocks(
+        Array.from({ length: 5 }, () => ({
+          ...worst,
+          fields: worst.fields.map((field) => ({ ...field, pattern: "(?:.?){100}".repeat(4) })),
+        })),
+        "result",
+        ctx,
+      ),
+    ).toThrow("blocks_host");
+    expect(performance.now() - startBad).toBeLessThan(50);
+  });
+  test("binding parses only shapes; validation owns pattern compilation and initial checks", () => {
+    const bad = { ...form, fields: [{ ...name, kind: "text", pattern: "^a$", value: "bad" }] };
+    expect(() => bindView({ version: 1, blocks: [bad] }, {})).not.toThrow();
+    expect(() => validateBlocks([bad], "result", ctx)).toThrow("always matches the whole value");
+    const excess = { ...bad, fields: Array.from({ length: BLOCK_LIMITS.fields + 1 }, (_, i) => ({ ...bad.fields[0], name: `f${i}` })) };
+    expect(() => validateBlocks([excess], "result", ctx)).toThrow("blocks_limit");
+  });
   test.each(
     (
       [
@@ -254,7 +354,7 @@ describe("submission values", () => {
     expect(check({ ...name, kind: "text", required: true }, " a ")).toEqual({ ok: true, values: { name: " a " } });
     expect(checkFormValues(form, {})).toEqual({ ok: true, values: { name: null } });
     expect(checkFormValues(form, { name: null })).toEqual({ ok: true, values: { name: null } });
-    expect(checkFormValues(form, { name: "" })).toEqual({ ok: true, values: { name: "" } });
+    expect(checkFormValues(form, { name: "" })).toEqual({ ok: true, values: { name: null } });
   });
 
   test("rejects unknown keys and invalid payloads without invoking getters or inheriting values", () => {
@@ -264,7 +364,7 @@ describe("submission values", () => {
       errors: JSON.parse('{"__proto__":"unknown_field"}'),
     });
     for (const values of [null, [], "text", 1, new Date("2026-01-01"), Object.create({ name: "inherited" })])
-      expect(checkFormValues(form, values)).toEqual({ ok: false, errors: { search: "type" } });
+      expect(checkFormValues(form, values)).toEqual({ ok: false, errors: { [FORM_ERROR_KEY]: "type" } });
     const values = Object.defineProperty({}, "name", {
       enumerable: true,
       get: () => {

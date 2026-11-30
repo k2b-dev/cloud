@@ -159,7 +159,17 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
           return [
             node.title,
             node.description,
-            ...node.fields.map((field) => `${field.label} (${field.kind}): ${plain(field.value)}`),
+            ...node.fields.map((field) => {
+              const selected = (value: string) =>
+                field.kind === "choice" ? (field.options.find((option) => option.value === value)?.label ?? value) : value;
+              const value =
+                field.kind === "choice" && field.value !== undefined
+                  ? Array.isArray(field.value)
+                    ? field.value.map(selected)
+                    : selected(field.value)
+                  : field.value;
+              return `${field.label} (${field.kind}): ${plain(value)}`;
+            }),
             node.submit,
           ]
             .filter(Boolean)

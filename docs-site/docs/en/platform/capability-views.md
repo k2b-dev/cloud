@@ -259,9 +259,11 @@ checked against the same rules as a submission.
 | `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
 | `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
 
-Text defaults to a maximum of 200 characters; multiline and Markdown default
-to 10,000. Patterns contain at most 200 characters and always match the whole
-value, case-sensitively, by Unicode code point. Do not add `^` or `$` anchors.
+Text defaults to a maximum of 200 UTF-16 code units; multiline and Markdown
+default to 10,000. `minLength` and `maxLength` count UTF-16 code units, like
+HTML `maxlength`. Pattern sources contain at most 200 code units and always
+match the whole value, case-sensitively, by Unicode code point. Do not add
+`^` or `$` anchors.
 
 Patterns support literals, escaped metacharacters, `.`, `\d \D \w \W \s \S`,
 character classes with ranges and negation, groups `(…)` and `(?:…)`,
@@ -270,26 +272,41 @@ ASCII digits and word characters; `\s` uses ECMAScript whitespace. A dot
 excludes line terminators. For example, `[A-Z]{2}-\d{4}` matches `AB-1234`.
 Backreferences, lookarounds, named groups, flags, lazy or possessive
 quantifiers, Unicode property escapes, and word boundary escapes are rejected
-with a schema reason.
+with a validation reason.
+Escape a literal slash as `\/`. Renderers must use the shared matcher and
+never put the raw source into `<input pattern>`: HTML uses different
+`v`-flag semantics.
 
 Cloud uses a bounded matcher without backtracking, including for nested
 repetition. Counted repetition bounds cannot exceed 100; patterns compiling to
-more than 2,000 states fail as "Pattern too complex". Matching visits the
-active states once per input code point, keeping submission work bounded.
+more than 400 states fail as "Pattern too complex". All form fields in a view
+together may compile to at most 1,000 states. A value has at most 200 code
+units, so a full view check takes at most 200 × 1,000 = 200,000 matching state
+steps. A deduplicated active set visits each state at most once per input
+position. Compiled patterns use a bounded cache of 256 sources. Cloud rejects
+excess forms and fields before parsing, then compiles patterns and checks
+initial values once during host validation; binding checks only shapes.
 
 Cloud keeps the issued view and checks a submission against it. The pure
 `checkFormValues` helper rejects unknown fields and checks required values,
 types, lengths, patterns, number bounds and steps, and choice membership.
-Missing or null optional values become `null`; submitted strings stay
-unchanged, with whitespace ignored only when checking required emptiness.
+Missing, null, empty-string, or whitespace-only optional values become `null`
+and skip pattern, minimum-length, and option checks. Required empty values
+return `required`. Other strings stay unchanged. Number steps are checked
+exactly against the numbers' shortest decimal representations, including
+exponent notation.
 An invalid submission returns stable field error codes: `required`, `type`,
 `pattern`, `too_short`, `too_long`, `too_small`, `too_large`, `step`, `option`,
-or `unknown_field`. An invalid payload object reports `type` under the form's
-`id`. `formInput` merges checked values with fixed `input`.
+or `unknown_field`. An invalid whole payload reports `type` under the reserved
+`$form` key, exported as `FORM_ERROR_KEY`. `formInput` merges checked values
+with fixed `input`.
 
-Submitting runs `then` as the person; an Action goes through its approval
-policy. This change defines the contract and pure checks. Submission handling
-and the chat and preview flows arrive in a following change.
+Submitting runs `then` as the person. Cloud applies the Action's approval
+policy: a form the person submits counts as consent for `ask: "sends"`
+because its content was visible; `cannot_undo` always asks. Anything Gustav
+starts goes through the full policy. This change defines the contract and
+pure checks. Submission handling and the chat and preview flows arrive in a
+following change.
 
 ## Approvals
 

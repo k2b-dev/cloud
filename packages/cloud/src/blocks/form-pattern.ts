@@ -11,9 +11,24 @@ type Fragment = { start: number; end: number };
 
 export type FormPattern = {
   readonly stateCount: number;
-  /** Whole-value, case-sensitive matching by Unicode code point, for at most 200 code points. */
-  test: (value: string) => boolean;
+  /** Whole-value, case-sensitive matching by Unicode code point, for at most 200 UTF-16 code units. */
+  readonly test: (value: string) => boolean;
 };
+/** 200 value code units × 1,000 states per view bounds matching to 200,000 state steps. */
+export const FORM_PATTERN_LIMITS = Object.freeze({ source: 200, states: 400, viewStates: 1_000, value: 200, cache: 256 });
+const patterns = new Map<string, FormPattern>();
+
+export function compileFormPattern(source: string): FormPattern {
+  const cached = patterns.get(source);
+  if (cached) return cached;
+  const pattern = Object.freeze(buildFormPattern(source));
+  if (patterns.size >= FORM_PATTERN_LIMITS.cache) {
+    const oldest = patterns.keys().next().value;
+    if (oldest !== undefined) patterns.delete(oldest);
+  }
+  patterns.set(source, pattern);
+  return pattern;
+}
 
 const digit = (point: string) => point >= "0" && point <= "9";
 const word = (point: string) => digit(point) || (point >= "a" && point <= "z") || (point >= "A" && point <= "Z") || point === "_";
@@ -29,13 +44,14 @@ const literalTest =
 const partTest = (part: ClassPart): CharacterTest => ("literal" in part ? literalTest(part.literal) : part.test);
 
 /** Throws a human-readable schema reason for unsupported syntax or an excessive compilation budget. */
-export function compileFormPattern(source: string): FormPattern {
-  if (source.length > 200) throw new Error("Pattern must contain at most 200 characters");
+function buildFormPattern(source: string): FormPattern {
+  if (source.length > FORM_PATTERN_LIMITS.source) throw new Error("Pattern must contain at most 200 characters");
   const points = Array.from(source);
   let position = 0;
   const fail = (reason: string): never => {
     throw new Error(reason);
   };
+  const slashError = "Escape a literal / as \\/; pattern delimiters and flags are not supported";
   const escape = (inClass: boolean): ClassPart => {
     const point = points[position++];
     switch (point) {
@@ -74,6 +90,7 @@ export function compileFormPattern(source: string): FormPattern {
     const part = (): ClassPart => {
       const point = points[position++];
       if (point === undefined) return fail("Unclosed character class");
+      if (point === "/") return fail(slashError);
       return point === "\\" ? escape(true) : { literal: point };
     };
     while (position < points.length && points[position] !== "]") {
@@ -115,6 +132,7 @@ export function compileFormPattern(source: string): FormPattern {
       return node;
     }
     if (point === "[") return characterClass();
+    if (point === "/") return fail(slashError);
     if (point === "\\") return { kind: "character", test: partTest(escape(false)) };
     if (point === ".") return { kind: "character", test: (value) => !"\n\r\u2028\u2029".includes(value) };
     if (point === "^" || point === "$") return fail("The pattern always matches the whole value; anchors are not supported");
@@ -156,22 +174,12 @@ export function compileFormPattern(source: string): FormPattern {
     }
     return nodes.length === 1 ? nodes[0]! : { kind: "alternation", nodes };
   };
-  // Sources carry no /delimiters/flags. Escape a slash when such a literal string is needed.
-  const delimiter = source.lastIndexOf("/");
-  const flags = Array.from(source.slice(delimiter + 1));
-  if (
-    source.startsWith("/") &&
-    delimiter > 0 &&
-    flags.length &&
-    flags.every((point) => (point >= "a" && point <= "z") || (point >= "A" && point <= "Z"))
-  )
-    return fail("Pattern delimiters and flags are not supported");
   const tree = expression();
   if (position !== points.length) return fail("Unexpected closing group");
 
   const states: State[] = [];
   const state = (): number => {
-    if (states.length >= 2_000) return fail("Pattern too complex: at most 2,000 states are allowed");
+    if (states.length >= FORM_PATTERN_LIMITS.states) return fail("Pattern too complex: at most 400 states are allowed");
     states.push({ epsilon: [], edges: [] });
     return states.length - 1;
   };
@@ -224,30 +232,35 @@ export function compileFormPattern(source: string): FormPattern {
     return { start, end };
   };
   const fragment = build(tree);
-  const closure = (seeds: Set<number>): Set<number> => {
-    const active = new Set<number>();
-    const pending = [...seeds];
-    while (pending.length) {
-      const index = pending.pop()!;
-      if (active.has(index)) continue;
-      active.add(index);
-      for (const to of states[index]!.epsilon) pending.push(to);
-    }
-    return active;
-  };
   return {
     stateCount: states.length,
     test(value) {
-      let active = closure(new Set([fragment.start]));
-      let length = 0;
+      if (value.length > FORM_PATTERN_LIMITS.value) return false;
+      let active = [fragment.start],
+        next: number[] = [];
+      let seen = new Uint8Array(states.length),
+        nextSeen = new Uint8Array(states.length);
+      seen[fragment.start] = 1;
+      // Mark before enqueueing. The lists double as reusable epsilon worklists, visiting each state once per position.
+      const add = (list: number[], marks: Uint8Array, index: number) => {
+        if (marks[index]) return;
+        marks[index] = 1;
+        list.push(index);
+      };
       for (const point of value) {
-        if (++length > 200) return false;
-        const next = new Set<number>();
-        for (const index of active) for (const edge of states[index]!.edges) if (edge.test(point)) next.add(edge.to);
-        if (!next.size) return false;
-        active = closure(next);
+        next.length = 0;
+        nextSeen.fill(0);
+        for (let i = 0; i < active.length; i++) {
+          const current = states[active[i]!]!;
+          for (const to of current.epsilon) add(active, seen, to);
+          for (const edge of current.edges) if (edge.test(point)) add(next, nextSeen, edge.to);
+        }
+        if (!next.length) return false;
+        [active, next] = [next, active];
+        [seen, nextSeen] = [nextSeen, seen];
       }
-      return active.has(fragment.end);
+      for (let i = 0; i < active.length; i++) for (const to of states[active[i]!]!.epsilon) add(active, seen, to);
+      return seen[fragment.end] === 1;
     },
   };
 }

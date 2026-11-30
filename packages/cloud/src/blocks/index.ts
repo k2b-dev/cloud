@@ -1,6 +1,6 @@
 export { bindView, blockDataAtPath } from "./bind";
 export { assertBlockData } from "./data";
-export { checkFormValues, type FormFieldError, type FormValues, type FormValuesCheck, formInput } from "./forms";
+export { checkFormValues, FORM_ERROR_KEY, type FormFieldError, type FormValues, type FormValuesCheck, formInput } from "./forms";
 export { blockReferenceKey, nameBlockReferences, untitledBlockReferences } from "./references";
 export {
   BLOCK_LIMITS,

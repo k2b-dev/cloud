@@ -3,8 +3,6 @@ import { z } from "zod";
 import { CODE_REQUEST_LIMITS } from "../code/request-limits";
 import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from "../contracts/capability-limits";
 import { CloudResourceReferenceSchema } from "../contracts/resource-reference";
-import { formPatternError } from "./form-pattern";
-import { formFieldError } from "./forms";
 
 /** Initial SSR rendering budget. The tree takes at most half of the response envelope. */
 export const BLOCK_LIMITS = Object.freeze({
@@ -85,15 +83,11 @@ export const ViewFormFieldSchema = z
     z.strictObject({
       ...formField,
       kind: z.literal("text"),
-      pattern: z
-        .string()
-        .max(200)
-        .superRefine((source, ctx) => {
-          const reason = formPatternError(source);
-          if (reason) ctx.addIssue({ code: "custom", message: reason });
-        })
-        .optional(),
+      /** Use the shared matcher. Never pass this raw to HTML input.pattern: its v-flag semantics differ. */
+      pattern: z.string().max(200).optional(),
+      /** String lengths count UTF-16 code units, as HTML maxlength does. */
       minLength: z.number().int().min(0).max(200).optional(),
+      /** UTF-16 code units, as HTML maxlength. */
       maxLength: z.number().int().min(0).max(200).optional(),
       placeholder: label.optional(),
       value: z.string().max(200).optional(),
@@ -101,12 +95,14 @@ export const ViewFormFieldSchema = z
     z.strictObject({
       ...formField,
       kind: z.literal("multiline"),
+      /** UTF-16 code units, as HTML maxlength. */
       maxLength: z.number().int().min(0).max(10_000).optional(),
       value: z.string().max(10_000).optional(),
     }),
     z.strictObject({
       ...formField,
       kind: z.literal("markdown"),
+      /** UTF-16 code units, as HTML maxlength. */
       maxLength: z.number().int().min(0).max(10_000).optional(),
       value: z.string().max(10_000).optional(),
     }),
@@ -137,10 +133,6 @@ export const ViewFormFieldSchema = z
       ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
     if (field.kind === "choice" && new Set(field.options.map((option) => option.value)).size !== field.options.length)
       ctx.addIssue({ code: "custom", path: ["options"], message: "Option values must be unique" });
-    if (field.value !== undefined) {
-      const error = formFieldError(field, field.value);
-      if (error) ctx.addIssue({ code: "custom", path: ["value"], message: error });
-    }
   });
 export type ViewFormField = z.infer<typeof ViewFormFieldSchema>;
 export const ViewFormSchema = z

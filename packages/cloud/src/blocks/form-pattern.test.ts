@@ -2,9 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { compileFormPattern, formPatternError } from "./form-pattern";
 
 describe("bounded form pattern grammar", () => {
+  test("rejects 401 compiled states and keeps a bounded compilation cache", () => {
+    expect(() => compileFormPattern("a{99}a{99}")).toThrow("Pattern too complex");
+    const source = "cache-value";
+    const first = compileFormPattern(source);
+    expect(compileFormPattern(source)).toBe(first);
+    for (let i = 0; i < 256; i++) compileFormPattern(`cache-${i}`);
+    expect(compileFormPattern(source)).not.toBe(first);
+  });
+  test("unescaped slashes explain the supported literal escape", () => {
+    expect(formPatternError("a/b")).toContain("\\/");
+  });
   test.each([
     ["", ""],
     ["ä😀", "ä😀"],
+    ["a\\/b", "a/b"],
+    ["[\\/]", "/"],
     ["\\(a\\+\\)\\[\\]\\.\\?\\*\\{\\}\\|\\^\\$\\\\", "(a+)[].?*{}|^$\\"],
     [".", "😀"],
     ["\\d\\D\\w\\W\\s\\S", "1ä_! x"],
@@ -35,11 +48,11 @@ describe("bounded form pattern grammar", () => {
     ["(?:a*)*", "aaa"],
     ["(a+)+", "aaa"],
     ["(){100}", ""],
-    [".{100}.{100}", "😀".repeat(200)],
+    [".{100}", "😀".repeat(100)],
   ])("matches supported construct %s", (source, value) => {
     const pattern = compileFormPattern(source);
     expect(pattern.test(value)).toBe(true);
-    expect(pattern.stateCount).toBeLessThanOrEqual(2_000);
+    expect(pattern.stateCount).toBeLessThanOrEqual(400);
   });
 
   test.each([
