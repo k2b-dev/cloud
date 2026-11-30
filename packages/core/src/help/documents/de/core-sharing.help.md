@@ -1,5 +1,6 @@
 ---
 id: core-sharing
+kind: reference
 title: Zugriff teilen
 icon: ti ti-lock-access
 description: Wer ein Objekt sehen, bearbeiten oder verwalten darf, und wie Dienstkonten von Code dazukommen.
@@ -21,7 +22,7 @@ Manche Apps bieten weitere Stufen an, etwa Mail mit „Nur zugewiesene ansehen�
 
 ## Personen, Gruppen und Agenten hinzufügen {icon="users"}
 
-Suche im Feld oben nach Name, E-Mail oder Gruppe. Die Stufe rechts im Feld wählst du vor dem Hinzufügen. Ein Agent ist ein Konto ohne Mensch, das eine Administratorin oder ein Administrator anlegt. Er bekommt nur, was du ihm hier gibst.
+Suche im Feld oben nach Name, E-Mail oder Gruppe. Die Stufe rechts im Feld wählst du vor dem Hinzufügen. Ein Agent ist ein Konto ohne Mensch, das die Administration anlegt. Er bekommt nur, was du ihm hier gibst.
 
 ## Dienstkonten von Code {icon="code"}
 
@@ -29,4 +30,4 @@ Code läuft als Dienstkonto seines Objekts, etwa „Code von Einkauf 2027“. Es
 
 ## Geerbter Zugriff {icon="corner-down-right"}
 
-Manche Objekte erben Zugriff von dem, worin sie liegen. Der Dialog zeigt diese Rechte unter „Geerbt von …“ nur zum Lesen. Ändern kannst du sie dort, wohin der Link führt.
+Manche Objekte erben Zugriff von dem, worin sie liegen. Der Dialog zeigt diesen Zugriff unter „Geerbt von …“ nur zum Lesen. Ändern kannst du ihn dort, wohin der Link führt.

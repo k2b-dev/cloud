@@ -1,5 +1,6 @@
 ---
 id: core-sharing
+kind: reference
 title: Share access
 icon: ti ti-lock-access
 description: Who may view, edit or manage an object, and how the service accounts of code are added.
@@ -21,7 +22,7 @@ Some apps offer further levels, such as Mail with "View assigned only". In a row
 
 ## Add people, groups and agents {icon="users"}
 
-Search the field at the top by name, e-mail or group. Choose the level beside the field before adding. An agent is an account without a person that an administrator creates. It gets only what you give it here.
+Search the field at the top by name, email or group. Choose the level beside the field before adding. An agent is an account without a person that an administrator creates. It gets only what you give it here.
 
 ## Service accounts of code {icon="code"}
 
@@ -29,4 +30,4 @@ Code runs as the service account of its object, such as "Code of Einkauf 2027". 
 
 ## Inherited access {icon="corner-down-right"}
 
-Some objects inherit access from what contains them. The dialog shows these rights under "Inherited from …" read-only. Change them where the link leads.
+Some objects inherit access from what contains them. The dialog shows this access under "Inherited from …" read-only. Change it where the link leads.
