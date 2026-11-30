@@ -361,13 +361,14 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
  * Apply a schema change in one transaction. The record of the change goes first and carries a recount of the
  * finalised values and conversions under the writer lock; after the change, the stored rows are counted against the
  * new rules. Either count aborts everything. A destructive change takes a backup first. `expectVersion` is the version
- * the caller saw: a change made in between fails with "changed".
+ * the caller saw: a change made in between fails with "changed". With `clearFailing`, values a type change cannot
+ * convert become empty instead of refusing the change; a required field still refuses through the new rules.
  */
 export async function applySchema(
   base: GridsBase,
   actor: Actor,
   requested: BaseSchema,
-  opts: { expectVersion: number; backupName: string },
+  opts: { expectVersion: number; backupName: string; clearFailing?: boolean },
 ): Promise<{ version: number; preview: SchemaPreview; backup: string | null }> {
   const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const current = parseSchema(JSON.parse(String(stored!.value)));
@@ -376,7 +377,8 @@ export async function applySchema(
   const plan = planSchemaChange(base.schema, requested);
   const preview = await previewSchema(base, requested);
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
-  if (preview.conversions.some((c) => c.failingCount > 0)) throw new GridsDbError("values cannot be converted", "conversion");
+  if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
+    throw new GridsDbError("values cannot be converted", "conversion");
   if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
   if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
   for (const t of plan.next.tables)
@@ -392,7 +394,9 @@ export async function applySchema(
   const finalised = finalisedTouches(base.schema, plan)
     .map((x) => x.sql)
     .join(" + ");
-  const failed = plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
+  const failed = opts.clearFailing
+    ? ""
+    : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
   const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
   const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
   await base.store.transaction([

@@ -37,7 +37,8 @@ export type V2SchemaVersion = {
   backup: boolean;
 };
 
-export type FieldsChange = { version: number; fields: UiField[] };
+/** `clearFailing`: values a type change cannot convert become empty (the dialog's "leeren"). */
+export type FieldsChange = { version: number; fields: UiField[]; clearFailing?: boolean };
 export type FieldsPreview = { issues: MapIssue[]; preview: SchemaPreview | null };
 
 /** Versions shown per table; the history in the base is longer. */
@@ -140,7 +141,13 @@ export const previewFields = async (
 };
 
 /** One schema change of the whole base; Manage is required. A destructive change takes the base's backup first. */
-async function change(baseId: string, caller: BaseCaller, version: number, next: (schema: BaseSchema) => Result<BaseSchema>) {
+async function change(
+  baseId: string,
+  caller: BaseCaller,
+  version: number,
+  next: (schema: BaseSchema) => Result<BaseSchema>,
+  opts: { clearFailing?: boolean } = {},
+) {
   const opened = await openBase(baseId, caller, "admin");
   if (!opened.ok) return opened;
   const base = opened.data;
@@ -148,7 +155,11 @@ async function change(baseId: string, caller: BaseCaller, version: number, next:
   const schema = next(base.schema);
   if (!schema.ok) return schema;
   try {
-    await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
+    await applySchema(base, engineActor(caller), schema.data, {
+      expectVersion: version,
+      backupName: `v${version + 1}`,
+      clearFailing: opts.clearFailing,
+    });
     return ok(base);
   } catch (error) {
     return refused(error);
@@ -162,12 +173,18 @@ export const changeFields = async (
   input: FieldsChange,
   caller: BaseCaller,
 ): Promise<Result<V2TableConfig>> => {
-  const changed = await change(baseId, caller, input.version, (schema) => {
-    const mapped = withTableFields(schema, table, input.fields);
-    if (mapped.ok) return ok(mapped.schema);
-    const first = mapped.issues[0]!;
-    return first.code === "table" && !first.field ? fail(err.notFound("Table")) : fail(err.badInput(first.message));
-  });
+  const changed = await change(
+    baseId,
+    caller,
+    input.version,
+    (schema) => {
+      const mapped = withTableFields(schema, table, input.fields);
+      if (mapped.ok) return ok(mapped.schema);
+      const first = mapped.issues[0]!;
+      return first.code === "table" && !first.field ? fail(err.notFound("Table")) : fail(err.badInput(first.message));
+    },
+    { clearFailing: input.clearFailing },
+  );
   if (!changed.ok) return changed;
   return ok(await config(changed.data, tableOf(changed.data, table)!));
 };

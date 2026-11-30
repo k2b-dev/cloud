@@ -117,6 +117,18 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("orders", 1))!.note).toBe(1200);
     });
 
+    test("values that do not convert refuse the change, or become empty when the person says so", async () => {
+      const { base, mia } = await seeded();
+      const id = await base.insert(anna, "orders", { customer_id: mia, note: "zwölf" });
+      const retyped = withFields(orders, [orders.fields[0]!, { name: "note", type: "decimal", scale: 2 }]);
+      const next = withTables(base.schema.version, customers, retyped);
+      expect((await previewSchema(base, next)).conversions[0]).toMatchObject({ convertible: 1, failingCount: 1 });
+      expect(await code(apply(base, next))).toBe("conversion");
+      await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: "pre", clearFailing: true });
+      expect((await base.get("orders", 1))!.note).toBe(1200);
+      expect((await base.get("orders", id))!.note).toBeNull();
+    });
+
     test("computed fields added to stored records get their values; on finalised records they are refused", async () => {
       const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
       const customer = await base.insert(anna, "customer", { name: "Mia" });
