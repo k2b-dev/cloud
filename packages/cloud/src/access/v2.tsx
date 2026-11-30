@@ -13,8 +13,8 @@ export {
   PrincipalPickerV2 as PrincipalPicker,
   type PrincipalPickerV2Props as PrincipalPickerProps,
 } from "./PrincipalPickerV2";
-export type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
-export { ResourceApiKeysV2 as ResourceApiKeys } from "./ResourceApiKeysV2";
+export type { ResourceApiKey, ResourceApiKeyPermissionOption } from "./ResourceApiKeys";
+export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as ResourceApiKeysProps } from "./ResourceApiKeysV2";
 
 /**
  * Opens the access dialog for a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`); resolves `true` when changes

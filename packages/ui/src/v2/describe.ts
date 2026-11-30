@@ -30,6 +30,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Board",
+    "Board.Tile",
     "Section",
     "Group",
     "List",
@@ -38,11 +40,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Row",
     "Table",
     "Facts",
+    "Preview",
     "Notice",
     "Prose",
     "Canvas",
     "Field.Row",
     "Field",
+    "Setting",
     "Disclosure",
     "Toast",
     "Empty",
@@ -63,6 +67,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
     "k2-band": "Band",
+    "k2-board-body": "Board.Tile",
   };
   // An island of @k2b/ssr (`<solid-island>`, `<solid-client>`) is a wrapper of `display: contents` with no meaning of
   // its own, and v2.css looks through it: so does the outline. Parents, children and siblings skip it.
@@ -158,6 +163,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `[${element.querySelector("[data-name]")?.getAttribute("data-name") ?? "mark"}${kind ? ` ${kind}` : ""}${element.hasAttribute("data-image") ? " picture" : ""}]`;
     }
     if (name === "Spark") return `spark ${quote(element.getAttribute("aria-label"))}`;
+    if (name === "Preview")
+      return `Preview ${quote(element.getAttribute("aria-label"))}${element.hasAttribute("data-image") ? " picture" : ""}`;
+    if (name === "Nav.Quota") return `quota ${quote(element.getAttribute("aria-label"))}: ${element.getAttribute("aria-valuetext") ?? ""}`;
     if (name === "Icon") return element.getAttribute("aria-label") ? `icon ${quote(element.getAttribute("aria-label"))}` : "";
     if (name === "Text") {
       const type = element.getAttribute("data-type");
@@ -365,6 +373,17 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const variant = element.getAttribute("data-variant");
         return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
       }
+      case "Board": {
+        const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
+        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
+      }
+      case "Board.Tile": {
+        const title = element.querySelector(".k2-board-title")?.textContent;
+        const source = element.querySelector(".k2-board-source")?.textContent;
+        const link = element.querySelector(".k2-board-go")?.getAttribute("href");
+        return `Board.Tile ${quote(title)} ${element.getAttribute("data-size")}${source ? ` · ${clip(source, 30)}` : ""}${link ? ` → ${link}` : ""}`;
+      }
       case "Section":
       case "Group": {
         const head = kid(element, name === "Section" ? ".k2-sh" : ".k2-gh");
@@ -395,7 +414,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
               : "";
         const state = flags(element, ["unread", "current", "selected", "yours", "strong"]);
         const opens = element.tagName === "A" ? " opens link" : element.tagName === "BUTTON" ? " opens" : "";
-        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks").flatMap(words);
+        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks, .k2-row-states").flatMap(words);
         const level = element.getAttribute("data-level");
         return `Row${level ? ` L${level}` : ""}${leadWord} ${lineTexts.join(" / ")}${meta ? ` (${clip(meta, 20)})` : ""}${time ? ` · ${clip(time, 20)}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${opens}${tail.length ? ` ${tail.join(" ")}` : ""}`;
       }
@@ -454,11 +473,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           : (element as HTMLElement).style?.getPropertyValue?.("--k2-canvas-h");
         return `Canvas ${quote(label)}${height ? ` ${height}` : ""} (free drawing, not measured)`;
       }
-      case "Field": {
+      case "Field":
+      case "Setting": {
         const fieldLabel = kid(element, ".k2-field-label")?.childNodes[0]?.textContent;
         const message = kid(element, ".k2-field-message");
+        const was = kid(element, ".k2-field-was")?.textContent;
         const control = words(element).join(" ");
-        return `Field ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}`;
+        return `${name} ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}${was ? ` (${was})` : ""}`;
       }
       case "Field.Row":
         return "Field.Row";

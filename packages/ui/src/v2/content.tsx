@@ -224,6 +224,8 @@ export type Fact = {
    * mid-word, and one click selects all of it for copying.
    */
   mono?: boolean;
+  /** A person's own words, such as a customer's wish: a quote with a quiet line at its start. */
+  quote?: boolean;
 };
 
 export type FactsProps = {
@@ -231,6 +233,12 @@ export type FactsProps = {
   items: readonly Fact[];
   /** All facts on one line, labels quiet before their values. */
   inline?: boolean;
+  /**
+   * One label column for every `Facts` of a record (116 px, 104 px on the phone; a longer label wraps), so the values
+   * of several sections stand on one edge, such as "Angaben" and "Eingaben". Without it the column takes its longest
+   * label.
+   */
+  fixedLabels?: boolean;
   /** At the end of the inline line, such as "Print". */
   end?: JSX.Element;
   /**
@@ -250,13 +258,19 @@ export type FactsProps = {
 export const Facts = (props: FactsProps) => {
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
-    <dl class="k2-facts" data-k2-part={part} data-inline={props.inline ? "" : undefined} aria-busy={props.loading ? "true" : undefined}>
+    <dl
+      class="k2-facts"
+      data-k2-part={part}
+      data-inline={props.inline ? "" : undefined}
+      data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      aria-busy={props.loading ? "true" : undefined}
+    >
       <For each={props.items}>
         {(item) => (
           <div class="k2-fact-pair">
             <dt>{item.label}</dt>
             <dd>
-              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined}>
+              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
                 <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
                   {item.value}
                 </Show>
@@ -299,6 +313,12 @@ export type ListProps = {
    * app inside another app; the app of the page by default.
    */
   color?: string;
+  /**
+   * Rows at levels (`Row level`) drawn as a tree, such as a note's headings: a thin line per ancestor level beside the
+   * rows of its subtree and a short elbow into each row; a line ends at the elbow of the last row of its subtree.
+   * Drawing only: the order of the Tab key and what assistive technology hears (`aria-level`) stay as they are.
+   */
+  treeLines?: boolean;
 };
 
 /**
@@ -374,6 +394,7 @@ export const List = (props: ListProps) => {
       class="k2-list"
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
+      data-tree-lines={props.treeLines ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role="list"
       aria-label={props.label}
@@ -396,12 +417,24 @@ export type RowProps = {
   /** The lead: a quiet symbol for what the row is … */
   icon?: string;
   /**
+   * … in the data colour of what it belongs to, such as a date of a place in that place's green: the symbol alone,
+   * without the tile of a `mark`, at least 3:1 to the surface in light and dark. Without it the symbol stays quiet.
+   */
+  iconColor?: string;
+  /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
-   * its colour, or its picture; 24 px in a row of one line, 32 px in a row of two or three …
+   * its colour, or its picture; 24 px, and 32 px in a list that shows pictures of its things (a mark with `image` or
+   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
    */
   mark?: MarkProps;
-  /** … or a person. */
+  /** … or a person … */
   avatar?: Person;
+  /**
+   * … or the state of what the row stands for, as a dot, such as a run that failed (`bad`), waits (`warn`), went
+   * well (`ok`) or runs now (`app`): for rows of runs and jobs, where a tile would say less. Its `label` names it
+   * for assistive technology ("Fehlgeschlagen"); where the word should show too, put it in the row's words.
+   */
+  state?: { status: Status | "app"; label: string };
   /**
    * A small symbol on the lead's bottom right, such as a pin on a pinned chat's face, in place of a mark beside the
    * name; its label names it for assistive technology and as its hint.
@@ -444,6 +477,12 @@ export type RowProps = {
   time?: JSX.Element;
   /** Bottom right on the third line: chips, icons, people. */
   marks?: JSX.Element;
+  /**
+   * States that belong to the entry and must be read whole, such as the checks of a domain: `Chip`s with colour,
+   * symbol and word under the row's lines, on the text edge of its title. They wrap to further lines instead of being
+   * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
+   */
+  states?: JSX.Element;
   /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
   action?: Action;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
@@ -517,6 +556,7 @@ export const Row = (props: RowProps) => {
   const time = resolveChildren(() => props.time);
   const end = resolveChildren(() => props.end);
   const marks = resolveChildren(() => props.marks);
+  const states = resolveChildren(() => props.states);
   const title = createUniqueId();
   // Shift held on the click that changes the box (read on the lead before the box changes)
   let shift = false;
@@ -597,6 +637,7 @@ export const Row = (props: RowProps) => {
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? "" : undefined}
+      data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
     >
@@ -630,33 +671,42 @@ export const Row = (props: RowProps) => {
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
+        data-color={props.icon && props.iconColor ? "" : undefined}
+        style={props.icon ? custom({ "--k2-c": props.iconColor }) : undefined}
         onClick={(event) => {
           shift = event.shiftKey;
         }}
       >
         <Show
-          when={props.avatar}
+          when={props.state}
           fallback={
             <Show
-              when={props.mark}
+              when={props.avatar}
               fallback={
                 <Show
-                  when={props.icon}
+                  when={props.mark}
                   fallback={
-                    <Show when={props.unread}>
-                      <Dot status="ok" />
+                    <Show
+                      when={props.icon}
+                      fallback={
+                        <Show when={props.unread}>
+                          <Dot status="ok" />
+                        </Show>
+                      }
+                    >
+                      {(name) => <Icon name={name()} />}
                     </Show>
                   }
                 >
-                  {(name) => <Icon name={name()} />}
+                  {(mark) => <Mark {...mark()} />}
                 </Show>
               }
             >
-              {(mark) => <Mark {...mark()} />}
+              {(person) => <Avatar {...person()} />}
             </Show>
           }
         >
-          {(person) => <Avatar {...person()} />}
+          {(state) => <Dot status={state().status} label={state().label} />}
         </Show>
         <Show when={props.badge}>
           {(badge) => (
@@ -703,6 +753,9 @@ export const Row = (props: RowProps) => {
       <Show when={marks() !== undefined}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
+      <Show when={states() !== undefined}>
+        <span class="k2-row-states">{states()}</span>
+      </Show>
     </div>
   );
 };
@@ -723,12 +776,25 @@ export type Column<T> = {
   /** Numbers and amounts stand at the end. */
   align?: "start" | "end";
   /**
+   * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every
+   * mark of the table), rule: each thing its mark.
+   */
+  mark?: (row: T) => MarkProps;
+  /** The cell leads with a person, such as the owner; the name in the cell names the avatar. A row without one leads with nothing. */
+  avatar?: (row: T) => Person | undefined;
+  /**
    * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
    * column is exactly that wide; cut text never widens it.
    */
   width?: ColumnWidth;
   /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
   wrap?: boolean;
+  /**
+   * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
+   * at the end; without it the last column takes the rest. Its `width` (or nothing) is its least: where the table has
+   * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
+   */
+  rest?: boolean;
   /** Drops away on the phone (rule 7: columns drop, they do not shrink). */
   drop?: boolean;
   /**
@@ -941,8 +1007,11 @@ export const Table = <T,>(props: TableProps<T>) => {
   /** The width of column `index` when it can be dragged, else nothing. */
   const dragWidth = (index: number) => {
     const width = props.columns[index]?.width;
-    return draggable(width) ? width : undefined;
+    // the column that takes the rest of the row has no width of its own to drag
+    return draggable(width) && index !== restIndex() ? width : undefined;
   };
+  // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
+  const restIndex = () => props.columns.findIndex((column) => column.rest);
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -1282,7 +1351,8 @@ export const Table = <T,>(props: TableProps<T>) => {
   // `min` of the others. Where the other columns take more, the table grows and scrolls sideways, so the growing column
   // never stands at 0 px with its words gone (break-ui of #4291 with #4210).
   const restFloor = () => {
-    if (!sized() || grid()) return undefined;
+    // a column marked `rest` sets the table's least itself (see `least`)
+    if (!sized() || grid() || restIndex() >= 0) return undefined;
     const last = props.columns.at(-1);
     const others = props.columns.slice(0, -1);
     // a fixed column's least is its fixed width (#4227)
@@ -1293,11 +1363,27 @@ export const Table = <T,>(props: TableProps<T>) => {
     return others.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), floor);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
+  // with a column that takes the rest: every width together (the rest's own as its least) is the table's least
+  const least = () =>
+    restIndex() < 0 ? undefined : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), props.select ? 44 : 0)}px`;
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (props.select ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
-  const cell = (column: Column<T>, value: CellValue, target?: OpenTarget, inTree = false) => {
+  const cell = (column: Column<T>, value: CellValue, target?: OpenTarget, row?: T, inTree = false) => {
+    const lines = cellLines(column, value, target, inTree);
+    // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
+    const mark = row !== undefined ? column.mark?.(row) : undefined;
+    const person = row !== undefined ? column.avatar?.(row) : undefined;
+    if (!mark && !person) return lines;
+    return (
+      <span class="k2-cell-lead">
+        {mark ? <Mark {...mark} /> : person ? <Avatar {...person} decorative /> : null}
+        <span class="k2-cell-lines">{lines}</span>
+      </span>
+    );
+  };
+  const cellLines = (column: Column<T>, value: CellValue, target?: OpenTarget, inTree = false) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: JSX.Element, second = false) => (
       <span class="k2-cell-line" data-wrap={!second && column.wrap ? "" : undefined} data-second={second ? "" : undefined}>
@@ -1336,7 +1422,13 @@ export const Table = <T,>(props: TableProps<T>) => {
           data-lines={lines()}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
-          style={custom({ "--k2-table-min": restFloor() === undefined ? undefined : `${restFloor()}px` })}
+          // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
+          data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
+          data-rest={least() ? "" : undefined}
+          style={custom({
+            "--k2-table-least": least(),
+            "--k2-table-min": restFloor() === undefined ? undefined : `${restFloor()}px`,
+          })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           role={props.tree ? "treegrid" : undefined}
@@ -1347,9 +1439,20 @@ export const Table = <T,>(props: TableProps<T>) => {
               <Show when={props.select}>
                 <col style={{ width: "44px" }} />
               </Show>
-              {/* every column is its default wide; in a small table the last one takes the rest of the row */}
+              {/* every column is its default wide; the one marked `rest` takes the rest of the row, else the last one of a
+                  small table */}
               <For each={props.columns}>
-                {(column, index) => <col style={grid() || index() < props.columns.length - 1 ? sizeOf(columnWidth(index())) : undefined} />}
+                {(column, index) => (
+                  <col
+                    style={
+                      index() === restIndex()
+                        ? undefined
+                        : grid() || restIndex() >= 0 || index() < props.columns.length - 1
+                          ? sizeOf(columnWidth(index()))
+                          : undefined
+                    }
+                  />
+                )}
               </For>
             </colgroup>
           </Show>
@@ -1585,7 +1688,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                   </span>
                                 )}
                               </Show>
-                              {cell(column, cellsOf(item)[columnIndex()]!, columnIndex() === 0 ? target() : undefined, inTree)}
+                              {cell(column, cellsOf(item)[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
                             </td>
                           )}
                         </For>

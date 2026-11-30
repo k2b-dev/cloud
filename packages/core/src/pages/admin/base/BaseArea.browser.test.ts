@@ -70,8 +70,8 @@ test("the purpose stands apart from the head and the first section; logo and fav
   const pictures = page.locator('main [data-k2-part="Field"]').filter({ has: page.locator('[data-k2-part="ImageInput"]') });
   expect(await pictures.count()).toBe(2);
   for (const field of await pictures.all()) {
-    expect(await field.locator(".k2-image-preview").isVisible()).toBe(true);
-    expect(await field.getByRole("button", { name: "Choose image" }).isVisible()).toBe(true);
+    await field.locator(".k2-image-preview").waitFor({ state: "visible" });
+    await field.getByRole("button", { name: "Choose image" }).waitFor({ state: "visible" });
     expect(await field.innerText()).toContain("Default: the Cloud logo.");
   }
 });
@@ -126,11 +126,11 @@ test("a reset goes back to the default only on save, Discard drops it, and a rem
   const name = page.locator('main [data-k2-part="Field"]').first();
   await name.getByRole("button", { name: "Reset to default", exact: true }).click();
   expect(await nameField().isDisabled()).toBe(true);
-  expect(await page.getByText("Goes back to the default when you save.").isVisible()).toBe(true);
+  await page.getByText("Goes back to the default when you save.").waitFor({ state: "visible" });
   // A staged reset keeps every field where it was.
   await settled(page);
   expect(await thirdTop()).toBe(before);
-  expect(await name.getByRole("button", { name: "Undo", exact: true }).isVisible()).toBe(true);
+  await name.getByRole("button", { name: "Undo", exact: true }).waitFor({ state: "visible" });
   await button("Discard").click();
   expect(await nameField().isDisabled()).toBe(false);
   expect(await button("Save").isDisabled()).toBe(true);
@@ -151,7 +151,7 @@ test("a reset goes back to the default only on save, Discard drops it, and a rem
 test("an unreadable value is replaced only after the person confirms it", async () => {
   await goto("/admin/base?state=unreadable");
   const notice = page.locator('[data-k2-part="Notice"]', { hasText: "Time zone: The stored value cannot be read." });
-  expect(await notice.isVisible()).toBe(true);
+  await notice.waitFor({ state: "visible" });
   expect(await page.getByRole("textbox", { name: /^Time zone/ }).isDisabled()).toBe(true);
   expect(await button("Save").isDisabled()).toBe(true);
   await page.getByRole("checkbox", { name: "Replace stored value: Time zone" }).check();
@@ -171,7 +171,7 @@ test("a refused save keeps the draft and names the field; secrets stay empty unt
   await page.getByText("The name could not be saved.").waitFor();
   expect(await nameField().inputValue()).toBe("Andere");
   expect(await nameField().getAttribute("aria-invalid")).toBe("true");
-  expect(await page.locator('[data-k2-part="Notice"]', { hasText: "Not saved." }).isVisible()).toBe(true);
+  await page.locator('[data-k2-part="Notice"]', { hasText: "Not saved." }).waitFor({ state: "visible" });
   // The refused save can be tried again without changing anything.
   expect(await button("Save").isDisabled()).toBe(false);
 
@@ -198,7 +198,7 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   expect(await failed.innerText()).toContain("Gotenberg did not answer within 10 s");
 
   await goto("/admin/base?state=legacy");
-  expect(await page.getByRole("table", { name: "Legacy settings" }).getByText("mail.old_relay_host").isVisible()).toBe(true);
+  await page.getByRole("table", { name: "Legacy settings" }).getByText("mail.old_relay_host").waitFor({ state: "visible" });
   await button("Clean up").click();
   const question = page.getByRole("alertdialog");
   await question.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -207,7 +207,7 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   await page.getByRole("alertdialog").getByRole("button", { name: "Clean up", exact: true }).click();
   await page.getByText("2 legacy settings deleted.").waitFor();
   expect(fixture.legacyDeletes()).toBe(1);
-  expect(await page.getByText("No legacy settings found.").isVisible()).toBe(true);
+  await page.getByText("No legacy settings found.").waitFor({ state: "visible" });
 
   await button("Clear cache").click();
   await page.getByText("Cache cleared", { exact: true }).waitFor();

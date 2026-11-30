@@ -292,30 +292,6 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   };
 };
 
-export type NotebookOverviewStats = {
-  notebookId: string;
-  noteCount: number;
-  lastNoteAt: string | null;
-};
-
-/** Per-notebook counts for the overview sidebar; one query for the listed notebooks. */
-export const overviewStats = async (params: { notebookIds: string[] }): Promise<NotebookOverviewStats[]> => {
-  if (params.notebookIds.length === 0) return [];
-  const rows = await sql<{ id: string; note_count: number; last_note_at: Date | null }[]>`
-    SELECT
-      n.id,
-      (SELECT COUNT(*)::int FROM notebooks.notes nt WHERE nt.notebook_id = n.id) AS note_count,
-      (SELECT nt.updated_at FROM notebooks.notes nt WHERE nt.notebook_id = n.id ORDER BY nt.updated_at DESC, nt.id LIMIT 1) AS last_note_at
-    FROM notebooks.notebooks n
-    WHERE n.id = ANY(${toPgUuidArray(params.notebookIds)}::uuid[])
-  `;
-  return rows.map((row) => ({
-    notebookId: row.id,
-    noteCount: row.note_count,
-    lastNoteAt: row.last_note_at?.toISOString() ?? null,
-  }));
-};
-
 /** Existing list contract without the capability-only permission projection. */
 export const list = async (params: ListNotebooksParams): Promise<{ items: Notebook[]; total: number }> => {
   const result = await listWithPermission(params);
@@ -325,15 +301,42 @@ export const list = async (params: ListNotebooksParams): Promise<{ items: Notebo
   };
 };
 
+/** The days the administration looks back on a notebook's activity: the last is today. */
+export const ADMIN_ACTIVITY_DAYS = 30;
+
+/** The calendar days of the administration's window in `timeZone`, counted back from `now`; the last is today. */
+type ActivityWindow = { timeZone: string; now?: Date };
+
 /**
- * List all notebooks for admin pages with a permission-entry count.
+ * The administration's views beside all notebooks: those nobody can reach (`noaccess`: no access entry) and those
+ * without a change in the window (`quiet`: no activity since its first day, as `adminSummary` counts `active`).
  */
-export const listAdmin = async (params: {
-  search?: string;
-  pagination: { limit: number; offset: number };
-}): Promise<{ items: NotebookAdminListItem[]; total: number }> => {
+export type NotebookAdminView = "noaccess" | "quiet";
+
+/**
+ * List all notebooks for admin pages with a permission-entry count, all of them or one view (see
+ * `NotebookAdminView`). Two statements: the page and its count, both filtered alike.
+ */
+export const listAdmin = async (
+  params: {
+    search?: string;
+    view?: NotebookAdminView;
+    pagination: { limit: number; offset: number };
+  } & ActivityWindow,
+): Promise<{ items: NotebookAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const view = params.view ?? null;
+  const now = params.now ?? new Date();
+  // the first moment of the window's first day in the reader's time zone, as `adminSummary` reads its window
+  const since = sql`(((${now}::timestamptz AT TIME ZONE ${params.timeZone})::date - ${ADMIN_ACTIVITY_DAYS - 1}::int)::timestamp AT TIME ZONE ${params.timeZone})`;
+  const inView = sql`(
+    ${view}::text IS NULL
+    OR (${view}::text = 'noaccess' AND NOT EXISTS (SELECT 1 FROM notebooks.notebook_access va WHERE va.notebook_id = n.id))
+    OR (${view}::text = 'quiet' AND NOT EXISTS (
+      SELECT 1 FROM notebooks.activity_events ve WHERE ve.notebook_id = n.id AND ve.last_occurred_at >= ${since}
+    ))
+  )`;
 
   const rows = await sql<DbNotebookAdmin[]>`
     SELECT
@@ -358,6 +361,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(n.name) LIKE ${pattern}
     )
+      AND ${inView}
     GROUP BY n.id, n.short_id, n.name, n.description, n.icon, n.homepage_note_id, h.short_id,
              n.default_presentation_mode, n.default_note_title_template, n.note_delete_permission, n.created_by, n.created_at, n.updated_at
     ORDER BY LOWER(n.name) ASC, n.created_at ASC
@@ -372,6 +376,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(n.name) LIKE ${pattern}
     )
+      AND ${inView}
   `;
 
   return {
@@ -380,40 +385,207 @@ export const listAdmin = async (params: {
   };
 };
 
+export type NotebookAdminSummary = {
+  total: number;
+  /** Notebooks nobody can reach: no access entry. */
+  orphaned: number;
+  totalPermissions: number;
+  /** Notebooks with any activity in the window; the rest are the quiet view. */
+  active: number;
+};
+
 /**
  * Aggregated admin stats — single SQL roundtrip. Filtered by `search` so the
  * numbers match what the admin sees in the table. Counted in the DB, NOT in
- * the page-bound items array (which only sees the visible page).
+ * the page-bound items array (which only sees the visible page). The activity
+ * part is bounded by the matching notebooks times the days of the window.
  */
-export const adminSummary = async (params: {
-  search?: string;
-}): Promise<{
-  total: number;
-  orphaned: number;
-  totalPermissions: number;
-}> => {
+export const adminSummary = async (params: { search?: string } & ActivityWindow): Promise<NotebookAdminSummary> => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
-
-  const [row] = await sql<{ total: number; orphaned: number; total_permissions: number }[]>`
-    WITH filtered AS (
-      SELECT n.id, COUNT(na.access_id)::int AS permission_count
+  const now = params.now ?? new Date();
+  const last = ADMIN_ACTIVITY_DAYS - 1;
+  const [row] = await sql<
+    {
+      total: number;
+      orphaned: number;
+      total_permissions: number;
+      active: number;
+    }[]
+  >`
+    WITH bounds AS (
+      SELECT (${now}::timestamptz AT TIME ZONE ${params.timeZone})::date AS today
+    ), filtered AS (
+      SELECT n.id, n.name, COUNT(na.access_id)::int AS permission_count
       FROM notebooks.notebooks n
       LEFT JOIN notebooks.notebook_access na ON na.notebook_id = n.id
       WHERE (${pattern}::text IS NULL OR LOWER(n.name) LIKE ${pattern})
       GROUP BY n.id
+    ), active_days AS (
+      SELECT DISTINCT f.id AS notebook_id, bounds.today - (e.last_occurred_at AT TIME ZONE ${params.timeZone})::date AS ago
+      FROM filtered f
+      CROSS JOIN bounds
+      JOIN notebooks.activity_events e
+        ON e.notebook_id = f.id
+        AND e.last_occurred_at >= ((bounds.today - ${last}::int)::timestamp AT TIME ZONE ${params.timeZone})
+      WHERE bounds.today - (e.last_occurred_at AT TIME ZONE ${params.timeZone})::date BETWEEN 0 AND ${last}::int
     )
     SELECT
-      COUNT(*)::int                                             AS total,
-      COUNT(*) FILTER (WHERE permission_count = 0)::int         AS orphaned,
-      COALESCE(SUM(permission_count), 0)::int                   AS total_permissions
-    FROM filtered
+      (SELECT COUNT(*)::int FROM filtered) AS total,
+      (SELECT COUNT(*)::int FROM filtered WHERE permission_count = 0) AS orphaned,
+      (SELECT COALESCE(SUM(permission_count), 0)::int FROM filtered) AS total_permissions,
+      (SELECT COUNT(DISTINCT notebook_id)::int FROM active_days) AS active
   `;
   return {
     total: row?.total ?? 0,
     orphaned: row?.orphaned ?? 0,
     totalPermissions: row?.total_permissions ?? 0,
+    active: row?.active ?? 0,
   };
+};
+
+/** Who an access entry names, as the administration shows it in a stack: a person, a group, an account, everyone. */
+export type NotebookAdminPrincipal = {
+  kind: "user" | "group" | "service_account" | "authenticated";
+  id: string | null;
+  name: string;
+  avatarHash: string | null;
+};
+
+/** How many of a notebook's access entries a row shows; its count says how many there are in all. */
+const ADMIN_STACK = 3;
+
+export type NotebookAdminActivity = {
+  notebookId: string;
+  noteCount: number;
+  /** When anything last happened in the notebook, at any time. */
+  lastActivityAt: string | null;
+  /** The changes on each day of the administration's window, oldest first; the last is today. */
+  changesPerDay: number[];
+  /** The first who have access: people first, then groups and accounts, each by name. */
+  access: NotebookAdminPrincipal[];
+};
+
+type DbAdminPrincipal = { kind: NotebookAdminPrincipal["kind"]; id: string | null; name: string; avatar_hash: string | null };
+
+/**
+ * The size, the recent activity and the first who have access of the notebooks on one page of the administration:
+ * one statement for the page, bounded by the page's notebooks times the days of the window (and three entries each).
+ */
+export const adminActivity = async (params: { notebookIds: string[] } & ActivityWindow): Promise<NotebookAdminActivity[]> => {
+  if (params.notebookIds.length === 0) return [];
+  const now = params.now ?? new Date();
+  const last = ADMIN_ACTIVITY_DAYS - 1;
+  const rows = await sql<
+    { id: string; note_count: number; last_activity_at: Date | null; changes_per_day: number[]; access: DbAdminPrincipal[] | string }[]
+  >`
+    WITH bounds AS (
+      SELECT (${now}::timestamptz AT TIME ZONE ${params.timeZone})::date AS today
+    )
+    SELECT
+      n.id,
+      (SELECT COUNT(*)::int FROM notebooks.notes nt WHERE nt.notebook_id = n.id) AS note_count,
+      (
+        SELECT e.last_occurred_at FROM notebooks.activity_events e
+        WHERE e.notebook_id = n.id
+        ORDER BY e.last_occurred_at DESC, e.id DESC
+        LIMIT 1
+      ) AS last_activity_at,
+      ARRAY(
+        SELECT COALESCE(SUM(e.occurrence_count), 0)::int
+        FROM generate_series(${last}::int, 0, -1) AS day(ago)
+        LEFT JOIN notebooks.activity_events e
+          ON e.notebook_id = n.id
+          AND e.last_occurred_at >= ((bounds.today - ${last}::int)::timestamp AT TIME ZONE ${params.timeZone})
+          AND bounds.today - (e.last_occurred_at AT TIME ZONE ${params.timeZone})::date = day.ago
+        GROUP BY day.ago
+        ORDER BY day.ago DESC
+      ) AS changes_per_day,
+      COALESCE((
+        SELECT json_agg(json_build_object('kind', p.kind, 'id', p.id, 'name', p.name, 'avatar_hash', p.avatar_hash) ORDER BY p.rank, LOWER(p.name))
+        FROM (
+          SELECT
+            CASE WHEN a.user_id IS NOT NULL THEN 'user' WHEN a.group_id IS NOT NULL THEN 'group'
+              WHEN a.service_account_id IS NOT NULL THEN 'service_account' ELSE 'authenticated' END AS kind,
+            COALESCE(a.user_id, a.group_id, a.service_account_id) AS id,
+            COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, '') AS name,
+            u.avatar_hash,
+            CASE WHEN a.user_id IS NOT NULL THEN 0 WHEN a.group_id IS NOT NULL THEN 1 ELSE 2 END AS rank
+          FROM notebooks.notebook_access na
+          JOIN auth.access a ON a.id = na.access_id
+          LEFT JOIN auth.users u ON u.id = a.user_id
+          LEFT JOIN auth.groups g ON g.id = a.group_id
+          LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          WHERE na.notebook_id = n.id AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only)
+          ORDER BY rank, LOWER(COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, ''))
+          LIMIT ${ADMIN_STACK}
+        ) p
+      ), '[]'::json) AS access
+    FROM notebooks.notebooks n
+    CROSS JOIN bounds
+    WHERE n.id = ANY(${toPgUuidArray(params.notebookIds)}::uuid[])
+  `;
+  return rows.map((row) => ({
+    notebookId: row.id,
+    noteCount: row.note_count,
+    lastActivityAt: row.last_activity_at ? new Date(row.last_activity_at).toISOString() : null,
+    changesPerDay: Array.from(row.changes_per_day, Number),
+    access: (typeof row.access === "string" ? (JSON.parse(row.access) as DbAdminPrincipal[]) : row.access).map((principal) => ({
+      kind: principal.kind,
+      id: principal.id,
+      name: principal.name,
+      avatarHash: principal.avatar_hash,
+    })),
+  }));
+};
+
+export type NotebookAdminWriter = {
+  kind: "user" | "service_account";
+  id: string;
+  name: string;
+  avatarHash: string | null;
+  /** Their changes in the administration's window. */
+  changes: number;
+  lastAt: string;
+};
+
+/** How many people the detail of a notebook names as the ones who write in it. */
+const ADMIN_WRITERS = 6;
+
+/**
+ * Who changed a notebook in the administration's window, most changes first: one statement, at most six people.
+ */
+export const adminWriters = async (params: { notebookId: string } & ActivityWindow): Promise<NotebookAdminWriter[]> => {
+  const now = params.now ?? new Date();
+  const rows = await sql<
+    { kind: NotebookAdminWriter["kind"]; id: string; name: string; avatar_hash: string | null; changes: number; last_at: Date }[]
+  >`
+    SELECT
+      e.actor_kind AS kind,
+      e.actor_id AS id,
+      COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name, '') AS name,
+      u.avatar_hash,
+      SUM(e.occurrence_count)::int AS changes,
+      MAX(e.last_occurred_at) AS last_at
+    FROM notebooks.activity_events e
+    LEFT JOIN auth.users u ON e.actor_kind = 'user' AND u.id = e.actor_id
+    LEFT JOIN auth.service_accounts sa ON e.actor_kind = 'service_account' AND sa.id = e.actor_id
+    WHERE e.notebook_id = ${params.notebookId}::uuid
+      AND e.actor_kind <> 'system'
+      AND e.last_occurred_at >= (((${now}::timestamptz AT TIME ZONE ${params.timeZone})::date - ${ADMIN_ACTIVITY_DAYS - 1}::int)::timestamp AT TIME ZONE ${params.timeZone})
+      AND e.last_occurred_at <= ${now}::timestamptz
+    GROUP BY e.actor_kind, e.actor_id, u.display_name, u.uid, u.avatar_hash, sa.name
+    ORDER BY changes DESC, last_at DESC
+    LIMIT ${ADMIN_WRITERS}
+  `;
+  return rows.map((row) => ({
+    kind: row.kind,
+    id: row.id,
+    name: row.name,
+    avatarHash: row.avatar_hash,
+    changes: row.changes,
+    lastAt: new Date(row.last_at).toISOString(),
+  }));
 };
 
 /**
