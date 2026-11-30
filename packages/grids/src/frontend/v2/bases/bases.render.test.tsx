@@ -35,10 +35,10 @@ describe("Grids v2 › bases on the server", () => {
     expect(html.match(/class="gp-open"/g)?.length).toBe(6);
     expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen"`);
     for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`<b>${group}</b>2`);
-    expect(html).toContain("Jonas Weber");
+    expect(html).toContain("Jonas · vor 12 Min.");
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Zuletzt geändert");
-    expect(html).toMatch(/Anna Roth<\/b> hat <a[^>]*>Datensatz 423<\/a> angelegt/);
+    expect(html).toMatch(/Anna<\/b> hat <a[^>]*>A-0423 Kinderrad, Klingel<\/a> angelegt/);
     // a deleted record is named, not linked
     expect(html).toContain("Datensatz 77 gelöscht");
     expect(html).not.toContain('data-k2-part="Loading"');

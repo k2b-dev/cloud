@@ -4,7 +4,8 @@ import { basesMessages } from "./messages";
 
 export type BaseHeadProps = {
   locale: string;
-  base: { id: string; name: string; tables: number };
+  /** `color`: the tone of the base's sign (`baseColor`); without one the sign takes Grids' colour. */
+  base: { id: string; name: string; tables: number; icon: string; color?: string };
   tab: BaseSettingsTab;
   /** How many grants the base has: the count of the tab Zugriff. */
   grants: number;
@@ -22,8 +23,8 @@ export default function BaseHead(props: BaseHeadProps) {
   return (
     <header class="gv-ohead">
       <div class="gv-orow">
-        <span class="gv-mark gv-m40">
-          <i class="ti ti-database" aria-hidden="true" />
+        <span class="gv-mark gv-m40" style={{ "--c": props.base.color }}>
+          <i class={`ti ti-${props.base.icon}`} aria-hidden="true" />
         </span>
         <div class="gv-oname">
           <h1>{props.base.name}</h1>

@@ -143,8 +143,33 @@ describe("Grids v2 › bases", () => {
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.getByRole("button", { name: "Speichern" }).click();
       await bar.waitFor({ state: "detached" });
-      expect(calls).toEqual([{ method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: { name: "Werkstatt Nord" } }]);
+      expect(calls).toEqual([
+        {
+          method: "PATCH",
+          path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`,
+          body: { name: "Werkstatt Nord", icon: "tool", color: "orange" },
+        },
+      ]);
       expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Werkstatt Nord");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Allgemein changes the base's colour; the head's sign and the sidebar follow the save", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, ...(call.body as object) } }));
+      const sign = tab.locator(".gv-ohead .gv-mark");
+      const before = await sign.evaluate((element) => getComputedStyle(element).color);
+      await tab.getByRole("combobox", { name: "Farbe" }).click();
+      await tab.getByRole("option", { name: "Rot" }).click();
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await bar.waitFor({ state: "detached" });
+      expect(calls.map((call) => call.body)).toEqual([{ name: "Werkstatt", icon: "tool", color: "red" }]);
+      expect(await sign.evaluate((element) => getComputedStyle(element).color)).not.toBe(before);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

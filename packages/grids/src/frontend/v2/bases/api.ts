@@ -1,13 +1,13 @@
 import type { Principal } from "@k2b/cloud/contracts";
 import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
-import type { V2Base } from "../../../v2/bases";
+import type { BaseColor, V2Base } from "../../../v2/bases";
 
 /** A base as its pages show it: what `GET /api/grids/v2/bases/:id` answers. */
 export type BaseView = V2Base;
 
-/** A base in the switcher: its id and its name. */
-export type BaseLink = { id: string; name: string };
+/** A base in the switcher: its id, its name and, once listed, its sign (icon and colour name). */
+export type BaseLink = { id: string; name: string; icon?: string; color?: string };
 
 /** The level a grant gives on a base. */
 export type BaseLevel = V2Base["permission"];
@@ -27,8 +27,9 @@ export const basesApi = {
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
-  rename: async (id: string, name: string, words: FailureWords) => {
-    const response = await client[":id"].$patch({ param: { id }, json: { name } });
+  /** Changes the base's name and sign (icon, colour of the card palette); Manage. */
+  change: async (id: string, change: { name: string; icon: string; color: BaseColor }, words: FailureWords) => {
+    const response = await client[":id"].$patch({ param: { id }, json: change });
     if (!response.ok) throw failure(response, words);
     return response.json();
   },

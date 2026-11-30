@@ -1,12 +1,14 @@
 import { AccessSummary, openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
-import { Canvas, createDraft, DangerZone, Dialog, Field, Input, Pane, Section, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { icons as iconCatalogue } from "@k2b/cloud/shared";
+import { Canvas, createDraft, DangerZone, Dialog, Field, Input, Pane, Section, Select, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { type BaseSettingsTab, GRIDS_V2_BASE } from "../paths";
 import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import { frameBase } from "./frame-base";
+import { BASE_COLORS, baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
 export type BaseSettingsProps = {
@@ -28,10 +30,14 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const t = () => basesMessages.resolve([locale()]).t;
   const words = () => ({ failed: t().accessFailed, needsManage: t().needsManage });
   const manages = () => props.base.permission === "admin";
-  const [name, setName] = createSignal(props.base.name);
+  // what is stored of the base's identity: the head, the sidebar and the switcher follow a save
+  const [identity, setIdentity] = createSignal({ name: props.base.name, icon: props.base.icon, color: props.base.color });
+  const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
-  const draft = createDraft({ name: props.base.name });
-  const base = () => ({ ...props.base, name: name() });
+  const draft = createDraft(identity());
+  const base = () => ({ ...props.base, ...identity() });
+  /** Cloud's icon catalogue, the set the server accepts; it keeps the Tabler name without "ti ti-". */
+  const icons = iconCatalogue.ICON_OPTIONS.map((option) => ({ value: option.id.replace(/^ti ti-/, ""), label: option.label }));
 
   const remove = async () => {
     const yes = await Dialog.confirm({ title: t().deleteQuestion({ base: name() }), description: t().deleteDetail, confirm: t().delete });
@@ -80,7 +86,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
       <Pane label={t().settingsOf({ base: name() })}>
         <Canvas label={t().settingsOf({ base: name() })}>
           <div class="gv-cfg" data-kind="base">
-            <BaseHead locale={locale()} base={{ ...base(), tables: props.base.tables.length }} tab={props.tab} grants={entries().length} />
+            <BaseHead
+              locale={locale()}
+              base={{ ...base(), color: baseColor(base().color), tables: props.base.tables.length }}
+              tab={props.tab}
+              grants={entries().length}
+            />
           </div>
         </Canvas>
         <Show when={props.tab === "allgemein"}>
@@ -92,6 +103,30 @@ export default function BaseSettings(props: BaseSettingsProps) {
               required
             >
               <Input value={draft.value().name} maxLength={200} disabled={!manages()} onInput={(text) => draft.set("name", text)} />
+            </Field>
+            {/* the base's sign in its head, the sidebar and the switcher */}
+            <Field label={t().icon}>
+              <Select
+                options={
+                  icons.some((icon) => icon.value === draft.value().icon)
+                    ? icons
+                    : [{ value: draft.value().icon, label: draft.value().icon }, ...icons]
+                }
+                value={draft.value().icon}
+                disabled={!manages()}
+                onChange={(icon) => draft.set("icon", icon)}
+              />
+            </Field>
+            <Field label={t().color}>
+              <Select
+                options={BASE_COLORS.map((color) => ({ value: color, label: t().colorName({ color }) }))}
+                value={draft.value().color}
+                disabled={!manages()}
+                onChange={(choice) => {
+                  const color = BASE_COLORS.find((entry) => entry === choice);
+                  if (color) draft.set("color", color);
+                }}
+              />
             </Field>
           </Section>
           <Show when={manages()}>
@@ -112,12 +147,14 @@ export default function BaseSettings(props: BaseSettingsProps) {
             draft={draft}
             onSave={async (value) => {
               if (!value.name.trim()) throw new Error(t().nameMissing);
-              const stored = await basesApi.rename(props.base.id, value.name.trim(), {
-                failed: t().saveFailed,
-                needsManage: t().needsManage,
-              });
-              setName(stored.name);
-              return { name: stored.name };
+              const stored = await basesApi.change(
+                props.base.id,
+                { ...value, name: value.name.trim() },
+                { failed: t().saveFailed, needsManage: t().needsManage },
+              );
+              const saved = { name: stored.name, icon: stored.icon, color: stored.color };
+              setIdentity(saved);
+              return saved;
             }}
           />
         </Show>
