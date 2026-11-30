@@ -59,11 +59,6 @@ export default function BaseHome(props: BaseHomeProps) {
                   }
                 >
                   <table class="gp-tbl" aria-label={t().tables}>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t().table}</th>
-                      </tr>
-                    </thead>
                     <tbody>
                       <tr class="gp-grp">
                         <th scope="rowgroup">

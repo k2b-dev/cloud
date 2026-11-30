@@ -14,7 +14,7 @@ export type BaseHeadProps = {
  * The head of a base's settings, ported from cloud-dev/grids-v2-neu v20 (part 8 B): the tinted head with the base's
  * sign, its name, "Base · 6 Tabellen", and the tabs Allgemein and Zugriff with its count. The tab Code joins with a
  * base's Code (slice 10). A drawing on the classes of a table's configuration head (styles/grids-config.port.css):
- * the settings place it first in their `Canvas`, inside `<div class="gv-cfg">`.
+ * the settings place it first in their `Canvas`, inside `<div class="gv-cfg" data-kind="base">`.
  */
 export default function BaseHead(props: BaseHeadProps) {
   const t = () => basesMessages.resolve([props.locale]).t;

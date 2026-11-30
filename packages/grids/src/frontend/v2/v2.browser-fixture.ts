@@ -72,8 +72,16 @@ type Setup = {
   shots?: string;
 };
 let setup: Setup | undefined;
+let built: Pick<Setup, "css" | "harness" | "icons" | "plex"> | undefined;
 
-export const startV2Browser = async (shots?: string) => {
+/**
+ * How long the harness and the styles may take to build, in a hook of their own before the browser starts: measured
+ * 40 to 60 s on the shared development machine at a load of 15 to 45 (30.11.), with the access dialog in the harness.
+ */
+export const v2BuildMs = 120_000;
+
+/** Builds the harness and the styles: `beforeAll(buildV2Browser, v2BuildMs)` before `startV2Browser`. */
+export const buildV2Browser = async () => {
   const harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -89,6 +97,13 @@ export const startV2Browser = async (shots?: string) => {
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
     v2Css,
   ].join("\n");
+  built = { css, harness, icons, plex };
+};
+
+/** Starts the browser and the shell on what `buildV2Browser` built; a test passes `shots` to save pictures. */
+export const startV2Browser = async (shots?: string) => {
+  if (!built) throw new Error("buildV2Browser first");
+  const { css, harness, icons, plex } = built;
   if (shots) mkdirSync(shots, { recursive: true });
   const [shell, browser] = await Promise.all([
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),

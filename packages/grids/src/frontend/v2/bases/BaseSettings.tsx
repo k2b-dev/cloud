@@ -51,6 +51,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
     const id = props.base.id;
     const level = (permission: string): BaseLevel => (permission === "admin" || permission === "write" ? permission : "read");
     await openAccessDialog({
+      // v2 bases declare no resource type of their own yet: until they do, Core's lookup of Code accounts finds none here
+      target: { type: "grids.v2_base", id },
       resourceName: name(),
       initialEntries: entries(),
       allowedLevels: ["read", "write", "admin"],
@@ -77,13 +79,18 @@ export default function BaseSettings(props: BaseSettingsProps) {
     <GridsV2Frame base={frameBase(base(), t().tables)} bases={props.bases}>
       <Pane label={t().settingsOf({ base: name() })}>
         <Canvas label={t().settingsOf({ base: name() })}>
-          <div class="gv-cfg">
+          <div class="gv-cfg" data-kind="base">
             <BaseHead locale={locale()} base={{ ...base(), tables: props.base.tables.length }} tab={props.tab} grants={entries().length} />
           </div>
         </Canvas>
         <Show when={props.tab === "allgemein"}>
-          <Section icon="id" title={t().general}>
-            <Field label={t().name} hint={manages() ? undefined : t().nameHint} required>
+          <Section icon="database" title={t().base}>
+            <Field
+              label={t().name}
+              hint={manages() ? undefined : t().nameHint}
+              error={draft.value().name.trim() ? undefined : t().nameMissing}
+              required
+            >
               <Input value={draft.value().name} maxLength={200} disabled={!manages()} onInput={(text) => draft.set("name", text)} />
             </Field>
           </Section>
@@ -104,6 +111,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
           <UnsavedBar
             draft={draft}
             onSave={async (value) => {
+              if (!value.name.trim()) throw new Error(t().nameMissing);
               const stored = await basesApi.rename(props.base.id, value.name.trim(), {
                 failed: t().saveFailed,
                 needsManage: t().needsManage,
