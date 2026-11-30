@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -10,6 +11,13 @@ import type {} from "../../test/v2-nav.demo";
 // says whether it is open and which entries it controls, opened by the pointer and by Enter or Space, its entries one
 // level further in. It starts open while it holds the open entry, also in the server's markup, and remembers nothing.
 
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; padding: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
@@ -44,11 +52,16 @@ const withPage = async (run: (page: Page) => Promise<void>) => {
 
 const fold = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const names = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll(".k2-nav [data-k2-part='Nav.Item']")].map((item) => item.textContent?.trim()));
+  page.evaluate(() =>
+    [...document.querySelectorAll(".k2-nav [data-k2-part='Nav.Item']")]
+      .filter((item) => item.getClientRects().length > 0)
+      .map((item) => item.textContent?.trim()),
+  );
 
-test("server markup: a closed fold sends no entries; the fold that holds the open entry is open", () => {
+// The entries of a closed fold come hidden, so a Nav the server renders without an island folds open in place.
+test("server markup: a closed fold sends its entries hidden; the fold that holds the open entry is open", () => {
   expect(markup).toMatch(/aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Mehr/);
-  expect(markup).not.toContain("Papierkorb");
+  expect(markup).toMatch(/class="k2-nav-fold"[^>]*hidden[^>]*>(?:(?!<\/div>).)*Papierkorb/);
   expect(markup).toMatch(/aria-expanded="true"[^>]*>(?:(?!<\/button>).)*Rechnungen/);
   expect(markup).toContain("Bezahlt");
 });
@@ -75,6 +88,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
       "Rechnungen",
       "Offen",
       "Bezahlt",
+      "12 weitere",
     ]);
     await settled(page);
     const left = (name: string) =>
@@ -89,7 +103,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
     // the keyboard: Enter closes, Space opens, the focus stays on the fold
     await more.focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "hidden" });
     expect(await more.getAttribute("aria-expanded")).toBe("false");
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Papierkorb" }).waitFor();
@@ -221,9 +235,10 @@ test("a closed fold that holds the open entry carries the open entry's tint", as
     const tint = () => bills.evaluate((element) => getComputedStyle(element).backgroundColor);
     const open = await tint();
     await bills.click();
-    await page.getByRole("button", { name: "Bezahlt" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Bezahlt" }).waitFor({ state: "hidden" });
     await settled(page);
-    expect(await bills.getAttribute("aria-controls")).toBeNull();
+    // it still names the group it shows, which stays there hidden
+    expect(await bills.getAttribute("aria-controls")).toBeTruthy();
     const current = await page.evaluate(() => {
       const probe = document.createElement("a");
       probe.className = "k2-ni";
@@ -257,5 +272,25 @@ test("an entry that runs turns a spinner in the place of its dot and says so", a
     });
     expect(mark.width).toBe(mark.dot);
     expect(mark.turns).toBe("k2-spin");
+  });
+});
+
+test("an entry whose words alone do not say what it shows is named by its spoken label, which starts with its words (axe)", async () => {
+  expect(markup).toMatch(/aria-label="12 weitere Postfächer"/);
+  await withPage(async (page) => {
+    const more = page.getByRole("button", { name: "12 weitere Postfächer", exact: true });
+    expect(await more.textContent()).toBe("12 weitere");
+    await more.click();
+    expect(await deeds(page)).toEqual(["more-mailboxes"]);
+    await page.addScriptTag({ content: axeSource });
+    const found = await page.evaluate(async () => {
+      const result = await window.axe!.run(".k2-nav", {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] },
+        // the visible words are part of the spoken name (WCAG 2.5.3)
+        rules: { "label-content-name-mismatch": { enabled: true } },
+      });
+      return result.violations.map((one) => one.id);
+    });
+    expect(found).toEqual([]);
   });
 });

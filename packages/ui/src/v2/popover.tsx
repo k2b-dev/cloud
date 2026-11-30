@@ -1,6 +1,7 @@
 import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
+import { OverPage } from "./columns-context";
 import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
@@ -11,6 +12,10 @@ export type PopoverPanelProps = TriggerProps & {
   title?: string;
   /** What the panel shows: v2 primitives such as `Text`, `Facts`, `Check`, `Field`. */
   content: JSX.Element;
+  /** Whether the panel is open, for a caller that closes it itself, such as after a pick; with `onOpenChange`. */
+  open?: boolean;
+  /** Called when the panel opens or closes, by its button, Escape or a press outside. */
+  onOpenChange?: (open: boolean) => void;
 };
 
 export type PopoverTipProps = {
@@ -37,8 +42,10 @@ const Panel = (props: PopoverPanelProps) => {
   const [align, setAlign] = createSignal<"start" | "end">("start");
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
+    ...(props.open !== undefined ? { open: props.open } : {}),
     onOpenChange: (open: boolean) => {
       if (open) setAlign(alignTo(trigger));
+      props.onOpenChange?.(open);
     },
   }));
   return (
@@ -53,8 +60,7 @@ const Panel = (props: PopoverPanelProps) => {
         data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
-        // like a menu's "…": a button without words stays in a head on the phone, where the other buttons give way
-        data-keep={iconOnly() ? "" : undefined}
+        data-floats={props.floats ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
       >
@@ -62,7 +68,9 @@ const Panel = (props: PopoverPanelProps) => {
       </popover.Trigger>
       <popover.Popup class="k2-pop" data-k2-part="Popover" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
         <Show when={props.title}>{(title) => <popover.Title class="k2-pop-title">{title()}</popover.Title>}</Show>
-        <div class="k2-pop-body">{props.content}</div>
+        <div class="k2-pop-body">
+          <OverPage>{props.content}</OverPage>
+        </div>
       </popover.Popup>
     </>
   );

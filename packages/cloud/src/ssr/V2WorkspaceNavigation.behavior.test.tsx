@@ -239,10 +239,11 @@ test("a tree group keeps its loaded places: a place with children folds them beh
   const dom = createDomTestHarness();
   const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
   const { readWorkspaceNavigation } = await import("./workspace-navigation");
+  const { navTree } = await import("@k2b/ui/v2");
   const groups: NavGroup[] = [
     {
       label: "Ordner",
-      tree: {
+      tree: navTree({
         label: "Ordner",
         current: "texte",
         items: [
@@ -256,7 +257,7 @@ test("a tree group keeps its loaded places: a place with children folds them beh
           // children not loaded yet: a plain link, the folder opens as a page
           { key: "archiv", label: "Archiv", icon: "archive", href: "/files/archiv", branch: true },
         ],
-      },
+      }),
     },
   ];
   const page = render(() => <V2WorkspaceNavigation label="Dateien" groups={groups} />, dom.root);
@@ -281,6 +282,54 @@ test("a tree group keeps its loaded places: a place with children folds them beh
         ],
       },
     ]);
+  } finally {
+    page();
+    dom.cleanup();
+  }
+});
+
+test("the page's switcher heads the phone menu: its container with its sign, the others as it loads them", async () => {
+  const dom = createDomTestHarness();
+  const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
+  const { readWorkspaceNavigation } = await import("./workspace-navigation");
+  const { Navigation } = await import("@k2b/ui");
+  const loads: string[] = [];
+  const page = render(
+    () => (
+      <V2WorkspaceNavigation
+        label="Werkstatt"
+        groups={[{ label: "Werkstatt", items: [{ label: "Übersicht", icon: "layout-dashboard", href: "/app/demo/b1" }] }]}
+        switcher={() => ({
+          currentId: "b1",
+          label: "Werkstatt",
+          icon: "ti ti-tool",
+          color: "#c2410c",
+          switchLabel: "Base wechseln",
+          onLoad: () => void loads.push("bases"),
+        })}
+      />
+    ),
+    dom.root,
+  );
+  const host = dom.document.createElement("div");
+  dom.document.body.append(host);
+  try {
+    const registered = readWorkspaceNavigation();
+    if (!registered) throw new Error("the page registered no navigation");
+    expect(registered.navigation.switcher?.()).toMatchObject({ currentId: "b1", label: "Werkstatt", icon: "ti ti-tool", color: "#c2410c" });
+    const menu = render(() => <Navigation navigation={registered.navigation} label={registered.label} />, host);
+    try {
+      // the menu shows the switcher above the entries, named by its purpose
+      const trigger = host.querySelector<HTMLButtonElement>("button[aria-haspopup]");
+      expect(trigger?.textContent).toContain("Werkstatt");
+      expect(trigger?.textContent).toContain("Base wechseln");
+      // the others are asked for once the switcher is reached, not before
+      expect(loads).toEqual([]);
+      trigger?.focus();
+      expect(loads).toEqual(["bases"]);
+    } finally {
+      menu();
+    }
   } finally {
     page();
     dom.cleanup();
