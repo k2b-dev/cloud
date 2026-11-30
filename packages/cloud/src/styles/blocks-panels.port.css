@@ -1,0 +1,125 @@
+/* PORT of the approved mockup cloud-dev/v2-global-search v9 (the preview's `.stats`, `.pn` and `dl.det`): key figures in
+   one framed strip and details in a framed panel, for every capability view (result, search preview, widget). Values
+   map to @k2b/ui v2 tokens and the four type roles; the mockup's own numbers stay where v2 has none: 10 px panel
+   corners, 12/14 px cell padding, 7/14 px row padding, a 132 px label column (104 px in a narrow place); unlike the
+   mockup, a row's line runs from frame to frame, as v2 lines reach the edges of their column. It only reads
+   tokens and never names a v2 class. Scope: `.cb-panels`. */
+
+.cb-panels {
+  min-width: 0;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+.cb-panels :where(dl, dd, h4) {
+  margin: 0;
+}
+
+/* Key figures: one frame, a hairline between the figures, as many columns as fit at 140 px each */
+.cb-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  border: var(--k2-hairline);
+  border-radius: 10px;
+  background: var(--k2-surface);
+}
+.cb-stat {
+  min-width: 0;
+  padding: 12px 14px;
+  border-left: 1px solid var(--k2-line-subtle);
+}
+.cb-stat:first-child {
+  border-left: 0;
+}
+.cb-stat .l {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.cb-stat .l i {
+  font-size: 14px;
+}
+.cb-stat .v {
+  margin-top: 2px;
+  font: var(--k2-t-lead);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cb-stat .o {
+  margin-top: 1px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.cb-stat .t {
+  margin-top: 6px;
+}
+.cb-stat [data-state="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cb-stat [data-state="bad"] {
+  color: var(--k2-bad);
+}
+.cb-stat [data-state="ok"] {
+  color: var(--k2-ok);
+}
+
+/* Details: a framed panel with its title, the label column and a hairline between the rows */
+.cb-pn {
+  container-type: inline-size;
+  border: var(--k2-hairline);
+  border-radius: 10px;
+  background: var(--k2-surface);
+}
+.cb-pn .ph {
+  padding: 10px 14px 4px;
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text-2);
+}
+/* v2 lines reach the edges of their column: the row carries the inset, so its line runs from frame to frame */
+.cb-det {
+  padding-bottom: 6px;
+}
+.cb-det > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.cb-det > div:first-child {
+  border-top: 0;
+}
+/* a long label breaks between its syllables in the page's language, never mid-syllable */
+.cb-det dt {
+  color: var(--k2-subtle);
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+.cb-det dd {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.cb-det dd[data-number] {
+  font-variant-numeric: tabular-nums;
+}
+.cb-det s {
+  margin-right: 6px;
+  color: var(--k2-subtle);
+}
+@container (max-width: 420px) {
+  .cb-det > div {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+
+/* The words "before:" for assistive technology only */
+.cb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

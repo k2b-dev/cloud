@@ -33,6 +33,7 @@ import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
@@ -191,11 +192,10 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
       }
     >
       <Match when={props.host === "review"}>{list()}</Match>
-      <Match when={props.host === "preview"}>
-        <section class="cloud-blocks__flat">
-          <h4 class="cloud-blocks__flat-title">{props.block.title}</h4>
-          {list()}
-        </section>
+      <Match when={props.host === "preview" || props.host === "result"}>
+        <div class="k2-ui">
+          <DetailPanel block={props.block} locale={props.locale} />
+        </div>
       </Match>
     </Switch>
   );
@@ -608,6 +608,32 @@ function FiguresRow(props: { spec: DescriptionObject }) {
   );
 }
 
+/** Key figures as one framed strip, with Copy beside them in a chat answer as the tiles had. */
+function FiguresPanel(props: { block: Leaf<"Stats">; locale: string }) {
+  const frame = useBlockFrame();
+  let strip: HTMLDivElement | undefined;
+  // What the reader sees: each figure's name and its shown value.
+  const figures = () =>
+    Array.from(strip?.querySelectorAll(".cb-stat") ?? []).map((cell) => ({
+      label: cell.querySelector(".l")?.textContent?.trim() ?? "",
+      value: cell.querySelector(".v")?.textContent?.trim() ?? "",
+    }));
+  return (
+    <div ref={strip} class="k2-ui cloud-block-figures">
+      <StatsPanel block={props.block} locale={props.locale} />
+      <Show when={frame}>
+        <BlockActions
+          kind="figures"
+          quiet
+          name={blockWords(props.locale).kindFigures}
+          copy={() => figuresCopy(figures())}
+          content={() => <FiguresPanel {...props} />}
+        />
+      </Show>
+    </div>
+  );
+}
+
 /**
  * A table: its search, sorting and grouping load on demand, as Gustav's tables do. Until then, and when the code cannot
  * load, the same frame holds the same room, with a hidden copy of every row, so the table arrives without moving
@@ -792,7 +818,11 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       return block.format === "markdown" ? (
         <MarkdownView class="cloud-blocks__markdown" markdown={block.text} allowImages={false} headingScale="compact" />
       ) : (
-        <p class="cloud-blocks__text">{block.text}</p>
+        // Paragraphs part at a blank line and stand a little apart, as in the approved search preview; a single line
+        // break stays in its paragraph.
+        <div class="cloud-blocks__paragraphs">
+          <For each={block.text.split(/\n\s*\n/)}>{(paragraph) => <p class="cloud-blocks__text">{paragraph}</p>}</For>
+        </div>
       );
     case "Heading":
       return <h4 class="cloud-blocks__title">{block.text}</h4>;
@@ -815,7 +845,13 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
     case "Draft":
       return <DraftBlock block={block} draft={props.draft} />;
     case "Stats":
-      return <FiguresRow spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} />;
+      // The search preview draws its figures as one framed strip (cloud-dev/v2-global-search v9); a conversation and an
+      // approval keep their flat row of figures, each with its sign (approved as "Kennzahlen flach", v12).
+      return props.host === "preview" ? (
+        <FiguresPanel block={block} locale={props.locale} />
+      ) : (
+        <FiguresRow spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} />
+      );
     case "Table":
       return <TableLeaf block={block} spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} locale={props.locale} />;
     case "Explorer":

@@ -269,8 +269,10 @@ binds its view for the `preview` place, which allows no `Choice` and no
 `Draft`. Without a reader view, on an error, a timeout, or without access, the
 column shows the search facts (`metadata`, `preview`, `previewUrl`) as before.
 
-The hits keep a 360 px column; the preview takes the rest of the dialog, and
-detail blocks stand flat in it. A button left of **Close** maximizes the search
+The hits keep a 360 px column; the preview takes the rest of the dialog. In
+it, key figures stand in one framed strip with a line between them, and a
+`Detail` is a framed panel with its title, a label column and a line between
+its rows; a conversation draws a `Detail` the same way. A button left of **Close** maximizes the search
 to nearly the whole window, with 440 px for the hits; the browser remembers the
 choice. On a phone the search already fills the screen and the preview opens as
 its own page. Files' `entry.read` puts the picture of an image file before its details. The
