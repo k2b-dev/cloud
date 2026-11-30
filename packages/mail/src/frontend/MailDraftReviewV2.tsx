@@ -57,7 +57,7 @@ const facts = (items: MailDraftFact[]): ReaderFact[] =>
     ),
   }));
 
-/** The head: subject, who and when, facts; the page's one deed and the way back to the mailbox at its end. */
+/** The head (inside the page's Canvas): subject, who and when, facts; the page's one deed and the way back at its end. */
 const head = (props: {
   subject: string;
   meta: string;
@@ -80,16 +80,14 @@ const head = (props: {
     </Show>
   );
   return (
-    <Canvas label={props.subject}>
-      <ReaderHead
-        title={props.subject}
-        meta={props.meta}
-        actions={deed(false)}
-        phoneActions={deed(true)}
-        close={<Button variant="ghost" icon="x" label={props.close} href={props.mailbox.href} />}
-        facts={facts(props.facts)}
-      />
-    </Canvas>
+    <ReaderHead
+      title={props.subject}
+      meta={props.meta}
+      actions={deed(false)}
+      phoneActions={deed(true)}
+      close={<Button variant="ghost" icon="x" label={props.close} href={props.mailbox.href} />}
+      facts={facts(props.facts)}
+    />
   );
 };
 
@@ -102,7 +100,7 @@ export function MailDraftReviewV2(props: MailDraftReviewData) {
   return (
     <Workspace>
       <Pane label={props.subject}>
-        {head({ ...props, close: props.text.close })}
+        <Canvas label={props.subject}>{head({ ...props, close: props.text.close })}</Canvas>
         <Show when={props.approvals}>{(approvals) => <Section title={props.text.approvals ?? ""}>{approvals()}</Section>}</Show>
         <Canvas label={props.subject}>
           <div class="mail-rp thread">
@@ -133,7 +131,9 @@ export function MailDraftReviewChangedV2(props: MailDraftReviewChanged) {
   return (
     <Workspace>
       <Pane label={props.subject}>
-        {head({ subject: props.subject, meta: props.meta, facts: [], mailbox: props.mailbox, close: props.text.close })}
+        <Canvas label={props.subject}>
+          {head({ subject: props.subject, meta: props.meta, facts: [], mailbox: props.mailbox, close: props.text.close })}
+        </Canvas>
         <Empty
           icon="file-alert"
           tone="warn"

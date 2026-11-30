@@ -1187,7 +1187,7 @@ describe("Mail on the v2 pilot", () => {
           sideways: 0,
           title: 1,
           meta: 1,
-          factRows: width < 768 ? 1 : measured.factRows <= 2 ? measured.factRows : "at most 2",
+          factRows: width < 768 ? 1 : Math.min(measured.factRows, 2),
           factsInside: true,
           files: Array.from({ length: 12 }, () => true),
           to: true,
