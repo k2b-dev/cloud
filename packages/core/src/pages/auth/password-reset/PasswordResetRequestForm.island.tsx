@@ -4,7 +4,7 @@ import { useLocale } from "@k2b/ui";
 import { Button, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { signInAgainHref } from "../../sign-out-others";
-import { VisitAction, VisitEmphasis, VisitGap, VisitQuiet, VisitTask } from "../../visitor.port";
+import { VisitAction, VisitEmphasis, VisitGap, VisitInfo, VisitQuiet, VisitTask } from "../../visitor.port";
 import { authMessages } from "../messages";
 
 type PasswordResetRequestFormProps = {
@@ -55,11 +55,7 @@ export default function PasswordResetRequestForm(props: PasswordResetRequestForm
           title={t().checkInbox}
           lede={<VisitEmphasis text={t().resetSentLede({ address: email().trim() })} part={email().trim()} />}
         >
-          <VisitGap>
-            <Notice tone="note" icon="mail-check" inset>
-              {t().noResetMailHint}
-            </Notice>
-          </VisitGap>
+          <VisitInfo icon="mail-check">{t().noResetMailHint}</VisitInfo>
           <Show when={mutation.error()}>
             {(error) => (
               <VisitGap small>

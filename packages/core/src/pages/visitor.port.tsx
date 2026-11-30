@@ -178,3 +178,11 @@ export const VisitStrength = (props: { steps: number; tone: "ok" | "warn" | "bad
     </p>
   </div>
 );
+
+/** A hint on a blue tint, without an edge, with its sign: what the visitor may want to know, such as a missing email. */
+export const VisitInfo = (props: { icon: string; children: JSX.Element }) => (
+  <div class="cv-gap cv-info" role="note">
+    <i class={`ti ti-${props.icon}`} aria-hidden="true" />
+    <div>{props.children}</div>
+  </div>
+);

@@ -77,10 +77,7 @@ test("FreeIPA opens with the password and the name from the link, one link away 
   expect(password.form).toBe("LoginForm");
   expect(password.html).toContain('value="mira"');
   expect(password.html).toContain("Sign in with your FreeIPA password.");
-  expect(password.alternative).toEqual([
-    "/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app",
-    "With the app",
-  ]);
+  expect(password.alternative).toEqual(["/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app", "With the app"]);
 
   const app = await page(new URL(password.alternative![0]!, "https://cloud.example.test").search);
   expect([app.form, app.category]).toEqual(["AppLoginForm", "freeipa"]);

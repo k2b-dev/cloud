@@ -2,10 +2,10 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Field, Input, Notice } from "@k2b/ui/v2";
+import { Button, Field, Input } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { FREEIPA_APP_SIGN_IN_COOKIE } from "../app-approval/availability";
-import { VisitAction, VisitFields, VisitGap } from "../visitor.port";
+import { VisitAction, VisitFields, VisitGap, VisitInfo } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages, signInFailure } from "./messages";
 import { type SignInFrame, SignInTask } from "./SignInTask";
@@ -76,11 +76,7 @@ export default function LoginForm(props: {
         }}
       />
       <Show when={props.showBanner}>
-        <VisitGap>
-          <Notice tone="note" icon="info-circle" inset>
-            {t().freeIpaBanner({ appName: props.appName || t().thisApp })}
-          </Notice>
-        </VisitGap>
+        <VisitInfo icon="info-circle">{t().freeIpaBanner({ appName: props.appName || t().thisApp })}</VisitInfo>
       </Show>
       <VisitGap>
         <VisitFields>

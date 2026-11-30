@@ -305,3 +305,21 @@
     display: none;
   }
 }
+
+/* a hint on a blue tint, without an edge */
+.core-visit .cv-info {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--k2-blue-tint);
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.core-visit .cv-info > .ti {
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--k2-blue-ink);
+}
