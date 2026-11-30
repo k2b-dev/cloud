@@ -86,8 +86,11 @@ const head = (dark: boolean) =>
 const overflow = async (page: Page) => {
   await settled(page);
   return page.evaluate(() => {
-    const body = document.querySelector<HTMLElement>('[data-k2-part="Dialog"] .k2-dialog-body')!;
-    return body.scrollHeight - body.clientHeight;
+    // a dialog's body must not need scrolling; a page of its own must not scroll sideways
+    const body = document.querySelector<HTMLElement>('[data-k2-part="Dialog"] .k2-dialog-body');
+    if (body) return body.scrollHeight - body.clientHeight;
+    const page = document.documentElement;
+    return page.scrollWidth - page.clientWidth;
   });
 };
 
@@ -209,11 +212,12 @@ describe("approval on a paired device in a browser", () => {
         return route.fulfill({ status: 204 });
       });
       try {
-        const dialog = page.locator('[data-k2-part="Dialog"]');
+        // the pairing is a page of its own: its task in the Empfang column
+        const dialog = page.locator(".core-visit");
         await dialog.getByText("482913").waitFor({ timeout: 12_000 });
         const code = await overflow(page);
         if (shots) await page.screenshot({ path: join(shots, `pair-code-${view.name}-${theme}.png`) });
-        // a stray press outside keeps the pairing open
+        // a stray press beside it changes nothing
         await page.mouse.click(2, 2);
         expect(await dialog.count()).toBe(1);
         await dialog.getByRole("button", { name: t.confirm }).click();
@@ -238,7 +242,7 @@ test("identity confirmation keeps normal login method selection", async () => {
     new Date("2026-10-23T12:00:00Z"),
   );
   try {
-    await page.locator('[data-k2-part="Dialog"]').waitFor();
+    await page.locator(".core-visit").waitFor();
     await page.clock.fastForward(5000);
     await page.getByRole("button", { name: t.reauthenticate, exact: true }).click();
     await page.waitForURL("**/auth/login?**");

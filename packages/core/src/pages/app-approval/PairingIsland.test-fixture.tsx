@@ -24,6 +24,7 @@ export default function PairingPage(props: {
     <Pairing
       {...props}
       returnTo={`/me/security/pair?${new URLSearchParams({ userId: props.userId })}`}
+      leaveTo={props.returnTo}
       onClose={() => window.location.assign(props.returnTo)}
     />
   );
