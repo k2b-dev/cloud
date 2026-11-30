@@ -20,6 +20,9 @@ export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
+// An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
+// board loads none of its drag and drop.
+export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
