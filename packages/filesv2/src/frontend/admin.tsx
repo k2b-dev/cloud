@@ -7,7 +7,7 @@ import { requestCall } from "../files-call";
 import { FilesError, filesService } from "../service";
 import { templateService } from "../service/templates";
 import type { TemplatePage } from "../template-contracts";
-import AdminWorkspace from "./AdminWorkspace.island";
+import type { MachinesData } from "./admin-v2/Machines";
 import FilesAdmin from "./admin-v2/FilesAdmin.island";
 import { filesAdminMessages } from "./admin-v2/messages";
 import { filesAdminNav } from "./admin-v2/nav";
@@ -15,13 +15,8 @@ import { adminActivityHref, loadAdminBaseLabels, parseAdminActivityFilters } fro
 import { AdminLocationSchema, type AdminSnapshot, adminHref } from "./admin-location";
 import { adminMessages } from "./admin-messages";
 import { activityRequest } from "./history-requests";
-import { filesMessages } from "./messages";
-
-/** The views already ported to v2; the others keep their v1 screen until their port lands. */
-const V2_VIEWS = new Set(["directories", "archive", "shares", "templates", "settings", "activity"]);
 
 export default ssr<AuthContext>(async (c) => {
-  const { t } = filesMessages.resolve([getLocale(c)]);
   const { t: a } = adminMessages.resolve([getLocale(c)]);
   const { t: v } = filesAdminMessages.resolve([getLocale(c)]);
   const query = AdminLocationSchema.safeParse(c.req.query());
@@ -33,6 +28,7 @@ export default ssr<AuthContext>(async (c) => {
   const storages = location.view === "directories" || location.view === "archive" || location.view === "machines";
   let initial: AdminSnapshot;
   let templates: TemplatePage = { items: [], next: null };
+  let machines: MachinesData | undefined;
   try {
     const result = await filesService.admin(requestCall(c), {
       // The storages answer with the root and the personal directories still to be made (their exception line);
@@ -66,6 +62,12 @@ export default ssr<AuthContext>(async (c) => {
       initial.shares = await filesService.listShares(requestCall(c), { admin: true, after: location.tab ? undefined : location.after });
       initial.uploads = await filesService.adminUploadReservations(requestCall(c), { after: location.tab ? location.after : undefined });
     }
+    if (location.view === "machines") {
+      const storages = await filesService.machineStorage(requestCall(c), location.after);
+      // the open storage's permissions come with the page, so its detail shows them from the first render
+      const open = location.open ? storages.items.find((storage) => storage.id === location.open) : undefined;
+      machines = { storages, grants: open ? await filesService.storageGrants(requestCall(c), open.id) : undefined };
+    }
     if (location.view === "templates") templates = await templateService.list(requestCall(c), { q: location.q ?? "", after: location.after }, true);
     if (activityFilters) {
       initial.now = new Date().toISOString();
@@ -92,15 +94,13 @@ export default ssr<AuthContext>(async (c) => {
       return ssr.error(c, error.status === 404 ? 404 : 503, { description: error.status === 404 ? a.missingHint : a.connectionHint });
     throw error;
   }
-  if (!V2_VIEWS.has(location.view))
-    return () => (
-      <AdminLayout c={c} title={t.admin} scroll={false}>
-        <AdminWorkspace initial={initial} timeZone={timeZone} />
-      </AdminLayout>
-    );
   const nav = filesAdminNav(c, location.view);
   return () => (
-    <AdminLayout c={c} ui="v2" title={v.storages}>
+    <AdminLayout
+      c={c}
+      ui="v2"
+      title={{ shares: v.shares, activity: v.activity, templates: v.templates, settings: v.settings }[location.view as "shares"] ?? v.storages}
+    >
       <FilesAdmin
         nav={nav}
         clock={{ now: new Date().toISOString(), dateConfig: getDateConfig(c) }}
@@ -128,7 +128,7 @@ export default ssr<AuthContext>(async (c) => {
             ? { view: "templates", location, templates }
             : location.view === "shares"
             ? { view: "shares", location, shares: initial.shares ?? { items: [], next: null }, uploads: initial.uploads ?? { items: [], next: null } }
-            : { view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse }
+            : { view: "storages", location, result: initial.result, archives: initial.archives, browse: initial.browse, machines }
         }
       />
     </AdminLayout>

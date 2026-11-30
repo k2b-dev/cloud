@@ -27,6 +27,7 @@ import { type AdminLocation, adminHref } from "../admin-location";
 import { downloadEntry, fullPath, storageActions } from "./actions";
 import { type AdminClock, useAdminFormat } from "./format";
 import { filesAdminMessages } from "./messages";
+import Machines, { type MachinesData } from "./Machines";
 import Versions from "./Versions";
 
 export type StoragesData = {
@@ -34,6 +35,8 @@ export type StoragesData = {
   result: AdminResult;
   archives: ArchivePage | null;
   browse: AdminBrowseResult | null;
+  /** The machine storages, on their tab only. */
+  machines?: MachinesData;
 };
 
 const STATE_TONE: Record<InventoryState, "quiet" | "warn" | "bad"> = {
@@ -71,7 +74,7 @@ const State = (props: { tone: "quiet" | "warn" | "bad" | "run"; children: JSX.El
  * the machine storages and the archive under tabs, a directory open beside the list, and the content of one
  * directory in place of the list. Ported from cloud-dev/files-admin-v2 v2 (screens 01–11).
  */
-export default function Storages(props: StoragesData & { nav: NavProps; clock: AdminClock; machines?: JSX.Element; machinesHead?: JSX.Element }) {
+export default function Storages(props: StoragesData & { nav: NavProps; clock: AdminClock }) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const f = useAdminFormat(() => props.clock);
@@ -151,6 +154,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const deleteEntry = (browse: AdminBrowseResult, entry: FileEntry) =>
     startDelete({ title: t().deleteEntry, text: t().deleteEntryText({ name: entry.name }), path: fullPath(browse, entry), deed: () => actions.deleteEntry(browse, entry) });
   const [versionsOf, setVersionsOf] = createSignal<FileEntry>();
+  const [creatingMachine, setCreatingMachine] = createSignal(false);
 
   const directoryMenu = (row: InventoryEntry): MenuEntry[] => [
     { label: t().details, icon: "info-circle", href: href({ open: row.name, pane: undefined }) },
@@ -266,7 +270,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
               {t().filter}
             </Menu>
           </Show>
-          {props.machinesHead}
+          <Show when={view() === "machines"}>
+            <Button variant="primary" icon="plus" floats onClick={() => setCreatingMachine(true)}>
+              {t().newMachineStorage}
+            </Button>
+          </Show>
         </>
       }
     />
@@ -897,11 +905,13 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
 
   const issue = () => result().issue;
   const detailOpen = () => view() === "directories" && (!!open() || location().pane === "homes");
+  // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
+  const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
   return (
     <AdminWorkspace nav={props.nav} head={props.browse ? undefined : head()}>
       <Pane label={t().storages} scrollKey={`files-admin-${view()}`}>
         <Canvas label={t().storages} height="fill">
-          <div class="fa" data-det={detailOpen() ? "" : undefined}>
+          <div class="fa" data-det={somethingOpen() ? "" : undefined}>
             <Switch>
               <Match when={props.browse}>{(browse) => <Content browse={browse()} />}</Match>
               <Match when={issue()}>
@@ -927,7 +937,15 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 <Hero />
                 <Exceptions />
                 <Switch>
-                  <Match when={view() === "machines"}>{props.machines}</Match>
+                  <Match when={view() === "machines"}>
+                    <Machines
+                      storages={props.machines?.storages ?? { items: [], next: null }}
+                      grants={props.machines?.grants}
+                      location={location()}
+                      creating={creatingMachine()}
+                      onCreating={setCreatingMachine}
+                    />
+                  </Match>
                   <Match when={view() === "archive"}>
                     <Archive />
                   </Match>
