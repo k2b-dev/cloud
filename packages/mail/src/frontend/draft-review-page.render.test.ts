@@ -53,7 +53,20 @@ const draft = {
   to: [{ name: "Familie Oswald", address: "oswald@example.org" }],
   cc: [],
   bcc: [],
-  attachments: [{ filename: "Angebot-4471.pdf" }],
+  attachments: [
+    {
+      id: "Att001",
+      filename: "Angebot-4471.pdf",
+      contentType: "application/pdf",
+      byteLength: 212_000,
+      contentHash: "0".repeat(64),
+      position: 0,
+      createdAt: "2026-10-01T09:00:00.000Z",
+    },
+  ],
+  state: "draft",
+  lastEditedByDisplayName: "Jan Kroll",
+  updatedAt: "2026-10-01T09:30:00.000Z",
   senderIdentityId: null,
 } as unknown as MailDraft;
 
@@ -99,11 +112,14 @@ test("a reader without write access sees the draft with the line that it is read
   const response = await request();
   expect(response.status).toBe(200);
   const html = await response.text();
-  expect(html).toContain("Du kannst diesen Entwurf lesen, aber nicht ändern.");
+  // the mockup's "Entwurf": who wrote it, where it stands, and that the reader may only read it
+  expect(html).toContain("Entwurf von Jan Kroll");
+  expect(html).toContain("Nur lesen");
   expect(html).toContain("Familie Oswald");
   expect(html).toContain("gern verlängern wir das Angebot");
   expect(html).toContain("Angebot-4471.pdf");
-  expect(await selectHtml(html, '[data-k2-part="Facts"]')).not.toHaveLength(0);
+  expect(await selectHtml(html, ".mail-rp.ohead .facts")).toHaveLength(1);
+  expect(html).toContain('href="/api/mail/mailboxes/Box001/drafts/Drf001/attachments/Att001"');
 });
 
 // A writer gets the editor: the composer's address, which opens the draft's window over the mailbox (or its
@@ -133,7 +149,9 @@ test("outside the pilot a writer keeps the v1 page", async () => {
 test("the version under review names itself", async () => {
   const response = await request("?revision=3");
   expect(response.status).toBe(200);
-  expect(await response.text()).toContain("So lag der Entwurf zur Prüfung vor (Stand 3).");
+  const html = await response.text();
+  expect(html).toContain("Prüfung");
+  expect(html).toContain("Stand 3");
 });
 
 test("a review whose version is gone says so in the page with 409 and leads to the current draft", async () => {

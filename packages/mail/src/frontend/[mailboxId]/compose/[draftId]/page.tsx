@@ -83,7 +83,8 @@ export default ssr<AuthContext>(async (c) => {
       <Layout c={c} printHint={t.printHint} ui="v2" title={[{ title: mailbox.data.name, href: mailboxHref }, { title: subject }]}>
         <MailComposePageV2
           locale={getLocale(c)}
-          mailbox={{ name: mailbox.data.name, href: mailboxHref }}
+          dateConfig={getDateConfig(c)}
+          mailbox={{ id: mailboxShortId, name: mailbox.data.name, href: mailboxHref }}
           draft={shown}
           identities={publicData.identities}
           approvals={approvals}

@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { MarkdownView } from "@k2b/ui";
 import { For, Show } from "solid-js";
@@ -9,6 +9,7 @@ import { requireMailboxAccess } from "../../../../service/access";
 import { loadSendReviewContent } from "../../../../service/capability-review-readers";
 import { mailConversationUiMessages } from "../../../_components/mail-conversation-ui-messages";
 import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "../../../MailDraftReviewV2";
+import { mailDraftView } from "../../../mail-draft-view";
 import { readMailV2Pilot, showsMailV2 } from "../../../mail-v2-pilot";
 import { mailPageMessages } from "../../../pages-messages";
 import { pageReadStatus, resolveSsrMailboxId, resolveSsrMailboxResourceId } from "../../../ssr-public-boundary";
@@ -38,6 +39,17 @@ export default ssr<AuthContext>(async (c) => {
   // the same pilot as the mailbox page: who sees mailboxes on v2 also sees this page on v2
   const v2 = showsMailV2(readMailV2Pilot(c), user?.mail);
   const mailboxPlace = { name: mailbox.data.name, href: `/app/mail/${encodeURIComponent(mailboxShortId)}` };
+  // the draft in the mockup's "Entwurf" frame; only readers and review links come to this page on v2
+  const view = (shown: typeof draft, extra: { revision?: number; from?: string } = {}) =>
+    mailDraftView({
+      locale,
+      dateConfig: getDateConfig(c),
+      mailboxId: mailboxShortId,
+      draftId: c.req.param("draftId") ?? "",
+      draft: shown,
+      rights: "read",
+      ...extra,
+    });
   // On v2 a review whose version is gone says so in the page, with the way to the draft as it is now (still 409).
   const changed = () => {
     if (!v2) return ssr.error(c, 409, { title: t.reviewChanged, description: t.reviewChangedDescription });
@@ -52,9 +64,11 @@ export default ssr<AuthContext>(async (c) => {
         <MailDraftReviewChangedV2
           mailbox={mailboxPlace}
           subject={draft.subject || ui.noSubject}
+          meta={view(draft).meta}
           title={t.reviewChanged}
           description={t.reviewChangedDescription}
           current={{ label: t.openCurrentDraft, href: new URL(c.req.url).pathname }}
+          text={{ close: t.draftClose }}
         />
       </Layout>
     );
@@ -87,19 +101,21 @@ export default ssr<AuthContext>(async (c) => {
     { label: "Cc", value: addressList(shown.cc) },
     { label: "Bcc", value: addressList(shown.bcc) },
   ].filter((row) => row.value);
-  // On v2 only readers come this far: without a version under review the page says that they may only read.
-  const readOnly = v2 && revision === undefined;
   if (v2)
     return () => (
       <Layout c={c} printHint={t.printHint} ui="v2" title={[{ title: mailbox.data.name, href: mailboxPlace.href }, { title: subject }]}>
         <MailDraftReviewV2
           mailbox={mailboxPlace}
           subject={subject}
-          note={revision !== undefined ? t.draftReviewedRevision({ revision: draft.revision }) : readOnly ? t.draftReadOnly : null}
-          facts={recipients}
-          body={shown.body.trim() ? { format: shown.format === "markdown" ? "markdown" : "text", text: shown.body } : null}
-          attachments={shown.attachments.map((attachment) => attachment.filename)}
-          text={{ attachments: ui.attachments, noMessageBody: ui.noMessageBody, text: t.draftText }}
+          // the reviewed text and recipients; the version equals the draft's (checked above), so its files and facts are the draft's
+          {...view(
+            { ...draft, to: shown.to, cc: shown.cc, bcc: shown.bcc, body: shown.body, format: shown.format },
+            {
+              ...(revision !== undefined ? { revision: draft.revision } : {}),
+              ...(content && recipients[0] ? { from: recipients[0].value } : {}),
+            },
+          )}
+          text={{ attachments: ui.attachments, noMessageBody: ui.noMessageBody, to: ui.to, close: t.draftClose }}
         />
       </Layout>
     );

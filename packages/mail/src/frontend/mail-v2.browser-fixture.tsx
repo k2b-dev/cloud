@@ -15,6 +15,7 @@ import { MailComposePageV2 } from "./MailComposePageV2";
 import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "./MailDraftReviewV2";
 import MailLandingV2 from "./MailLandingV2.island";
 import MailWorkspacePilot from "./MailWorkspaceV2.island";
+import { mailDraftView } from "./mail-draft-view";
 import { mailboxData, sidebar } from "./mail-shell.browser-fixture";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailPageMessages } from "./pages-messages";
@@ -770,14 +771,51 @@ export default function MailV2Fixture(props: {
   const place = { mailbox: { name: "Kontakt", href: "/app/mail/Box001" }, subject: "Re: Treppe Haus am Hang" };
   const pages = mailPageMessages.resolve([locale]).t;
   const conversationText = mailConversationUiMessages.resolve([locale]).t;
+  // the draft Jan Kroll wrote, as a reader of the mailbox or a review link sees it (the mockup's "Entwurf")
+  const dateConfig = { locale, timeZone: "UTC" };
+  const stamp = new Date(props.now - 3 * 60 * 60_000).toISOString();
+  const readDraft = {
+    subject: place.subject,
+    to: [{ name: "Architekturbüro Winter", address: "planung@architektur-winter.example" }],
+    cc: [{ name: "Jan Kroll", address: "jan@solberg-kramer.example" }],
+    bcc: [],
+    body: "Hallo Herr Winter,\n\ndie Stufenhöhe beträgt **17,8 cm** bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.\n\n- Lauflänge 3,40 m\n- Handlauf beidseitig\n\nViele Grüße\nJan Kroll",
+    format: "markdown" as const,
+    attachments: [
+      {
+        id: "Att001",
+        filename: "Treppe-Hang-v3.pdf",
+        contentType: "application/pdf",
+        byteLength: 1_258_291,
+        contentHash: "0".repeat(64),
+        position: 0,
+        createdAt: stamp,
+      },
+      {
+        id: "Att002",
+        filename: "Stufenplan.png",
+        contentType: "image/png",
+        byteLength: 286_720,
+        contentHash: "1".repeat(64),
+        position: 1,
+        createdAt: stamp,
+      },
+    ],
+    state: "draft" as const,
+    lastEditedByDisplayName: "Jan Kroll",
+    updatedAt: stamp,
+  };
+  const readView = mailDraftView({ locale, dateConfig, mailboxId: "Box001", draftId: "Drf001", draft: readDraft, rights: "read" });
   if (review === "changed")
     return (
       <LocaleProvider locale={locale}>
         <MailDraftReviewChangedV2
           {...place}
+          meta={readView.meta}
           title={pages.reviewChanged}
           description={pages.reviewChangedDescription}
           current={{ label: pages.openCurrentDraft, href: "/app/mail/Box001/drafts/Drf001" }}
+          text={{ close: pages.draftClose }}
         />
       </LocaleProvider>
     );
@@ -787,7 +825,8 @@ export default function MailV2Fixture(props: {
       <LocaleProvider locale={locale}>
         <MailComposePageV2
           locale={locale}
-          mailbox={place.mailbox}
+          dateConfig={dateConfig}
+          mailbox={{ id: "Box001", ...place.mailbox }}
           draft={waiting.draft}
           identities={waiting.identities}
           approvals={waiting.approvals}
@@ -801,17 +840,13 @@ export default function MailV2Fixture(props: {
       <LocaleProvider locale={locale}>
         <MailDraftReviewV2
           {...place}
-          note={pages.draftReadOnly}
-          facts={[
-            { label: "An", value: "Architekturbüro Winter <planung@architektur-winter.example>" },
-            { label: "Cc", value: "Jan Kroll <jan@solberg-kramer.example>" },
-          ]}
-          body={{
-            format: "markdown",
-            text: "Hallo Herr Winter,\n\ndie Stufenhöhe beträgt **17,8 cm** bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.\n\n- Lauflänge 3,40 m\n- Handlauf beidseitig\n\nViele Grüße\nJan Kroll",
+          {...readView}
+          text={{
+            attachments: conversationText.attachments,
+            noMessageBody: conversationText.noMessageBody,
+            to: conversationText.to,
+            close: pages.draftClose,
           }}
-          attachments={["Treppe-Hang-v3.pdf", "Stufenplan.png"]}
-          text={{ attachments: conversationText.attachments, noMessageBody: conversationText.noMessageBody, text: pages.draftText }}
         />
       </LocaleProvider>
     );

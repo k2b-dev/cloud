@@ -1,98 +1,137 @@
-import { Band, Bar, Button, Empty, Facts, Icon, Inline, Pane, Prose, Section, Text, Workspace } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Empty, Icon, Pane, Prose, Section, Workspace } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
+import { type ReaderAttachment, type ReaderFact, ReaderHead, ReaderMessage } from "./_components/v2/MailboxPort";
+
+/*
+ * PORT (MOCKUP-PORT STANDARD): a draft as the approved mockup cloud-dev/m-mail-v2 v2 shows it ("05 Entwurf"): the
+ * reader's tinted head with the subject, who wrote it and when, and its facts (Stand, Schreibt, Deine Rechte), then the
+ * draft as one message (to whom, its text, its files). The same family as the reader and the draft's window; the parts
+ * come from `MailboxPort`, styled by `styles/mailbox.port.css`.
+ */
+
+/** One fact of the draft's head: its words, with a state's dot or the face of a person before them. */
+export type MailDraftFact = { label: string; value: string; dot?: "ok" | "warn"; face?: string; icon?: string };
 
 /** What a draft's page shows, read once on the server: the review page and the composer page of a draft that waits. */
 export type MailDraftReviewData = {
   mailbox: { name: string; href: string };
   subject: string;
-  /**
-   * The words above the draft: who may only read it, which version was put up for review, that it waits for an
-   * approval, or what became of it (planned, sending, sent, discarded).
-   */
-  note: string | null;
-  /** The sign before the note; a page of something to read by default. */
-  noteIcon?: string;
-  facts: { label: string; value: string }[];
+  /** Who wrote the draft and when it last changed ("Entwurf von Jan Kroll · zuletzt Mi., 17:20"). */
+  meta: string;
+  /** The head's facts: where the draft stands, who writes it, what the person may do with it. */
+  facts: MailDraftFact[];
+  /** The draft's message: whose face, and to whom it goes (and in copy). */
+  message: { face: string; to: string; copy?: string };
   body: { format: "markdown" | "text"; text: string } | null;
-  attachments: string[];
-  /** The one deed of the page in its head, such as editing the draft or opening the message it became. */
+  attachments: ReaderAttachment[];
+  /** The one deed of the page, such as editing the draft or opening the message it became. */
   action?: { label: string; icon: string; href: string };
   /** What waits for a decision on this draft (the platform's approvals), before its text. */
   approvals?: JSX.Element;
-  text: { attachments: string; noMessageBody: string; text: string; approvals?: string };
+  text: { attachments: string; noMessageBody: string; to: string; close: string; approvals?: string };
 };
 
 /** A review whose version is no longer the draft's: it says so and leads to the current draft. */
 export type MailDraftReviewChanged = {
   mailbox: { name: string; href: string };
   subject: string;
+  meta: string;
   title: string;
   description: string;
   current: { label: string; href: string };
+  text: { close: string };
 };
 
-/**
- * The head names the draft: its subject is what the page is about, with its facts under it, and the page's one deed at
- * its end (HEAD RULE: a head shows the object, not the place; the way to the mailbox is the browser's and the title's).
- */
-const head = (props: { subject: string; action?: MailDraftReviewData["action"] }) => (
-  <Bar
-    start={<Text type="lead">{props.subject}</Text>}
-    end={
-      <Show when={props.action}>
-        {(action) => (
+const facts = (items: MailDraftFact[]): ReaderFact[] =>
+  items.map((fact) => ({
+    label: fact.label,
+    ...(fact.dot ? { dot: fact.dot } : {}),
+    value: (
+      <>
+        <Show when={fact.face}>{(name) => <Avatar name={name()} decorative />}</Show>
+        <Show when={fact.icon}>{(icon) => <Icon name={icon()} />}</Show>
+        {fact.value}
+      </>
+    ),
+  }));
+
+/** The head: subject, who and when, facts; the page's one deed and the way back to the mailbox at its end. */
+const head = (props: {
+  subject: string;
+  meta: string;
+  facts: MailDraftFact[];
+  mailbox: { href: string };
+  action?: MailDraftReviewData["action"];
+  close: string;
+}) => {
+  const deed = (iconOnly: boolean) => (
+    <Show when={props.action}>
+      {(action) =>
+        iconOnly ? (
+          <Button variant="ghost" icon={action().icon} label={action().label} href={action().href} />
+        ) : (
           <Button icon={action().icon} href={action().href}>
             {action().label}
           </Button>
-        )}
-      </Show>
-    }
-  />
-);
+        )
+      }
+    </Show>
+  );
+  return (
+    <Canvas label={props.subject}>
+      <ReaderHead
+        title={props.subject}
+        meta={props.meta}
+        actions={deed(false)}
+        phoneActions={deed(true)}
+        close={<Button variant="ghost" icon="x" label={props.close} href={props.mailbox.href} />}
+        facts={facts(props.facts)}
+      />
+    </Canvas>
+  );
+};
 
 /**
- * A draft on UI v2 as its page shows it: its subject in the head with the page's one deed, why it is shown (read only,
- * the version under review, an approval it waits for, or what became of it), its recipients, what waits for a decision
- * on it, its text and its attachments. Rendered on the server; nothing on it changes the draft, only the approvals act.
+ * A draft on UI v2 as its page shows it (the mockup's "Entwurf"): the head with where it stands, who writes it and what
+ * the person may do, what waits for a decision on it, then the draft as a message with its recipients, text and files.
+ * Rendered on the server; nothing on it changes the draft, only the approvals act.
  */
 export function MailDraftReviewV2(props: MailDraftReviewData) {
   return (
-    <Workspace head={head(props)}>
+    <Workspace>
       <Pane label={props.subject}>
-        {/* why the draft is shown, quietly above its facts: no warning, no band of its own */}
-        <Band>
-          <Show when={props.note}>
-            {(note) => (
-              <Inline>
-                <Icon name={props.noteIcon ?? "file-pencil"} />
-                <Text muted>{note()}</Text>
-              </Inline>
-            )}
-          </Show>
-          <Facts
-            items={[
-              ...props.facts,
-              ...(props.attachments.length > 0 ? [{ label: props.text.attachments, value: props.attachments.join(", ") }] : []),
-            ]}
-          />
-        </Band>
+        {head({ ...props, close: props.text.close })}
         <Show when={props.approvals}>{(approvals) => <Section title={props.text.approvals ?? ""}>{approvals()}</Section>}</Show>
-        {/* the text at the reading measure, with the room a section gives what follows a block */}
-        <Section title={props.text.text} measure>
-          <Show when={props.body} fallback={<Prose>{props.text.noMessageBody}</Prose>}>
-            {(body) => (body().format === "markdown" ? <Prose markdown={body().text} /> : <Prose>{body().text}</Prose>)}
-          </Show>
-        </Section>
+        <Canvas label={props.subject}>
+          <div class="mail-rp thread">
+            <ReaderMessage
+              label={props.subject}
+              name={props.text.to}
+              face={<Avatar name={props.message.face} />}
+              address={props.message.copy ? `${props.message.to} · ${props.message.copy}` : props.message.to}
+              time=""
+              end={undefined}
+              body={
+                <Show when={props.body} fallback={<Prose>{props.text.noMessageBody}</Prose>}>
+                  {(body) => (body().format === "markdown" ? <Prose markdown={body().text} /> : <Prose>{body().text}</Prose>)}
+                </Show>
+              }
+              attachments={props.attachments}
+              attachmentsLabel={props.text.attachments}
+            />
+          </div>
+        </Canvas>
       </Pane>
     </Workspace>
   );
 }
 
-/** The review's version is gone: one sentence in the draft's place, and the way to the draft as it is now. */
+/** The review's version is gone: the same head, one sentence in the draft's place, and the way to the draft as it is now. */
 export function MailDraftReviewChangedV2(props: MailDraftReviewChanged) {
   return (
-    <Workspace head={head(props)}>
+    <Workspace>
       <Pane label={props.subject}>
+        {head({ subject: props.subject, meta: props.meta, facts: [], mailbox: props.mailbox, close: props.text.close })}
         <Empty
           icon="file-alert"
           tone="warn"

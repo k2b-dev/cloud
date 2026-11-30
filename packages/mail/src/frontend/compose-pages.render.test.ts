@@ -222,7 +222,8 @@ test("on the v2 pilot a draft that waits for an approval shows itself, its appro
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(html).toContain('data-k2-part="Workspace"');
-  expect(html).toContain("This draft waits for an approval. It is sent only after it.");
+  // the mockup's "Entwurf" frame: where it stands, then the approvals before its text
+  expect(html).toContain("Waits for approval");
   expect(html).toContain("MailDraftApprovals");
   expect(html).toContain("customer@example.test");
   // its one deed edits the draft in Mail, a reply in its conversation
@@ -236,14 +237,14 @@ test("on the v2 pilot a draft that is no longer one says what became of it and l
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent" })));
   const sent = await (await request("Drf001", ["*"])).text();
-  expect(sent).toContain("This message was sent by Test Writer.");
+  expect(sent).toContain("This message was sent by Test Writer");
   expect(sent).toContain(`href="/app/mail/${mailboxShortId}?conversation=${mailboxShortId}"`);
   expect(sent).not.toContain("MailDraftApprovals");
 
   // a discarded draft has nothing to open
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "discarded" })));
   const discarded = await (await request("Drf001", ["*"])).text();
-  expect(discarded).toContain("This draft was discarded by Test Writer.");
+  expect(discarded).toContain("This draft was discarded by Test Writer");
   expect(discarded).not.toContain("?conversation=");
 
   // an open draft without approvals still goes to Mail, as outside the pilot
