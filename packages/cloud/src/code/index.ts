@@ -109,6 +109,7 @@ export { codeSdkHash } from "./sdk-hash";
 export { codeSdkExportName } from "./sdk-names";
 export { createCodeTestBridge } from "./test-bridge";
 export type {
+  CodePageFinding,
   CodeTestCall,
   CodeTestCase,
   CodeTestExecution,
@@ -122,6 +123,7 @@ export type {
 } from "./test-contract";
 export {
   CODE_TEST_RESULT_JSON_SCHEMA,
+  CodePageFindingSchema,
   CodeTestCallSchema,
   CodeTestCaseSchema,
   CodeTestDifferenceSchema,

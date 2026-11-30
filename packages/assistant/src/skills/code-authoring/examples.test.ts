@@ -19,6 +19,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
+import { checkCodePage } from "../../../../core/src/code/page-gate";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
 
 // The skill's examples, templates and fixtures are its contract with Gustav and application authors.
@@ -317,7 +318,7 @@ test("every fixture runs against the example above it with the fake bridge and m
   expect(failures).toEqual([]);
 });
 
-test("pages that need no data return html", async () => {
+test("pages that need no data return html that passes Cloud's quality gate", async () => {
   const failures: string[] = [];
   let rendered = 0;
   for (const example of passing()) {
@@ -339,7 +340,9 @@ test("pages that need no data return html", async () => {
         const response = (await module[entry.entrypoint]!(request, bridge)) as { kind: string; body?: string };
         if (response.kind !== "html") continue;
         // Every example names its page: Cloud draws the title outside the frame.
-        if (!/<title>[^<]+<\/title>/.test(response.body ?? "")) throw new Error("the page has no <title>");
+        // Every example is a page an author copies: it passes the gate without an error.
+        const errors = (await checkCodePage(response.body ?? "")).filter((finding) => finding.severity === "error");
+        if (errors.length) throw new Error(errors.map((finding) => `${finding.code}: ${finding.message}`).join("; "));
         rendered++;
       } catch (error) {
         // Pages that read data need fixtures; the checker already proved their types.

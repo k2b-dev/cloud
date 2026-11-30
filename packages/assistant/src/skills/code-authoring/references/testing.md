@@ -360,6 +360,15 @@ export default app;
 }
 ```
 
+## Page findings
+
+A run that answers with a page carries `page.findings` from Cloud's quality gate:
+accessibility (`axe_*`), a missing `<title>`, resources and frames the page's
+frame blocks, password fields, fixed widths over 390 px, `100vh` heights,
+`position: fixed` and wide tables outside `.scroll`. Fix every finding with
+`severity: "error"` before you submit, and look at each warning. Add a GET case
+for every page, so the gate sees each one.
+
 ## What a passing test proves
 
 A test proves the Code's logic against the replies you wrote, nothing more.
