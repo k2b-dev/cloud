@@ -159,6 +159,10 @@ export type TabsFound = { fit: number; kept: number };
  */
 export function measureTabs(row: HTMLElement): TabsFound {
   const all: TabsFound = { fit: Number.POSITIVE_INFINITY, kept: -1 };
+  // A row without a box yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every tab until it
+  // has one. Folded from nothing, a row's room would be the folded row's own width, which WebKit then never widens
+  // again. A row that is laid out but squeezed to nothing (tabs that gave way to a title) measures.
+  if (row.getClientRects().length === 0) return all;
   const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
   const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);

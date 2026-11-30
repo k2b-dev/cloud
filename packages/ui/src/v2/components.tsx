@@ -566,7 +566,11 @@ export const Tabs = (props: TabsProps) => {
     if (own && last?.count !== undefined) own.textContent = countIn(last.count, locale());
     // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts)
     const measure = () => {
-      if (row) settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
+      // A row without a box yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every tab
+      // until it has one. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
+      // never widens again. A row that is laid out but squeezed to nothing (tabs that gave way to a title) measures.
+      if (!row || row.getClientRects().length === 0) return;
+      settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
