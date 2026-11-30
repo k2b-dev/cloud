@@ -224,7 +224,7 @@ jobs:
       # took up to about 5 min during the Actions incident of 19 October 2026.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
-        # The full set's 15 shards (#4689) are fullShards.unit in scripts/affected-workspaces.ts.
+        # At least 15 full-set shards (#4689); measured weight adds shards automatically.
         shard: ${{ fromJSON(needs.changes.outputs.unitshards) }}
     # API-level unit tests go through the rate limiter, whose Bun redis client
     # waits for a server; a throwaway Valkey keeps them honest and fast.
@@ -285,7 +285,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The full set's 30 shards (#4776) are fullShards.webkit in scripts/affected-workspaces.ts.
+        # At least 30 full-set shards (#4776); measured weight adds shards automatically.
         shard: ${{ fromJSON(needs.changes.outputs.webkitshards) }}
     env:
       TEST_BROWSER: webkit
