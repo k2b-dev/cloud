@@ -304,9 +304,7 @@
 }
 
 /* ── the hosts, grouped by host group ──────────────────────────────────────────────────────────────────────── */
-.ih .ih-lst {
-  border-top: 1px solid var(--k2-line);
-}
+/* the workspace's top draws the line above the columns, so the list starts with its column head */
 .ih .ih-grid {
   display: grid;
   grid-template-columns: minmax(240px, 1.5fr) minmax(120px, 1fr) 150px 150px 172px 128px;
@@ -509,8 +507,7 @@
   .ih .ih-grid > .ih-c-desc {
     display: none;
   }
-  /* beside an open record the band stands in the list's column: the sync line goes under the figure, as on the phone
-     (k2b-ui gap: a split has no slot above its columns that takes a Canvas, so the band cannot span both) */
+  /* a narrow window: the sync line goes under the figure, as on the phone */
   .ih .ih-band .ih-top {
     flex-direction: column;
     align-items: stretch;
