@@ -526,7 +526,11 @@ direction }` (the column sorted now: an arrow and darker words in its head,
 Give every table whose column widths add up to more than a phone (about
 350 px after the dropped ones) a `phone(row)`; otherwise its last columns
 are cut off at 390 px (the outline reports it). A phone row opens what
-`open(row)` names; a row's other deeds live on the page it opens.
+`open(row)` names; a row's other deeds live on the page it opens. The
+server sends both forms, so the first picture is right at any width; in
+the browser the phone rows are built only once the phone form shows (a
+phone, or a column narrower than 480 px), so a test on a wide window finds
+the phone form's frame without rows.
 
 Rows in levels (Files, a page tree): `tree: { children(row), branch(row),
 expanded?, onExpandedChange?, load?, more?, loadMore? }` with `rowKey`, not
