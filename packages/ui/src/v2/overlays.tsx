@@ -35,6 +35,11 @@ export type DialogProps = {
    * `true` by default.
    */
   dismissible?: boolean;
+  /**
+   * A dialog that holds a list, a table or settings in sections, such as all chats of a project: 720 px wide instead
+   * of 480, within the window. On the phone it is the same sheet.
+   */
+  wide?: boolean;
 };
 
 /** What takes the focus first in a dialog: a field, a link or a button in its content, else an action of its foot. */
@@ -62,7 +67,7 @@ export const usePhone = () => {
 };
 
 /**
- * The one dialog: 480 px in the middle of the window; on the phone (below 768 px, where v2 lays out the phone) a sheet
+ * The one dialog: 480 px in the middle of the window (720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
  * from the bottom, which a swipe down closes. Head, content and foot are parts of one thing, so only spacing separates
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.
@@ -136,6 +141,7 @@ export const Dialog = (props: DialogProps) => {
     <dialog.Popup
       class="k2-dialog"
       data-k2-part="Dialog"
+      data-wide={props.wide ? "" : undefined}
       data-more={more()}
       backdrop={{ class: "k2-backdrop" }}
       // the first field takes the focus, not the close button; without one the first action of the foot

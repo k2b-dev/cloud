@@ -43,6 +43,7 @@ const withPage = async (
     toEnd = false,
     reducedMotion = false,
     sign = false as boolean | "long",
+    wide = false,
   } = {},
 ) => {
   // a phone: a touch screen with a coarse pointer
@@ -57,7 +58,7 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
     // another island with its own copy of the library and no Workspace of its own
@@ -209,6 +210,22 @@ for (const width of [767, 768])
         expect(await problems(page, ".k2-dialog")).toEqual([]);
       },
       { width },
+    );
+  });
+
+// A dialog that holds a list or a table, such as all chats of the assistant mockup, is 720 px wide; the phone's sheet
+// stays the whole width.
+for (const width of [1440, 768, 767])
+  test(`a wide dialog in a window of ${width} px: ${width < 768 ? "the same sheet of the phone" : "720 px in the middle"}`, async () => {
+    await withPage(
+      async (page) => {
+        await openDialog(page);
+        const dialog = page.locator(".k2-dialog");
+        const found = await box(dialog);
+        expect([found.x, found.width]).toEqual(width < 768 ? [0, width] : [(width - 720) / 2, 720]);
+        expect(await problems(page, ".k2-dialog")).toEqual([]);
+      },
+      { width, wide: true },
     );
   });
 

@@ -6426,6 +6426,19 @@
   text-decoration-thickness: 1.5px;
 }
 
+/* Where a web link goes: its host after its words, quieter and not underlined, so words from a model or another person
+   never pass as one of Cloud's own actions. */
+.k2b-ui .k2b-text-link__host {
+  /* not the message's words: a selection or a quote never takes it along, as the code bar and the "edited" mark */
+  -webkit-user-select: none;
+  user-select: none;
+  display: inline-block;
+  margin-inline-start: 0.375em;
+  color: var(--k2b-text-muted);
+  font-size: 0.875em;
+  text-decoration: none;
+}
+
 .k2b-ui .k2b-text-link__external {
   position: relative;
   top: -0.05em;

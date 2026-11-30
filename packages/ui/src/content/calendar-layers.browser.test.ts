@@ -103,6 +103,7 @@ for (const view of ["week", "day"] as const)
       expect(now.y).toBeLessThan(box.y + box.height);
       expect((await topAt(page, box.x + box.width / 2, now.y + now.height / 2)).now).toBe(true);
       await running.locator("a").first().focus();
+      await settled(page);
       expect((await topAt(page, box.x + box.width / 2, now.y + now.height / 2)).now).toBe(true);
       // a part of the page that overlaps the drawing's edge, as the workspace's grip overlaps a pane, stays above the
       // calendar's sticky hour gutter: the drawing's layers stay inside its Canvas
