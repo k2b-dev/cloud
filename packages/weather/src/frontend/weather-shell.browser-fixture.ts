@@ -61,7 +61,7 @@ export async function renderWeatherShell() {
   });
   const apps = [
     // Weather with its own colour and page tint, as its declaration gives them
-    { ...entry("weather", "Wetter", "temperature-celsius"), appearance: weather.app.appearance },
+    { ...entry("weather", "Wetter", "temperature-celsius"), appearance: weather.app.meta.appearance },
     entry("files", "Dateien", "folder"),
     entry("mail", "Mail", "mail"),
     entry("spaces", "Spaces", "layout-kanban"),

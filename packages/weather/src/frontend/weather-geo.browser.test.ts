@@ -68,7 +68,11 @@ beforeAll(async () => {
   );
   for (const sheet of sheets) if (!sheet.success) throw new AggregateError(sheet.logs, "Weather styles failed");
   // app.css brings the admin screen's admin.port.css through its @import
-  const styles = (await Promise.all(sheets.map((sheet) => sheet.outputs[0]!.text()))).join("\n");
+  const styles =
+    (await Promise.all(sheets.map((sheet) => sheet.outputs[0]!.text()))).join("\n") +
+    // in the shell, the app's colour reaches the v2 scope through Cloud's ink sheet, which this bundle of global.css
+    // leaves out (its @import stands after @plugin there)
+    (shell ? await Bun.file(resolve(import.meta.dir, "../../../cloud/src/styles/v2-app-ink.css")).text() : "");
   // the Tabler font, so the screenshots show the symbols
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -265,12 +269,13 @@ for (const name of Object.keys(weatherScreenFixtures))
         await page.locator('[data-k2-part="Workspace"]').waitFor();
         const loaders = await page.locator('[data-k2-part="Loading"], [aria-busy="true"]').count();
         const outline = await describeV2Page(page);
-        const layout = await measureV2Layout(page);
+        // the screen is measured, not the shell around it
+        const layout = await measureV2Layout(page, { root: shell ? "#root" : "#app" });
         if (process.env.CLOUD_WEATHER_SHOTS) {
           await page.screenshot({ path: resolve(process.env.CLOUD_WEATHER_SHOTS, `${name}-${width}.png`) });
           await Bun.write(
             resolve(process.env.CLOUD_WEATHER_SHOTS, `${name}-${width}.txt`),
-            `${outline}\nelements ${await page.locator("#app *").count()}\n${JSON.stringify(layout.problems)}`,
+            `${outline}\nelements ${await page.locator(shell ? "#root *" : "#app *").count()}\n${JSON.stringify(layout.problems)}`,
           );
         }
         expect({ width, errors, loaders, problems: outline.includes("Problems") ? outline : null, layout: layout.problems }).toEqual({
