@@ -30,13 +30,6 @@ with its operation and schema path, before Core can omit that operation. Fix
 legacy identity escapes or character ranges in the named declaration and use
 Unicode (`u`) regular expressions. Valid existing patterns need no migration.
 
-## Capability view form contract
-
-Capability views now accept one form targeting a Query or Action of the same
-application, with pure server-side field checks. Code page forms keep their
-existing contract. Submission handling and browser flows follow separately;
-see [Forms](/en/docs/platform/capability-views#forms).
-
 ## Start the core stack
 
 ```bash
