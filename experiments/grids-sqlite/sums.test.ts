@@ -31,7 +31,12 @@ for (const host of hosts()) {
 
     test("Summe über Verweis follows every child write by its delta, also raw SQL, and never touches a finalised parent", async () => {
       const { base, invoices } = await fresh();
-      await base.finalise(ben, "invoice", invoices[0]!, { pdf: "file:rechnung.pdf", einvoice: "file:rechnung.xml" });
+      await base.finalise(ben, "invoice", invoices[0]!, {
+        vat_total: 4055,
+        gross_total: 25787,
+        pdf: "file:rechnung.pdf",
+        einvoice: "file:rechnung.xml",
+      });
       const before = await base.store.query("SELECT * FROM invoice WHERE id = ?", [invoices[0]!]);
       const next = rng(7);
       const pick = () => invoices[Math.floor(next() * invoices.length)]!;
@@ -68,7 +73,7 @@ for (const host of hosts()) {
         }[];
         const s = row!.s;
         expect(inv.paid_total).toBe(s);
-        expect(inv.open_total).toBe((inv.gross_total as number) - s);
+        expect(inv.open_total).toBe(inv.gross_total === null ? null : (inv.gross_total as number) - s);
       }
       // The finalised invoice row is byte-for-byte unchanged: the sum lives beside it.
       expect(await base.store.query("SELECT * FROM invoice WHERE id = ?", [invoices[0]!])).toEqual(before);
@@ -79,37 +84,22 @@ for (const host of hosts()) {
       expect(await code(verify(base))).toBe("sum");
     }, 60_000);
 
-    test("formulas compiled to integer SQL refuse wrong, overflowing or ungrouped values on every write path", async () => {
+    test("formulas compiled to integer SQL refuse wrong or overflowing values on every write path", async () => {
       const { base, invoices } = await fresh();
       const id = invoices[1]!;
       const raw = (sql: string) =>
         code(base.tx(anna, [{ sql: `${sql}, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ${id}` }]));
-      // A list row whose net is not round(qty × price) — even when every sum matches it.
+      // A list row whose net is not round(qty × price), even when the sum matches it.
       const lines = JSON.stringify([{ description: "x", qty: 1000, unit_price: 10000, vat_rate: 1900, net: 101 }]);
-      const groups = JSON.stringify([{ vat_rate: 1900, basis: 101, vat: 19 }]);
-      expect(
-        await raw(`UPDATE invoice SET lines = '${lines}', vat_groups = '${groups}', net_total = 101, vat_total = 19, gross_total = 120`),
-      ).toBe("list_lines");
-      // Same-row formula: Brutto = Netto + USt is a CHECK.
-      expect(await raw("UPDATE invoice SET gross_total = gross_total + 1")).toBe("check");
-      // The VAT groups must be exactly the groups of the lines.
-      expect(
-        await raw(`UPDATE invoice SET vat_groups = json_remove(vat_groups, '$[0]'), vat_total = 4011, gross_total = net_total + 4011`),
-      ).toBe("grouped");
+      expect(await raw(`UPDATE invoice SET lines = '${lines}', net_total = 101`)).toBe("list_lines");
+      // Table rule: Brutto = Netto + USt once both are set.
+      expect(await raw("UPDATE invoice SET vat_total = 0, gross_total = net_total + 1")).toBe("check");
       // int64 overflow in SQLite turns into REAL; the guard refuses the write instead of storing a wrong number.
       const huge = JSON.stringify([{ description: "x", qty: 9_000_000_000_000, unit_price: 9_000_000_000_000, vat_rate: 1900, net: 0 }]);
-      const zero = JSON.stringify([{ vat_rate: 1900, basis: 0, vat: 0 }]);
-      expect(await raw(`UPDATE invoice SET lines = '${huge}', vat_groups = '${zero}', net_total = 0, vat_total = 0, gross_total = 0`)).toBe(
-        "list_lines",
-      );
+      expect(await raw(`UPDATE invoice SET lines = '${huge}', net_total = 0`)).toBe("list_lines");
       // The correct values pass.
       const ok = JSON.stringify([{ description: "x", qty: 2500, unit_price: 840336, vat_rate: 1900, net: 21008 }]);
-      const okGroups = JSON.stringify([{ vat_rate: 1900, basis: 21008, vat: 3992 }]);
-      expect(
-        await raw(
-          `UPDATE invoice SET lines = '${ok}', vat_groups = '${okGroups}', net_total = 21008, vat_total = 3992, gross_total = 25000`,
-        ),
-      ).toBe("ok");
+      expect(await raw(`UPDATE invoice SET lines = '${ok}', net_total = 21008, vat_total = 3992, gross_total = 25000`)).toBe("ok");
     });
   });
 }

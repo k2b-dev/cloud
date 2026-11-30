@@ -83,7 +83,7 @@ for (const host of hosts()) {
       const renderPdf = async (html: string) => {
         if (!interfered) {
           interfered = true;
-          await grids.finalise(anna, "invoice", b, { pdf: "file:b.pdf", einvoice: "file:b.xml" });
+          await grids.finalise(anna, "invoice", b, { vat_total: 4055, gross_total: 25787, pdf: "file:b.pdf", einvoice: "file:b.xml" });
         }
         return pdfStub(html);
       };

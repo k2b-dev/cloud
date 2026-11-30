@@ -24,6 +24,9 @@ export function rng(seed: number) {
 
 export type Line = { description: string; qty: number; unit_price: number; vat_rate: number };
 
+/** Canonical decimal string with two places -> cents. */
+export const cents = (s: string) => Number(s.replace(".", ""));
+
 /** Scaled integer -> canonical decimal string. */
 export function dec(value: number, scale: number): string {
   const neg = value < 0;

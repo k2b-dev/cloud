@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { tableTriggers } from "./ddl";
 import { GridsDbError, hosts } from "./exec";
-import { anna, ben, dec, frozenClock, sampleLines, stdlibTotals } from "./fixtures";
+import { anna, ben, cents, dec, frozenClock, type Line, sampleLines, stdlibTotals } from "./fixtures";
 import { applyChange, dryRun, GridsBase, importBase, personLabel } from "./grids";
 import { invoicesSchema } from "./model";
 
@@ -30,25 +30,31 @@ for (const host of hosts()) {
     };
     const draft = (base: GridsBase, customer: number, lines = sampleLines) =>
       base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines });
-    const issue = (base: GridsBase, id: number) =>
-      base.finalise(ben, "invoice", id, { pdf: "file:rechnung.pdf", einvoice: "file:rechnung.xml" });
+    /** What the Code page does when it issues: USt and Brutto from stdlib per rate, plus the two files. */
+    const issue = async (base: GridsBase, id: number) => {
+      const r = (await base.get("invoice", id))!;
+      const amounts =
+        r.vat_total === null
+          ? (() => {
+              const t = stdlibTotals(r.lines as Line[]);
+              return { vat_total: cents(t.taxAmount), gross_total: cents(t.grossAmount) };
+            })()
+          : {};
+      return base.finalise(ben, "invoice", id, { ...amounts, pdf: "file:rechnung.pdf", einvoice: "file:rechnung.xml" });
+    };
 
-    test("line × price is rounded per line, VAT per rate on the sum, exactly as @k2b/stdlib finance", async () => {
+    test("line × price is rounded per line and summed; USt and Brutto come from stdlib per rate when issuing", async () => {
       const { base, customer } = await fresh();
       const id = await draft(base, customer);
       const inv = (await base.get("invoice", id))!;
       expect((inv.lines as { net: number }[]).map((l) => l.net)).toEqual([21008, 100, 624]);
-      expect(inv.vat_groups).toEqual([
-        { vat_rate: 700, basis: 624, vat: 44 },
-        { vat_rate: 1900, basis: 21108, vat: 4011 },
-      ]);
-      expect([inv.net_total, inv.vat_total, inv.gross_total]).toEqual([21732, 4055, 25787]);
+      expect([inv.net_total, inv.vat_total, inv.gross_total]).toEqual([21732, null, null]);
       const oracle = stdlibTotals(sampleLines);
-      expect([dec(inv.net_total as number, 2), dec(inv.vat_total as number, 2), dec(inv.gross_total as number, 2)]).toEqual([
-        oracle.netAmount,
-        oracle.taxAmount,
-        oracle.grossAmount,
-      ]);
+      expect(dec(inv.net_total as number, 2)).toBe(oracle.netAmount);
+      await issue(base, id);
+      const done = (await base.get("invoice", id))!;
+      expect([dec(done.vat_total as number, 2), dec(done.gross_total as number, 2)]).toEqual([oracle.taxAmount, oracle.grossAmount]);
+      expect([done.vat_total, done.gross_total]).toEqual([4055, 25787]);
     });
 
     test("the base enforces rules on every write path, not only through Grids", async () => {
@@ -65,7 +71,7 @@ for (const host of hosts()) {
       // Same-row rule (CHECK): gross = net + VAT.
       expect(
         await raw(
-          `UPDATE invoice SET gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
+          `UPDATE invoice SET vat_total = 4055, gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("check");
@@ -111,7 +117,7 @@ for (const host of hosts()) {
         await code(
           base.tx(ben, [
             {
-              sql: `UPDATE invoice SET pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'account:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:ben' WHERE id = ?`,
+              sql: `UPDATE invoice SET vat_total = 4055, gross_total = 25787, pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'account:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:ben' WHERE id = ?`,
               params: [d],
             },
           ]),
@@ -174,11 +180,24 @@ for (const host of hosts()) {
       // Without the required file nothing happens and no number is used.
       expect(await code(base.finalise(ben, "invoice", a))).toBe("required_before_finalise");
       // A patch that breaks a rule rolls back the whole step.
-      expect(await code(base.finalise(ben, "invoice", a, { pdf: "file:x.pdf", einvoice: "file:x.xml", order_ref: "x".repeat(101) }))).toBe(
-        "check",
-      );
+      expect(
+        await code(
+          base.finalise(ben, "invoice", a, {
+            vat_total: 4055,
+            gross_total: 25787,
+            pdf: "file:x.pdf",
+            einvoice: "file:x.xml",
+            order_ref: "x".repeat(101),
+          }),
+        ),
+      ).toBe("check");
       expect((await base.get("invoice", a))!.state).toBe("draft");
-      await base.finalise(ben, "invoice", a, { pdf: "file:re-2026-00001.pdf", einvoice: "file:re-2026-00001.xml" });
+      await base.finalise(ben, "invoice", a, {
+        vat_total: 4055,
+        gross_total: 25787,
+        pdf: "file:re-2026-00001.pdf",
+        einvoice: "file:re-2026-00001.xml",
+      });
       const done = (await base.get("invoice", a))!;
       expect([done.state, done.number, done.pdf]).toEqual(["final", "RE-2026-00001", "file:re-2026-00001.pdf"]);
       expect(await code(base.update(anna, "invoice", a, { pdf: "file:other.pdf" }))).toBe("locked");

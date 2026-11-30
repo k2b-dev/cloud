@@ -39,19 +39,10 @@ export type Field =
   | (Base & { type: "sequence"; prefix: string; width: number })
   /** Embedded list with a declared row schema, e.g. invoice lines. */
   | (Base & { type: "list"; fields: ListField[]; maxItems: number; search?: string[] })
-  /** Summe: sum of a list column, optionally grouped (VAT per rate) into a computed list. */
+  /** Summe: sum of a list column. */
   | (Base & { type: "sum"; list: string; of: string; currency?: string; scale?: number })
   /** Summe über Verweis: sum of a column of the rows that point here, kept current on every child write. */
-  | (Base & { type: "refsum"; table: string; ref: string; of: string; currency?: string; scale?: number })
-  | (Base & {
-      type: "grouped";
-      list: string;
-      by: string;
-      sum: string;
-      /** Per-group formula column, e.g. VAT = basis × rate / 100. */
-      fields: ListField[];
-    });
-
+  | (Base & { type: "refsum"; table: string; ref: string; of: string; currency?: string; scale?: number });
 export type TableRules = {
   /** Finalising is an explicit action; new records start unfinalised. Finalised records are locked by trigger; the sequence field is assigned on finalise. */
   finalise?: { sequenceField: string; requires?: string[] };
@@ -127,32 +118,11 @@ export const invoicesSchema: BaseSchema = {
             },
           ],
         },
-        {
-          name: "vat_groups",
-          type: "grouped",
-          list: "lines",
-          by: "vat_rate",
-          sum: "net",
-          fields: [
-            { name: "vat_rate", type: "decimal", scale: 2 },
-            { name: "basis", type: "money", currency: "EUR" },
-            {
-              name: "vat",
-              type: "money",
-              currency: "EUR",
-              rounding: "half-up",
-              formula: { op: "div", args: [{ op: "mul", args: [{ ref: "basis" }, { ref: "vat_rate" }] }, { const: "100" }] },
-            },
-          ],
-        },
         { name: "net_total", type: "sum", list: "lines", of: "net", currency: "EUR" },
-        { name: "vat_total", type: "sum", list: "vat_groups", of: "vat", currency: "EUR" },
-        {
-          name: "gross_total",
-          type: "money",
-          currency: "EUR",
-          formula: { op: "add", args: [{ ref: "net_total" }, { ref: "vat_total" }] },
-        },
+        // USt and Brutto are plain money fields. The Code page "Rechnung ausstellen" fills them
+        // from @k2b/stdlib's per-rate calculation (EN 16931 BR-CO-17) when it finalises.
+        { name: "vat_total", type: "money", currency: "EUR", label: "USt" },
+        { name: "gross_total", type: "money", currency: "EUR", label: "Brutto" },
         { name: "paid_total", type: "refsum", table: "payment", ref: "invoice_id", of: "amount", currency: "EUR" },
         {
           name: "open_total",
@@ -162,9 +132,10 @@ export const invoicesSchema: BaseSchema = {
         },
       ],
       rules: {
-        finalise: { sequenceField: "number", requires: ["pdf", "einvoice"] },
+        finalise: { sequenceField: "number", requires: ["vat_total", "gross_total", "pdf", "einvoice"] },
         reversal: { negate: ["net_total", "vat_total", "gross_total"], invert: { list: "lines", column: "qty" } },
         checks: [
+          { name: "gross", sql: "gross_total IS NULL OR gross_total = net_total + vat_total", message: "Brutto ist Netto plus USt." },
           {
             name: "reversal_kind",
             sql: "(kind = 'reversal') = (reverses_id IS NOT NULL)",

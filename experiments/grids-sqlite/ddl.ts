@@ -59,8 +59,7 @@ function column(f: Field, table: Table): string | null {
     case "file":
       return `${c} TEXT${nn}`;
     case "list":
-    case "grouped":
-      return `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array'${f.type === "list" ? ` AND json_array_length(${c}) <= ${f.maxItems}` : ""})`;
+      return `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array' AND json_array_length(${c}) <= ${f.maxItems})`;
   }
 }
 
@@ -109,7 +108,7 @@ export function tableDdl(t: Table): string {
   }
   // Same-row formulas compiled to integer SQL: the stored value must equal the formula on every write path.
   for (const f of t.fields) {
-    if (!stored(t, f) || f.type === "list" || f.type === "grouped") continue;
+    if (!stored(t, f) || f.type === "list") continue;
     const expr = formulaSql(f, t.fields as (Field | ListField)[], q);
     if (expr) cols.push(`CONSTRAINT ${q(`formula_${f.name}`)} CHECK (${q(f.name)} IS ${expr})`);
   }
@@ -150,22 +149,13 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
 
   // Embedded lists: validated on every write path, not only in the form.
   for (const f of t.fields)
-    if (f.type === "list" || f.type === "grouped") {
+    if (f.type === "list") {
       const checks = listElementChecks(f).join(" OR ");
       add(`${f.name}_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${checks} BEGIN SELECT RAISE(ABORT, 'grids:list_${f.name}'); END`);
       add(
         `${f.name}_upd`,
         `CREATE TRIGGER $N BEFORE UPDATE OF ${q(f.name)} ON ${T} WHEN ${checks} BEGIN SELECT RAISE(ABORT, 'grids:list_${f.name}'); END`,
       );
-    }
-
-  // Summe je Gruppe: one row per distinct key, and each basis is the exact sum of its group.
-  for (const g of t.fields)
-    if (g.type === "grouped") {
-      const key = (row: string) => `json_extract(${row}.value, ${lit(`$.${g.by}`)})`;
-      const bad = `(SELECT count(*) FROM json_each(NEW.${q(g.name)})) IS NOT (SELECT count(DISTINCT ${key("l")}) FROM json_each(NEW.${q(g.list)}) l) OR EXISTS (SELECT 1 FROM json_each(NEW.${q(g.name)}) x WHERE json_extract(x.value, '$.basis') IS NOT (SELECT sum(json_extract(l.value, ${lit(`$.${g.sum}`)})) FROM json_each(NEW.${q(g.list)}) l WHERE ${key("l")} = ${key("x")}))`;
-      add(`${g.name}_grp_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:grouped'); END`);
-      add(`${g.name}_grp_upd`, `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:grouped'); END`);
     }
 
   // Summe über Verweis: the parent keeps a side row; child writes move it by the delta.

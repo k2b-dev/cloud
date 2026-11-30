@@ -44,21 +44,13 @@ export class GridsBase {
     return results.slice(1, -1);
   }
 
-  /** Formula fields, list sub-formulas, grouped sums (VAT per rate) and Summe fields, in field order. */
+  /** Formula fields, list sub-formulas and Summe fields, in field order. */
   computeRow(t: Table, input: Row): Row {
     const row: Row = { ...input };
     for (const f of t.fields) {
       if (f.type === "list") {
         const items = (row[f.name] as Row[] | undefined) ?? [];
         row[f.name] = items.map((item) => computeItem(f.fields, item));
-      } else if (f.type === "grouped") {
-        const items = (row[f.list] as Row[]) ?? [];
-        const groups = new Map<number, bigint>();
-        for (const item of items)
-          groups.set(item[f.by] as number, (groups.get(item[f.by] as number) ?? 0n) + BigInt(item[f.sum] as number));
-        row[f.name] = [...groups.entries()]
-          .sort(([a], [b]) => a - b)
-          .map(([by, basis]) => computeItem(f.fields, { [f.by]: by, basis: safe(basis) }));
       } else if (f.type === "sum") {
         row[f.name] = safe(((row[f.list] as Row[]) ?? []).reduce((s, item) => s + BigInt(item[f.of] as number), 0n));
       } else if ("formula" in f && f.formula && !readTime(t, f)) {
@@ -179,8 +171,9 @@ export class GridsBase {
     if (!original) throw new GridsDbError("not found", "not_found");
     const inputs: Row = {};
     for (const f of t.fields)
-      if (stored(t, f) && f.type !== "sequence" && f.type !== "sum" && f.type !== "grouped" && !("formula" in f && f.formula))
-        inputs[f.name] = original[f.name];
+      if (stored(t, f) && f.type !== "sequence" && f.type !== "sum" && !("formula" in f && f.formula)) inputs[f.name] = original[f.name];
+    // Declared plain number fields (e.g. USt, Brutto) are negated; computed ones follow the inverted list.
+    for (const n of rule.negate) if (typeof inputs[n] === "number") inputs[n] = -(inputs[n] as number);
     const { list, column } = rule.invert;
     inputs[list] = (original[list] as Row[]).map((l) => ({ ...l, [column]: -(l[column] as number) }));
     return this.insert(actor, table, { ...inputs, reverses_id: id, ...patch });
@@ -211,7 +204,7 @@ function checkFields(t: Table, row: Row) {
       throw new GridsDbError(`unknown field ${k}`, "field");
 }
 
-const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || f.type === "grouped" || (f.type === "person" && !!f.multiple));
+const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
 
 /** Display name for a stored person id. Deleted people and groups stay as ids and read as deleted. */
 export function personLabel(id: string, directory: Map<string, string>): string {

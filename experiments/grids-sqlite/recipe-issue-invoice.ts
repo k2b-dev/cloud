@@ -3,7 +3,7 @@
 import { einvoice, type Invoice } from "@k2b/stdlib/finance";
 import { validateInvoiceXml } from "@k2b/stdlib/finance/validate";
 import { GridsDbError } from "./exec";
-import { dec } from "./fixtures";
+import { cents, dec } from "./fixtures";
 import type { Actor, GridsBase } from "./grids";
 
 /** Files are uploaded first and attached by reference in the finalising update. */
@@ -63,8 +63,8 @@ export async function issueInvoice(deps: IssueDeps, id: number): Promise<{ numbe
     const calc = einvoice.calculate(invoice.lines);
     if (!calc.ok) throw new GridsDbError(calc.error.message, "einvoice");
     const { lines, ...totals } = calc.data;
-    if (totals.grossAmount !== dec(record.gross_total as number, 2) || totals.taxAmount !== dec(record.vat_total as number, 2))
-      throw new GridsDbError("Grids totals differ from the e-invoice", "einvoice");
+    // Grids sums the rounded line nets; stdlib does too. USt and Brutto come only from stdlib (per rate, BR-CO-17).
+    if (totals.netAmount !== dec(record.net_total as number, 2)) throw new GridsDbError("net differs from the e-invoice", "einvoice");
     const xml = einvoice.serialize({ ...invoice, lines, totals }, { format });
     if (!xml.ok) throw new GridsDbError(`${xml.error.message} ${JSON.stringify(xml.error)}`, "einvoice");
     const valid = await validateInvoiceXml(xml.data.xml, { format });
@@ -75,7 +75,13 @@ export async function issueInvoice(deps: IssueDeps, id: number): Promise<{ numbe
     const xmlRef = await files.upload(xml.data.bytes, `${number}.xml`, "application/xml");
     // 5. Attach both and finalise in one transaction, only if the number is still free.
     try {
-      await grids.update(actor, "invoice", id, { pdf: pdfRef, einvoice: xmlRef }, { finalize: true, expectNumber: number });
+      await grids.update(
+        actor,
+        "invoice",
+        id,
+        { vat_total: cents(totals.taxAmount), gross_total: cents(totals.grossAmount), pdf: pdfRef, einvoice: xmlRef },
+        { finalize: true, expectNumber: number },
+      );
       return { number, attempts: attempt };
     } catch (e) {
       if (e instanceof GridsDbError && e.code === "number_changed") continue;
